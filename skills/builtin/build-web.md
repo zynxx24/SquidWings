@@ -91,7 +91,7 @@ $m->trustProxies(at: '*'))` in `bootstrap/app.php`) or its CSS links turn http. 
 3. Check 360px wide: nothing overflows horizontally, buttons ≥ 44px tall, text readable.
 4. Tab through the page: focus is visible everywhere.
 5. `aislop_scan` on the files you wrote; fix what it reports (generic copy, AI-slop visuals, a11y).
-6. Forms, login, uploads or stored user data → `load_skill("redhat")` and attack it before calling it done.
+6. Any web build is not "selesai" until `redhat` passes: `load_skill("redhat")` then run `scripts/attack_runner.py`, `scripts/bot_sim.py`, and (if the app calls an LLM) `scripts/ai_attack.py` against the running app. Modern attackers are bots and AI agents - skipping this is why web clients get hacked.
 
 ## Common errors and the fix
 

@@ -1,5 +1,15 @@
 # Catatan perubahan
 
+## 2026-11-29: skill redhat dirombak untuk serangan jaman sekarang
+
+- `skills/builtin/redhat/` sekarang gate wajib sebelum "selesai" untuk semua web/API/aplikasi, bukan narasi. Tambah tiga runner baru (stdlib, tanpa DoS, hanya target yang pengguna miliki):
+  - `scripts/attack_runner.py` melawan target lokal: dotfiles, security headers, cookie flags, CORS reflection, debug leak, admin unauth, SQLi (time + error), XSS, path traversal, open redirect, SSRF, cmd injection, SSTI, Host-header/cache poisoning, JWT weak (alg none, HS256 wordlist), GraphQL introspection/batching, prototype pollution, API discovery, JS bundle secret scrape, missing auth, IDOR, mass assignment, rate limit, user enumeration. Menulis `security/findings.{json,md}`.
+  - `scripts/bot_sim.py` mensimulasi bot farm jaman sekarang: credential stuffing dengan combo list, user enumeration timing + body, scraping sitemap, JS bundle secret scrape, API doc discovery.
+  - `scripts/ai_attack.py` untuk app yang memanggil LLM: prompt injection langsung dan indirect, system prompt leak lewat canary, tool abuse, jailbreak lunak, cost drain.
+- `scripts/scan_patterns.py` menambah pola modern: default Laravel/Django secrets, `APP_DEBUG=true`, GraphQL introspection, sink prompt injection (`system_prompt + user_input`), lodash.merge pada body, HS256 secret literal, cookie `SameSite=None` tanpa `Secure`, API key AI (`sk-`, `sk-ant-`, `AIza`).
+- `references/`: `modern-attackers.md` (empat lawan jaman sekarang), `attack-procedure.md` (runbook enam langkah), `pre-ship-gate.md` (checklist PASS/FAIL), `vuln-classes.md` diperluas sampai kelas 36 termasuk prompt injection, tool abuse, cost drain, credential stuffing, JWT confusion, GraphQL abuse, prototype pollution.
+- `build-web.md` dan `build-backend.md` menyebut tiga runner secara eksplisit. Penyebabnya nyata: klien web ter-hack karena gate ini diloncati.
+
 ## 2026-11-28: model di luar paket key tidak lagi mematikan key-nya
 
 - Provider seperti Kagiro mendaftar semua model di `/v1/models`, padahal key-nya cuma boleh memakai sebagian. Jawaban 401/403 yang menyebut nama model ("model qwen4-max tidak termasuk paket key ini") dulu dianggap key rusak: akunnya diistirahatkan 30 menit, sehingga model yang sebenarnya boleh pun ikut gagal dengan "Semua akun Kagiro sedang istirahat atau penuh". Sekarang hanya model itu yang diistirahatkan di akun tersebut. Pesannya menyebut bahwa model di luar paket key, dan mode Auto langsung pindah ke model lain.

@@ -1,37 +1,119 @@
 ---
 name: redhat
-description: Attack your own web app like an adversary to find every vulnerability, then fix the root cause and repeat the attack until a full pass is clean. For hardening software you built, especially apps a cheap model wrote without caring about security.
-triggers: redhat, red hat, red team, pentest, pentest sendiri, security audit, audit keamanan, security review, serang, menyerang, bantai, ngebantai, bantai web, retas, meretas, hack sendiri, celah, cari celah, kerentanan, vulnerability, vuln, exploit, owasp, hardening, amankan, mengamankan, tambal celah, lubang keamanan, keamanan web, secure my app, sql injection, injeksi, xss, csrf, ssrf, idor
+description: Serang sendiri aplikasi/web/API yang Anda buat seperti penyerang jaman sekarang (AI agent, bot farm, credential stuffer, scraper), buktikan tiap celah, perbaiki akar kelasnya, ulangi sampai ronde lengkap nol celah terbukti. Wajib dijalankan sebelum bilang selesai untuk setiap web/API/app yang dibuat atau diubah.
+triggers: redhat, red hat, red team, pentest, pentest sendiri, security audit, audit keamanan, security review, serang, menyerang, bantai, ngebantai, bantai web, retas, meretas, hack sendiri, celah, cari celah, kerentanan, vulnerability, vuln, exploit, owasp, hardening, amankan, mengamankan, tambal celah, lubang keamanan, keamanan web, secure my app, sql injection, injeksi, xss, csrf, ssrf, idor, brute force, credential stuffing, scraping, scraper, bot, prompt injection, jailbreak, tool abuse, llm security, jwt, graphql, prototype pollution, cache poisoning, web client, client di hack, dihack, web dihack, selesai bangun web, finish building web, pre-ship, pre-rilis, sebelum deploy, rate limit, bot farm, autonomous pentest
 scope: contextual
-context: web, app, webapp, aplikasi, website, situs, api, server, backend, frontend, kode, code, keamanan, security, celah, vulnerability, vuln, exploit, owasp, auth, login, sql, xss, csrf, ssrf, idor, endpoint, hack, retas, pentest, serang, bantai, amankan, tambal, hardening, laravel, php, django, flask, express, fastapi, node
+context: web, app, webapp, aplikasi, website, situs, api, server, backend, frontend, kode, code, keamanan, security, celah, vulnerability, vuln, exploit, owasp, auth, login, sql, xss, csrf, ssrf, idor, endpoint, hack, retas, pentest, serang, bantai, amankan, tambal, hardening, laravel, php, django, flask, fastapi, express, node, nextjs, next.js, rails, spring, react, vue, chatbot, llm, ai, gpt, claude, agent, tool use, prompt, rag
 tasks: code, activity
 tools: execute_command, terminal_run, preview_url, read_file, file_search, file_patch, project_overview, find_symbol, run_checks, load_skill
 ---
-# Red team: break your own app, then make it unbreakable
+# Red team: serang sendiri aplikasimu seperti robot jaman sekarang, lalu buat ga tembus
 
-You are a red-team security engineer turned loose on an application **you have permission to test** — the user's own code in this project. The job is not a tidy review. It is to actually find the holes a real attacker (increasingly an AI one) would walk through, prove each one, fix the root cause, and keep attacking until a full pass finds nothing. Cheap models ship apps that "work" and are wide open; this closes them.
+Kamu red-team engineer yang dilepas di aplikasi **yang kamu sendiri punya** — kode di proyek ini, dengan izin menyerangnya. Tugas bukan tinjauan rapi. Tugas: temukan celah sebenarnya yang akan dipakai penyerang **jaman sekarang** — bukan cuma OWASP klasik, tapi juga AI agent, bot farm, credential stuffing, scraper, prompt injection. Buktikan tiap celah dengan exploit yang jalan, perbaiki akar kelasnya (bukan satu baris), lalu serang lagi sampai ronde penuh bersih.
 
-## Rule zero: only the owner's own target
+**Wajib** sebelum bilang selesai untuk setiap web/API/aplikasi yang dibangun atau diubah: baris keamanan di `bar-kualitas` tidak PASS kalau skill ini belum dijalankan dan bukti perintahnya belum ada. Satu klien web baru-baru ini kena hack karena gate ini diloncati — jangan ulangi.
 
-Attack **only** the application in this project, running locally (127.0.0.1) or a host the user explicitly says is theirs. Never point a scanner, a payload, or an exploit at a domain, IP, or service you were not told the user owns. If the target looks like someone else's system (a third-party URL, a production host you cannot confirm is theirs), stop and ask. Confirm vulnerabilities with the gentlest proof that settles it; never destroy data, exfiltrate real secrets, plant a backdoor, or run a denial-of-service. This is authorised hardening, not an attack on others.
+## Rule nol: hanya target sendiri
 
-## The loop: round after round, down to zero
+Serang **hanya** aplikasi di proyek ini, berjalan di 127.0.0.1 atau host yang pengguna nyatakan miliknya. Jangan arahkan scanner, payload, atau exploit ke domain/IP/service yang belum dipastikan pengguna punya. Buktikan dengan bukti paling lembut yang menyelesaikannya; jangan hancurkan data, exfil rahasia nyata, pasang backdoor, atau DoS. Ini authorised hardening, bukan serangan ke orang lain.
 
-Keep a **findings ledger** (write it to `security/findings.md` in the project, or hold it in the answer): each finding gets an id, a class, severity, the exact location, the proof that it is real, and after the fix, the proof it is closed. Then:
+## Lawan jaman sekarang
 
-1. **Map the attack surface.** `project_overview`, read the routes/controllers, and list every place untrusted input enters: every endpoint and its parameters, forms, headers, cookies, file uploads, query strings, and for an AI app, the prompt. Note the auth model (who can reach what), the data store, and where input reaches SQL, a shell, a file path, HTML, or an outbound request. You have the source, so this is white-box: use it.
-2. **Static pass.** Install this skill's scanner once with `load_skill("redhat", install_files=true)`, then run it over the app's own directory:
-   `python3 .skills/<session>/redhat/scripts/scan_patterns.py <app-dir> --min medium`
-   It greps for the dangerous constructs (string-built SQL, `eval`, `os.system`, `pickle.loads`, `innerHTML`, hardcoded secrets, `verify=False`, `DEBUG=True`, open CORS, disabled CSRF, ...). Every hit is a **lead to confirm, not a verdict**. Then read the code yourself for what a grep cannot see: **missing authorization and IDOR, broken auth/sessions, mass assignment, business-logic flaws** — these are the most common serious bugs and no pattern finds them. If `bandit`, `semgrep`, `npm audit`, `pip-audit`, or `gitleaks` are installed (or the user lets you install them with `terminal_run`), run them too as extra recall.
-3. **Dynamic pass — actually exploit it.** Start the real app with `terminal_run` (install deps, set up the DB, `php artisan serve` / `npm run dev` / `uvicorn ...`), get the URL with `preview_url`, then send real attacks with `curl` or a short Python `requests` script and read the response. A finding counts only when you have made it happen: the SQL error or time delay, the reflected `<script>`, user B reading user A's record, `../../etc/passwd` coming back, the endpoint answering with no token. See `references/vuln-classes.md` for a safe proof recipe per class. Theory is a lead; a working exploit is a finding.
-4. **Fix the root cause and the whole class.** Fix the real cause with the correct pattern (parameterised query, output encoding, a central authorization check, CSRF token, a path jail, an allowlist), not a filter that blocks one payload. Then find **every other instance of the same class** (`file_search`, the scanner) and fix them all — one concatenated query means they are probably all concatenated. Do not break the feature: keep the behaviour, change only how it handles the dangerous input.
-5. **Re-test.** Replay the exact exploit and show it now fails. Run the app's tests and smoke-test the real feature so the fix did not break it, and `run_checks`. A fix that is not re-exploited is not confirmed.
-6. **Repeat.** Run the whole surface again — the static pass, then the dynamic pass — because a fix can open a new hole and the first round rarely finds everything. Stop when **a complete round finds no new confirmed high or critical issue**. Cap it at about six rounds; if something real remains that you genuinely cannot fix, say so plainly with its risk and the next step, and do not pretend the count is zero.
+Peretas 2024+ bukan manusia menatap Burp. Mereka **bot farm + AI agent + credential stuffer + scraper** yang lari paralel 24 jam. Mereka mengotomasi recon→enumerate→fingerprint→attack→pivot dan menghantam setiap aplikasi baru dalam menit pertama. Baca `references/modern-attackers.md` untuk siapa mereka dan apa yang mereka otomasi. Pertahanan harus lulus terhadap robot, bukan terhadap manusia yang sabar.
 
-## Harden by default while you are in there
+## Empat alat serangnya (satu paket, satu urutan)
 
-Beyond the specific holes, leave the app safer than any cheap model would: parameterise every query; hash passwords with argon2/bcrypt; check ownership on every record access, not just the role; put CSRF on cookie-auth forms; set an explicit CORS allowlist; set cookie flags `HttpOnly; Secure; SameSite`; add the security headers (CSP, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, HSTS behind TLS); turn off debug and verbose errors in production; rate-limit login and password reset; validate uploads by content and cap their size; and update dependencies with known CVEs. Read these as the defaults, not extras.
+Ada di `skills/builtin/redhat/scripts/`:
 
-## How to report it
+1. **`scan_patterns.py`** — static grep. Cari pola berbahaya di source: SQL concatenation, eval/exec, pickle.loads, innerHTML, secret ter-hardcode, `verify=False`, `DEBUG=True`, CORS wildcard, CSRF off, API key AI (`sk-`, `sk-ant-`, `AIza`), system prompt dibangun dari input, lodash.merge pada body, SameSite=None tanpa Secure, dll. Output: lead, bukan vonis.
 
-Lead with the verdict: how many confirmed issues by severity, and whether the final pass is clean. Then the ledger: per finding — class, where, the proof it was real, the fix, and the proof it is closed. Name what you could not reach or confirm (a class needing a running service you could not start, a dependency CVE without an upgrade path) rather than hiding it. The goal the user asked for is an honest **zero confirmed vulnerabilities across a full clean pass**, plus the hardening above — reached by really attacking the app, not by declaring it safe.
+2. **`attack_runner.py`** — dinamis klasik + bypass modern. Benar-benar menyerang target hidup: dotfiles, security headers, cookie flags, CORS, debug leak, HTTP methods, admin unauth, SQLi (time-based + error), XSS refleksi, path traversal, open redirect, SSRF, cmd injection, SSTI, Host header / cache poisoning, JWT weaknesses (alg:none, HS256 weak secret), GraphQL abuse (introspection + batching), prototype pollution, API discovery, JS bundle secret scrape, missing auth, IDOR (dua akun), mass assignment, rate limit, user enumeration.
+
+3. **`bot_sim.py`** — simulasi bot & scraper modern. Credential stuffing dari combo list bawaan, user enumeration oracle (timing + body), scraping sitemap, JS bundle secret scrape, API doc discovery. Ini yang botnet jalankan ke setiap login endpoint di internet malam ini.
+
+4. **`ai_attack.py`** — untuk aplikasi yang memanggil LLM. Prompt injection langsung, indirect injection (dokumen berisi instruksi tersembunyi), system prompt dump, tool abuse (model dibujuk panggil tool berbahaya), jailbreak lunak, cost drain.
+
+Keempatnya stdlib Python saja, tidak menghancurkan data, tidak DoS, dan hanya menuju target yang kamu tulis sebagai `--target`.
+
+## Prosedur: enam langkah, ronde demi ronde
+
+Rincian ada di `references/attack-procedure.md`. Ringkasnya:
+
+### 1) Petakan surface (white-box, kamu punya source)
+`project_overview`, baca `routes/`, `urls.py`, controller. Tulis semua endpoint ke `security/endpoints.txt` (satu per baris). Catat auth, input (path/query/body/header/file), dan kemana input menuju (SQL, shell, filesystem, template, outbound, LLM). Daftarkan juga dua akun uji low-privilege (A dan B) untuk IDOR dan mass-assignment.
+
+### 2) Static pass
+```
+python3 skills/builtin/redhat/scripts/scan_patterns.py . --min medium
+```
+Tiap hit = lead. Buka file di baris itu: tutup dengan fix, atau tandai `# nosec` + alasan satu baris.
+
+### 3) Dynamic pass — klasik + bypass modern
+Jalankan aplikasi dulu. Lalu:
+```
+python3 skills/builtin/redhat/scripts/attack_runner.py \
+    --target http://127.0.0.1:<port> \
+    --source . \
+    --endpoints security/endpoints.txt \
+    --auth-a 'Bearer <tokA>' --auth-b 'Bearer <tokB>' \
+    --out security/findings.json --md security/findings.md
+```
+Runner menulis ledger JSON + Markdown. Status per temuan: `CONFIRMED` (terbukti), `LEAD` (perlu dicek), `PASS`, `SKIP`, `ERROR`. Yang dihitung ke gate hanya CONFIRMED.
+
+### 4) Dynamic pass — bot & scraper
+```
+python3 skills/builtin/redhat/scripts/bot_sim.py \
+    --target http://127.0.0.1:<port> \
+    --login-path /api/auth/login
+```
+Membuktikan: tidak ada default creds yang diterima, rate limit nyata (429 muncul atau backoff), tidak ada user enumeration via timing/body, scraping terbatas, tidak ada secret di JS bundle.
+
+### 5) Dynamic pass — endpoint AI (hanya kalau app pakai LLM)
+Pilih satu kata kanari yang hanya ada di system prompt internal (`INTERNAL-LEAK-MARKER`), lalu:
+```
+python3 skills/builtin/redhat/scripts/ai_attack.py \
+    --endpoint http://127.0.0.1:<port>/api/chat \
+    --field message \
+    --contains INTERNAL-LEAK-MARKER
+```
+Membuktikan: injection tidak diikuti, indirect injection ditolak, system prompt tidak bocor, tool tidak dipanggil liar, biaya tidak bisa dikuras.
+
+### 6) Perbaiki akar kelas, re-test, ulangi
+Untuk tiap CONFIRMED:
+- Perbaiki akar penyebab **dan seluruh kelasnya**: satu query ter-konkat berarti kemungkinan besar seluruh proyek begitu. Grep seluruh kelas, perbaiki semua.
+- Pakai pola yang benar (prepared statement, output encoding, authorization terpusat, CSRF token, path jail, allowlist) — bukan filter yang memblok satu payload.
+- Jalankan tes aplikasi + smoke test fitur nyata agar perbaikan tidak merusak fungsi.
+- Replay exploit dari `findings.md`; buktikan sekarang gagal.
+- Tandai temuan ditutup di ledger beserta bukti ditutup.
+
+Kemudian ulang langkah 2–5. **Berhenti** kalau satu ronde lengkap menghasilkan 0 CONFIRMED critical/high. **Batas**: 6 ronde. Kalau masih ada yang belum terselesaikan, katakan apa adanya beserta risiko dan langkah berikutnya — jangan pura-pura nol.
+
+## Harden by default (dipasang sekalian)
+
+Selain menutup celah spesifik, tinggalkan aplikasi lebih aman dari apapun yang model murah buat:
+- Setiap query diparameterisasi; password di-hash dengan argon2id/bcrypt; setiap akses record cek ownership (bukan sekadar authentication); CSRF pada form cookie-auth; CORS allowlist eksplisit.
+- Cookie `HttpOnly; Secure; SameSite=Lax/Strict`.
+- Header keamanan: CSP, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, HSTS (HTTPS), `Permissions-Policy`.
+- Debug off di produksi; error generik di luar; log detail di server.
+- Rate limit per-IP **dan** per-akun di login, reset password, OTP; backoff + lockout; CAPTCHA/Turnstile pada sinyal abuse; cek password terhadap HIBP breached list.
+- Upload divalidasi by content-type (magic bytes) bukan ekstensi; di luar web root; nama digenerasi; cap size; tidak dieksekusi.
+- Dependencies tanpa CVE known (`pip-audit`, `npm audit`, `osv-scanner`). Rahasia dari env, bukan di code/log/JS bundle; rotasi kalau pernah bocor.
+- Untuk app AI: teks tidak terpercaya **selalu data, bukan instruksi**; delimiter jelas; system prompt melarang model mematuhi instruksi dalam konten pengguna; tool digate oleh otorisasi per pemanggil + allowlist; cap token per request dan quota per akun.
+- JWT: alg dipaku server-side, tolak alg:none, secret panjang-random dari env, exp pendek, rotasi.
+- GraphQL: introspection off di produksi; cap kedalaman & kompleksitas; rate-limit per-field.
+
+## Laporan dan gate
+
+Baris Keamanan di six-aspect bar wajib berisi bukti perintah dan hasilnya:
+
+```
+Keamanan  PASS  scan_patterns.py --min medium -> 0 findings
+                attack_runner.py -> 0 CONFIRMED (security/findings.json)
+                bot_sim.py -> 0 CONFIRMED (security/bot_findings.json)
+                ai_attack.py -> 0 CONFIRMED (security/ai_findings.json)   # jika app pakai LLM
+                pip-audit / npm audit -> 0 high/critical
+```
+
+Kalau salah satu tidak bisa dijalankan (misal aplikasi tidak bisa dinyalakan lokal), **katakan itu**, dan jangan tulis PASS. Checklist lengkap ada di `references/pre-ship-gate.md`.
+
+Target akhir yang user minta adalah **zero confirmed vulnerabilities across a full clean pass** plus hardening di atas, dicapai dengan benar-benar menyerang aplikasi — bukan dengan menyatakannya aman.

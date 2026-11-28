@@ -31,7 +31,7 @@ running app and the fixes for the errors that always come up.
 
 **Verify.** Run `run_checks`, then call the endpoint for real: the success case, invalid input, no auth, and someone else's record. Test the data layer against a real database when you can, because mocks hide query bugs.
 
-**Then attack it.** An API that works is not an API that is safe. For auth, data, or file endpoints, run the `redhat` skill (`load_skill("redhat")`): it exploits the running app for SQL injection, missing authorization/IDOR, command injection, SSRF, and secret leaks, then fixes each and re-tests until a full pass is clean.
+**Then attack it.** An API that works is not an API that is safe. Run the `redhat` skill (`load_skill("redhat")`): `scripts/attack_runner.py` exploits the running app for SQL injection, missing authorization/IDOR, command injection, SSRF, JWT weaknesses, GraphQL abuse, prototype pollution, Host-header injection and secret leaks; `scripts/bot_sim.py` probes credential stuffing, scraping and user enumeration; `scripts/ai_attack.py` tests prompt injection and tool abuse on LLM endpoints. Fix each root class and re-test until a full pass is clean. Modern attackers are bots - skipping this is how APIs get hacked.
 
 ## How to think this through
 

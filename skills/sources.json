@@ -427,7 +427,7 @@
           "claude_code": false
         }
       ],
-      "commit": "0f22ae762e3e3d0b689fc7ad2b8192740628413b"
+      "commit": "a7295bcaafb6ba003629dc7103178263d571f306"
     },
     {
       "repo": "googlemaps/agent-skills",
