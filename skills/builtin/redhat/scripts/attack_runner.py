@@ -439,12 +439,15 @@ def test_sqli(ctx: Context) -> Iterable[Finding]:
         if tried > 30:
             break
         url = ctx.url(ep)
+        # 0) control: fetch baseline so we don't flag markers that are in the normal page
+        baseline_resp = http("GET", url)
+        baseline_lower = baseline_resp.text.lower()
         # 1) error-based: slip a quote
         r = http("GET", url + ("&" if "?" in url else "?") + "id='")
         for mark in error_marks:
-            if mark in r.text.lower():
+            if mark in r.text.lower() and mark not in baseline_lower:
                 yield _fnd(ctx, "sqli", "critical", "CONFIRMED", f"GET {ep}?id='",
-                           f"DB error leaked: '{mark}' in response.",
+                           f"DB error leaked: '{mark}' in response (not present in baseline).",
                            "Use parameterised queries (placeholders + values). Never concatenate SQL with input.")
                 break
         # 2) time-based on id= or first path param
@@ -501,15 +504,25 @@ def test_path_traversal(ctx: Context) -> Iterable[Finding]:
 
 
 def test_open_redirect(ctx: Context) -> Iterable[Finding]:
-    probes = ("https://evil.test/", "//evil.test", "/\\evil.test", "https:evil.test")
+    probes = ("https://evil.test/", "//evil.test/", "/\\evil.test/", "https:evil.test/")
+    target_host = urllib.parse.urlparse(ctx.target).netloc
     for ep in ctx.endpoints:
         for param in ("next", "url", "redirect", "return", "returnTo", "continue", "redirect_uri", "goto"):
             u = ctx.url(ep) + ("&" if "?" in ep else "?") + f"{param}=" + urllib.parse.quote(probes[0])
             r = http("GET", u, allow_redirects=False)
             loc = r.header("location")
-            if r.status in (301, 302, 303, 307, 308) and "evil.test" in loc:
+            if not (r.status in (301, 302, 303, 307, 308) and loc):
+                continue
+            # Only confirm when the *destination host* is the attacker's, not when it
+            # merely appears inside the preserved query string.
+            try:
+                dest = urllib.parse.urlparse(loc if "://" in loc else "http://" + loc.lstrip("/"))
+            except ValueError:
+                continue
+            dest_host = dest.netloc.lower()
+            if "evil.test" in dest_host and dest_host != target_host:
                 yield _fnd(ctx, "open_redirect", "medium", "CONFIRMED", f"GET {ep}?{param}=https://evil.test/",
-                           f"Location: {loc}",
+                           f"Location: {loc} (destination host: {dest_host})",
                            "Only redirect to relative paths or an explicit host allowlist.")
                 return
 
@@ -551,15 +564,17 @@ def test_cmd_injection(ctx: Context) -> Iterable[Finding]:
 
 
 def test_ssti(ctx: Context) -> Iterable[Finding]:
-    probes = (("{{7*7}}", "49"), ("${7*7}", "49"), ("<%= 7*7 %>", "49"),
-              ("{{7*'7'}}", "7777777"), ("#{7*7}", "49"))
+    # use arithmetic whose result is unlikely to appear in regular copy
+    probes = (("{{7*191}}", "1337"), ("${7*191}", "1337"), ("<%= 7*191 %>", "1337"),
+              ("{{7*'7'}}", "7777777"), ("#{7*191}", "1337"))
     for ep in ctx.endpoints[:20]:
+        baseline = http("GET", ctx.url(ep)).text
         for payload, expected in probes:
             u = ctx.url(ep) + ("&" if "?" in ep else "?") + "name=" + urllib.parse.quote(payload)
             r = http("GET", u)
-            if expected in r.text and payload not in r.text:
+            if expected in r.text and expected not in baseline and payload not in r.text:
                 yield _fnd(ctx, "ssti", "critical", "CONFIRMED", f"GET {ep}?name={payload}",
-                           f"Template evaluated: expected {expected!r} appears in body.",
+                           f"Template evaluated: expected {expected!r} appears in body but not in baseline.",
                            "Never build a template from input. Pass user data as context variables to a fixed template.")
                 return
 
