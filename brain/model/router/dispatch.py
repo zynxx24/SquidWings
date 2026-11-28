@@ -24,7 +24,7 @@ import httpx
 
 from brain.model.router import anthropic as claude_format
 from brain.model.router import usage as usage_log
-from brain.model.router.rotation import NoAccountError, get_rotator
+from brain.model.router.rotation import NoAccountError, denies_model, get_rotator
 from brain.model.router.store import Account, ProviderConfig, get_store
 from brain.utils.exceptions import ConnectionError as RouterConnectionError
 from brain.utils.exceptions import ModelError, RateLimitError
@@ -153,6 +153,8 @@ async def _choose(provider: ProviderConfig, session: str, tried: set[str], model
         try:
             return get_rotator().pick(provider, session, frozenset(tried), model=model).account
         except NoAccountError as exc:
+            if exc.model_denied:
+                raise ModelError(message=str(exc), model_id=provider.id, status_code=403) from None
             if exc.retry_after is None or time.monotonic() + exc.retry_after > deadline:
                 raise RateLimitError(message=str(exc), retry_after=exc.retry_after, model_id=provider.id) from None
             await asyncio.sleep(exc.retry_after)
@@ -161,6 +163,9 @@ async def _choose(provider: ProviderConfig, session: str, tried: set[str], model
 def _final_error(provider: ProviderConfig, model: str, last: _UpstreamError | None) -> Exception:
     if last is None:
         return RateLimitError(message=f"No account of {provider.name} could serve {model}", model_id=model)
+    if denies_model(last.status, last.message, provider.api_model(model)):
+        return ModelError(message=f"{provider.name}: model {provider.api_model(model)} tidak termasuk paket key ini. "
+                                  f"Jawaban provider: {last.message}", model_id=model, status_code=last.status)
     if last.status == 429 or last.status in (401, 402, 403):
         return RateLimitError(message=f"{provider.name}: every account failed ({last.message})",
                               retry_after=last.retry_after, model_id=model)

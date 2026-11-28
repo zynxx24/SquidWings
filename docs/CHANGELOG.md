@@ -1,5 +1,9 @@
 # Catatan perubahan
 
+## 2026-11-28: model di luar paket key tidak lagi mematikan key-nya
+
+- Provider seperti Kagiro mendaftar semua model di `/v1/models`, padahal key-nya cuma boleh memakai sebagian. Jawaban 401/403 yang menyebut nama model ("model qwen4-max tidak termasuk paket key ini") dulu dianggap key rusak: akunnya diistirahatkan 30 menit, sehingga model yang sebenarnya boleh pun ikut gagal dengan "Semua akun Kagiro sedang istirahat atau penuh". Sekarang hanya model itu yang diistirahatkan di akun tersebut. Pesannya menyebut bahwa model di luar paket key, dan mode Auto langsung pindah ke model lain.
+
 ## 2026-11-28: rtk untuk hemat token, dan skill SquidWings untuk semua AI
 
 - **rtk** (github.com/rtk-ai/rtk, edisi Apache-2.0): keluaran perintah dipadatkan sebelum dibaca model. Tes cuma menampilkan yang gagal, `git status` jadi beberapa baris, `ls` jadi pohon ringkas. Contoh di repo ini: `git status` 667 jadi 254 karakter. Exit code tidak berubah dan kegagalan tidak pernah disembunyikan; `rtk bypass <perintah>` untuk keluaran penuh.

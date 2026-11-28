@@ -31,6 +31,8 @@ def classify(exc: BaseException) -> str:
     name = type(exc).__name__.lower()
     if "empty" in name or "returned empty content" in text:
         return "empty"
+    if "tidak termasuk paket" in text:  # the router's word for a key whose plan lacks this model
+        return "not_found"
     if status in (401, 403) or "invalid api key" in text or "unauthorized" in text or "authentication" in text:
         return "auth"
     if status == 402 or any(t in text for t in ("billing", "budget exhausted", "insufficient", "top up", "quota")):

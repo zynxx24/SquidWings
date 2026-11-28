@@ -12,6 +12,8 @@ Three strategies, chosen per provider:
       account can be a router in front of several upstreams, and an empty kagiro budget says
       nothing about the Gemini key behind the same URL. A bad key or a failing server rests the
       whole account.
+    - A 401/403 that names the model ("model qwen4-max tidak termasuk paket key ini") means the
+      key's plan lacks that model, not that the key is bad: only that model rests on that account.
     - Each account's share follows its health: recent success rate, speed compared with the
       other accounts, and how many requests it is serving now. A slow or flaky key gets less
       traffic, not none, so it can show it has recovered.
@@ -70,11 +72,15 @@ class Pick:
 
 
 class NoAccountError(RuntimeError):
-    """Every account is disabled, busy or resting. ``retry_after`` says when the first one is back."""
+    """Every account is disabled, busy or resting. ``retry_after`` says when the first one is back.
 
-    def __init__(self, message: str, retry_after: float | None = None) -> None:
+    ``model_denied`` is set when no account's plan includes the model, so waiting will not help.
+    """
+
+    def __init__(self, message: str, retry_after: float | None = None, model_denied: bool = False) -> None:
         super().__init__(message)
         self.retry_after = retry_after
+        self.model_denied = model_denied
 
 
 def family_of(model: str) -> str:
@@ -84,6 +90,15 @@ def family_of(model: str) -> str:
 
 # Reasons that belong to one upstream behind the account, not to the account itself.
 _FAMILY_REASONS = frozenset({"kuota habis", "rate limit"})
+MODEL_DENIED_REASON = "model di luar paket key"
+
+
+def denies_model(status: int, message: str, model: str) -> bool:
+    """True when a 401/403 names the model: the key works, its plan just does not include this model."""
+    name = (model or "").strip().lower()
+    short = name.rsplit("/", 1)[-1]
+    lowered = (message or "").lower()
+    return status in (401, 403) and bool(short) and (name in lowered or short in lowered)
 
 
 class Rotator:
@@ -93,6 +108,8 @@ class Rotator:
         self._health: dict[tuple[str, str], Health] = {}
         # (provider, account, family) -> (rest until, reason)
         self._family_rest: dict[tuple[str, str, str], tuple[float, str]] = {}
+        # (provider, account, model) -> rest until: models the key's plan does not include
+        self._model_rest: dict[tuple[str, str, str], float] = {}
         self._sticky: OrderedDict[tuple[str, str], tuple[str, float]] = OrderedDict()
         self._turn: dict[str, int] = {}
 
@@ -105,10 +122,12 @@ class Rotator:
 
     # ------------------------------------------------------------ choosing
 
-    def _rest_until(self, provider_id: str, account_id: str, family: str) -> float:
+    def _rest_until(self, provider_id: str, account_id: str, family: str, model: str = "") -> float:
         until = self.health(provider_id, account_id).cooldown_until
         if family:
             until = max(until, self._family_rest.get((provider_id, account_id, family), (0.0, ""))[0])
+        if model:
+            until = max(until, self._model_rest.get((provider_id, account_id, model.lower()), 0.0))
         return until
 
     def pick(self, provider: ProviderConfig, session: str = "", exclude: set[str] | frozenset[str] = frozenset(),
@@ -120,12 +139,16 @@ class Rotator:
             if not enabled:
                 tried = " lain" if exclude else ""
                 raise NoAccountError(f"Provider {provider.name} tidak punya akun{tried} yang aktif.")
-            ready = [a for a in enabled if self._rest_until(provider.id, a.id, family) <= now
+            ready = [a for a in enabled if self._rest_until(provider.id, a.id, family, model) <= now
                      and (a.max_concurrency <= 0 or self.health(provider.id, a.id).inflight < a.max_concurrency)]
             if not ready:
-                waits = [self._rest_until(provider.id, a.id, family) - now for a in enabled
-                         if self._rest_until(provider.id, a.id, family) > now]
+                waits = [self._rest_until(provider.id, a.id, family, model) - now for a in enabled
+                         if self._rest_until(provider.id, a.id, family, model) > now]
                 wait = max(1.0, min(waits)) if waits else 1.0
+                if model and all(self._model_rest.get((provider.id, a.id, model.lower()), 0.0) > now for a in enabled):
+                    raise NoAccountError(f"Model {model} tidak termasuk paket key {provider.name} mana pun. "
+                                         f"Pilih model lain, atau cek daftar model aktif key-nya.",
+                                         retry_after=wait, model_denied=True)
                 scope = f" untuk model {family}/*" if family and any(
                     self._family_rest.get((provider.id, a.id, family), (0.0, ""))[0] > now for a in enabled) else ""
                 raise NoAccountError(f"Semua akun {provider.name} sedang istirahat atau penuh{scope}.", retry_after=wait)
@@ -212,6 +235,11 @@ class Rotator:
             h = self.health(provider_id, account_id)
             h.errors += 1
             h.last_error = message[:200]
+            if denies_model(status, message, model):
+                # The key is fine; only this model is outside its plan. Its health is not touched.
+                model_key = (provider_id, account_id, model.lower())
+                self._model_rest[model_key] = max(self._model_rest.get(model_key, 0.0), now + AUTH_COOLDOWN_S)
+                return AUTH_COOLDOWN_S
             h.success = h.success * (1 - EWMA)
             lowered = message.lower()
             rest = 0.0
@@ -247,6 +275,8 @@ class Rotator:
                 self._health[key] = Health()
             for rest_key in [k for k in self._family_rest if k[0] == provider_id and (account_id is None or k[1] == account_id)]:
                 self._family_rest.pop(rest_key, None)
+            for model_key in [k for k in self._model_rest if k[0] == provider_id and (account_id is None or k[1] == account_id)]:
+                self._model_rest.pop(model_key, None)
 
     # ------------------------------------------------------------ for the page
 
@@ -267,6 +297,9 @@ class Rotator:
                     "resting_families": {k[2]: {"seconds": round(v[0] - now), "reason": v[1]}
                                          for k, v in self._family_rest.items()
                                          if k[0] == provider.id and k[1] == a.id and v[0] > now},
+                    "resting_models": {k[2]: {"seconds": round(until - now), "reason": MODEL_DENIED_REASON}
+                                       for k, until in self._model_rest.items()
+                                       if k[0] == provider.id and k[1] == a.id and until > now},
                     "status": ("mati" if not a.enabled else "istirahat" if cooling else
                                "penuh" if a.max_concurrency and h.inflight >= a.max_concurrency else "siap"),
                 }

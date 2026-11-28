@@ -15,6 +15,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from brain.harness import model_errors
 from brain.model.router import anthropic as A
 from brain.model.router import dispatch as D
 from brain.model.router import usage as U
@@ -31,6 +32,7 @@ def fresh(tmp_path, monkeypatch):
     get_rotator()._health.clear()
     get_rotator()._sticky.clear()
     get_rotator()._family_rest.clear()
+    get_rotator()._model_rest.clear()
     D._clients.clear()
     yield
 
@@ -139,6 +141,50 @@ def test_a_bad_key_still_rests_the_whole_account_whatever_the_model():
     r.failure(p.id, p.accounts[0].id, status=401, message="invalid key", model="kg/minimax-m2.7")
     with pytest.raises(NoAccountError):
         r.pick(p, model="gemini/gemma-4-31b-it")
+
+
+def test_a_model_outside_the_key_plan_rests_only_that_model():
+    """Kagiro answers 403 "model qwen4-max tidak termasuk paket key ini": the key still serves its own models."""
+    clock = Clock()
+    r = Rotator(clock)
+    p = _provider(keys=("only-key-1111",))
+    account = p.accounts[0]
+    rest = r.failure(p.id, account.id, status=403, model="qwen4-max",
+                     message="model qwen4-max tidak termasuk paket key ini · daftar model aktif di /v1/models")
+    assert rest > 0
+    assert r.pick(p, model="deepseek-v4.1-flash-1017").account.id == account.id
+    with pytest.raises(NoAccountError, match="qwen4-max"):
+        r.pick(p, model="qwen4-max")
+    snapshot = r.snapshot(p)[account.id]
+    assert snapshot["status"] == "siap"
+    assert snapshot["resting_models"]["qwen4-max"]["reason"] == "model di luar paket key"
+    r.reset(p.id)
+    assert r.pick(p, model="qwen4-max").account.id == account.id
+
+
+def test_dispatch_reports_a_model_outside_the_key_plan_and_keeps_the_key(monkeypatch):
+    p = _provider(keys=("only-key-1111",))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        model = json.loads(request.content)["model"]
+        if model == "qwen4-max":
+            return httpx.Response(403, json={"error": {"message": "model qwen4-max tidak termasuk paket key ini",
+                                                       "type": "permission_error", "code": "insufficient_quota"}})
+        return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "ok"},
+                                                      "finish_reason": "stop"}]})
+
+    _mock(monkeypatch, handler)
+    with pytest.raises(ModelError) as info:
+        asyncio.run(D.chat(p, "t/qwen4-max", [{"role": "user", "content": "hi"}]))
+    assert not isinstance(info.value, RateLimitError)
+    assert info.value.status_code == 403 and "tidak termasuk paket" in str(info.value)
+    out = asyncio.run(D.chat(p, "t/deepseek-v4.1-flash-1017", [{"role": "user", "content": "hi"}]))
+    assert out["choices"][0]["message"]["content"] == "ok"
+    with pytest.raises(ModelError, match="qwen4-max") as again:
+        asyncio.run(D.chat(p, "t/qwen4-max", [{"role": "user", "content": "hi"}]))
+    assert not isinstance(again.value, RateLimitError), "a model the key lacks is not a wait-and-retry case"
+    assert model_errors.classify(info.value) == "not_found"
+    assert model_errors.classify(again.value) == "not_found"
 
 
 def test_reset_clears_family_rests():

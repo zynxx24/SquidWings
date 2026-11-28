@@ -772,6 +772,7 @@ class Orchestrator:
                 "not allowed to use model" in lowered
                 or "model not found" in lowered
                 or "model is not available" in lowered
+                or "tidak termasuk paket" in lowered
             )
             logger.error(f"[orchestrator] Pipeline error: {e}")
             if project and model is not None:
