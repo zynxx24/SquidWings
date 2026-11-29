@@ -195,6 +195,13 @@ class PublicPages:
         token = await asyncio.to_thread(app_links.publish, html)
         return f"{await self.base_url()}{app_links.path_for(token)}"
 
+    async def publish_download(self, path: Path) -> str:
+        """Freeze one file; return the public link that downloads it."""
+        from brain.utils import app_links
+
+        token = await asyncio.to_thread(app_links.publish_file, path)
+        return f"{await self.base_url()}{app_links.path_for(token)}"
+
     async def publish(self, title: str, subtitle: str, text: str) -> str:
         """Save a page and return its public link."""
         token = self.store.save(title, subtitle, text)

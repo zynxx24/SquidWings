@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-11-29: file besar ke Telegram
+
+- File HTML yang diminta lewat Telegram tidak lagi hilang karena batas 30 MB. Dulu batas itu dihitung atas seluruh folder chat, bukan halamannya saja, sehingga halaman kecil di samping sebuah video ikut ditolak, dan file HTML-nya sendiri juga tidak dikirim. Sekarang kartu aplikasi dan file dikirim terpisah: gagal satu tidak menahan yang lain.
+- Aplikasi HTML hanya membawa yang dipakai halaman (file yang dirujuk HTML, CSS, dan JS, ditambah aset web sampai 25 MB per file). Video, arsip, dan dokumen yang tidak dipakai tidak ikut. File besar dibuat hard link, tanpa memakan disk lagi. Batasnya naik dari 30 MB ke 1 GB.
+- File di atas batas kirim bot Telegram (50 MB) dikompres ZIP dulu bila jenisnya teks (HTML biasanya tinggal seperlima). Bila masih terlalu besar, bot mengirim kartu dengan tombol **Unduh**, dan tautannya berlaku 30 hari.
+- Kredensial > Telegram > **Server Bot API**: isi alamat server Bot API lokal (telegram-bot-api dengan `--local`) untuk mengirim dan menerima file sampai 2000 MB. Kosong berarti server resmi seperti sebelumnya.
+
 ## 2026-11-29: bagian berat dikerjakan Go, tetap satu run
 
 - Membaca halaman web dan `file_search` sekarang dikerjakan worker Go. Untuk halaman web: 8 halaman asli dibaca dalam 247 ms, dulu 1,5 detik, dengan RAM puncak 74 MB (dulu 90 MB). Halaman 600 KB: 179 ms (dulu 1,7 detik). `file_search` yang menyisir semua file 3 sampai 5 kali lebih cepat.

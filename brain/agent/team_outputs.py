@@ -53,6 +53,36 @@ class OutputError(RuntimeError):
 
 
 # ── Telegram ──────────────────────────────────────────────────────────────────
+OFFICIAL_API = "https://api.telegram.org"
+# The official Bot API takes uploads up to 50 MB and lets a bot download 20 MB. A local Bot API server
+# (github.com/tdlib/telegram-bot-api, run with --local) takes 2000 MB both ways; set its address in
+# Kredensial > Telegram > Server Bot API, and the limits below follow.
+_OFFICIAL_UPLOAD = 50 * 1024 * 1024
+_OFFICIAL_DOWNLOAD = 20 * 1024 * 1024
+_LOCAL_LIMIT = 2000 * 1024 * 1024
+
+
+def api_base() -> str:
+    return (credentials.get("telegram_api_url") or "").strip().rstrip("/") or OFFICIAL_API
+
+
+def local_api() -> bool:
+    return api_base() != OFFICIAL_API
+
+
+def upload_limit() -> int:
+    """The largest file the bot may send through the server in use."""
+    return _LOCAL_LIMIT if local_api() else _OFFICIAL_UPLOAD
+
+
+def download_limit() -> int:
+    return _LOCAL_LIMIT if local_api() else _OFFICIAL_DOWNLOAD
+
+
+def _bot(token: str, method: str) -> str:
+    return f"{api_base()}/bot{token}/{method}"
+
+
 def _split_message(text: str) -> list[str]:
     """Telegram refuses long messages. Split on line breaks where possible."""
     parts: list[str] = []
@@ -100,7 +130,7 @@ def _target(chat_id: str) -> tuple[str, str]:
         raise OutputError("Bot token Telegram belum diisi. Isi di Tim agent > Kredensial, atau TELEGRAM_BOT_TOKEN di .env.")
     if not target:
         raise OutputError("Chat ID kosong. Isi di node ini, di Tim agent > Kredensial, atau TELEGRAM_CHAT_ID di .env.")
-    return f"https://api.telegram.org/bot{token}/sendMessage", target
+    return _bot(token, "sendMessage"), target
 
 
 async def send_telegram(text: str, chat_id: str = "") -> int:
@@ -167,9 +197,31 @@ async def send_rich(parts: list[str], chat_id: str = "", *, html: bool = True, b
     return len(parts)
 
 
-# Bots may upload up to 50 MB; a photo up to 10 MB, shown in the chat itself.
-TELEGRAM_FILE_LIMIT = 50 * 1024 * 1024
+# A photo up to 10 MB shows in the chat itself; anything bigger goes as a document.
+TELEGRAM_FILE_LIMIT = _OFFICIAL_UPLOAD   # the official server's; use upload_limit() for the one in use
 _PHOTO_LIMIT = 10 * 1024 * 1024
+# Text-like files shrink a lot in a ZIP (HTML often to a fifth), so one over the limit is zipped first.
+_ZIPPABLE = frozenset({".html", ".htm", ".txt", ".json", ".csv", ".svg", ".js", ".css", ".md", ".xml", ".log",
+                       ".sql", ".tsv", ".py", ".srt", ".vtt", ".yaml", ".yml"})
+
+
+class FileTooLargeError(OutputError):
+    """The file stays over the bot's upload limit even zipped. The caller can offer a download link."""
+
+
+def _zipped(path: Path, limit: int) -> Path | None:
+    """``path`` as a ZIP beside it when that fits under ``limit``; None when it does not help."""
+    if path.suffix.lower() not in _ZIPPABLE:
+        return None
+    target = path.with_name(path.name + ".zip")
+    import zipfile
+
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        archive.write(path, arcname=path.name)
+    if target.stat().st_size <= limit:
+        return target
+    target.unlink(missing_ok=True)
+    return None
 _FILE_METHODS = {
     ".jpg": ("sendPhoto", "photo"), ".jpeg": ("sendPhoto", "photo"), ".png": ("sendPhoto", "photo"), ".webp": ("sendPhoto", "photo"),
     ".mp4": ("sendVideo", "video"), ".mov": ("sendVideo", "video"),
@@ -183,8 +235,18 @@ async def send_file(path: Path, chat_id: str = "", caption: str = "") -> str:
     _, target = _target(chat_id)
     token = credentials.get("telegram_bot_token")
     size = path.stat().st_size
-    if size > TELEGRAM_FILE_LIMIT:
-        raise OutputError(f"{path.name} {size // 2**20} MB, lebih dari batas bot Telegram (50 MB).")
+    limit = upload_limit()
+    if size > limit:
+        packed = await asyncio.to_thread(_zipped, path, limit)
+        if packed is None:
+            raise FileTooLargeError(f"{path.name} {size // 2**20} MB, lebih dari batas kirim bot Telegram "
+                                    f"({limit // 2**20} MB), juga setelah dikompres.")
+        note = f"{path.name} dikompres: {size // 2**20} MB jadi {packed.stat().st_size // 2**20} MB"
+        try:
+            await send_file(packed, chat_id, caption=caption or note)
+        finally:
+            packed.unlink(missing_ok=True)
+        return f"{packed.name} ({note})"
     method, field_name = _FILE_METHODS.get(path.suffix.lower(), ("sendDocument", "document"))
     if method == "sendPhoto" and size > _PHOTO_LIMIT:
         method, field_name = "sendDocument", "document"
@@ -192,7 +254,7 @@ async def send_file(path: Path, chat_id: str = "", caption: str = "") -> str:
     try:
         async with httpx.AsyncClient(timeout=180) as client:
             with path.open("rb") as handle:
-                response = await client.post(f"https://api.telegram.org/bot{token}/{method}", data=data,
+                response = await client.post(_bot(token, method), data=data,
                                              files={field_name: (path.name, handle)})
     except httpx.HTTPError as exc:
         raise OutputError(f"Tidak bisa mengirim {path.name} ({type(exc).__name__})") from None
@@ -212,7 +274,7 @@ async def telegram_call(method: str, payload: dict[str, Any]) -> dict[str, Any]:
         raise OutputError("Bot token Telegram belum diisi. Isi di Tim agent > Kredensial, atau TELEGRAM_BOT_TOKEN di .env.")
     try:
         async with httpx.AsyncClient(timeout=20) as client:
-            response = await client.post(f"https://api.telegram.org/bot{token}/{method}", json=payload)
+            response = await client.post(_bot(token, method), json=payload)
     except httpx.HTTPError as exc:
         raise OutputError(f"Tidak bisa menghubungi Telegram ({type(exc).__name__})") from None
     try:
@@ -267,7 +329,7 @@ async def send_chat_action(chat_id: str, action: str = "typing") -> None:
         return
     try:
         async with httpx.AsyncClient(timeout=8) as client:
-            await client.post(f"https://api.telegram.org/bot{token}/sendChatAction", json={"chat_id": chat_id, "action": action})
+            await client.post(_bot(token, "sendChatAction"), json={"chat_id": chat_id, "action": action})
     except httpx.HTTPError:
         return
 
@@ -283,7 +345,7 @@ async def fetch_telegram_updates(offset: int | None, wait: int = _TELEGRAM_POLL_
         params["offset"] = offset
     try:
         async with httpx.AsyncClient(timeout=wait + 10) as client:
-            response = await client.get(f"https://api.telegram.org/bot{token}/getUpdates", params=params)
+            response = await client.get(_bot(token, "getUpdates"), params=params)
     except httpx.HTTPError as exc:
         raise OutputError(f"Tidak bisa menghubungi Telegram ({type(exc).__name__})") from None
     if response.status_code != 200:
@@ -291,27 +353,36 @@ async def fetch_telegram_updates(offset: int | None, wait: int = _TELEGRAM_POLL_
     return list(response.json().get("result") or [])
 
 
-TELEGRAM_DOWNLOAD_LIMIT = 20 * 1024 * 1024   # what the Bot API lets a bot download
+TELEGRAM_DOWNLOAD_LIMIT = _OFFICIAL_DOWNLOAD   # the official server's; use download_limit()
 
 
 async def download_telegram_file(file_id: str) -> bytes:
-    """The bytes of a file someone sent to the bot (up to 20 MB, the Bot API's limit)."""
+    """The bytes of a file someone sent to the bot (20 MB through the official server, 2000 MB through a local one)."""
     token = credentials.get("telegram_bot_token")
     if not token:
         raise OutputError("Bot token Telegram belum diisi.")
+    limit = download_limit()
+    too_big = (f"File ini terlalu besar untuk bot Telegram (maksimal {limit // 2**20} MB)"
+               + ("" if local_api() else "; server Bot API lokal menaikkannya ke 2000 MB") + ".")
     try:
-        async with httpx.AsyncClient(timeout=120) as client:
-            meta = await client.get(f"https://api.telegram.org/bot{token}/getFile", params={"file_id": file_id})
+        async with httpx.AsyncClient(timeout=600 if local_api() else 120) as client:
+            meta = await client.get(_bot(token, "getFile"), params={"file_id": file_id})
             if meta.status_code != 200:
-                raise OutputError("File ini terlalu besar untuk bot Telegram (maksimal 20 MB) atau sudah tidak ada.")
-            path = str((meta.json().get("result") or {}).get("file_path") or "")
-            size = int((meta.json().get("result") or {}).get("file_size") or 0)
-            if not path or size > TELEGRAM_DOWNLOAD_LIMIT:
-                raise OutputError("File ini terlalu besar untuk bot Telegram (maksimal 20 MB).")
-            body = await client.get(f"https://api.telegram.org/file/bot{token}/{path}")
+                raise OutputError(too_big + " Atau file sudah tidak ada.")
+            info = meta.json().get("result") or {}
+            path = str(info.get("file_path") or "")
+            size = int(info.get("file_size") or 0)
+            if not path or size > limit:
+                raise OutputError(too_big)
+            if local_api() and Path(path).is_absolute():
+                # A local server started with --local hands out the file on its own disk.
+                local = Path(path)
+                if local.is_file() and local.stat().st_size <= limit:
+                    return await asyncio.to_thread(local.read_bytes)
+            body = await client.get(f"{api_base()}/file/bot{token}/{path.lstrip('/')}")
     except httpx.HTTPError as exc:
         raise OutputError(f"Tidak bisa mengunduh dari Telegram ({type(exc).__name__})") from None
-    if body.status_code != 200 or len(body.content) > TELEGRAM_DOWNLOAD_LIMIT:
+    if body.status_code != 200 or len(body.content) > limit:
         raise OutputError(f"Telegram menolak unduhan ({body.status_code})")
     return body.content
 

@@ -48,6 +48,10 @@ FIELDS: tuple[Field, ...] = (
           "Untuk tombol yang membuka jendela web di Telegram. Kosong: dibuat otomatis lewat Cloudflare Tunnel yang hanya "
           "membuka halaman hasil. Isi bila punya domain https sendiri yang menuju server ini.", r"https://\S{3,300}",
           "https://domainmu.com"),
+    Field("telegram_api_url", "Server Bot API (boleh kosong)", "telegram", False, "TELEGRAM_API_URL",
+          "Kosong: server resmi Telegram, kirim file sampai 50 MB dan terima sampai 20 MB. Isi alamat server Bot API "
+          "lokal (github.com/tdlib/telegram-bot-api, dijalankan dengan --local) untuk kirim dan terima sampai 2000 MB.",
+          r"https?://\S{3,300}", "http://127.0.0.1:8081"),
     Field("brave_search_api_key", "Brave Search API key", "search", True, "BRAVE_SEARCH_API_KEY",
           "Dari api-dashboard.search.brave.com. Ada paket gratis.", r"[A-Za-z0-9_-]{10,200}", "BSA..."),
     Field("tavily_api_key", "Tavily API key", "search", True, "TAVILY_API_KEY",

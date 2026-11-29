@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import json
 import mimetypes
+import os
 import re
 import secrets
 import shutil
@@ -24,8 +25,22 @@ from pathlib import Path
 from brain.config import paths
 
 KEEP_DAYS = 30
-MAX_BYTES = 30 * 1024 * 1024
-MAX_FILES = 400
+# What one app may hold. Big files are hard links (no extra disk), so this is about what a phone can load,
+# not about disk space. It was 30 MB counted over the whole chat folder, which refused even a small page
+# that happened to sit next to a video.
+MAX_BYTES = 1024 * 1024 * 1024
+MAX_FILES = 2000
+LINK_FROM_BYTES = 1024 * 1024          # files this size and up are hard-linked instead of copied
+UNREFERENCED_MAX_BYTES = 25 * 1024 * 1024
+# Files the page does not name are copied only when they are web assets a script might load by itself.
+WEB_ASSETS = frozenset({
+    ".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".json", ".map", ".wasm", ".txt", ".csv", ".xml", ".md",
+    ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".ico", ".bmp",
+    ".woff", ".woff2", ".ttf", ".otf", ".eot",
+    ".mp3", ".wav", ".ogg", ".m4a", ".mp4", ".webm", ".m4v", ".glb", ".gltf", ".bin", ".hdr", ".vtt", ".srt",
+})
+_REF = re.compile(r"""(?:\b(?:src|href|poster|data-src|data)\s*=\s*["']([^"'#?]+)|url\(\s*["']?([^"')#?]+)|"""
+                  r"""\bimport\s*(?:[^"']*?from\s*)?["']([^"']+)["']|\bsrcset\s*=\s*["']([^"']+))""", re.IGNORECASE)
 _SKIP_DIRS = frozenset({"node_modules", ".git", ".agent_memory", ".vault", "__pycache__", "uploads", ".venv", "vendor"})
 _SKIP_FILES = re.compile(r"(^\.env.*|.*\.(pem|key|p12|pfx|sqlite|db)$|^id_(rsa|ed25519|ecdsa)$)", re.IGNORECASE)
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
@@ -48,32 +63,99 @@ def is_app(path: Path | str) -> bool:
     return Path(path).suffix.lower() in {".html", ".htm"}
 
 
+def _referenced(html: Path, root: Path) -> set[Path]:
+    """Files the page names (src, href, url(), imports, srcset), and the files those CSS, JS and HTML files name."""
+    found: set[Path] = set()
+    queue = [html]
+    while queue and len(found) < MAX_FILES:
+        current = queue.pop()
+        try:
+            text = current.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for match in _REF.finditer(text):
+            raw = next(group for group in match.groups() if group)
+            for item in raw.split(",") if match.group(4) else [raw]:
+                ref = item.strip().split(" ")[0]
+                if not ref or ref.startswith(("http:", "https:", "data:", "//", "mailto:", "javascript:", "#")):
+                    continue
+                target = (root / ref.lstrip("/") if ref.startswith("/") else current.parent / ref).resolve()
+                if target in found or not target.is_relative_to(root) or not target.is_file():
+                    continue
+                found.add(target)
+                if target.suffix.lower() in {".css", ".js", ".mjs", ".html", ".htm"}:
+                    queue.append(target)
+    return found
+
+
+def _place(source: Path, destination: Path) -> None:
+    """A big file becomes a hard link (no extra disk); a small one, or one on another disk, is copied."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if source.stat().st_size >= LINK_FROM_BYTES:
+        try:
+            os.link(source, destination)
+            return
+        except OSError:
+            pass
+    shutil.copy2(source, destination)
+
+
 def publish(html: Path) -> str:
-    """Freeze ``html`` and its folder; returns the token. Raises ValueError when the folder is too big."""
+    """Freeze ``html`` and what it needs from its folder; returns the token. Raises ValueError when that is too big.
+
+    Copied: every file the page names (and what those name), plus the web assets beside it up to 25 MB each,
+    which a script may load without naming them in the markup. Videos, archives and documents the page does
+    not use stay behind, so a page next to a big download is still shared.
+    """
     html = html.resolve()
     if not html.is_file() or not is_app(html):
         raise ValueError(f"{html.name} is not an HTML file")
     prune()
+    root = html.parent
+    referenced = _referenced(html, root)
     token = secrets.token_urlsafe(32)
     target = store() / token
     target.mkdir(parents=True)
     copied, size = 0, 0
     try:
-        for source in sorted(html.parent.rglob("*")):
-            relative = source.relative_to(html.parent)
+        for source in sorted(root.rglob("*")):
+            relative = source.relative_to(root)
             if source.is_symlink() or not source.is_file() or _SKIP_FILES.match(source.name):
                 continue
             if any(part in _SKIP_DIRS or part.startswith(".") for part in relative.parts[:-1]):
                 continue
-            size += source.stat().st_size
+            bytes_ = source.stat().st_size
+            wanted = source == html or source.resolve() in referenced or (
+                source.suffix.lower() in WEB_ASSETS and bytes_ <= UNREFERENCED_MAX_BYTES)
+            if not wanted:
+                continue
+            size += bytes_
             copied += 1
             if size > MAX_BYTES or copied > MAX_FILES:
-                raise ValueError(f"folder {html.parent.name} is too large to share as an app "
-                                 f"(max {MAX_FILES} files, {MAX_BYTES // 2**20} MB)")
-            destination = target / "files" / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, destination)
+                raise ValueError(f"{html.name} needs more than {MAX_BYTES // 2**20} MB or {MAX_FILES} files "
+                                 "to open as an app")
+            _place(source, target / "files" / relative)
         (target / "meta.json").write_text(json.dumps({"entry": html.name, "made_at": time.time()}), encoding="utf-8")
+    except Exception:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
+    return token
+
+
+def publish_file(path: Path) -> str:
+    """Freeze one file of any kind behind a token (a download link for a file too big for Telegram)."""
+    path = path.resolve()
+    if not path.is_file():
+        raise ValueError(f"{path.name} is not a file")
+    if path.stat().st_size > MAX_BYTES:
+        raise ValueError(f"{path.name} is more than {MAX_BYTES // 2**20} MB")
+    prune()
+    token = secrets.token_urlsafe(32)
+    target = store() / token
+    target.mkdir(parents=True)
+    try:
+        _place(path, target / "files" / path.name)
+        (target / "meta.json").write_text(json.dumps({"entry": path.name, "made_at": time.time()}), encoding="utf-8")
     except Exception:
         shutil.rmtree(target, ignore_errors=True)
         raise
@@ -133,4 +215,8 @@ def response(token: str, relative: str = "") -> object:
     if path is None:
         return HTMLResponse("<!doctype html><meta charset=utf-8><p>Aplikasi ini tidak ada atau sudah kedaluwarsa.</p>",
                             status_code=404, headers=HEADERS)
-    return FileResponse(path, media_type=content_type(path), headers=HEADERS)
+    if is_app(path):
+        return FileResponse(path, media_type=content_type(path), headers=HEADERS)
+    # Anything else downloads under its own name, also from a download link (publish_file).
+    return FileResponse(path, media_type=content_type(path), headers=HEADERS, filename=path.name,
+                        content_disposition_type="attachment" if path.name == entry(token) else "inline")

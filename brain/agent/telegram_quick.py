@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from brain.agent.team_outputs import (
-    TELEGRAM_FILE_LIMIT,
     OutputError,
     answer_callback,
     replace_buttons,
@@ -27,6 +26,7 @@ from brain.agent.team_outputs import (
     send_chat_action,
     send_file,
     set_bot_commands,
+    upload_limit,
 )
 from brain.utils import quick_actions as qa
 from brain.utils.logger import get_logger
@@ -190,11 +190,11 @@ async def _download(orch: TeamOrchestrator, team: Any, chat_id: str, url: str, c
         path = folder / relative
         if not path.is_file():
             continue
-        if path.stat().st_size > TELEGRAM_FILE_LIMIT:
+        if path.stat().st_size > upload_limit():
             smaller = [c for c in ("720", "480", "360") if choice.isdigit() and int(c) < int(choice)]
             token = qa.remember({**payload, "chat": chat_id})
             await send_buttons(chat_id, f"📦 <b>{html.escape(path.name)}</b> {path.stat().st_size // 2**20} MB, lebih dari batas "
-                                        "kirim bot Telegram (50 MB). File tersimpan di folder chat. Coba yang lebih kecil:",
+                                        f"kirim bot Telegram ({upload_limit() // 2**20} MB). File tersimpan di folder chat. Coba yang lebih kecil:",
                                [[(f"{c}p", f"q:{token}:video:{c}") for c in smaller] + [("MP3 saja", f"q:{token}:video:mp3")]])
             continue
         await send_chat_action(chat_id, action)

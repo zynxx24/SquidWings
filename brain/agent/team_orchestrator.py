@@ -41,6 +41,7 @@ from brain.agent.team_flow import (
 )
 from brain.agent.team_outputs import (
     DATABASE_IDS,
+    FileTooLargeError,
     OutputError,
     answer_callback,
     download_telegram_file,
@@ -51,6 +52,7 @@ from brain.agent.team_outputs import (
     send_file,
     send_rich,
     send_telegram,
+    upload_limit,
 )
 from brain.agent.team_views import PublicPages, ViewStore, subtitle_for
 from brain.config import credentials
@@ -2491,17 +2493,46 @@ class TeamOrchestrator:
             if path is None:
                 continue
             run.files_sent.append(relative)
-            try:
-                if path.suffix.lower() in {".html", ".htm"}:
+            # The app card and the file go separately: a page that cannot open as an app is still sent
+            # as a file, and a file too big for the bot still opens as an app.
+            app_ok = False
+            if path.suffix.lower() in {".html", ".htm"}:
+                try:
                     await self._send_app(path, chat_id)
+                    app_ok = True
+                except (OutputError, OSError, ValueError, RuntimeError) as exc:
+                    logger.info("[teams] %s not shared as an app: %s", path.name, exc)
+            try:
                 await send_file(path, chat_id)
                 sent += 1
+            except FileTooLargeError as exc:
+                if app_ok:
+                    sent += 1   # the app card already opens and downloads it
+                    continue
+                try:
+                    await self._send_download(path, chat_id)
+                    sent += 1
+                except (OutputError, OSError, ValueError, RuntimeError) as link_exc:
+                    failed.append(f"{path.name}: {exc} Link unduhan juga tidak bisa dibuat: {link_exc}")
             except (OutputError, OSError, ValueError, RuntimeError) as exc:
                 failed.append(f"{path.name}: {exc}")
         if failed:
             with contextlib.suppress(OutputError):
                 await send_telegram("File tidak terkirim:\n" + "\n".join(failed), chat_id)
         return f" · {sent} file terkirim" if sent else ""
+
+    async def _send_download(self, path: Path, chat_id: str) -> None:
+        """A file over the bot's upload limit, even zipped: a card with a download link (kept KEEP_DAYS days)."""
+        import html as html_text
+
+        from brain.utils import app_links
+
+        url = await self.pages.publish_download(path)
+        size = path.stat().st_size // 2**20
+        card = (f"📦 <b>{html_text.escape(path.name)}</b> · {size} MB\n"
+                f"Lebih besar dari batas kirim bot Telegram ({upload_limit() // 2**20} MB), jadi diunduh lewat tautan. "
+                f"Tautan berlaku {app_links.KEEP_DAYS} hari.")
+        await send_rich([card], chat_id, buttons=[{"label": f"Unduh ({size} MB)", "url": url}])
 
     async def _send_app(self, path: Path, chat_id: str) -> None:
         """An HTML file as an app: a short card with a button that opens it inside Telegram (a Mini App)."""
