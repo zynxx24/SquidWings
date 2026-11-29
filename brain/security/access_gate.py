@@ -33,7 +33,8 @@ MAX_AGE_S = 30 * 24 * 3600
 MIN_PIN = 6
 OPEN_PATHS = frozenset({"/access", "/api/access/login", "/favicon.ico"})
 # Pages opened by a link with a random token in it (Telegram result pages, shared HTML apps): the token is the key.
-OPEN_PREFIXES = ("/v/", "/a/")
+OPEN_PREFIXES = ("/v/", "/a/", "/access/link/")
+LINK_TTL_S = 30 * 60
 
 
 def is_open(path: str) -> bool:
@@ -119,6 +120,33 @@ def issue() -> str:
         raise RuntimeError("no access PIN is set")
     expiry = int(time.time()) + MAX_AGE_S
     return f"{expiry}.{_sign(expiry, secret)}"
+
+
+def link_token(ttl_s: int = LINK_TTL_S) -> str:
+    """A login link token for the owner's own channel (Telegram): opening it gives the cookie without the PIN.
+
+    It is signed with the same secret as the cookie but under its own label, so a cookie can never pass for a
+    link or the other way round; a new PIN changes the secret and kills every link already sent.
+    """
+    secret = _load().get("secret", "")
+    if not secret:
+        raise RuntimeError("no access PIN is set")
+    expiry = int(time.time()) + ttl_s
+    return f"{expiry}.{_sign_link(expiry, secret)}"
+
+
+def link_valid(token: str | None) -> bool:
+    secret = _load().get("secret", "")
+    if not token or not secret or "." not in token:
+        return False
+    raw_expiry, signature = token.split(".", 1)
+    if not raw_expiry.isdigit() or int(raw_expiry) < time.time():
+        return False
+    return hmac.compare_digest(_sign_link(int(raw_expiry), secret), signature)
+
+
+def _sign_link(expiry: int, secret: str) -> str:
+    return hmac.new(bytes.fromhex(secret), f"link:{expiry}".encode(), hashlib.sha256).hexdigest()
 
 
 def valid(value: str | None) -> bool:

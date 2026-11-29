@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-11-29: link masuk ke Telegram saat tunnel dibuka
+
+- Begitu `main.py web --tunnel` mendapat alamat publik, harness mengirim pesan ke chat Telegram pemilik dengan tombol "Buka SquidWings". Ketuk sekali, browser langsung masuk tanpa mengetik PIN, lalu tetap masuk selama 30 hari.
+- Link berlaku 30 menit dan ditandatangani dengan rahasia yang sama dengan cookie akses. Mengganti PIN mematikan semua link yang sudah terkirim. PIN akses tetap bisa dipakai seperti biasa.
+- `TELEGRAM_ACCESS_LINK=0` mematikan pengiriman link.
+
 ## 2026-11-29: skill redhat dirombak untuk serangan jaman sekarang
 
 - `skills/builtin/redhat/` sekarang gate wajib sebelum "selesai" untuk semua web/API/aplikasi, bukan narasi. Tambah tiga runner baru (stdlib, tanpa DoS, hanya target yang pengguna miliki):

@@ -27,9 +27,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -325,6 +326,41 @@ async def access_login(payload: AccessLogin, request: Request) -> JSONResponse:
     response.set_cookie(access_gate.COOKIE, access_gate.issue(), max_age=access_gate.MAX_AGE_S, httponly=True,
                         secure=secure, samesite="lax", path="/")
     return response
+
+
+@app.get("/access/link/{token}", include_in_schema=False)
+async def access_link(token: str, request: Request) -> Any:
+    """A login link sent to the owner's Telegram: a valid one sets the access cookie, so no PIN is typed."""
+    client = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "unknown")
+    try:
+        _login_guard.check(f"login:{client}")
+    except RateLimitExceeded as exc:
+        raise HTTPException(429, "Terlalu banyak percobaan. Tunggu sebentar.",
+                            headers={"Retry-After": str(max(1, int(exc.retry_after)))}) from None
+    if not access_gate.link_valid(token):
+        return HTMLResponse(access_gate.LOGIN_PAGE, status_code=401, headers=_NO_CACHE)
+    secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "") == "https"
+    response = RedirectResponse("/", status_code=303, headers=_NO_CACHE)
+    response.set_cookie(access_gate.COOKIE, access_gate.issue(), max_age=access_gate.MAX_AGE_S, httponly=True,
+                        secure=secure, samesite="lax", path="/")
+    return response
+
+
+def send_access_link(public_url: str) -> None:
+    """Send the tunnel address with a one-tap login link to the owner's Telegram (TELEGRAM_ACCESS_LINK=0 stops it)."""
+    if os.getenv("TELEGRAM_ACCESS_LINK", "1").strip().lower() in {"0", "false", "no", "off"}:
+        return
+    from brain.agent.team_outputs import OutputError, send_rich
+
+    link = f"{public_url.rstrip('/')}/access/link/{access_gate.link_token()}"
+    minutes = access_gate.LINK_TTL_S // 60
+    text = (f"<b>SquidWings sudah jalan</b>\n\nKetuk tombol di bawah untuk masuk tanpa PIN. Link ini berlaku "
+            f"{minutes} menit, setelah itu browser tetap masuk selama 30 hari.\n\nAlamat: {public_url}")
+    try:
+        asyncio.run(send_rich([text], buttons=[{"label": "Buka SquidWings", "url": link}]))
+        logger.info("[web] Login link sent to Telegram")
+    except (OutputError, httpx.HTTPError, RuntimeError) as exc:
+        logger.warning(f"[web] Could not send the login link to Telegram: {exc}")
 
 
 @app.post("/api/access/logout")
@@ -1788,6 +1824,7 @@ def run_server(
         public_url = tunnel.start()
         if public_url:
             logger.info(f"[web] Cloudflare Tunnel active: {public_url}")
+            send_access_link(public_url)
         tunnel_instance = tunnel
 
     try:

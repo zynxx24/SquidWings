@@ -2497,7 +2497,7 @@ Examples:
         from rich.panel import Panel
 
         from brain.utils.tunnel import CloudflareTunnel
-        from web.server import open_to_public, run_server
+        from web.server import open_to_public, run_server, send_access_link
 
         port = _choose_web_port(args.host, args.port, strict=args.strict_port, replace=args.replace)
         if port is None:
@@ -2526,6 +2526,7 @@ Examples:
                 f"[bold cyan]✔ Cloudflare Tunnel:[/bold cyan] [bold underline white]{public_url}[/bold underline white]"
             )
             panel_lines.append("[dim]🔗 Bisa diakses dari luar jaringan / HP tanpa port forwarding.[/dim]")
+            send_access_link(public_url)
         elif enable_tunnel:
             reason = getattr(tunnel, "last_error", None)
             panel_lines.append("[bold red]✘ Cloudflare Tunnel gagal, tidak ada URL publik.[/bold red]")
@@ -2538,8 +2539,8 @@ Examples:
 
         if is_public:
             panel_lines.append(
-                "[bold yellow]Tanpa login: siapa pun yang punya URL ini bisa memakai agent dan "
-                "membaca semua chat.[/bold yellow]"
+                "[bold yellow]Dari luar komputer ini perlu PIN akses, atau link masuk yang dikirim ke "
+                "Telegram (berlaku 30 menit).[/bold yellow]"
             )
 
         from brain.config.edition import trading_enabled
