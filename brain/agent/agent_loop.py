@@ -825,11 +825,39 @@ class AgentLoop:
                     return " ".join(value.split())[:120]
         return ""
 
-    async def _execute_tool_call(
+    async def _execute_tool_call(self, tool_call: dict[str, Any]) -> dict[str, Any]:
+        """Execute a single tool call; when it fails, recover alone if that is safe, or say how to fix it."""
+        outcome = await self._execute_tool_call_once(tool_call)
+        failure = tool_failed(outcome)
+        if failure is None or outcome.get("needs_approval"):
+            return outcome
+        from brain.harness import recovery
+
+        name = self._tool_registry.resolve_name(str(outcome.get("tool_name") or tool_call.get("name") or ""))
+        raw_arguments = tool_call.get("arguments")
+        arguments: dict[str, Any] = raw_arguments if isinstance(raw_arguments, dict) else {}
+        payload = outcome.get("result")
+        if isinstance(payload, dict) and payload.get("stdout"):
+            failure = f"{failure}\n{str(payload['stdout'])[-3000:]}"
+        try:
+            recovered, diag = await recovery.recover_tool_call(
+                name, arguments, failure, lambda: self._execute_tool_call_once(tool_call),
+                read_only=is_read_only(name), workspace=self._harness.workspace if self._harness else "",
+            )
+        except Exception as exc:  # recovery must never turn a failed call into a crash
+            logger.warning(f"[agent_loop] recovery for {name} failed: {exc}")
+            return outcome
+        if recovered is not None:
+            return recovered
+        if diag is not None:
+            outcome["recovery"] = recovery.note_for_agent(diag)
+        return outcome
+
+    async def _execute_tool_call_once(
         self,
         tool_call: dict[str, Any],
     ) -> dict[str, Any]:
-        """Execute a single tool call.
+        """Execute a single tool call once.
 
         Args:
             tool_call: Tool call dict from the model response.
@@ -1029,5 +1057,9 @@ class AgentLoop:
             text = taint.label(str(tool_result.get("tool_name")), text)
         if self._harness:
             limit = max(self._harness.scaffold.tool_result_chars, min(_RESULT_FLOOR.get(str(tool_result.get("tool_name")), 0), self._harness.scaffold.context_chars // 3))
-            return clip_text(text, limit)
+            text = clip_text(text, limit)
+        # The diagnosis goes last, after clipping, so a long output never cuts it off.
+        for key in ("recovered", "recovery"):
+            if tool_result.get(key):
+                text = f"{text}\n{tool_result[key]}"
         return text

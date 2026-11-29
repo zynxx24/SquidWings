@@ -14,6 +14,7 @@ Lapisan yang membuat model murah terasa pintar dan menjaga prompt tetap hemat sa
 | `advisor.py` | Model kedua untuk konsultasi (hanya Auto) |
 | `playbooks.py` | Pelajaran dari chat lama yang relevan |
 | `runtime.py` | Statistik dan batas satu giliran |
+| `recovery/` | Pulih sendiri: katalog 600+ kasus error (`cases/*.yaml`, satu baris per kasus), pencocok, dan aksi otomatis yang aman |
 
 ## Supaya tetap pintar saat skill dan tool ditumpuk
 
@@ -21,6 +22,23 @@ Lapisan yang membuat model murah terasa pintar dan menjaga prompt tetap hemat sa
 - **Trigger berbobot IDF.** Kata yang dimiliki banyak skill ("desain") bobotnya kecil, kata khusus ("gsap") besar. Skill khusus yang dibangunkan permintaan ini bobotnya dua kali lipat.
 - **Tool tersembunyi.** 100+ tool toolbox tidak dikirim ke model sampai diminta; `find_tools` mencarinya dengan BM25.
 - **Anggaran per tier.** Model lite mendapat tool dan panduan lebih sedikit dan lebih pendek.
+
+## Pulih sendiri (`recovery/`)
+
+Setiap tool yang gagal (error atau `ok: false`, termasuk stdout perintah) dicocokkan dengan katalog di `recovery/cases/`. Satu file per bidang: model, network, filesystem, python, packages, git, media, database, telegram, harness, system, webdev, laravel, container. Kasus yang polanya paling panjang cocok menang, jadi kasus khusus (`No module named 'cv2'`) mengalahkan kasus umum.
+
+| Aksi | Yang terjadi |
+|---|---|
+| `retry`, `wait` | Harness mengulang panggilan (jeda 1 lalu 3 detik, atau `retry-after` sampai 30 detik), paling banyak 2 kali |
+| `mkdir` | Folder induk yang hilang dibuat, hanya di dalam folder kerja chat, lalu diulang |
+| `worker` | Worker Go dinyalakan ulang, lalu diulang |
+| `hint` | Agent menerima penyebab dan langkah perbaikannya (`[pulih:<id>] ...`) dan memperbaikinya sendiri |
+| `ask` | Hanya pengguna yang bisa (key, pembayaran, password, izin): agent bertanya, tidak mengulang |
+| `stop` | Tidak bisa diperbaiki di giliran ini: dilaporkan apa adanya |
+
+Batas yang tidak bisa ditawar: perintah shell tidak pernah diulang harness (mungkin sudah mengubah sesuatu sebelum gagal). Tool yang mengubah sesuatu hanya diulang kalau kegagalannya menjamin belum ada yang terjadi (`safe: true`, misalnya koneksi ditolak). Model pilihan pengguna tidak diganti. Pengaman (`command_risk`, taint) tidak pernah diakali.
+
+Menambah kasus: satu baris `{id, re, ex, act, fix}` di file bidangnya. `ex` adalah contoh error asli. Tes memastikan contoh itu dikenali sebagai kasusnya sendiri (`pytest tests/test_recovery.py`). Teks `fix` untuk aksi otomatis tidak boleh mengklaim "diulang otomatis", karena apa yang terjadi ditulis oleh kode. Status dan kasus terakhir ada di `/api/recovery`.
 
 ## Menambah logika
 

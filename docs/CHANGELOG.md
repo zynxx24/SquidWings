@@ -1,5 +1,14 @@
 # Catatan perubahan
 
+## 2026-11-29: Harness bisa pulih sendiri dari error (610 kasus)
+
+- Setiap tool yang gagal sekarang dikenali dari katalog 610 kasus error di 14 bidang: provider model, jaringan dan TLS, file dan folder (Linux dan Windows), Python, pip/uv/npm/composer/go, git, ffmpeg/yt-dlp/whisper/Chrome, database (SQLite, MySQL, PostgreSQL, Redis, MongoDB, ORM), Telegram Bot API, harness sendiri (guard, worker Go, render, Studio, skill), shell dan sistem, web dev (Node, Vite, Next, React, TypeScript, CORS, FastAPI), PHP/Laravel, dan Docker/sandbox/tunnel.
+- Kalau aman, harness memperbaikinya sendiri lalu mengulang: koneksi putus atau timeout pada tool baca, batas 429 (menunggu `retry-after`), database SQLite terkunci, folder tujuan yang belum ada (hanya di folder kerja chat), dan worker Go yang macet. Paling banyak 2 kali, dan agent diberi tahu bahwa panggilan tadi pulih.
+- Kalau tidak bisa diperbaiki otomatis, agent menerima penyebab dan langkah perbaikannya yang tepat (misalnya `No module named 'cv2'` artinya pasang `opencv-python-headless`), atau tahu bahwa hanya pengguna yang bisa (key, saldo, password) sehingga bertanya dan tidak mengulang terus.
+- Perintah shell tidak pernah diulang otomatis, karena bisa saja sudah mengubah sesuatu sebelum gagal. Model yang kamu pilih tetap tidak diganti. Pengaman perintah tetap berlaku.
+- Pesan error model sekarang menyebut langkah perbaikannya (misalnya parameter mana yang harus dibuang). Penolakan Telegram menyebut cara memperbaikinya, dan pesan Telegram yang gagal karena koneksi ditolak dikirim ulang sekali.
+- Ringkasan kasus dan kejadian terakhir: `/api/recovery`.
+
 ## 2026-11-29: Batal di ekspor Studio tidak lagi mematikan server
 
 - Menekan **Batal** saat ekspor Studio berjalan di server mematikan seluruh server web. Mesin render dan ffmpeg berjalan di process group yang sama dengan server, dan pembatalan membunuh seluruh group itu. Sekarang render berjalan di group sendiri, dan `kill_tree` tidak pernah membunuh group milik prosesnya sendiri (pengaman untuk semua pemanggil).

@@ -112,6 +112,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         logger.warning(f"[web] eager orchestrator init failed: {exc}")
     # The Go worker (file search, web pages) is built now if missing or older than the Go sources.
     go_worker.warm()
+    # The recovery catalog (600+ patterns) compiles off the loop, so the first failed tool call does not wait for it.
+    from brain.harness import recovery
+
+    asyncio.get_running_loop().run_in_executor(None, recovery.catalog)
     # Endpoints in .env move to the Router page once; from then on they are managed there.
     try:
         from brain.model.router.store import get_store
@@ -1101,6 +1105,14 @@ async def update_session_title(session_id: str, payload: dict[str, Any]) -> dict
 async def cache_stats() -> dict[str, Any]:
     """Every shared cache: entries, hits, misses, hit rate."""
     return {"caches": cache.stats()}
+
+
+@app.get("/api/recovery")
+async def recovery_stats() -> dict[str, Any]:
+    """Self-recovery: how many error cases the catalog knows, which ones happened lately and how they ended."""
+    from brain.harness import recovery
+
+    return await asyncio.to_thread(recovery.stats)
 
 
 @app.post("/api/cache/clear")

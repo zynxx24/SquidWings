@@ -75,7 +75,19 @@ def explain(exc: BaseException, model_id: str, model: Any = None) -> str:
         "empty": "Model mengembalikan jawaban kosong.",
         "other": "Model gagal menjawab.",
     }
-    return f"⚠️ **{model_id}** gagal: {reasons[kind]}\n\nDetail: `{detail}`\n\n{_HINT}"
+    known = _known_fix(exc)
+    return f"⚠️ **{model_id}** gagal: {reasons[kind]}{known}\n\nDetail: `{detail}`\n\n{_HINT}"
+
+
+def _known_fix(exc: BaseException) -> str:
+    """The recovery catalog's exact fix for this error, when it knows it (e.g. which parameter to drop)."""
+    from brain.harness.recovery import diagnose
+
+    try:
+        diag = diagnose(exc, domains=("model", "network"))
+    except Exception:  # the message must still go out when the catalog cannot be read
+        return ""
+    return f"\n\nLangkah: {diag.case.fix}" if diag else ""
 
 
 def unknown_model(model_id: str) -> str:

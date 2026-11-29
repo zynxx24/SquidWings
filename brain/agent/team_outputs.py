@@ -101,10 +101,27 @@ class _ParseError(OutputError):
     """Telegram could not read the HTML of a message."""
 
 
+def _refusal(subject: str, status: int, reason: str) -> OutputError:
+    """Telegram said no: the error names what it refused and, when the recovery catalog knows it, the fix."""
+    from brain.harness.recovery import diagnose
+
+    message = f"Telegram menolak {subject} ({status}): {reason[:200]}"
+    try:
+        diag = diagnose(f"telegram {status} {reason}", domains=("telegram",))
+    except Exception:  # the refusal must still be reported when the catalog cannot be read
+        diag = None
+    return OutputError(f"{message} Cara memperbaiki: {diag.case.fix}" if diag else message)
+
+
 async def _post_message(client: httpx.AsyncClient, url: str, chat_id: str, text: str, extra: dict[str, Any] | None = None) -> None:
     for attempt in range(2):
         try:
             response = await client.post(url, json={"chat_id": chat_id, "text": text, **(extra or {})})
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            if attempt == 0:   # never reached Telegram, so nothing was sent: safe to send once more
+                await asyncio.sleep(1)
+                continue
+            raise OutputError("Tidak bisa menghubungi Telegram. Periksa koneksi internet.") from None
         except httpx.HTTPError as exc:
             raise OutputError(f"Tidak bisa menghubungi Telegram ({type(exc).__name__})") from None
         if response.status_code == 429 and attempt == 0:
@@ -119,7 +136,7 @@ async def _post_message(client: httpx.AsyncClient, url: str, chat_id: str, text:
                 reason = ""
             if response.status_code == 400 and "parse entities" in reason:
                 raise _ParseError(reason[:200])
-            raise OutputError(f"Telegram menolak pesan ({response.status_code}): {reason[:200]}")
+            raise _refusal("pesan", response.status_code, reason)
         return
 
 
@@ -263,7 +280,7 @@ async def send_file(path: Path, chat_id: str = "", caption: str = "") -> str:
             reason = str(response.json().get("description") or "")
         except ValueError:
             reason = ""
-        raise OutputError(f"Telegram menolak {path.name} ({response.status_code}): {reason[:200]}")
+        raise _refusal(path.name, response.status_code, reason)
     return path.name
 
 
@@ -282,7 +299,7 @@ async def telegram_call(method: str, payload: dict[str, Any]) -> dict[str, Any]:
     except ValueError:
         body = {}
     if response.status_code != 200 or not body.get("ok"):
-        raise OutputError(f"Telegram menolak {method} ({response.status_code}): {str(body.get('description') or '')[:200]}")
+        raise _refusal(method, response.status_code, str(body.get("description") or ""))
     result = body.get("result")
     return result if isinstance(result, dict) else {"value": result}
 
