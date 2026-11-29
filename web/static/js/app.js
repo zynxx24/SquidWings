@@ -419,7 +419,7 @@
     S.session = data.session_id;
     store.set('session', S.session);
     if (window.SQ.terminal) window.SQ.terminal.sessionChanged();
-    if (frames.studio) { S.studioProject = ''; S.studioSession = ''; tellFrame(frames.studio.frame, { type: 'sq-studio-open', session: S.session }); }
+    if (frames.studio && !(S.booting && S.studioLinked)) { S.studioProject = ''; S.studioSession = ''; tellFrame(frames.studio.frame, { type: 'sq-studio-open', session: S.session }); }
     $('chat-title').textContent = 'Chat baru';
     clearThread();
     await post('/api/model/select', { session_id: S.session, model_id: S.model }).catch(() => {});
@@ -438,7 +438,7 @@
       S.session = id;
       store.set('session', id);
       if (window.SQ.terminal) window.SQ.terminal.sessionChanged();
-      if (frames.studio) { S.studioProject = ''; S.studioSession = ''; tellFrame(frames.studio.frame, { type: 'sq-studio-open', session: id }); }
+      if (frames.studio && !(S.booting && S.studioLinked)) { S.studioProject = ''; S.studioSession = ''; tellFrame(frames.studio.frame, { type: 'sq-studio-open', session: id }); }
       showTitle(data.title || 'Chat');
       clearThread();
       const answers = [];
@@ -2088,6 +2088,16 @@
   /* ── Start ────────────────────────────────────────── */
   // /trading and /router open straight on that page; the chat loads behind it.
   S.booting = true;
+  // A /studio?session=&project= address opened directly (a new tab, a link from outside) shows that
+  // video; the chat loading behind it must not switch the Studio to itself.
+  if (viewFromPath() === 'studio') {
+    const asked = new URLSearchParams(location.search);
+    S.studioLinked = Boolean(asked.get('session'));
+    if (S.studioLinked) {
+      S.studioSession = asked.get('session');
+      S.studioProject = asked.get('project') || '';
+    }
+  }
   if (viewFromPath()) showView(viewFromPath(), { replace: true });
   (async () => {
     try {

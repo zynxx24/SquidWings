@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## 2026-11-30: Studio: video transparan, dan link Studio langsung
+
+- Klip video **transparan** (WebM VP8 atau VP9 dengan alpha, misalnya judul 3D tanpa latar) sekarang tetap transparan saat diekspor. Sebelumnya mesin render membacanya sebagai gambar penuh, sehingga latar di bawahnya tertutup hitam. Klip transparan juga tidak dibuatkan proxy, karena proxy H.264 menghilangkan transparansinya.
+- Alamat `/studio?session=...&project=...` yang dibuka langsung (tab baru atau link dari luar) sekarang membuka video yang dimaksud. Sebelumnya Studio pindah ke chat terakhir dan tampil kosong.
+
 ## 2026-11-29: Harness bisa pulih sendiri dari error (610 kasus)
 
 - Setiap tool yang gagal sekarang dikenali dari katalog 610 kasus error di 14 bidang: provider model, jaringan dan TLS, file dan folder (Linux dan Windows), Python, pip/uv/npm/composer/go, git, ffmpeg/yt-dlp/whisper/Chrome, database (SQLite, MySQL, PostgreSQL, Redis, MongoDB, ORM), Telegram Bot API, harness sendiri (guard, worker Go, render, Studio, skill), shell dan sistem, web dev (Node, Vite, Next, React, TypeScript, CORS, FastAPI), PHP/Laravel, dan Docker/sandbox/tunnel.

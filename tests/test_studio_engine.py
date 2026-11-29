@@ -335,6 +335,42 @@ def test_big_clips_get_a_proxy_and_the_editor_hears_about_it(tmp_path: Path, mon
     assert '"assets/big.mp4":{"ready":true' in body
 
 
+def test_the_alpha_tag_is_found_in_either_spelling():
+    report = "  Stream #0:0: Video: vp9 (Profile 0), yuv420p(tv), 1080x1920\n    Metadata:\n      {tag}      : 1\n"
+    for tag in ("alpha_mode", "ALPHA_MODE"):
+        assert renderer._alpha_decoder(report.format(tag=tag)) == "libvpx-vp9"
+    assert renderer._alpha_decoder(report.format(tag="encoder")) == ""
+    assert renderer._alpha_decoder("Stream #0:0: Video: h264, yuv420p\n alpha_mode : 1") == ""
+
+
+@needs_tools
+def test_a_transparent_clip_stays_transparent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import subprocess
+
+    monkeypatch.setattr(fonts, "ttf", lambda family, weight=400: fonts.system_font())
+    monkeypatch.setenv("STUDIO_GPU", "off")
+    assets = studio_doc.folder(tmp_path, "alpha") / "assets"
+    assets.mkdir(parents=True)
+    clip = assets / "title.webm"
+    # Opaque green on the left half, fully transparent on the right.
+    made = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x00FF00:size=1280x720:rate=10:duration=1",
+                           "-vf", "format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='if(lt(X,W/2),255,0)'",
+                           "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0", str(clip)],
+                          capture_output=True, text=True, timeout=120, check=False)
+    if made.returncode:
+        pytest.skip("this ffmpeg cannot encode VP9 with alpha")
+    layer = {"id": "title", "type": "video", "src": "assets/title.webm", "w": 64, "h": 36, "start": 0, "end": 1,
+             "props": {"x": 32, "y": 24}}
+    studio_doc.save(tmp_path, "alpha", _doc(layers=[layer]))
+    png = renderer.still(tmp_path, "alpha", [0.5], scale=1.0, out=tmp_path / "alpha.png")
+    assert _png_pixel(png, 12, 24)[1] > 200, "the opaque half is drawn"
+    assert _png_pixel(png, 52, 24)[:3] == (0x10, 0x20, 0x30), "the background shows through the transparent half"
+    assert renderer.probe(clip).alpha_decoder == "libvpx-vp9"
+    assert not renderer.wants_proxy(clip), "an H.264 proxy would lose the transparency"
+    with pytest.raises(renderer.RenderError, match="transparan"):
+        renderer.make_proxy(studio_doc.folder(tmp_path, "alpha"), "assets/title.webm")
+
+
 def test_filters_fade_and_smooth_keys_are_validated():
     doc = _fx_doc({"props": {"x": 50, "y": 50, "fade": 0.3}, "filter": {"preset": "Vintage", "amount": 0.8},
                    "keys": {"x": [{"t": 0, "v": 10, "ease": "smooth"}, {"t": 1, "v": 90, "ease": "smooth"}]}},

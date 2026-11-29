@@ -154,9 +154,19 @@ class Media:
     width: int = 0
     height: int = 0
     audio: bool = False
+    alpha_decoder: str = ""        # set for a transparent VP8/VP9 clip: ffmpeg's own decoder drops the alpha
 
 
 _probe_cache = cache.cache("studio_probe", max_entries=256)
+
+
+def _alpha_decoder(report: str) -> str:
+    """The decoder a transparent VP8/VP9 clip needs, from ffmpeg's report ("" for any other clip).
+    Writers spell the tag both ``alpha_mode`` and ``ALPHA_MODE``."""
+    codec = re.search(r"Video:\s*(vp8|vp9)\b", report)
+    if not codec or not re.search(r"alpha_mode\s*:\s*1", report, re.IGNORECASE):
+        return ""
+    return {"vp8": "libvpx", "vp9": "libvpx-vp9"}[codec.group(1)]
 
 
 def probe(path: Path) -> Media:
@@ -174,6 +184,7 @@ def probe(path: Path) -> Media:
     if m := re.search(r"Video:.*?,\s*(\d{2,5})x(\d{2,5})", text):
         media.width, media.height = int(m.group(1)), int(m.group(2))
     media.audio = "Audio:" in text
+    media.alpha_decoder = _alpha_decoder(text)
     _probe_cache.set(key, media)
     return media
 
@@ -374,7 +385,9 @@ def _video_decoder(layer: dict[str, Any], path: Path, fps: float, span: list[flo
     k = min(1.0, out_long / max(media.width, media.height))
     vw, vh = max(2, int(media.width * k) // 2 * 2), max(2, int(media.height * k) // 2 * 2)
     # fatal only: the engine stops reading when it has its frames, and ffmpeg would call that a broken pipe.
-    argv = [ffmpeg(), "-hide_banner", "-loglevel", "fatal", "-nostdin", *(["-hwaccel", "auto"] if gpu_decode else []),
+    accel = ["-hwaccel", "auto"] if gpu_decode else []
+    argv = [ffmpeg(), "-hide_banner", "-loglevel", "fatal", "-nostdin",
+            *(["-c:v", media.alpha_decoder] if media.alpha_decoder else accel),
             "-ss", f"{max(0.0, offset):.4f}", "-i", str(path), "-an",
             "-vf", f"setpts=(PTS-STARTPTS)/{speed},fps={fps},scale={vw}:{vh}:flags=bicubic",
             "-f", "rawvideo", "-pix_fmt", "rgba", "-"]
@@ -626,9 +639,10 @@ def proxy_ready(project: Path, src: str) -> bool:
 
 
 def wants_proxy(path: Path) -> bool:
-    """Big clips get a proxy: larger than the proxy size, or heavy files."""
+    """Big clips get a proxy: larger than the proxy size, or heavy files. A transparent clip never does:
+    an H.264 proxy would paint its see-through parts black."""
     media = probe(path)
-    return bool(media.width) and (max(media.width, media.height) > PROXY_LONG_SIDE or path.stat().st_size > PROXY_FROM_BYTES)
+    return bool(media.width) and not media.alpha_decoder and (max(media.width, media.height) > PROXY_LONG_SIDE or path.stat().st_size > PROXY_FROM_BYTES)
 
 
 def make_proxy(project: Path, src: str, job: Job | None = None) -> Path:
@@ -640,6 +654,8 @@ def make_proxy(project: Path, src: str, job: Job | None = None) -> Path:
     media = probe(source)
     if not media.width or not media.height:
         raise RenderError(f"{src} bukan video yang bisa dibaca ffmpeg")
+    if media.alpha_decoder:
+        raise RenderError(f"{src} transparan, jadi dipakai langsung: proxy H.264 akan menghilangkan transparansinya")
     k = min(1.0, PROXY_LONG_SIDE / max(media.width, media.height))
     width_px, height_px = _even(media.width * k), _even(media.height * k)
     target = proxy_path(project, src)
