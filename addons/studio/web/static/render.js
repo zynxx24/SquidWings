@@ -179,8 +179,34 @@
     for (const name of ['w', 'h', 'radius', 'size', 'strokeWidth']) s[name] = valueAt(k, name, t, layer[name] ?? 0);
     s.fill = valueAt(k, 'fill', t, layer.fill ?? null);
     s.stroke = valueAt(k, 'stroke', t, layer.stroke ?? null);
-    if (doc) applyTransitions(layer, s, t, doc); else s.wipes = [];
+    if (doc) { applyWiggle(layer, s, t); applyTransitions(layer, s, t, doc); } else s.wipes = [];
     return s;
+  }
+
+  /* ── motion effects (sqengine.c: wiggle_hash, wiggle_noise, apply_wiggle) ── */
+  /** A value in -1..1 for (seed, channel, i): the engine's 32-bit integer hash, step for step. */
+  function wiggleHash(seed, channel, i) {
+    let h = (Math.imul(seed >>> 0, 0x9E3779B1) ^ Math.imul(channel >>> 0, 0x85EBCA77) ^ Math.imul(i >>> 0, 0xC2B2AE3D)) >>> 0;
+    h = (h ^ (h >>> 15)) >>> 0; h = Math.imul(h, 0x2C1B3C6D) >>> 0;
+    h = (h ^ (h >>> 12)) >>> 0; h = Math.imul(h, 0x297A2D39) >>> 0;
+    h = (h ^ (h >>> 15)) >>> 0;
+    return h / 4294967295 * 2 - 1;
+  }
+  /** Smooth noise: a new random target every whole u, eased between them (smoothstep). */
+  function wiggleNoise(seed, channel, u) {
+    if (u < 0) u = 0;
+    const fl = Math.floor(u), f = u - fl, i = fl >>> 0;
+    const a = wiggleHash(seed, channel, i), b = wiggleHash(seed, channel, (i + 1) >>> 0), w = f * f * (3 - 2 * f);
+    return a + (b - a) * w;
+  }
+  function applyWiggle(layer, s, t) {
+    const w = layer.wiggle;
+    if (!w || !(w.freq > 0)) return;
+    const u = t * w.freq, seed = (w.seed || 0) >>> 0;
+    s.x += (w.pos || 0) * wiggleNoise(seed, 0, u);
+    s.y += (w.pos || 0) * wiggleNoise(seed, 1, u);
+    s.rotation += (w.rot || 0) * wiggleNoise(seed, 2, u);
+    s.scale *= 1 + (w.scale || 0) * wiggleNoise(seed, 3, u);
   }
 
   const visible = (layer, t) => !layer.hidden && t >= (layer.start || 0) && t < (layer.end ?? Infinity);
@@ -550,17 +576,25 @@
     return cov;
   }
 
-  let scratch = null;
+  const canvases = {};
+  /** A reusable canvas the size of the frame (cleared, identity transform). */
+  function canvasOf(name, W, H) {
+    let c = canvases[name];
+    if (!c) c = canvases[name] = document.createElement('canvas');
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const o = c.getContext('2d', { willReadFrequently: name === 'scratch' });
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.globalAlpha = 1; o.globalCompositeOperation = 'source-over'; o.filter = 'none';
+    o.clearRect(0, 0, W, H);
+    return c;
+  }
   /** A layer with effects: drawn alone on a scratch canvas, its pixels run through the effects, then
    *  blurred (if it is) and composited, the same order as the engine. */
-  function drawIsolated(ctx, layer, s, assets, fx, gscale) {
+  function drawIsolated(ctx, layer, s, assets, fx, gscale, baseTransform) {
     const W = ctx.canvas.width, H = ctx.canvas.height;
-    if (!scratch) scratch = document.createElement('canvas');
-    if (scratch.width !== W || scratch.height !== H) { scratch.width = W; scratch.height = H; }
+    const scratch = canvasOf('scratch', W, H);
     const o = scratch.getContext('2d', { willReadFrequently: true });
-    o.setTransform(1, 0, 0, 1, 0, 0);
-    o.clearRect(0, 0, W, H);
-    const base = ctx.getTransform();
+    const base = baseTransform || ctx.getTransform();
     o.setTransform(base);
     drawLayer(o, layer, { ...s, blur: 0 }, assets);
     const m = base.translate(s.x, s.y).rotate(s.rotation || 0).scale(s.scale * s.scaleX, s.scale * s.scaleY);
@@ -600,6 +634,81 @@
     ctx.restore();
   }
 
+  /** The layer alone on its own canvas, with its effects and its blur, the way the engine leaves it on
+   *  the scratch canvas before a shadow or a motion blur average is made from it. */
+  function renderAlone(ctx, layer, s, assets, fx, gscale, name) {
+    const W = ctx.canvas.width, H = ctx.canvas.height;
+    const out = canvasOf(name, W, H);
+    const o = out.getContext('2d');
+    if (fx) {
+      drawIsolated(o, layer, { ...s, blur: 0 }, assets, fx, gscale, ctx.getTransform());
+    } else {
+      o.setTransform(ctx.getTransform());
+      drawLayer(o, layer, { ...s, blur: 0 }, assets);
+    }
+    if (s.blur > 0) {
+      const tmp = canvasOf('blurred', W, H), t = tmp.getContext('2d');
+      t.filter = `blur(${s.blur * gscale}px)`;
+      t.drawImage(out, 0, 0);
+      t.filter = 'none';
+      o.setTransform(1, 0, 0, 1, 0, 0);
+      o.clearRect(0, 0, W, H);
+      o.drawImage(tmp, 0, 0);
+    }
+    return out;
+  }
+
+  /** A layer with a drop shadow or motion blur. Motion blur: the layer at `samples` moments across the
+   *  shutter, averaged ('lighter' adds premultiplied pixels, so 1/N each is the mean). Shadow: the alpha
+   *  of that result moved, coloured and blurred, under it. */
+  function drawMotion(ctx, doc, layer, t, assets, gscale) {
+    const W = ctx.canvas.width, H = ctx.canvas.height;
+    const mb = layer.type !== 'video' && layer.motionBlur && layer.motionBlur.samples > 1 ? layer.motionBlur : null;
+    let src;
+    if (mb) {
+      const n = Math.min(32, mb.samples | 0), span = (mb.shutter || 180) / 360 / (doc.fps || 30);
+      src = canvasOf('accum', W, H);
+      const a = src.getContext('2d');
+      a.globalCompositeOperation = 'lighter';
+      a.globalAlpha = 1 / n;
+      let any = false;
+      for (let k = 0; k < n; k++) {
+        const tk = t + ((k + 0.5) / n - 0.5) * span;
+        if (!visible(layer, tk)) continue;
+        const sk = layerState(layer, tk, doc);
+        if (!(sk.opacity > 0)) continue;
+        a.drawImage(renderAlone(ctx, layer, sk, assets, effectsOf(layer, sk, assets), gscale, 'alone'), 0, 0);
+        any = true;
+      }
+      a.globalAlpha = 1; a.globalCompositeOperation = 'source-over';
+      if (!any) return;
+    } else {
+      const s = layerState(layer, t, doc);
+      src = renderAlone(ctx, layer, s, assets, effectsOf(layer, s, assets), gscale, 'alone');
+    }
+    const sh = layer.shadow;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (sh && sh.opacity > 0) {
+      const rad = (sh.angle || 0) * Math.PI / 180, d = (sh.distance || 0) * gscale;
+      const shade = canvasOf('shade', W, H), o = shade.getContext('2d');
+      o.drawImage(src, d * Math.cos(rad), d * Math.sin(rad));
+      o.globalCompositeOperation = 'source-in';
+      const [r, g, b] = hexToRgba(sh.color || '#000000');
+      o.fillStyle = `rgb(${r},${g},${b})`;
+      o.fillRect(0, 0, W, H);
+      ctx.globalAlpha = Math.max(0, Math.min(1, sh.opacity));
+      if (sh.blur > 0) ctx.filter = `blur(${sh.blur * gscale}px)`;
+      ctx.drawImage(shade, 0, 0);
+      ctx.filter = 'none';
+      ctx.globalAlpha = 1;
+    }
+    ctx.drawImage(src, 0, 0);
+    ctx.restore();
+  }
+
+
+
   /** One whole frame. ctx is already scaled to video pixels. */
   function drawFrame(ctx, doc, t, assets) {
     ctx.save();
@@ -610,6 +719,10 @@
       if (!visible(layer, t)) continue;
       const track = trackOf(doc, layer);
       if (track && track.hidden) continue;
+      if ((layer.shadow && layer.shadow.opacity > 0) || (layer.motionBlur && layer.motionBlur.samples > 1 && layer.type !== 'video')) {
+        drawMotion(ctx, doc, layer, t, assets, gscale);
+        continue;
+      }
       const s = layerState(layer, t, doc);
       const fx = effectsOf(layer, s, assets);
       if (fx) drawIsolated(ctx, layer, s, assets, fx, gscale); else drawLayer(ctx, layer, s, assets, gscale);
@@ -703,6 +816,6 @@
   window.StudioRender = {
     EASE, EASE_NAMES, easeFn, bezierOf, TRANSITIONS, TRANSITION_NAMES, COLOR_ADJUST, valueAt, layerState, drawFrame, hitTest,
     size, scheduleAudio, visible, trackOf, hexToRgba, seekVideos, clipTime, parseCube, lutSample, effectsOf, effectPixel,
-    coverage, transAmount, colorOps, gradeOf, vignetteAt,
+    coverage, transAmount, colorOps, gradeOf, vignetteAt, wiggleHash, wiggleNoise,
   };
 })();

@@ -219,7 +219,7 @@ def _off_track(item: dict[str, Any], tracks: dict[str, dict[str, Any]], *flags: 
 
 
 def _effects(layer: dict[str, Any], project: Path, lut_ids: dict[str, str], lines: list[str]) -> list[str]:
-    """Scene lines for a layer's transitions, chroma key, LUT and mask (the colour props go as `num`)."""
+    """Scene lines for a layer's transitions, chroma key, LUT, mask, wiggle, shadow and motion blur (the colour props go as `num`)."""
     body: list[str] = []
     for side, field_name in (("in", "transIn"), ("out", "transOut")):
         tr = layer.get(field_name)
@@ -244,6 +244,18 @@ def _effects(layer: dict[str, Any], project: Path, lut_ids: dict[str, str], line
         body.append("\t".join(["mask", mask["shape"], *(str(float(mask.get(k) or 0)) for k in ("x", "y")),
                                str(float(mask.get("w", 200))), str(float(mask.get("h", 200))),
                                *(str(float(mask.get(k) or 0)) for k in ("radius", "feather")), "1" if mask.get("invert") else "0"]))
+    wiggle = layer.get("wiggle")
+    if isinstance(wiggle, dict) and float(wiggle.get("freq") or 0) > 0:
+        body.append("\t".join(["wiggle", *(str(float(wiggle.get(k) or 0)) for k in ("freq", "pos", "rot", "scale")),
+                               str(int(wiggle.get("seed") or 0))]))
+    shadow = layer.get("shadow")
+    if isinstance(shadow, dict) and float(shadow.get("opacity") or 0) > 0:
+        rgb = _color(shadow.get("color") or "#000000").split("\t")[:3]
+        if len(rgb) == 3:
+            body.append("\t".join(["shadow", *rgb, *(str(float(shadow.get(k) or 0)) for k in ("opacity", "distance", "angle", "blur"))]))
+    blur = layer.get("motionBlur")
+    if isinstance(blur, dict) and layer.get("type") != "video" and int(blur.get("samples") or 0) > 1:
+        body.append(f"mblur\t{int(blur['samples'])}\t{float(blur.get('shutter') or 180)}")
     return body
 
 

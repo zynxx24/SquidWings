@@ -1,5 +1,15 @@
 # Catatan perubahan
 
+## 2026-11-29: Studio: keyframe ala After Effects, goyang, bayangan, dan motion blur
+
+- Keyframe sekarang bisa dipilih banyak (`Shift`/`Ctrl` + klik, seret kotak, `Ctrl+A`), digeser bersama dengan snap ke playhead dan keyframe lain, disalin dan ditempel di playhead (`Ctrl+C`/`Ctrl+V`), dan digeser per frame (`Alt+←/→`).
+- Easing langsung dari keyboard atau klik kanan: `F9` Easy Ease, `Shift+F9` pelan di awal, `Ctrl+Shift+F9` pelan di akhir, `Ctrl+Alt+H` tahan. Bentuk diamond di timeline menunjukkan jenisnya: belah ketupat linear, sudut membulat ada easing, kotak tahan.
+- `J`/`K` lompat ke keyframe sebelumnya/berikutnya, `[` `]` memindah lapisan ke playhead, `Alt+[` `Alt+]` memotongnya. Keyframe posisi pindah dari `K` ke `P`, seperti After Effects.
+- Baris X, Y, Skala, Rotasi, dan Opasitas selalu tampil di timeline untuk lapisan terpilih, masing-masing dengan tombol ◇ untuk menambah keyframe di playhead.
+- Angka di Properti bisa diubah dengan menyeret labelnya (`Shift` 10x, `Alt` halus). Satu seretan = satu langkah urungkan.
+- Panel baru **Efek gerak**: goyang (wiggle posisi, rotasi, skala), bayangan (warna, jarak, arah, lembut), dan motion blur (sampel, shutter). Dihitung oleh mesin C saat ekspor dan oleh pratinjau dengan rumus yang sama: selisih rata-rata 0,04 sampai 0,2 dari 255.
+- AI di chat Studio tahu ketiga efek ini (`wiggle`, `shadow`, `motionBlur` di motion.json).
+
 ## 2026-11-29: "kirim lagi file X" lewat Telegram benar-benar mengirim, dengan tombol web app
 
 - Meminta ulang file yang sudah pernah dibuat (misalnya "kirim file html undangan") dulu tidak mengirim apa-apa: AI membagikan file lama yang tidak berubah, dan alur hanya mengenali file baru atau yang baru ditulis ulang. Akibatnya dokumen dan kartu aplikasinya (tombol **Buka aplikasi** yang membuka web app di Telegram) tidak terkirim. Sekarang setiap `share_file` dicatat waktunya, jadi membagikan ulang juga terkirim.

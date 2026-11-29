@@ -1,7 +1,7 @@
 ---
 name: studio
-description: Video motion yang bisa diedit di Studio web - layer teks, bentuk, path, gambar dan klip video dengan keyframe, transisi, koreksi warna, chroma key, LUT, mask, track, musik dengan fade dan volume, catatan revisi dari pengguna di frame, lalu ekspor MP4 dari editor.
-triggers: studio, studio video, editor video, caption otomatis, auto caption, subtitle video, video editor, keyframe, keyframes, timeline video, motion.json, catatan video, revisi video, video motion, motion video, edit video, bisa diedit, intro video, lower third, animasi teks, kinetic typography, transisi video, green screen, chroma key, color grading, lut, mask video
+description: Video motion yang bisa diedit di Studio web - layer teks, bentuk, path, gambar dan klip video dengan keyframe, transisi, koreksi warna, chroma key, LUT, mask, goyang (wiggle), bayangan, motion blur, track, musik dengan fade dan volume, catatan revisi dari pengguna di frame, lalu ekspor MP4 dari editor.
+triggers: studio, studio video, editor video, caption otomatis, auto caption, subtitle video, video editor, keyframe, keyframes, timeline video, motion.json, catatan video, revisi video, video motion, motion video, edit video, bisa diedit, intro video, lower third, animasi teks, kinetic typography, transisi video, green screen, chroma key, color grading, lut, mask video, wiggle, drop shadow, bayangan, motion blur
 scope: contextual
 context: video, motion, animasi, animation, studio, keyframe, timeline, reels, tiktok, shorts, youtube, iklan, promo, intro, mp4, catatan, revisi, detik, durasi, musik
 tools: studio_create, studio_get, studio_save, studio_notes, studio_note_done, studio_list, studio_still, studio_captions, style_pick, load_skill, share_file
@@ -47,6 +47,9 @@ Video di Studio adalah satu file `studio/<nama>/motion.json`. Kamu menulisnya, p
 * **Chroma key** (green screen): `"chroma": {"color": "#00FF00", "similarity": 0.25, "smoothness": 0.08, "spill": 0.5}`.
 * **LUT**: `"lut": {"src": "assets/film.cube", "mix": 1}`, file .cube 3D di `assets/`.
 * **Mask**: `"mask": {"shape": "ellipse", "x": 0, "y": 0, "w": 400, "h": 400, "radius": 0, "feather": 30, "invert": false}`, di ruang layer itu sendiri (x/y dari titik tengahnya), ikut bergerak bersama layer.
+* **Goyang (wiggle)**, seperti `wiggle()` di After Effects: `"wiggle": {"freq": 2, "pos": 12, "rot": 3, "scale": 0.02, "seed": 7}` (kali per detik, geser px, putar derajat, skala 0-1). Tanpa keyframe, sama di pratinjau dan ekspor; ganti `seed` untuk pola lain. Pakai kecil-kecil (logo hidup, kamera genggam), bukan untuk teks yang harus dibaca.
+* **Bayangan**: `"shadow": {"color": "#000000", "opacity": 0.5, "distance": 12, "angle": 45, "blur": 12}` (angle 0 = kanan, 90 = bawah). Memisahkan teks dari foto atau video di belakangnya.
+* **Motion blur**: `"motionBlur": {"samples": 8, "shutter": 180}` pada layer yang bergerak cepat (slide, pop, whip). Tidak untuk klip video. Sampel lebih banyak = lebih halus tapi ekspor lebih lama.
 * **Track**: `"tracks": [{"id": "v1", "name": "Klip", "kind": "video"}]` lalu `"track": "v1"` di layer (atau `kind: "audio"` untuk musik). Track hanya jalur di timeline plus sembunyikan/kunci/bisukan bersama; urutan gambar tetap urutan `layers`.
 * Klip video besar otomatis dapat proxy kecil untuk editor; ekspor dan `studio_still` selalu memakai file asli.
 * Urutan `layers` = bawah ke atas. `start`/`end` = kapan layer tampil. Audio: `start` di video, `offset` mulai dari lagu, `duration` opsional, volume 0-4, fadeIn/fadeOut detik, `keys.volume` untuk ducking.

@@ -391,3 +391,74 @@ def test_smooth_keys_fade_and_the_video_filter_match_between_preview_and_export(
     for (x, y), want in zip(points, expected, strict=True):
         got = _png_pixel(png, x, y)
         assert all(abs(g - w) <= 2 for g, w in zip(got[:3], want, strict=True)), ((x, y), got, want)
+
+
+def test_motion_effects_are_validated_and_reach_the_scene(tmp_path: Path):
+    doc = _fx_doc({"wiggle": {"freq": 3, "pos": 15, "seed": 4}, "shadow": {"distance": 10, "angle": 90, "color": "#102030"},
+                   "motionBlur": True})
+    studio_doc.save(tmp_path, "m", doc)
+    clean, _ = studio_doc.load(tmp_path, "m")
+    layer = clean["layers"][0]
+    assert layer["wiggle"] == {"freq": 3.0, "pos": 15.0, "rot": 0.0, "scale": 0.0, "seed": 4}
+    assert layer["shadow"]["opacity"] == 0.5 and layer["motionBlur"] == {"samples": 8, "shutter": 180.0}
+    text = renderer.scene(clean, studio_doc.folder(tmp_path, "m")).text
+    assert "wiggle\t3.0\t15.0\t0.0\t0.0\t4" in text and "mblur\t8\t180.0" in text
+    assert "shadow\t0.06275\t0.12549\t0.18824\t0.5\t10.0\t90.0\t12.0" in text
+    # a wiggle that moves nothing, a shadow nobody can see, and motion blur on a video clip are dropped
+    still = _fx_doc({"wiggle": {"freq": 2}, "shadow": {"opacity": 0}})
+    still["layers"].append({"id": "v", "type": "video", "src": "assets/v.mp4", "start": 0, "end": 1, "props": {}, "motionBlur": True})
+    studio_doc.save(tmp_path, "s", still)
+    clean, _ = studio_doc.load(tmp_path, "s")
+    assert not {"wiggle", "shadow"} & set(clean["layers"][0]) and "motionBlur" not in clean["layers"][1]
+    errors: list[str] = []
+    studio_doc._wiggle({"freq": -1, "pos": 5}, "w", errors)
+    assert errors and "w.freq" in errors[0]
+
+
+@needs_tools
+@needs_node
+def test_wiggle_moves_the_same_in_preview_and_export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """render.js (wiggleNoise) and sqengine.c (wiggle_noise) give the same wobble for the same seed."""
+    monkeypatch.setattr(fonts, "ttf", lambda family, weight=400: fonts.system_font())
+    wiggle = {"freq": 1.7, "pos": 120, "seed": 9}
+    # position wiggle moves y too: a tall bar keeps row 150 covered wherever it goes
+    doc = _fx_doc({"w": 200, "h": 400, "fill": "#FFFFFF", "props": {"x": 500, "y": 150}, "wiggle": wiggle})
+    doc.update(width=1000, height=300)
+    times = [0.0, 0.35, 0.9, 1.45]
+    expected = _node_eval([["400 + c.w.pos * R.wiggleNoise(c.w.seed, 0, c.t * c.w.freq)", {"w": wiggle, "t": t}] for t in times])
+    assert len({round(e, 3) for e in expected}) == len(times), "it really moves"
+    hashes = _node_eval([["[R.wiggleHash(0, 0, 0), R.wiggleHash(9, 3, 4000000000)]", {}]])[0]
+    assert all(-1 <= h <= 1 for h in hashes)
+    studio_doc.save(tmp_path, "w", doc)
+    for t, want in zip(times, expected, strict=True):
+        got = _row_edge(renderer.still(tmp_path, "w", [t], scale=1.0, out=tmp_path / "w.png"), 150)
+        assert abs(got - want) < 0.6, (t, got, want)
+
+
+@needs_tools
+def test_the_engine_draws_shadows_and_motion_blur(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(fonts, "ttf", lambda family, weight=400: fonts.system_font())
+
+    def frame(layer: dict, t: float, name: str) -> Path:
+        doc = _fx_doc({"w": 40, "h": 40, "fill": "#FFFFFF", "props": {"x": 50, "y": 50}, **layer})
+        doc.update(background="#000000", width=300)
+        studio_doc.save(tmp_path, name, doc)
+        return renderer.still(tmp_path, name, [t], scale=1.0, out=tmp_path / f"{name}.png")
+
+    shadowed = frame({"shadow": {"color": "#FF0000", "opacity": 1, "distance": 30, "angle": 0, "blur": 0}}, 0.5, "sh")
+    assert _png_pixel(shadowed, 50, 50)[:3] == (255, 255, 255), "the layer sits on top of its shadow"
+    assert _png_pixel(shadowed, 80, 50)[:3] == (255, 0, 0), "the shadow is 30 px to the right, in its colour"
+    assert _png_pixel(shadowed, 50, 80)[:3] == (0, 0, 0), "and nowhere else"
+    soft = frame({"shadow": {"color": "#FF0000", "opacity": 0.5, "distance": 30, "angle": 90, "blur": 6}}, 0.5, "soft")
+    below = _png_pixel(soft, 50, 85)
+    assert 60 < below[0] < 140 and below[1] == below[2] == 0, "half opacity, blurred, below the layer"
+
+    moving = {"keys": {"x": [{"t": 0, "v": 0, "ease": "linear"}, {"t": 2, "v": 400}]}}
+    sharp = frame(moving, 1.0, "sharp")
+    blurred = frame({**moving, "motionBlur": {"samples": 16, "shutter": 360}}, 1.0, "mb")
+    # x moves 200 px a second; at 10 fps a full shutter spans 20 px: the edges smear, the middle stays solid
+    assert _png_pixel(sharp, 50, 50)[0] == 0 and _png_pixel(blurred, 50, 50)[0] == 0
+    centre = 200
+    edge = [_png_pixel(blurred, x, 50)[0] for x in range(centre - 34, centre - 4)]
+    assert any(20 < v < 235 for v in edge), "the trailing edge is a ramp, not a step"
+    assert _png_pixel(blurred, centre, 50)[0] == 255

@@ -37,6 +37,14 @@ Effects, per layer (all optional):
 * ``lut``: ``{"src": "assets/film.cube", "mix": 1}`` (a 3D .cube colour grade).
 * ``mask``: ``{"shape": "rect"|"ellipse", "x": 0, "y": 0, "w": 400, "h": 300, "radius": 0, "feather": 20,
   "invert": false}`` in the layer's own space (x/y from its centre); it moves with the layer.
+* ``wiggle``: ``{"freq": 2, "pos": 20, "rot": 0, "scale": 0, "seed": 1}`` an After Effects style wiggle: a
+  smooth random wobble of position (px), rotation (degrees) and scale (share), ``freq`` times a second,
+  the same on every render (the seed decides the pattern). Drawn only, the handles keep the keyed values.
+* ``shadow``: ``{"color": "#000000", "opacity": 0.5, "distance": 12, "angle": 45, "blur": 12}`` a drop
+  shadow; ``angle`` in degrees, 0 = right, 90 = down.
+* ``motionBlur``: ``{"samples": 8, "shutter": 180}`` blur along the motion: the layer is drawn at
+  ``samples`` moments across ``shutter`` degrees of one frame (180 = half a frame) and averaged.
+  Not for video clips.
 * ``track``: the id of a ``tracks`` entry. Tracks are timeline lanes; hiding, locking or muting a track
   applies to everything on it. Drawing order stays the order of ``layers``.
 
@@ -267,6 +275,50 @@ def _mask(value: Any, where: str, errors: list[str]) -> dict[str, Any] | None:
     return out
 
 
+def _wiggle(value: Any, where: str, errors: list[str]) -> dict[str, Any] | None:
+    if value in (None, {}, False):
+        return None
+    if not isinstance(value, dict):
+        errors.append(f"{where}: objek {{\"freq\": 2, \"pos\": 20}}")
+        return None
+    out = {"freq": _num(value.get("freq", 2), f"{where}.freq", errors, 0, 60),
+           "pos": _num(value.get("pos", 0), f"{where}.pos", errors, 0, 10000),
+           "rot": _num(value.get("rot", 0), f"{where}.rot", errors, 0, 360),
+           "scale": _num(value.get("scale", 0), f"{where}.scale", errors, 0, 1),
+           "seed": int(_num(value.get("seed", 1), f"{where}.seed", errors, 0, 1_000_000))}
+    return out if out["freq"] > 0 and (out["pos"] or out["rot"] or out["scale"]) else None
+
+
+def _shadow(value: Any, where: str, errors: list[str]) -> dict[str, Any] | None:
+    if value in (None, {}, False):
+        return None
+    if not isinstance(value, dict):
+        errors.append(f"{where}: objek {{\"color\": \"#000000\", \"distance\": 12}}")
+        return None
+    opacity = _num(value.get("opacity", 0.5), f"{where}.opacity", errors, 0, 1)
+    if opacity <= 0:
+        return None
+    out = {"color": _color(value.get("color", "#000000"), f"{where}.color", errors) or "#000000",
+           "opacity": opacity,
+           "distance": _num(value.get("distance", 12), f"{where}.distance", errors, 0, 2000),
+           "angle": _num(value.get("angle", 45), f"{where}.angle", errors, -360, 360),
+           "blur": _num(value.get("blur", 12), f"{where}.blur", errors, 0, 500)}
+    return out
+
+
+def _motion_blur(value: Any, where: str, errors: list[str]) -> dict[str, Any] | None:
+    if value in (None, {}, False):
+        return None
+    if value is True:
+        value = {}
+    if not isinstance(value, dict):
+        errors.append(f"{where}: objek {{\"samples\": 8, \"shutter\": 180}}")
+        return None
+    out = {"samples": int(_num(value.get("samples", 8), f"{where}.samples", errors, 2, 32)),
+           "shutter": _num(value.get("shutter", 180), f"{where}.shutter", errors, 1, 720)}
+    return out
+
+
 def _filter(value: Any, where: str, errors: list[str]) -> dict[str, Any] | None:
     """Which preset a layer's colour came from (the values themselves are in props)."""
     if value in (None, {}):
@@ -401,12 +453,15 @@ def validate(doc: Any) -> tuple[dict[str, Any], list[str]]:
         allowed = {k for k, v in ANIMATABLE.items() if v != "gain"} | ({"volume"} if kind == "video" else set())
         item["keys"] = _keys(layer.get("keys"), f"{where}.keys", errors, allowed)
         for field_name, check_fn in (("transIn", _transition), ("transOut", _transition), ("chroma", _chroma),
-                                     ("lut", _lut), ("mask", _mask), ("filter", _filter)):
+                                     ("lut", _lut), ("mask", _mask), ("filter", _filter), ("wiggle", _wiggle),
+                                     ("shadow", _shadow), ("motionBlur", _motion_blur)):
             effect = check_fn(layer.get(field_name), f"{where}.{field_name}", errors)
             if effect is None:
                 item.pop(field_name, None)
             else:
                 item[field_name] = effect
+        if kind == "video":
+            item.pop("motionBlur", None)   # a clip's frames come from the decoder in order: no sub-frame samples
         _on_track(item, "video", track_kinds, where, errors)
         clean_layers.append(item)
     out["layers"] = clean_layers

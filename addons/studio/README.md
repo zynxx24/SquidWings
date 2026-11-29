@@ -1,6 +1,6 @@
 # Add-on Studio video
 
-Editor video motion di web (klip, keyframe dengan editor kurva, transisi, koreksi warna, chroma key, LUT, mask, track, potong di playhead, catatan di frame, chat revisi) dengan **render engine C di server**. Mati bawaan.
+Editor video motion di web (klip, keyframe ala After Effects dengan editor kurva, transisi, koreksi warna, chroma key, LUT, mask, track, potong di playhead, catatan di frame, chat revisi) dengan **render engine C di server**. Mati bawaan.
 
 ## Pasang
 
@@ -30,6 +30,25 @@ Ekspor jalan di mesin server, bukan di browser: HP boleh tidur, render tetap jal
 | `STUDIO_NICE` | `1` (bawaan): render berprioritas rendah supaya mesin tetap lancar |
 
 Status: `GET /api/studio/engine` (engine siap, GPU yang terdeteksi, thread, batas memori).
+
+## Keyframe dan efek gerak
+
+Cara kerja keyframe mengikuti After Effects dan Premiere Pro:
+
+| Aksi | Cara |
+|---|---|
+| Tambah keyframe | ◇ di Properti, ◇ di baris properti timeline (X, Y, Skala, Rotasi, Opasitas selalu tampil), atau `P` untuk posisi |
+| Pilih banyak | `Shift`/`Ctrl` + klik, seret kotak di baris keyframe, `Ctrl+A` |
+| Geser | seret salah satu (yang lain ikut, menempel ke playhead dan keyframe lain; `Alt` lepas), `Alt+←/→` per frame |
+| Easing | `F9` Easy Ease, `Shift+F9` pelan di awal, `Ctrl+Shift+F9` pelan di akhir, `Ctrl+Alt+H` tahan; atau klik kanan diamond |
+| Salin | `Ctrl+C`, lalu `Ctrl+V` menempel di playhead pada lapisan terpilih |
+| Lompat | `J` / `K` ke keyframe sebelumnya / berikutnya |
+| Lapisan | `[` `]` pindah agar mulai/selesai di playhead, `Alt+[` `Alt+]` potong |
+| Nilai | seret label angka di Properti (`Shift` 10x, `Alt` halus), satu kali urungkan |
+
+Bentuk diamond menunjukkan gerak ke keyframe berikutnya: belah ketupat = linear, sudut membulat = ada easing, kotak = tahan.
+
+Efek gerak per lapisan (panel **Efek gerak**): **goyang** (wiggle posisi, rotasi, skala, berulang sama setiap render), **bayangan** (warna, jarak, arah, lembut), dan **motion blur** (sampel dan shutter seperti kamera; bukan untuk klip video). Ketiganya dihitung di `render.js` dan `sqengine.c` dengan rumus yang sama; selisih pratinjau dan ekspor di bawah 0,2/255 rata-rata.
 
 ## Efek dan sinkron
 

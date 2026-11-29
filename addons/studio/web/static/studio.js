@@ -60,7 +60,10 @@
     session: params.get('session') || '', name: params.get('project') || '', doc: null, stamp: '0',
     dirty: false, saving: false, t: 0, playing: false, mode: 'select', zoom: 80,
     sel: null,              // {kind: 'layer'|'audio'|'note'|'doc', id}
-    key: null,              // {layer, prop, index} for a selected keyframe
+    key: null,              // {layer, prop, index} for a selected keyframe (the one the inspector shows)
+    picked: new Set(),      // every selected keyframe object (Shift/Ctrl+click, a box drag, Ctrl+A)
+    clipKeys: null,         // copied keyframes: [{prop, dt, v, ease}]
+    scrubbing: false,       // a value is being dragged from its label: no undo step or inspector redraw per move
     past: [], future: [], images: {}, videos: {}, buffers: {}, peaks: {}, luts: {}, assetList: [],
     proxies: {}, useProxy: localStorage.getItem('studio-proxy') !== 'off', live: false, pendingStamp: null,
     secs: {}, renders: [], rev: 0, thumbs: { key: '', urls: {} }, ownJobs: new Set(),
@@ -325,16 +328,16 @@
   /** Change the document: one undo step, a save soon, everything redrawn. */
   function mutate(fn, { record = true, light = false } = {}) {
     if (!S.doc) return;
-    if (record) checkpoint();
+    if (record && !S.scrubbing) checkpoint();
     fn(S.doc);
     S.rev++;
     S.dirty = true;
     setSave('Belum disimpan…');
     scheduleSave();
-    if (light) { renderView(); renderTimeline(); } else renderAll();
+    if (light || S.scrubbing) { renderView(); renderTimeline(); } else renderAll();
   }
-  function undo() { if (!S.past.length) return; S.future.push(JSON.stringify(S.doc)); S.doc = JSON.parse(S.past.pop()); S.dirty = true; scheduleSave(); renderAll(); }
-  function redo() { if (!S.future.length) return; S.past.push(JSON.stringify(S.doc)); S.doc = JSON.parse(S.future.pop()); S.dirty = true; scheduleSave(); renderAll(); }
+  function undo() { if (!S.past.length) return; S.future.push(JSON.stringify(S.doc)); S.doc = JSON.parse(S.past.pop()); S.picked.clear(); S.key = null; S.dirty = true; scheduleSave(); renderAll(); }
+  function redo() { if (!S.future.length) return; S.past.push(JSON.stringify(S.doc)); S.doc = JSON.parse(S.future.pop()); S.picked.clear(); S.key = null; S.dirty = true; scheduleSave(); renderAll(); }
 
   function staticValue(layer, prop) {
     if (IN_PROPS.has(prop)) return (layer.props || {})[prop] ?? DEFAULTS[prop] ?? 0;
@@ -372,6 +375,165 @@
       } else { frames.push({ t, v: value, ease: 'inOut' }); frames.sort((a, b) => a.t - b.t); }
     });
   }
+
+  /* ── keyframes as in After Effects: pick several, move, copy, ease, jump ── */
+  const ROW_PROPS = ['x', 'y', 'scale', 'rotation', 'opacity'];   // always shown under a selected layer
+  const EASE_SHAPE = ease => (ease === 'hold' ? 'hold' : ease === 'linear' ? 'lin' : 'ease');
+  /** Every picked keyframe that still exists, with its layer and property. */
+  function pickedEntries() {
+    const out = [];
+    if (!S.doc || !S.picked.size) return out;
+    for (const l of S.doc.layers || []) {
+      for (const [prop, frames] of Object.entries(l.keys || {})) {
+        for (const frame of frames) if (S.picked.has(frame)) out.push({ l, prop, frame, frames });
+      }
+    }
+    return out;
+  }
+  /** The keyframes a command works on: the picked ones, or the one the inspector shows. */
+  function targetKeys() {
+    const picked = pickedEntries();
+    if (picked.length) return picked;
+    const l = selLayer();
+    if (l && S.key && S.key.layer === l.id) {
+      const frames = l.keys[S.key.prop], frame = frames && frames[S.key.index];
+      if (frame) return [{ l, prop: S.key.prop, frame, frames }];
+    }
+    return [];
+  }
+  function pickOnly(l, prop, frame) {
+    S.picked = new Set([frame]);
+    S.key = { layer: l.id, prop, index: l.keys[prop].indexOf(frame) };
+  }
+  /** Remove keyframes; a property left without any keeps the value of the last one removed. */
+  function removeKeys(entries) {
+    for (const { l, prop, frame } of entries) {
+      const frames = l.keys[prop];
+      const i = frames ? frames.indexOf(frame) : -1;
+      if (i < 0) continue;
+      frames.splice(i, 1);
+      if (!frames.length) {
+        delete l.keys[prop];
+        if (IN_PROPS.has(prop)) { l.props = l.props || {}; l.props[prop] = frame.v; } else l[prop] = frame.v;
+      }
+    }
+    S.picked.clear(); S.key = null;
+  }
+  function setEase(ease) {
+    const keys = targetKeys();
+    if (!keys.length) { setSave('Pilih keyframe dulu', 'warn'); return; }
+    mutate(() => { for (const { frame } of keys) frame.ease = typeof ease === 'function' ? ease(frame.ease) : ease; });
+    setSave(`${keys.length} keyframe: ${R.EASE_NAMES[keys[0].frame.ease] || 'kurva sendiri'}`);
+  }
+  function nudgeKeys(frames) {
+    const keys = targetKeys();
+    if (!keys.length) return;
+    const dt = frames / S.doc.fps;
+    mutate(() => {
+      for (const { frame } of keys) frame.t = +Math.max(0, Math.min(S.doc.duration, frame.t + dt)).toFixed(4);
+      for (const frames_ of new Set(keys.map(k => k.frames))) frames_.sort((a, b) => a.t - b.t);
+      if (S.key) { const l = layerById(S.key.layer), f = keys.find(k => k.l === l && k.prop === S.key.prop); if (f) S.key.index = f.frames.indexOf(f.frame); }
+    }, { light: true });
+    const first = Math.min(...keys.map(k => k.frame.t));
+    seek(first);
+  }
+  function copyKeys() {
+    const keys = targetKeys();
+    if (!keys.length) { setSave('Pilih keyframe yang mau disalin', 'warn'); return; }
+    const base = Math.min(...keys.map(k => k.frame.t));
+    S.clipKeys = keys.map(({ prop, frame }) => ({ prop, dt: frame.t - base, v: frame.v, ease: frame.ease }));
+    setSave(`${keys.length} keyframe disalin`);
+  }
+  /** Paste at the playhead onto the selected layer, the same properties and spacing. */
+  function pasteKeys() {
+    const l = selLayer();
+    if (!l || !S.clipKeys || !S.clipKeys.length) { setSave(l ? 'Belum ada keyframe yang disalin' : 'Pilih lapisan tujuan dulu', 'warn'); return; }
+    const pasted = [];
+    mutate(() => {
+      l.keys = l.keys || {};
+      for (const item of S.clipKeys) {
+        if (!ANIMATABLE.has(item.prop)) continue;
+        const t = snap(S.t + item.dt);
+        const frames = l.keys[item.prop] || (l.keys[item.prop] = []);
+        const i = keyIndexAt(frames, t);
+        const frame = { t, v: item.v, ease: item.ease || 'inOut' };
+        if (i >= 0) frames[i] = frame; else { frames.push(frame); frames.sort((a, b) => a.t - b.t); }
+        pasted.push(frame);
+      }
+      S.picked = new Set(pasted);
+    });
+    setSave(`${pasted.length} keyframe ditempel di ${clock(S.t)}`);
+  }
+  /** The previous or next keyframe time of the selected layer (every layer when none is selected). */
+  function jumpKey(dir) {
+    const layers = selLayer() ? [selLayer()] : S.doc.layers || [];
+    const times = [...new Set(layers.flatMap(l => Object.values(l.keys || {}).flat().map(k => +k.t.toFixed(4))))].sort((a, b) => a - b);
+    const now = snap(S.t), eps = frameEps();
+    const t = dir < 0 ? [...times].reverse().find(x => x < now - eps) : times.find(x => x > now + eps);
+    if (t != null) seek(t); else setSave(dir < 0 ? 'Tidak ada keyframe sebelumnya' : 'Tidak ada keyframe berikutnya');
+  }
+  /** [ and ]: move the layer so it starts or ends at the playhead. Alt: cut it there instead. */
+  function alignLayer(edge, trim) {
+    const l = selLayer();
+    if (!l) return;
+    const t = snap(S.t), start = l.start || 0, end = l.end ?? S.doc.duration;
+    mutate(() => {
+      if (trim) {
+        if (edge === 'start' && t < end) l.start = t;
+        if (edge === 'end' && t > start) l.end = t;
+        return;
+      }
+      const shift = edge === 'start' ? t - start : t - end;
+      const span = end - start;
+      l.start = +Math.max(0, start + shift).toFixed(4);
+      l.end = +Math.min(S.doc.duration, l.start + span).toFixed(4);
+      for (const frames of Object.values(l.keys || {})) for (const k of frames) k.t = +Math.max(0, k.t + shift).toFixed(4);
+    });
+  }
+
+  /* The keyframe menu (right-click on a diamond): eases, copy, paste, delete, select. */
+  function closeKeyMenu() { const m = document.getElementById('key-menu'); if (m) m.remove(); }
+  function openKeyMenu(x, y, l, prop) {
+    closeKeyMenu();
+    const n = targetKeys().length;
+    const items = [
+      ['ease:linear', 'Linear', ''], ['ease:inOut', 'Easy Ease (halus)', 'F9'], ['ease:in', 'Pelan di awal', 'Shift+F9'],
+      ['ease:out', 'Pelan di akhir', 'Ctrl+Shift+F9'], ['ease:hold', 'Tahan (lompat)', 'Ctrl+Alt+H'], ['ease:outBack', 'Memantul lewat', ''],
+      ['-'], ['copy', 'Salin', 'Ctrl+C'], ['paste', 'Tempel di playhead', 'Ctrl+V'], ['del', `Hapus ${n > 1 ? n + ' keyframe' : 'keyframe'}`, 'Delete'],
+      ['-'], ['all-prop', `Pilih semua keyframe ${prop}`, ''], ['all-layer', 'Pilih semua keyframe lapisan', 'Ctrl+A'],
+      ['clear-prop', `Matikan animasi ${prop}`, ''],
+    ];
+    const menu = document.createElement('div');
+    menu.id = 'key-menu'; menu.className = 'st-menu'; menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Menu keyframe');
+    menu.innerHTML = items.map(([id, label, kbd]) => (id === '-' ? '<hr>' : `<button type="button" role="menuitem" data-km="${id}"><span>${esc(label)}</span>${kbd ? `<kbd>${kbd}</kbd>` : ''}</button>`)).join('');
+    document.body.appendChild(menu);
+    const r = menu.getBoundingClientRect();
+    menu.style.left = Math.min(x, innerWidth - r.width - 8) + 'px';
+    menu.style.top = Math.min(y, innerHeight - r.height - 8) + 'px';
+    const buttons = [...menu.querySelectorAll('button')];
+    buttons[0].focus();
+    menu.addEventListener('keydown', e => {
+      const i = buttons.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); buttons[(i + 1) % buttons.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); buttons[(i - 1 + buttons.length) % buttons.length].focus(); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeKeyMenu(); }
+    });
+    menu.addEventListener('click', e => {
+      const b = e.target.closest('[data-km]');
+      if (!b) return;
+      const act = b.dataset.km;
+      closeKeyMenu();
+      if (act.startsWith('ease:')) setEase(act.slice(5));
+      else if (act === 'copy') copyKeys();
+      else if (act === 'paste') pasteKeys();
+      else if (act === 'del') { const keys = targetKeys(); if (keys.length) mutate(() => removeKeys(keys)); }
+      else if (act === 'all-prop') { S.picked = new Set(l.keys[prop] || []); renderTimeline(); }
+      else if (act === 'all-layer') { S.picked = new Set(Object.values(l.keys || {}).flat()); renderTimeline(); }
+      else if (act === 'clear-prop') mutate(() => removeKeys((l.keys[prop] || []).slice().reverse().map(frame => ({ l, prop, frame }))));
+    });
+  }
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('#key-menu')) closeKeyMenu(); }, true);
 
   let saveTimer = 0;
   function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 900); }
@@ -1045,6 +1207,30 @@
     return details('fx', 'Efek: chroma key, LUT, mask', chroma + lutBlock + maskBlock, !!(ch || lut || m));
   }
 
+  /** Wiggle, drop shadow and motion blur (drawn the same by render.js and the C engine). */
+  function sectionMotionFx(l) {
+    const w = l.wiggle, sh = l.shadow, mb = l.motionBlur;
+    const num = (path, value, step, min, max) => `<input type="number" step="${step}" ${min != null ? `min="${min}"` : ''} ${max != null ? `max="${max}"` : ''} data-fx="${path}" value="${esc(+(+value).toFixed(3))}">`;
+    const wiggle = field('Goyang (wiggle)', `<input type="checkbox" data-fx-toggle="wiggle" ${w ? 'checked' : ''}>`)
+      + (w ? field('Kali per detik', num('wiggle.freq', w.freq ?? 2, 0.1, 0, 60))
+        + field('Geser (px)', num('wiggle.pos', w.pos ?? 0, 1, 0))
+        + field('Putar (°)', num('wiggle.rot', w.rot ?? 0, 0.5, 0, 360))
+        + field('Skala (0-1)', num('wiggle.scale', w.scale ?? 0, 0.01, 0, 1))
+        + '<div class="st-row"><button type="button" class="st-btn" data-act="wiggle-seed" title="Pola goyang lain">Acak pola</button></div>' : '');
+    const shadow = field('Bayangan', `<input type="checkbox" data-fx-toggle="shadow" ${sh ? 'checked' : ''}>`)
+      + (sh ? field('Warna', `<input type="color" data-fx="shadow.color" value="${esc(String(sh.color || '#000000').slice(0, 7))}">`)
+        + field('Opasitas', num('shadow.opacity', sh.opacity ?? 0.5, 0.05, 0, 1))
+        + field('Jarak (px)', num('shadow.distance', sh.distance ?? 12, 1, 0))
+        + field('Arah (°)', num('shadow.angle', sh.angle ?? 45, 5, -360, 360))
+        + field('Lembut', num('shadow.blur', sh.blur ?? 12, 1, 0)) : '');
+    const blur = l.type === 'video' ? '<p class="st-hint">Motion blur tidak tersedia untuk klip video.</p>'
+      : field('Motion blur', `<input type="checkbox" data-fx-toggle="motionBlur" ${mb ? 'checked' : ''}>`)
+        + (mb ? field('Sampel', num('motionBlur.samples', mb.samples ?? 8, 1, 2, 32))
+          + field('Shutter (°)', num('motionBlur.shutter', mb.shutter ?? 180, 15, 1, 720))
+          + '<p class="st-hint">180° = setengah frame, seperti kamera. Makin banyak sampel makin halus, ekspor makin lama.</p>' : '');
+    return details('motionfx', 'Efek gerak: goyang, bayangan, motion blur', wiggle + shadow + blur, !!(w || sh || mb));
+  }
+
   function proxyInfo(l) {
     const p = S.proxies[l.src];
     const busy = p && (p.state === 'running' || p.state === 'queued');
@@ -1245,6 +1431,14 @@
       } else if (layer.mask) layer.mask[key] = key === 'invert' ? !!value : (+value || 0);
     } else if (group === 'chroma' && layer.chroma) {
       layer.chroma[key] = key === 'color' ? value : Math.max(0, Math.min(1, +value));
+    } else if ((group === 'wiggle' || group === 'shadow' || group === 'motionBlur') && layer[group]) {
+      const limits = { opacity: [0, 1], scale: [0, 1], samples: [2, 32], shutter: [1, 720], angle: [-360, 360], freq: [0, 60], rot: [0, 360] };
+      if (key === 'color') layer[group][key] = value;
+      else {
+        const [lo, hi] = limits[key] || [0, Infinity];
+        const v = Math.max(lo, Math.min(hi, +value || 0));
+        layer[group][key] = key === 'samples' ? Math.round(v) : v;
+      }
     }
   }
 
@@ -1276,6 +1470,7 @@
         ${sectionTransitions(l)}
         ${sectionColor(l)}
         ${sectionEffects(l)}
+        ${sectionMotionFx(l)}
         <div class="st-row">
           <button type="button" class="st-btn" data-act="up" title="Naikkan lapisan">Naik</button>
           <button type="button" class="st-btn" data-act="down" title="Turunkan lapisan">Turun</button>
@@ -1348,6 +1543,44 @@
     return el.value;
   }
 
+  /* Drag a number's label left or right to change it, as in After Effects (Shift: 10x, Alt: 0.1x). */
+  let scrub = null;
+  $('inspector').addEventListener('pointerdown', e => {
+    const label = e.target.closest('.st-field > span:first-child');
+    const input = label && label.parentElement.querySelector('input[type="number"]');
+    if (!input || e.button !== 0) return;
+    scrub = { input, x0: e.clientX, v0: +input.value || 0, step: +input.step || 1, moved: false, id: e.pointerId, label };
+    label.setPointerCapture(e.pointerId);
+  });
+  $('inspector').addEventListener('pointermove', e => {
+    if (!scrub || e.pointerId !== scrub.id) return;
+    const dx = e.clientX - scrub.x0;
+    if (!scrub.moved) {
+      if (Math.abs(dx) < 3) return;
+      scrub.moved = true;
+      checkpoint();            // the whole drag is one undo step
+      S.scrubbing = true;
+      document.body.classList.add('st-scrubbing');
+    }
+    const factor = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
+    const decimals = Math.max(0, (String(scrub.step).split('.')[1] || '').length + (e.altKey ? 1 : 0));
+    let v = scrub.v0 + Math.round(dx / 2) * scrub.step * factor;
+    if (scrub.input.min !== '') v = Math.max(+scrub.input.min, v);
+    if (scrub.input.max !== '') v = Math.min(+scrub.input.max, v);
+    scrub.input.value = v.toFixed(decimals);
+    scrub.input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const endScrub = () => {
+    if (!scrub) return;
+    const moved = scrub.moved;
+    scrub = null;
+    S.scrubbing = false;
+    document.body.classList.remove('st-scrubbing');
+    if (moved) renderAll();
+  };
+  $('inspector').addEventListener('pointerup', endScrub);
+  $('inspector').addEventListener('pointercancel', endScrub);
+
   $('inspector').addEventListener('change', e => {
     const el = e.target;
     const l = selLayer();
@@ -1384,6 +1617,16 @@
     if (el.dataset.grade && S.doc.grade) { mutate(doc => { doc.grade[el.dataset.grade] = +el.value || 0; }); return; }
     if (el.dataset.fxToggle === 'chroma' && l) {
       mutate(() => { if (el.checked) l.chroma = { color: '#00FF00', similarity: 0.25, smoothness: 0.08, spill: 0.5 }; else delete l.chroma; });
+      return;
+    }
+    if (el.dataset.fxToggle && l) {
+      const name = el.dataset.fxToggle;
+      const fresh = {
+        wiggle: () => ({ freq: 2, pos: Math.max(4, Math.round(Math.min(S.doc.width, S.doc.height) * 0.01)), rot: 0, scale: 0, seed: 1 + Math.floor(Math.random() * 9999) }),
+        shadow: () => ({ color: '#000000', opacity: 0.5, distance: 12, angle: 45, blur: 12 }),
+        motionBlur: () => ({ samples: 8, shutter: 180 }),
+      }[name];
+      if (fresh) mutate(() => { if (el.checked) l[name] = fresh(); else delete l[name]; });
       return;
     }
     if (el.dataset.tmeta && S.sel?.kind === 'track') {
@@ -1489,7 +1732,7 @@
       case 'dup': if (l) mutate(() => { const c = JSON.parse(JSON.stringify(l)); c.id = newId(l.type); c.name = `${l.name || l.id} salinan`; c.props.x += 30; c.props.y += 30; layers.splice(i + 1, 0, c); S.sel = { kind: 'layer', id: c.id }; }); break;
       case 'del': if (l) mutate(() => { layers.splice(i, 1); S.sel = { kind: 'doc' }; S.key = null; }); break;
       case 'split': if (l) splitAt(l, i); break;
-      case 'del-key': if (l && S.key) mutate(() => { const f = l.keys[S.key.prop]; const v = f[S.key.index].v; f.splice(S.key.index, 1); if (!f.length) { delete l.keys[S.key.prop]; if (IN_PROPS.has(S.key.prop)) l.props[S.key.prop] = v; else l[S.key.prop] = v; } S.key = null; }); break;
+      case 'del-key': { const keys = targetKeys(); if (keys.length) mutate(() => removeKeys(keys)); break; }
       case 'del-audio': mutate(doc => { doc.audio = doc.audio.filter(a => a.id !== S.sel.id); S.sel = { kind: 'doc' }; }); break;
       case 'note-toggle': mutate(() => { const n = noteByN(S.sel.id); n.status = n.status === 'done' ? 'open' : 'done'; }); break;
       case 'note-del': mutate(doc => { doc.notes = doc.notes.filter(n => n.n !== S.sel.id); S.sel = { kind: 'doc' }; }); break;
@@ -1498,6 +1741,7 @@
         if (l) mutate(() => { const ease = { 'keys-smooth': 'smooth', 'keys-inout': 'inOut', 'keys-linear': 'linear' }[act.dataset.act]; Object.values(l.keys || {}).forEach(f => f.forEach(k => { k.ease = ease; })); });
         break;
       case 'lut-upload': $('lut-input').click(); break;
+      case 'wiggle-seed': if (l && l.wiggle) mutate(() => { l.wiggle.seed = 1 + Math.floor(Math.random() * 9999); }); break;
       case 'make-proxy': if (l && l.src) startProxy(l.src); break;
       case 'track-del': mutate(doc => {
         const id = S.sel.id;
@@ -1542,9 +1786,22 @@
     // A track row holds every bar on it; a layer's own row holds just its bar.
     const rows = [];
     const selected = l => S.sel?.kind === 'layer' && S.sel.id === l.id;
-    const keyRows = l => Object.entries(l.keys || {}).map(([prop, frames]) => `<div class="st-tl-row sub"><div class="st-tl-label">${esc(prop)}</div><div class="st-tl-track">
-        ${frames.map((k, i) => `<span class="st-diamond ${S.key && S.key.layer === l.id && S.key.prop === prop && S.key.index === i ? 'sel' : ''}" style="left:${tx(k.t)}px" data-kl="${esc(l.id)}" data-kp="${esc(prop)}" data-ki="${i}" title="${esc(prop)} = ${esc(typeof k.v === 'number' ? +k.v.toFixed(2) : k.v)} · ${esc(R.EASE_NAMES[k.ease] || 'kurva sendiri')}"></span>`).join('')}
-      </div></div>`);
+    const PROP_LABEL = Object.fromEntries(TRANSFORM_FIELDS.map(([p, label]) => [p, label]));
+    const keyRows = l => {
+      const props = [...new Set([...ROW_PROPS, ...Object.keys(l.keys || {})])];
+      return props.map(prop => {
+        const frames = (l.keys || {})[prop] || [];
+        const here = frames.length && keyIndexAt(frames, snap(S.t)) >= 0;
+        const btn = `<button type="button" class="st-tkey ${here ? 'on' : ''}" data-tkey="${esc(prop)}" aria-label="${here ? 'Hapus' : 'Tambah'} keyframe ${esc(prop)} di playhead" title="${here ? 'Hapus' : 'Tambah'} keyframe di playhead">${here ? '◆' : '◇'}</button>`;
+        return `<div class="st-tl-row sub ${frames.length ? '' : 'empty'}"><div class="st-tl-label">${btn}<span>${esc(PROP_LABEL[prop] || prop)}</span></div><div class="st-tl-track" data-krow="${esc(l.id)}">
+        ${frames.map((k, i) => {
+          // With a multi-selection the picked keys are marked; otherwise the one the inspector shows.
+          const sel = S.picked.size ? S.picked.has(k) : !!(S.key && S.key.layer === l.id && S.key.prop === prop && S.key.index === i);
+          return `<span class="st-diamond e-${EASE_SHAPE(k.ease)} ${sel ? 'sel' : ''}" style="left:${tx(k.t)}px" data-kl="${esc(l.id)}" data-kp="${esc(prop)}" data-ki="${i}" title="${esc(prop)} = ${esc(typeof k.v === 'number' ? +k.v.toFixed(2) : k.v)} · ${esc(R.EASE_NAMES[k.ease] || 'kurva sendiri')} · klik kanan untuk menu"></span>`;
+        }).join('')}
+      </div></div>`;
+      });
+    };
     const summary = l => (selected(l) ? '' : [...new Set(Object.values(l.keys || {}).flat().map(k => +k.t.toFixed(4)))]
       .map(t => `<span class="st-diamond" style="left:${tx(t)}px" data-sum="${esc(l.id)}" data-t="${t}"></span>`).join(''));
     const transMark = (l, key, side) => {
@@ -1624,10 +1881,26 @@
     }
   }
 
+  /** The ◆/◇ in the keyframe rows follow the playhead without redrawing the whole timeline. */
+  function updateRowKeys() {
+    const l = selLayer();
+    if (!l) return;
+    $('tl-rows').querySelectorAll('[data-tkey]').forEach(b => {
+      const frames = (l.keys || {})[b.dataset.tkey] || [];
+      const here = frames.length > 0 && keyIndexAt(frames, snap(S.t)) >= 0;
+      if (b.classList.contains('on') === here) return;
+      b.classList.toggle('on', here);
+      b.textContent = here ? '◆' : '◇';
+      const what = `${here ? 'Hapus' : 'Tambah'} keyframe ${b.dataset.tkey} di playhead`;
+      b.setAttribute('aria-label', what); b.title = what;
+    });
+  }
+
   function seek(t) {
     if (!S.doc) return;
     S.t = Math.max(0, Math.min(S.doc.duration, t));
     if (S.playing) restartAudio();
+    updateRowKeys();
     renderView();
     if (S.sel?.kind === 'layer' || S.sel?.kind === 'audio') renderInspector();
   }
@@ -1667,16 +1940,37 @@
     if (pick) { S.sel = { kind: 'layer', id: pick.dataset.pick }; S.key = null; renderAll(); return; }
     const apick = target.closest('[data-apick]');
     if (apick) { S.sel = { kind: 'audio', id: apick.dataset.apick }; renderAll(); return; }
+    const tkey = target.closest('[data-tkey]');
+    if (tkey && selLayer()) { toggleKey(selLayer(), tkey.dataset.tkey); return; }
     const diamond = target.closest('[data-kl]');
     const bar = target.closest('[data-bar], [data-abar]');
+    if (e.button === 2) return;   // the menu opens on contextmenu
     $('tl-inner').setPointerCapture(e.pointerId);
     if (diamond) {
-      const l = layerById(diamond.dataset.kl);
-      S.key = { layer: l.id, prop: diamond.dataset.kp, index: +diamond.dataset.ki };
+      const l = layerById(diamond.dataset.kl), prop = diamond.dataset.kp;
+      const frame = l.keys[prop][+diamond.dataset.ki];
+      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+        // add to or take from the selection, as in After Effects
+        if (S.picked.has(frame)) S.picked.delete(frame); else S.picked.add(frame);
+        S.key = { layer: l.id, prop, index: +diamond.dataset.ki };
+        renderInspector(); renderTimeline();
+        tdrag = null;
+        return;
+      }
+      if (!S.picked.has(frame)) S.picked = new Set([frame]);
+      S.key = { layer: l.id, prop, index: +diamond.dataset.ki };
       checkpoint();
-      const frame = l.keys[S.key.prop][S.key.index];
-      tdrag = { kind: 'key', l, frame, x0: xAt(e), t0: frame.t };
+      const moving = pickedEntries();
+      // Snap targets for the grabbed key: the playhead, the layer's ends, and every key not being moved.
+      const others = (S.doc.layers || []).flatMap(o => Object.values(o.keys || {}).flat()).filter(k => !S.picked.has(k)).map(k => k.t);
+      tdrag = { kind: 'key', l, frame, x0: xAt(e), t0: frame.t, moving: moving.map(m => ({ ...m, t0: m.frame.t })),
+        targets: [S.t, l.start || 0, l.end ?? S.doc.duration, ...others] };
       seek(frame.t); renderInspector(); renderTimeline();
+      return;
+    }
+    if (target.closest('[data-krow]') && !bar) {
+      // A box drag over the keyframe rows picks every diamond inside it; a click without a drag moves the playhead.
+      tdrag = { kind: 'marquee', cx: e.clientX, cy: e.clientY, add: e.shiftKey || e.ctrlKey || e.metaKey, moved: false, x: xAt(e), base: new Set(S.picked) };
       return;
     }
     if (bar) {
@@ -1710,12 +2004,42 @@
     const x = e.clientX - rect.left - LABEL_W;
     if (tdrag.kind === 'seek') { seek(fromX(x)); return; }
     if (tdrag.kind === 'range') { S.rangeDraft.t1 = snap(fromX(x)); renderTimeline(); return; }
+    if (tdrag.kind === 'marquee') {
+      const dx = e.clientX - tdrag.cx, dy = e.clientY - tdrag.cy;
+      if (!tdrag.moved && Math.hypot(dx, dy) < 4) return;
+      tdrag.moved = true;
+      let box = document.getElementById('tl-marquee');
+      if (!box) { box = document.createElement('div'); box.id = 'tl-marquee'; box.className = 'st-marquee'; $('tl-inner').appendChild(box); }
+      const inner = $('tl-inner').getBoundingClientRect();
+      const left = Math.min(e.clientX, tdrag.cx), top = Math.min(e.clientY, tdrag.cy), right = Math.max(e.clientX, tdrag.cx), bottom = Math.max(e.clientY, tdrag.cy);
+      Object.assign(box.style, { left: `${left - inner.left}px`, top: `${top - inner.top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
+      const picked = new Set(tdrag.add ? tdrag.base : []);
+      $('tl-rows').querySelectorAll('.st-diamond[data-kl]').forEach(d => {
+        const r = d.getBoundingClientRect();
+        if (r.right >= left && r.left <= right && r.bottom >= top && r.top <= bottom) {   // touched by the box, as in AE
+          const l = layerById(d.dataset.kl);
+          const frame = l && l.keys[d.dataset.kp] && l.keys[d.dataset.kp][+d.dataset.ki];
+          if (frame) picked.add(frame);
+        }
+        d.classList.toggle('sel', false);
+      });
+      S.picked = picked;
+      $('tl-rows').querySelectorAll('.st-diamond[data-kl]').forEach(d => {
+        const l = layerById(d.dataset.kl), frame = l && l.keys[d.dataset.kp] && l.keys[d.dataset.kp][+d.dataset.ki];
+        if (frame && picked.has(frame)) d.classList.add('sel');
+      });
+      return;
+    }
     const dt = fromX(x - tdrag.x0);
     if (tdrag.kind === 'key') {
-      tdrag.frame.t = snap(tdrag.t0 + dt);
-      const frames = tdrag.l.keys[S.key.prop];
-      frames.sort((a, b) => a.t - b.t);
-      S.key.index = frames.indexOf(tdrag.frame);
+      // Move every picked key by the same time; the grabbed one snaps (Alt: no snap).
+      let shift = snap(tdrag.t0 + dt) - tdrag.t0;
+      if (!e.altKey) { const t = snapTo(tdrag.t0 + shift, tdrag.targets); if (t !== tdrag.t0 + shift) shift = t - tdrag.t0; }
+      const lo = Math.min(...tdrag.moving.map(m => m.t0)), hi = Math.max(...tdrag.moving.map(m => m.t0));
+      shift = Math.max(-lo, Math.min(S.doc.duration - hi, shift));
+      for (const m of tdrag.moving) m.frame.t = +(m.t0 + shift).toFixed(4);
+      for (const frames of new Set(tdrag.moving.map(m => m.frames))) frames.sort((a, b) => a.t - b.t);
+      S.key.index = tdrag.l.keys[S.key.prop].indexOf(tdrag.frame);
       S.t = tdrag.frame.t;
     } else if (tdrag.kind === 'bar') {
       let shift = snap(Math.max(-tdrag.start, dt));
@@ -1750,7 +2074,29 @@
     S.dirty = true; scheduleSave(); setSave('Belum disimpan…');
     renderView(); renderTimeline(); renderInspector();
   });
+  $('tl-inner').addEventListener('contextmenu', e => {
+    const diamond = e.target.closest('[data-kl]');
+    if (!diamond) return;
+    e.preventDefault();
+    const l = layerById(diamond.dataset.kl), prop = diamond.dataset.kp, frame = l.keys[prop][+diamond.dataset.ki];
+    if (!S.picked.has(frame)) pickOnly(l, prop, frame);
+    renderTimeline(); renderInspector();
+    openKeyMenu(e.clientX, e.clientY, l, prop);
+  });
   $('tl-inner').addEventListener('pointerup', e => {
+    if (tdrag && tdrag.kind === 'marquee') {
+      document.getElementById('tl-marquee')?.remove();
+      if (!tdrag.moved) { if (!tdrag.add) S.picked.clear(); seek(fromX(tdrag.x)); }
+      if (S.picked.size) {
+        // the inspector shows the earliest picked key
+        const first = pickedEntries().sort((a, b) => a.frame.t - b.frame.t)[0];
+        if (first) S.key = { layer: first.l.id, prop: first.prop, index: first.frames.indexOf(first.frame) };
+        setSave(`${S.picked.size} keyframe dipilih`);
+      }
+      tdrag = null;
+      renderTimeline(); renderInspector();
+      return;
+    }
     if (tdrag && tdrag.kind === 'range' && S.rangeDraft) {
       const a = Math.min(S.rangeDraft.t0, S.rangeDraft.t1), b = Math.max(S.rangeDraft.t0, S.rangeDraft.t1);
       if (b - a >= 1 / S.doc.fps) addNote({ t: a, end: b }, e.clientX, e.clientY - 200);
@@ -1842,18 +2188,33 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
     if (typing) return;
+    const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+    if (mod && k === 'c' && targetKeys().length) { e.preventDefault(); copyKeys(); return; }
+    if (mod && k === 'v' && S.clipKeys) { e.preventDefault(); pasteKeys(); return; }
+    if (mod && k === 'a' && selLayer()) { e.preventDefault(); S.picked = new Set(Object.values(selLayer().keys || {}).flat()); setSave(`${S.picked.size} keyframe dipilih`); renderTimeline(); return; }
+    if (e.key === 'F9') { e.preventDefault(); setEase(mod && e.shiftKey ? 'out' : e.shiftKey ? 'in' : 'inOut'); return; }
+    if (mod && e.altKey && k === 'h') { e.preventDefault(); setEase(prev => (prev === 'hold' ? 'linear' : 'hold')); return; }
+    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && targetKeys().length) {
+      e.preventDefault(); nudgeKeys((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1)); return;
+    }
+    if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
+      e.preventDefault(); alignLayer(e.code === 'BracketLeft' ? 'start' : 'end', e.altKey); return;
+    }
+    if (!mod && !e.altKey && k === 'j') { e.preventDefault(); jumpKey(-1); return; }
+    if (!mod && !e.altKey && k === 'k') { e.preventDefault(); jumpKey(1); return; }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && S.picked.size) { e.preventDefault(); const keys = targetKeys(); mutate(() => removeKeys(keys)); return; }
     if (e.key === ' ') { e.preventDefault(); S.playing ? pause() : play(); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); seek(snap(S.t) - (e.shiftKey ? 1 : 1 / S.doc.fps)); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); seek(snap(S.t) + (e.shiftKey ? 1 : 1 / S.doc.fps)); }
     else if (e.key === 'Home') seek(0);
     else if (e.key === 'End') seek(S.doc.duration);
-    else if (e.key.toLowerCase() === 'k' && selLayer()) { const l = selLayer(); toggleKey(l, 'x'); toggleKey(l, 'y'); }
+    else if (e.key.toLowerCase() === 'p' && selLayer()) { const l = selLayer(); toggleKey(l, 'x'); toggleKey(l, 'y'); }
     else if (e.key.toLowerCase() === 'n') document.querySelector('[data-mode="note"]').click();
     else if (e.key.toLowerCase() === 's' && !e.ctrlKey && !e.metaKey && selLayer()) { e.preventDefault(); splitAt(selLayer(), S.doc.layers.indexOf(selLayer())); }
     else if (e.key.toLowerCase() === 'v') document.querySelector('[data-mode="select"]').click();
     else if ((e.key === 'Delete' || e.key === 'Backspace') && S.key && selLayer()) document.querySelector('[data-act="del-key"]')?.click();
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selLayer()) document.querySelector('[data-act="del"]')?.click();
-    else if (e.key === 'Escape') { S.sel = { kind: 'doc' }; S.key = null; renderAll(); }
+    else if (e.key === 'Escape') { if (S.picked.size) { S.picked.clear(); renderTimeline(); return; } S.sel = { kind: 'doc' }; S.key = null; renderAll(); }
   });
 
   /* ── projects ──────────────────────────────────── */

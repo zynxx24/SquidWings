@@ -343,6 +343,10 @@ typedef struct {
     int has_chroma; float kcb, kcr, ksim, ksoft, kspill;
     Lut *lut; float lut_mix;
     int has_mask, mask_ellipse, mask_invert; float mask_x, mask_y, mask_w, mask_h, mask_r, mask_feather;
+    /* motion effects, as render.js: a wiggle, a drop shadow, and motion blur */
+    int has_wiggle; double wfreq, wpos, wrot, wscale; unsigned wseed;
+    int has_shadow; float sh_rgb[3], sh_opacity, sh_dist, sh_angle, sh_blur;
+    int mb_samples; float mb_shutter;
 } Layer;
 
 typedef struct {
@@ -638,6 +642,20 @@ static void load_scene(Scene *s, const char *path) {
             cur->mask_w = (float)atof(fld[4]); cur->mask_h = (float)atof(fld[5]);
             cur->mask_r = (float)atof(fld[6]); cur->mask_feather = (float)atof(fld[7]);
             cur->mask_invert = atoi(fld[8]);
+        } else if (cur && !strcmp(k, "wiggle") && n >= 6) {
+            cur->has_wiggle = 1;
+            cur->wfreq = atof(fld[1]); cur->wpos = atof(fld[2]); cur->wrot = atof(fld[3]); cur->wscale = atof(fld[4]);
+            cur->wseed = (unsigned)strtoul(fld[5], NULL, 10);
+        } else if (cur && !strcmp(k, "shadow") && n >= 8) {
+            cur->has_shadow = 1;
+            for (int c = 0; c < 3; c++) cur->sh_rgb[c] = (float)atof(fld[1 + c]);
+            cur->sh_opacity = clampf((float)atof(fld[4]), 0, 1); cur->sh_dist = (float)atof(fld[5]);
+            cur->sh_angle = (float)atof(fld[6]); cur->sh_blur = fmaxf(0, (float)atof(fld[7]));
+            if (cur->sh_opacity <= 0) cur->has_shadow = 0;
+        } else if (cur && !strcmp(k, "mblur") && n >= 3) {
+            cur->mb_samples = atoi(fld[1]); cur->mb_shutter = (float)atof(fld[2]);
+            if (cur->mb_samples < 2 || cur->mb_shutter <= 0) cur->mb_samples = 0;
+            if (cur->mb_samples > 32) cur->mb_samples = 32;
         } else if (!strcmp(k, "audio") && n >= 4) {
             s->audio_out = pct_decode(fld[1]);
             s->audio_rate = atoi(fld[2]);
@@ -1336,6 +1354,7 @@ typedef struct {
     float blur; /* device pixels */
     /* effects: colour, chroma key, LUT, mask and wipes, applied to the layer alone before it is composited */
     int isolate;
+    int alone; /* drawn on the scratch canvas: blur, effects, shadow or motion blur */
     const Layer *L;
     float color[6]; /* brightness, contrast, saturation, hue, temperature, fade */
     int nwipe, wipe_type[2], wipe_out[2]; float wipe_a[2];
@@ -1461,6 +1480,31 @@ static void apply_transitions(const Scene *sc, const Layer *L, double t, float *
     }
 }
 
+/* Wiggle noise, the same integer hash and smoothstep as render.js (wiggleNoise): a value in -1..1 that
+ * moves smoothly through a new random target every 1/freq seconds. */
+static double wiggle_hash(unsigned seed, unsigned channel, unsigned i) {
+    uint32_t h = seed * 0x9E3779B1u ^ channel * 0x85EBCA77u ^ i * 0xC2B2AE3Du;
+    h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+    return (double)h / 4294967295.0 * 2 - 1;
+}
+
+static double wiggle_noise(unsigned seed, unsigned channel, double u) {
+    if (u < 0) u = 0;
+    double fl = floor(u), f = u - fl;
+    unsigned i = (unsigned)fl;
+    double a = wiggle_hash(seed, channel, i), b = wiggle_hash(seed, channel, i + 1), w = f * f * (3 - 2 * f);
+    return a + (b - a) * w;
+}
+
+static void apply_wiggle(const Layer *L, double t, float *st) {
+    if (!L->has_wiggle || L->wfreq <= 0) return;
+    double u = t * L->wfreq;
+    st[P_X] += (float)(L->wpos * wiggle_noise(L->wseed, 0, u));
+    st[P_Y] += (float)(L->wpos * wiggle_noise(L->wseed, 1, u));
+    st[P_ROT] += (float)(L->wrot * wiggle_noise(L->wseed, 2, u));
+    st[P_SCALE] *= (float)(1 + L->wscale * wiggle_noise(L->wseed, 3, u));
+}
+
 static void premul(const float *c, float opacity, float *out) {
     float a = clampf(c[3], 0, 1) * clampf(opacity, 0, 1);
     out[0] = c[0] * a; out[1] = c[1] * a; out[2] = c[2] * a; out[3] = a;
@@ -1471,6 +1515,7 @@ static void prepare_layer(const Scene *sc, Layer *L, double t, const Mat *global
     if (t < L->start || t >= L->end || L->type == L_OTHER) return;
     float st[P_COUNT];
     for (int p = 0; p < P_COUNT; p++) st[p] = track_num(L->num_keys[p], t, L->stat[p]);
+    apply_wiggle(L, t, st);
     apply_transitions(sc, L, t, st, pr);
     float fill[4], stroke[4];
     int has_fill, has_stroke;
@@ -1764,6 +1809,11 @@ static void pool_for(Pool *p, int count, TaskFn fn, void *ctx) {
 typedef struct {
     Scene *sc;
     Canvas *cv, *scratch;
+    Canvas *accum, *shade;          /* motion blur samples are averaged in accum; a drop shadow is built in shade */
+    Canvas *target;                 /* what task_zero clears and task_blur blurs */
+    Canvas *src;                    /* what task_composite lays over the frame */
+    float weight;                   /* task_accum: the share of one motion blur sample */
+    float sh_dx, sh_dy, sh_c[4];    /* task_shadow: offset in device pixels, premultiplied colour */
     Prepared *pr;
     int layer;
     int bands, band_h;
@@ -1798,7 +1848,7 @@ static void task_layer(void *ctx, int band, int worker) {
     Job *j = ctx;
     int y0, y1;
     job_band_range(j, band, &y0, &y1);
-    Canvas *target = j->pr[j->layer].blur > 0 || j->pr[j->layer].isolate ? j->scratch : j->cv;
+    Canvas *target = j->pr[j->layer].alone ? j->scratch : j->cv;
     draw_prepared(target, &j->sc->layers[j->layer], &j->pr[j->layer], y0, y1, j->acc[worker], j->acc_cap);
 }
 
@@ -1834,7 +1884,7 @@ static int blur_radii(float sigma, int *r) {
 
 static void task_blur(void *ctx, int index, int worker) {
     Job *j = ctx;
-    Canvas *c = j->scratch;
+    Canvas *c = j->target ? j->target : j->scratch;
     float *tmp = j->acc[worker];
     int r[3];
     blur_radii(j->radius, r);
@@ -1908,7 +1958,7 @@ static void task_composite(void *ctx, int band, int worker) {
     int y0, y1;
     job_band_range(j, band, &y0, &y1);
     for (int y = y0; y < y1; y++) {
-        float *d = j->cv->px + (size_t)y * j->cv->w * 4, *s = j->scratch->px + (size_t)y * j->cv->w * 4;
+        float *d = j->cv->px + (size_t)y * j->cv->w * 4, *s = (j->src ? j->src : j->scratch)->px + (size_t)y * j->cv->w * 4;
         for (int x = 0; x < j->cv->w; x++, d += 4, s += 4) {
             float inv = 1 - s[3];
             d[0] = s[0] + d[0] * inv; d[1] = s[1] + d[1] * inv; d[2] = s[2] + d[2] * inv; d[3] = s[3] + d[3] * inv;
@@ -1916,32 +1966,132 @@ static void task_composite(void *ctx, int band, int worker) {
     }
 }
 
+static void task_zero(void *ctx, int band, int worker) {
+    Job *j = ctx;
+    (void)worker;
+    int y0, y1;
+    job_band_range(j, band, &y0, &y1);
+    if (y1 <= y0) return;   /* the last bands can be empty */
+    memset(j->target->px + (size_t)y0 * j->target->w * 4, 0, sizeof(float) * (size_t)(y1 - y0) * j->target->w * 4);
+}
+
+/* accum += scratch * weight: one motion blur sample (premultiplied, so the sum is the average). */
+static void task_accum(void *ctx, int band, int worker) {
+    Job *j = ctx;
+    (void)worker;
+    int y0, y1;
+    job_band_range(j, band, &y0, &y1);
+    size_t from = (size_t)y0 * j->cv->w * 4, to = (size_t)y1 * j->cv->w * 4;
+    for (size_t i = from; i < to; i++) j->accum->px[i] += j->scratch->px[i] * j->weight;
+}
+
+/* The shadow: the layer's alpha moved by (dx, dy), bilinear, in the shadow colour. */
+static void task_shadow(void *ctx, int band, int worker) {
+    Job *j = ctx;
+    (void)worker;
+    int y0, y1;
+    job_band_range(j, band, &y0, &y1);
+    const Canvas *s = j->src;
+    int W = s->w, H = s->h;
+    for (int y = y0; y < y1; y++) {
+        float *d = j->shade->px + (size_t)y * W * 4;
+        for (int x = 0; x < W; x++, d += 4) {
+            float sx = x - j->sh_dx, sy = y - j->sh_dy;
+            int ix = (int)floorf(sx), iy = (int)floorf(sy);
+            float fx = sx - ix, fy = sy - iy, a = 0;
+            for (int k = 0; k < 4; k++) {
+                int xx = ix + (k & 1), yy = iy + (k >> 1);
+                if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+                float w = ((k & 1) ? fx : 1 - fx) * ((k >> 1) ? fy : 1 - fy);
+                a += s->px[((size_t)yy * W + xx) * 4 + 3] * w;
+            }
+            d[0] = j->sh_c[0] * a; d[1] = j->sh_c[1] * a; d[2] = j->sh_c[2] * a; d[3] = j->sh_c[3] * a;
+        }
+    }
+}
+
+static void run_blur(Pool *pool, Job *job, Canvas *target, float radius) {
+    job->target = target;
+    job->radius = radius;
+    job->pass = 0; pool_for(pool, job->cv->h, task_blur, job);
+    job->pass = 1; pool_for(pool, job->cv->w, task_blur, job);
+    job->pass = 0;
+    job->target = NULL;
+}
+
+/* One layer alone on the scratch canvas: drawn, its effects applied, blurred. */
+static void render_alone(Pool *pool, Job *job, Prepared *pr) {
+    job->target = job->scratch;
+    pool_for(pool, job->bands, task_zero, job);
+    job->target = NULL;
+    pool_for(pool, job->bands, task_layer, job);
+    if (pr->isolate) pool_for(pool, job->bands, task_effects, job);
+    if (pr->blur > 0) run_blur(pool, job, job->scratch, pr->blur);
+}
+
+static void composite(Pool *pool, Job *job, Canvas *src) {
+    job->src = src;
+    pool_for(pool, job->bands, task_composite, job);
+    job->src = NULL;
+}
+
 static void render_frame(Scene *sc, Pool *pool, Job *job, double t) {
     job->pass = 0;
     pool_for(pool, job->bands, task_clear, job);
     for (int i = 0; i < sc->nlayers; i++) {
         Prepared *pr = &job->pr[i];
+        Layer *L = &sc->layers[i];
         Mat global = {(double)job->cv->w / sc->w, 0, 0, (double)job->cv->h / sc->h, 0, 0};
-        prepare_layer(sc, &sc->layers[i], t, &global, pr);
-        if (!pr->visible) continue;
+        double gs = mat_scale(&global);
+        int samples = L->mb_samples > 1 && L->type != L_VIDEO ? L->mb_samples : 0;
         job->layer = i;
-        if (pr->blur > 0 || pr->isolate) {
-            job->pass = 1;
-            pool_for(pool, job->bands, task_clear, job);
-            job->pass = 0;
-            pool_for(pool, job->bands, task_layer, job);
-            if (pr->isolate) pool_for(pool, job->bands, task_effects, job);
-            if (pr->blur > 0) {
-                job->radius = pr->blur;
-                job->pass = 0; pool_for(pool, job->cv->h, task_blur, job);
-                job->pass = 1; pool_for(pool, job->cv->w, task_blur, job);
+        Canvas *src = job->scratch;
+        if (samples) {
+            /* Motion blur: the layer at `samples` moments across the shutter, averaged. */
+            double span = L->mb_shutter / 360.0 / sc->fps;
+            int any = 0;
+            job->target = job->accum;
+            pool_for(pool, job->bands, task_zero, job);
+            job->target = NULL;
+            job->weight = 1.0f / (float)samples;
+            for (int k = 0; k < samples; k++) {
+                double tk = t + ((k + 0.5) / samples - 0.5) * span;
+                prepare_layer(sc, L, tk, &global, pr);
+                if (pr->visible) {
+                    pr->alone = 1;
+                    render_alone(pool, job, pr);
+                    pool_for(pool, job->bands, task_accum, job);
+                    any = 1;
+                }
+                prepared_free(pr);
             }
-            job->pass = 0;
-            pool_for(pool, job->bands, task_composite, job);
+            if (!any) continue;
+            src = job->accum;
         } else {
-            pool_for(pool, job->bands, task_layer, job);
+            prepare_layer(sc, L, t, &global, pr);
+            if (!pr->visible) continue;
+            pr->alone = pr->blur > 0 || pr->isolate || L->has_shadow;
+            if (!pr->alone) {
+                pool_for(pool, job->bands, task_layer, job);
+                prepared_free(pr);
+                continue;
+            }
+            render_alone(pool, job, pr);
+            prepared_free(pr);
         }
-        prepared_free(pr);
+        if (L->has_shadow) {
+            double rad = L->sh_angle * M_PI / 180;
+            job->src = src;
+            job->sh_dx = (float)(L->sh_dist * cos(rad) * gs);
+            job->sh_dy = (float)(L->sh_dist * sin(rad) * gs);
+            for (int c = 0; c < 3; c++) job->sh_c[c] = L->sh_rgb[c] * L->sh_opacity;
+            job->sh_c[3] = L->sh_opacity;
+            pool_for(pool, job->bands, task_shadow, job);
+            job->src = NULL;
+            if (L->sh_blur > 0) run_blur(pool, job, job->shade, (float)(L->sh_blur * gs));
+            composite(pool, job, job->shade);
+        }
+        composite(pool, job, src);
     }
     if (sc->has_grade) pool_for(pool, job->bands, task_grade, job);
 }
@@ -2002,14 +2152,26 @@ static int has_blur(const Scene *sc) {
         if (L->stat[P_BLUR] > 0 || L->num_keys[P_BLUR] || L->has_chroma || L->lut || L->has_mask) return 1;
         for (int p = P_BRIGHT; p <= P_FADE; p++) if (L->stat[p] != 0 || L->num_keys[p]) return 1;
         if (L->tin.type >= T_BLUR || L->tout.type >= T_BLUR) return 1; /* blur, wipes, iris */
+        if (L->has_shadow || L->mb_samples > 1) return 1;
     }
+    return 0;
+}
+
+static int has_mblur(const Scene *sc) {
+    for (int i = 0; i < sc->nlayers; i++) if (sc->layers[i].mb_samples > 1 && sc->layers[i].type != L_VIDEO) return 1;
+    return 0;
+}
+
+static int has_shadow(const Scene *sc) {
+    for (int i = 0; i < sc->nlayers; i++) if (sc->layers[i].has_shadow) return 1;
     return 0;
 }
 
 /* Set up buffers for a W x H output, fitting the threads into the memory cap. */
 static void setup(Scene *sc, Opts *o, int W, int H, Canvas *cv, Canvas *scratch, Job *job, Pool *pool, double extra_bytes) {
     double frame = (double)W * H * 4 * sizeof(float);
-    double fixed = frame + (has_blur(sc) ? frame : 0) + image_bytes(sc) + extra_bytes;
+    double fixed = frame + (has_blur(sc) ? frame : 0) + (has_mblur(sc) ? frame : 0) + (has_shadow(sc) ? frame : 0)
+                   + image_bytes(sc) + extra_bytes;
     int threads = o->threads;
     int bands = threads * 2;
     double per_thread = 0;
@@ -2032,6 +2194,8 @@ static void setup(Scene *sc, Opts *o, int W, int H, Canvas *cv, Canvas *scratch,
     scratch->w = W; scratch->h = H; scratch->px = has_blur(sc) ? xmalloc((size_t)W * H * 4 * sizeof(float)) : NULL;
     memset(job, 0, sizeof(*job));
     job->sc = sc; job->cv = cv; job->scratch = scratch;
+    if (has_mblur(sc)) { job->accum = xmalloc(sizeof(Canvas)); job->accum->w = W; job->accum->h = H; job->accum->px = xmalloc((size_t)W * H * 4 * sizeof(float)); }
+    if (has_shadow(sc)) { job->shade = xmalloc(sizeof(Canvas)); job->shade->w = W; job->shade->h = H; job->shade->px = xmalloc((size_t)W * H * 4 * sizeof(float)); }
     job->pr = xcalloc((size_t)(sc->nlayers ? sc->nlayers : 1), sizeof(Prepared));
     job->bands = bands;
     job->band_h = (H + bands - 1) / bands;
