@@ -66,7 +66,13 @@ def kill_tree(pid: int, hangup: bool = False) -> None:
         return
     sig = signal.SIGHUP if hangup else signal.SIGKILL
     try:
-        os.killpg(os.getpgid(pid), sig)
+        group = os.getpgid(pid)
+        if group == os.getpgrp():
+            # A child started without its own group shares ours: killing the group would kill this process
+            # too (the web server, with a Studio render cancelled). Only the child goes.
+            os.kill(pid, sig)
+            return
+        os.killpg(group, sig)
     except (OSError, ProcessLookupError):
         with contextlib.suppress(OSError, ProcessLookupError):
             os.kill(pid, sig)

@@ -497,3 +497,66 @@ def test_3d_projection_matches_between_preview_and_export(tmp_path: Path, monkey
         assert abs(got - want) < 0.75, ((rot_y, rot_x, z), got, want)
     near, far = expected[0], 500 - 150
     assert near > far, "a card turned in 3D looks narrower on the side going away"
+
+
+@pytest.mark.skipif(renderer.IS_WINDOWS, reason="process groups are POSIX")
+def test_kill_tree_never_kills_its_own_group():
+    """A child started without a group of its own shares ours; killing "its" group used to kill us too."""
+    import subprocess
+    import sys
+
+    script = ("import subprocess, sys, time\n"
+              "from brain.utils.platform_compat import kill_tree\n"
+              "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+              "time.sleep(0.2)\n"
+              "kill_tree(child.pid)\n"
+              "child.wait(timeout=5)\n"
+              "print('masih hidup', child.returncode)\n")
+    done = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                          text=True, timeout=60)
+    assert done.returncode == 0 and done.stdout.startswith("masih hidup -9"), (done.returncode, done.stdout, done.stderr[-300:])
+
+
+def test_render_processes_get_their_own_group():
+    kwargs = renderer._popen_kwargs()
+    if renderer.IS_WINDOWS:
+        import subprocess
+
+        assert kwargs["creationflags"] & getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        assert kwargs.get("start_new_session") is True
+
+
+@needs_tools
+def test_cancelling_an_export_leaves_the_server_running(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Live bug: Batal on a Studio export killed the web server (SIGKILL to the shared process group)."""
+    import threading
+    import time
+
+    monkeypatch.setattr(fonts, "ttf", lambda family, weight=400: fonts.system_font())
+    monkeypatch.setenv("STUDIO_GPU", "off")
+    slow = _fx_doc({"w": 300, "h": 300, "fill": "#FFFFFF", "props": {"x": 320, "y": 180, "rotateY": 30},
+                    "motionBlur": {"samples": 32, "shutter": 360},
+                    "keys": {"x": [{"t": 0, "v": 0, "ease": "linear"}, {"t": 30, "v": 640}]}}, duration=30)
+    slow.update(width=640, height=360, fps=30, duration=30)
+    studio_doc.save(tmp_path, "slow", slow)
+    job = renderer.Job(id="j1", session="s", project="slow")
+    outcome: dict[str, object] = {}
+
+    def run() -> None:
+        try:
+            outcome["file"] = renderer.export(tmp_path, "slow", scale=1.0, quality="draft", job=job)
+        except renderer.RenderError as exc:
+            outcome["error"] = str(exc)
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    deadline = time.time() + 120
+    while job.progress < 0.05 and time.time() < deadline and worker.is_alive():
+        time.sleep(0.1)
+    assert worker.is_alive(), outcome
+    renderer.cancel(job)
+    worker.join(timeout=60)
+    assert not worker.is_alive() and outcome.get("error") == "Dibatalkan", outcome
+    assert all(p.poll() is not None for p in job.procs), "the engine and the encoder are gone"
+    # this very test process is the "server": reaching this line is the point

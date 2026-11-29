@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-11-29: Batal di ekspor Studio tidak lagi mematikan server
+
+- Menekan **Batal** saat ekspor Studio berjalan di server mematikan seluruh server web. Mesin render dan ffmpeg berjalan di process group yang sama dengan server, dan pembatalan membunuh seluruh group itu. Sekarang render berjalan di group sendiri, dan `kill_tree` tidak pernah membunuh group milik prosesnya sendiri (pengaman untuk semua pemanggil).
+- Diuji dengan render sungguhan yang dibatalkan di tengah jalan: render berhenti, prosesnya tetap hidup.
+- Updater otomatis diuji dari dua versi lama (clone git 9 commit di belakang, dan ZIP download tanpa `.git` 14 commit di belakang): keduanya berakhir 100% sama dengan ZIP terbaru dari GitHub (887 dari 887 file, tanpa file beda, hilang, atau lebih).
+
 ## 2026-11-29: Studio: layer 3D
 
 - Setiap lapisan bisa diputar dalam 3D seperti layer 3D After Effects: **Rotasi X**, **Rotasi Y**, dan **Z** (kedalaman) di Properti, semuanya bisa di-keyframe. Jarak kamera diatur di pengaturan video (**Kamera 3D**, bawaan 2000 px; makin kecil makin kuat perspektifnya). Lewat 90 derajat, sisi belakang lapisan terlihat terbalik.

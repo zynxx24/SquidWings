@@ -43,7 +43,7 @@ from typing import Any
 from addons.studio import fonts, studio_doc
 from brain.utils import cache, render_hub
 from brain.utils.logger import get_logger
-from brain.utils.platform_compat import IS_WINDOWS, kill_tree
+from brain.utils.platform_compat import IS_WINDOWS, kill_tree, new_group_kwargs
 
 logger = get_logger(__name__)
 
@@ -65,7 +65,12 @@ mem_mb = render_hub.mem_mb
 
 
 def _popen_kwargs() -> dict[str, Any]:
-    return render_hub.low_priority()
+    """Low priority, and a process group of its own: cancelling kills the render's group, never the server's
+    (a render in the server's group took the web server down with it when the user pressed Batal)."""
+    kwargs = dict(render_hub.low_priority())
+    for key, value in new_group_kwargs().items():
+        kwargs[key] = kwargs[key] | value if key == "creationflags" and key in kwargs else value
+    return kwargs
 
 
 def ffmpeg() -> str:
