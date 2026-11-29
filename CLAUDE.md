@@ -1,6 +1,6 @@
 # SquidWings: notes for Claude Code
 
-SquidWings is an AI agent harness (terminal + web) in **one language, Python 3.12+**, that runs on Windows, macOS and Linux. The UI, prompts and docs are in **Indonesian**; keep new user-facing text in Indonesian, code and comments in English.
+SquidWings is an AI agent harness (terminal + web) that runs on Windows, macOS and Linux. It is **moving from Python 3.12+ to Go** (owner's decision, 2026-11-29): a Go gateway (`go/`) stands in front, and route by route the logic moves over; the plan and phases are in `docs/GO_MIGRATION.md`. New server code goes in Go when its phase has started; until then the Python code is the source of truth. The UI, prompts and docs are in **Indonesian**; keep new user-facing text in Indonesian, code and comments in English.
 
 ## How to work (always)
 
@@ -33,7 +33,8 @@ python scripts/setup.py                 # .venv + requirements (uses uv when pre
 .venv/bin/python main.py web            # http://127.0.0.1:8080  (Windows: .venv\Scripts\python)
 .venv/bin/python main.py chat           # terminal chat
 .venv/bin/python -m pytest -q           # offline test suite, ~3 min
-bash scripts/check_all.sh               # ruff, mypy, compile, pytest, import
+bash scripts/check_all.sh               # ruff, mypy, compile, pytest, import, and gofmt/vet/test for go/
+./run-go.sh                             # the same app through the Go gateway (docs/GO_MIGRATION.md)
 ```
 
 Pass `--no-update` to `main.py` while developing, or it fast-forwards from GitHub on start. Do not run long live-model sessions to test a change: the suite is offline on purpose.
@@ -48,6 +49,7 @@ Pass `--no-update` to `main.py` while developing, or it fast-forwards from GitHu
 | `tools/` | Every AI tool, one folder per segment; `toolbox/` holds the hidden on-demand tools |
 | `web/` | FastAPI server and chat page |
 | `addons/` | Optional, **off by default**: `trading/`, `studio/` (`python main.py addon install <name>`) |
+| `go/` | The Go port: `cmd/squidwings` gateway, `internal/` packages; `./run-go.sh` runs it, `go test ./...` tests it |
 | `data/` | Runtime output (logs, audit chain, reports), git-ignored |
 
 ## Rules that keep it working

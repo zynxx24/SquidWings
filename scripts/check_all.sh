@@ -67,6 +67,16 @@ run_check "Pytest" \
 run_check "Import main" \
     "$PYTHON" -c "import main; print('IMPORT OK')"
 
+# Go (docs/GO_MIGRATION.md): gofmt, vet and tests for the gateway and every ported part.
+if command -v go >/dev/null 2>&1; then
+    run_check "Go fmt" bash -c 'cd go && test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }'
+    run_check "Go vet" bash -c 'cd go && go vet ./...'
+    run_check "Go test" bash -c 'cd go && go test -count=1 ./...'
+else
+    echo
+    echo "SKIP: Go belum terpasang, pemeriksaan go/ dilewati (pasang dari https://go.dev/dl)."
+fi
+
 echo
 echo "================================================================"
 

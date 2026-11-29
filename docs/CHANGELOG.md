@@ -1,5 +1,13 @@
 # Catatan perubahan
 
+## 2026-11-29: mulai pindah ke Go, fase 0 (gateway)
+
+- SquidWings mulai ditulis ulang dalam Go, bertahap dan tanpa berhenti dipakai. Rencana lengkap, urutan fase, dan aturannya ada di `docs/GO_MIGRATION.md`.
+- `./run-go.sh` menjalankan gateway Go di http://127.0.0.1:8080. Gateway menyalakan server Python di port 8090, menyajikan file halaman (`/static`) sendiri dengan gzip, dan meneruskan rute lain, termasuk WebSocket chat dan terminal, ke Python. `./run.sh` tetap jalan seperti biasa.
+- Hasil ukur: gateway melayani sekitar 23 ribu request per detik untuk file halaman dengan RAM 37 MB. `app.js` yang dikirim ke browser turun dari 108 KB menjadi 32 KB.
+- Keamanan tetap sama: hanya browser di komputer ini yang dilayani langsung oleh Go. Permintaan dari HP, LAN, atau tunnel tetap lewat Python, sehingga PIN akses berlaku. Untuk sementara gateway menolak `--host` selain loopback.
+- `scripts/check_all.sh` sekarang juga menjalankan `gofmt`, `go vet`, dan `go test` untuk folder `go/`.
+
 ## 2026-11-29: tombol Telegram yang bisa diatur sendiri, dan halaman chat yang lebih rapi
 
 - Bot Telegram sekarang punya keyboard sendiri di bawah kolom ketik, khusus untuk pemilik. Isinya bisa diatur: tombol **Tanya AI** mengirim pertanyaan yang ditulis pemilik (misalnya "📰 Berita hari ini"), jenis lain langsung menjalankan aksi (Menu cepat, Chat baru, Status, Bantuan). Bawaannya enam tombol, paling banyak dua belas.

@@ -1,0 +1,51 @@
+# Pindah ke Go: rencana
+
+Keputusan pemilik (2026-11-29): SquidWings ditulis ulang dalam Go dengan logika yang sama. Alasannya: Go menangani ribuan koneksi sekaligus (goroutine) dengan CPU dan RAM rendah, dan hasilnya satu file binary.
+
+## Ukuran pekerjaan
+
+| Bagian | Baris Python | Catatan |
+|---|---|---|
+| `brain/` | 39.338 | orchestrator, agent loop, router model, keamanan, memori, tim agent, Telegram |
+| `tools/` | 20.036 | tool AI dan toolbox |
+| `addons/` | 18.441 | trading, Studio, IDE |
+| `skills/` | 5.980 | pemuat dan installer skill |
+| `web/` | 3.124 | server FastAPI dan API halaman |
+| `main.py` + `input/` | 4.149 | CLI dan perakitan konteks |
+| tes | sekitar 27.000 | 2.233 tes |
+
+Halaman web (`web/static`, HTML/CSS/JS) tidak ikut ditulis ulang: Go menyajikan file yang sama.
+
+## Cara pindah: bertahap, aplikasi tetap jalan
+
+Server Go berdiri di depan. Rute yang sudah ditulis dalam Go dijawab oleh Go, sisanya diteruskan ke server Python di port internal. Tiap fase memindahkan satu kelompok rute dan logikanya, lengkap dengan tes yang membandingkan jawaban Go dan Python. Python dicabut setelah tidak ada rute yang tersisa.
+
+Yang tetap program luar (dipanggil Go sebagai proses, bukan ditulis ulang): `yt-dlp`, `ffmpeg`, `faster-whisper`, Node (HyperFrames, Remotion), mesin C Studio, dan model candle trading (torch). Di Python pun semuanya sudah berupa program atau library terpisah.
+
+| Fase | Isi | Selesai bila |
+|---|---|---|
+| 0 | Gateway Go: menyalakan Python di port internal, menyajikan `/static` sendiri (gzip, cache), meneruskan rute lain dan WebSocket, header keamanan | `run-go.sh` membuka halaman chat yang sama; tes Go lulus |
+| 1 | Rute baca: `/api/health`, `/api/config`, `/api/models`, `/api/sessions`, `/api/cache`, `/api/brief` | jawaban Go sama dengan Python untuk data yang sama |
+| 2 | Klien model dan router: provider, key, harga, autopilot (Auto hemat), penjelasan error model terkunci | tes router lama ditulis ulang dan lulus |
+| 3 | Keamanan: access PIN, cookie, link sekali ketuk, rate limit, penjaga perintah (`command_risk`), taint | serangan skill `redhat` nol celah |
+| 4 | Agent loop dan tool inti: file, shell (lewat penjaga), web search, fetch, share_file | satu giliran chat lengkap di Go |
+| 5 | Orchestrator, sesi per chat, memori, skill, relevance (BM25), cache per sesi | WebSocket `/ws/chat` dijawab Go |
+| 6 | Tim agent, Telegram (termasuk tombol pemilik), tabel data | alur Telegram berjalan di Go |
+| 7 | Terminal web (PTY), preview, tunnel, update otomatis | Python hanya tersisa untuk add-on |
+| 8 | Add-on Studio, IDE, trading | Python dicabut |
+
+## Aturan selama pindah
+
+- Satu fase satu commit (atau beberapa), tiap commit lulus `bash scripts/check_all.sh` dan `go test ./...`.
+- Logika disalin, bukan dikarang ulang: tiap fungsi Go menyebut file Python asalnya di komentarnya.
+- Keamanan tidak turun: permintaan dari luar komputer selalu ditandai sebagai jarak jauh, sehingga PIN tetap berlaku.
+- Storage: sisa disk sekitar 5 GB. Toolchain Go sudah terpasang; cache build Go dibersihkan dengan `go clean -cache` bila perlu.
+
+## Fase 0: yang ada sekarang
+
+`go/cmd/squidwings` adalah gateway. Jalankan `./run-go.sh` (atau `cd go && go run ./cmd/squidwings`).
+
+- Gateway mendengarkan di `127.0.0.1:8080` dan menyalakan `main.py web` di `127.0.0.1:8090`.
+- `/static/...` (kecuali folder add-on) dijawab Go untuk browser di komputer ini, dengan gzip dan header keamanan yang sama dengan `brain/security/headers.py`. Permintaan dari luar tetap lewat Python, supaya PIN akses berlaku.
+- Rute lain, Server-Sent Events, dan WebSocket diteruskan ke Python apa adanya.
+- Untuk akses dari HP lewat tunnel, sementara pakai server Python langsung (`main.py web --tunnel`). Gateway menolak `--host` selain loopback sampai Fase 3 memindahkan access PIN ke Go.

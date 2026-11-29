@@ -144,3 +144,6 @@ addons/ide/build/node_modules/
 /brain/memory/store
 /.internal
 /addons/trading/data
+
+# Go gateway build output
+go/bin/
