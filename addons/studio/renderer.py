@@ -201,10 +201,11 @@ def _color(value: Any) -> str:
     return f"{r:.5f}\t{g:.5f}\t{b:.5f}\t{a:.5f}"
 
 
-_NUM_PROPS = ("x", "y", "scale", "scaleX", "scaleY", "rotation", "opacity", "blur", "draw",
+_NUM_PROPS = ("x", "y", "scale", "scaleX", "scaleY", "rotation", "rotateX", "rotateY", "z", "opacity", "blur", "draw",
               "brightness", "contrast", "saturation", "hue", "temperature", "fade")
 _SIZE_PROPS = ("w", "h", "radius", "size", "strokeWidth")
-_PROP_DEFAULTS = {"x": 0, "y": 0, "scale": 1, "scaleX": 1, "scaleY": 1, "rotation": 0, "opacity": 1, "blur": 0, "draw": 1,
+_PROP_DEFAULTS = {"x": 0, "y": 0, "scale": 1, "scaleX": 1, "scaleY": 1, "rotation": 0, "rotateX": 0, "rotateY": 0, "z": 0,
+                  "opacity": 1, "blur": 0, "draw": 1,
                   "brightness": 0, "contrast": 0, "saturation": 0, "hue": 0, "temperature": 0, "fade": 0}
 
 
@@ -284,6 +285,7 @@ def scene(doc: dict[str, Any], project: Path, *, times: list[float] | None = Non
         lines.append(f"output\t{out_size[0]}\t{out_size[1]}")
     bg = _color(doc.get("background") or "#000000")
     lines.append("background\t" + (bg if bg != "none" else "0\t0\t0\t1"))
+    lines.append(f"perspective\t{float(doc.get('perspective') or studio_doc.PERSPECTIVE)}")
     grade = doc.get("grade")
     if isinstance(grade, dict) and any(isinstance(grade.get(k), (int, float)) and grade.get(k) for k in studio_doc.GRADE_KEYS):
         lines.append("grade\t" + "\t".join(str(float(grade.get(k) or 0)) for k in studio_doc.GRADE_KEYS))

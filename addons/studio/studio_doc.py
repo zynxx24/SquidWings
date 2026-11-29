@@ -45,6 +45,10 @@ Effects, per layer (all optional):
 * ``motionBlur``: ``{"samples": 8, "shutter": 180}`` blur along the motion: the layer is drawn at
   ``samples`` moments across ``shutter`` degrees of one frame (180 = half a frame) and averaged.
   Not for video clips.
+* 3D, as an After Effects 3D layer: ``props`` ``rotateX`` and ``rotateY`` (degrees, tilt around the
+  horizontal and vertical axis through the layer's x/y) and ``z`` (depth in px, positive = away), all
+  keyable. The layer is drawn flat, then seen through a camera ``perspective`` px away (document field,
+  default 2000; smaller = stronger perspective). A layer turned past 90° shows its back, mirrored.
 * ``track``: the id of a ``tracks`` entry. Tracks are timeline lanes; hiding, locking or muting a track
   applies to everything on it. Drawing order stays the order of ``layers``.
 
@@ -79,18 +83,20 @@ TRANSITIONS = ("none", "fade", "slide-left", "slide-right", "slide-up", "slide-d
                "wipe-left", "wipe-right", "wipe-up", "wipe-down", "iris")
 COLOR_ADJUST = ("brightness", "contrast", "saturation", "hue", "temperature", "fade")
 GRADE_KEYS = (*COLOR_ADJUST, "vignette")
+PERSPECTIVE = 2000.0
 LUT_RE = re.compile(r"^assets/[A-Za-z0-9 ._()-]{1,120}\.cube$", re.IGNORECASE)
 TRACK_KINDS = ("video", "audio")
 # Properties a key can animate, and the kind of value each takes.
 ANIMATABLE: dict[str, str] = {
     "x": "num", "y": "num", "scale": "num", "scaleX": "num", "scaleY": "num", "rotation": "num",
+    "rotateX": "num", "rotateY": "num", "z": "num",
     "opacity": "unit", "w": "num", "h": "num", "radius": "num", "size": "num", "strokeWidth": "num",
     "draw": "unit", "blur": "num", "fill": "color", "stroke": "color", "volume": "gain",
     "brightness": "adjust", "contrast": "adjust", "saturation": "adjust", "hue": "num", "temperature": "adjust",
     "fade": "unit",
 }
 # Properties kept in ``props`` (the rest sit on the layer itself).
-IN_PROPS = ("x", "y", "scale", "scaleX", "scaleY", "rotation", "opacity", "blur", "draw", *COLOR_ADJUST)
+IN_PROPS = ("x", "y", "scale", "scaleX", "scaleY", "rotation", "rotateX", "rotateY", "z", "opacity", "blur", "draw", *COLOR_ADJUST)
 TRANSFORM = ("x", "y", "scale", "rotation", "opacity")
 STYLE_KEYS = {
     "text": ("text", "font", "weight", "size", "align", "fill", "stroke", "strokeWidth", "lineHeight", "width"),
@@ -390,6 +396,8 @@ def validate(doc: Any) -> tuple[dict[str, Any], list[str]]:
     out["fps"] = int(_num(doc.get("fps", 30), "fps", errors, 1, 120))
     out["duration"] = _num(doc.get("duration", 10), "duration", errors, 0.1, 1800)
     out["background"] = _color(doc.get("background", "#000000"), "background", errors) or "#000000"
+    # The 3D camera: how far it stands from the picture, in pixels (After Effects' "zoom"). Smaller = stronger perspective.
+    out["perspective"] = _num(doc.get("perspective", PERSPECTIVE), "perspective", errors, 100, 100_000)
     fonts = doc.get("fonts") or []
     if not isinstance(fonts, list) or not all(isinstance(f, str) and re.fullmatch(r"[A-Za-z0-9 ]{1,60}", f) for f in fonts):
         errors.append("fonts: daftar nama Google Font, misalnya [\"Fraunces\", \"Plus Jakarta Sans\"]")

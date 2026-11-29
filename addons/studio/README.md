@@ -48,6 +48,8 @@ Cara kerja keyframe mengikuti After Effects dan Premiere Pro:
 
 Bentuk diamond menunjukkan gerak ke keyframe berikutnya: belah ketupat = linear, sudut membulat = ada easing, kotak = tahan.
 
+**3D** seperti layer 3D After Effects: Rotasi X, Rotasi Y, dan Z (kedalaman) di Properti, semua bisa di-keyframe, dilihat lewat kamera dengan jarak **Kamera 3D** di pengaturan video (bawaan 2000 px). Lapisan digambar datar, lalu diproyeksikan per piksel (homografi) dengan rumus yang sama di `render.js` dan `sqengine.c`. Preset gerak: Balik 3D, Kartu miring 3D, Putar 3D.
+
 Efek gerak per lapisan (panel **Efek gerak**): **goyang** (wiggle posisi, rotasi, skala, berulang sama setiap render), **bayangan** (warna, jarak, arah, lembut), dan **motion blur** (sampel dan shutter seperti kamera; bukan untuk klip video). Ketiganya dihitung di `render.js` dan `sqengine.c` dengan rumus yang sama; selisih pratinjau dan ekspor di bawah 0,2/255 rata-rata.
 
 ## Efek dan sinkron

@@ -462,3 +462,38 @@ def test_the_engine_draws_shadows_and_motion_blur(tmp_path: Path, monkeypatch: p
     edge = [_png_pixel(blurred, x, 50)[0] for x in range(centre - 34, centre - 4)]
     assert any(20 < v < 235 for v in edge), "the trailing edge is a ramp, not a step"
     assert _png_pixel(blurred, centre, 50)[0] == 255
+
+
+def test_3d_props_and_the_camera_are_kept(tmp_path: Path):
+    doc = _fx_doc({"props": {"x": 50, "y": 50, "rotateX": 20, "rotateY": -35, "z": 120},
+                   "keys": {"rotateY": [{"t": 0, "v": -90, "ease": "out"}, {"t": 1, "v": 0}]}}, perspective=900)
+    studio_doc.save(tmp_path, "d3", doc)
+    clean, _ = studio_doc.load(tmp_path, "d3")
+    assert clean["perspective"] == 900 and clean["layers"][0]["props"]["rotateY"] == -35
+    text = renderer.scene(clean, studio_doc.folder(tmp_path, "d3")).text
+    assert "perspective\t900.0" in text and "num\trotateX\t20.0" in text and "num\tz\t120.0" in text
+    assert "key\trotateY\t0.0\t-90.0\tout" in text
+    studio_doc.save(tmp_path, "d0", _fx_doc({}))
+    assert studio_doc.load(tmp_path, "d0")[0]["perspective"] == studio_doc.PERSPECTIVE
+
+
+@needs_tools
+@needs_node
+def test_3d_projection_matches_between_preview_and_export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """The edge of a card turned in 3D: render.js's projection and the engine's warp put it in the same place."""
+    monkeypatch.setattr(fonts, "ttf", lambda family, weight=400: fonts.system_font())
+    cases = [(50.0, 0.0, 0.0), (-40.0, 0.0, 150.0), (65.0, 0.0, -100.0), (30.0, 25.0, 0.0)]
+    exprs = []
+    for rot_y, rot_x, z in cases:
+        exprs.append(["(() => { const P = R.projection3d(c.rx, c.ry, c.z, 600); const p = R.project3d(P, -150, 0); return 500 + p[0]; })()",
+                      {"rx": rot_x, "ry": rot_y, "z": z}])
+    expected = _node_eval(exprs)
+    for (rot_y, rot_x, z), want in zip(cases, expected, strict=True):
+        doc = _fx_doc({"w": 300, "h": 200, "fill": "#FFFFFF", "props": {"x": 500, "y": 150, "rotateY": rot_y, "rotateX": rot_x, "z": z}},
+                      perspective=600)
+        doc.update(width=1000, height=300)
+        studio_doc.save(tmp_path, "p3", doc)
+        got = _row_edge(renderer.still(tmp_path, "p3", [0.5], scale=1.0, out=tmp_path / "p3.png"), 150)
+        assert abs(got - want) < 0.75, ((rot_y, rot_x, z), got, want)
+    near, far = expected[0], 500 - 150
+    assert near > far, "a card turned in 3D looks narrower on the side going away"

@@ -11,11 +11,11 @@
   try { embedded = window.self !== window.top; } catch (_) { embedded = true; }
 
   // Where a property's static value lives: transform-like ones in layer.props, the rest on the layer.
-  const IN_PROPS = new Set(['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'opacity', 'blur', 'draw',
+  const IN_PROPS = new Set(['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'rotateX', 'rotateY', 'z', 'opacity', 'blur', 'draw',
     'brightness', 'contrast', 'saturation', 'hue', 'temperature', 'fade']);
-  const ANIMATABLE = new Set(['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'opacity', 'w', 'h', 'radius', 'size',
+  const ANIMATABLE = new Set(['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'rotateX', 'rotateY', 'z', 'opacity', 'w', 'h', 'radius', 'size',
     'strokeWidth', 'draw', 'blur', 'fill', 'stroke', 'volume', 'brightness', 'contrast', 'saturation', 'hue', 'temperature', 'fade']);
-  const DEFAULTS = { scale: 1, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, blur: 0, draw: 1,
+  const DEFAULTS = { scale: 1, scaleX: 1, scaleY: 1, rotation: 0, rotateX: 0, rotateY: 0, z: 0, opacity: 1, blur: 0, draw: 1,
     brightness: 0, contrast: 0, saturation: 0, hue: 0, temperature: 0, fade: 0 };
   const COLOR_FIELDS = [['brightness', 'Kecerahan', 0.01], ['contrast', 'Kontras', 0.01], ['saturation', 'Saturasi', 0.01],
     ['hue', 'Rona °', 1], ['temperature', 'Suhu warna', 0.01], ['fade', 'Pudar', 0.01]];
@@ -40,7 +40,9 @@
     'Space Grotesk', 'Playfair Display', 'Poppins', 'Montserrat', 'Bebas Neue', 'Caveat', 'Lexend', 'Syne', 'Unbounded',
     'Archivo Black', 'JetBrains Mono', 'Cormorant Garamond', 'Shrikhand', 'Abril Fatface', 'Baloo 2', 'Fredoka'];
   const TYPE_NAMES = { text: 'Teks', rect: 'Kotak', ellipse: 'Elips', polygon: 'Poligon', path: 'Path', image: 'Gambar', video: 'Video' };
-  const TRANSFORM_FIELDS = [['x', 'X'], ['y', 'Y'], ['scale', 'Skala', 0.01], ['rotation', 'Rotasi °'], ['opacity', 'Opasitas', 0.01], ['blur', 'Blur'], ['draw', 'Muncul (0-1)', 0.01]];
+  const TRANSFORM_FIELDS = [['x', 'X'], ['y', 'Y'], ['scale', 'Skala', 0.01], ['rotation', 'Rotasi °'],
+    ['rotateX', 'Rotasi X ° (3D)'], ['rotateY', 'Rotasi Y ° (3D)'], ['z', 'Z kedalaman (3D)'],
+    ['opacity', 'Opasitas', 0.01], ['blur', 'Blur'], ['draw', 'Muncul (0-1)', 0.01]];
   const STYLE_FIELDS = {
     text: [['text', 'Teks', 'textarea'], ['font', 'Font', 'font'], ['weight', 'Tebal', 'weight'], ['size', 'Ukuran', 'num'],
       ['align', 'Rata', 'align'], ['fill', 'Warna', 'color'], ['stroke', 'Garis', 'color'], ['strokeWidth', 'Tebal garis', 'num'],
@@ -1245,7 +1247,8 @@
   // changed key by key afterwards (Keyframe section, the curve editor, the path on the canvas).
   const MOTIONS = [
     ['rise', 'Muncul naik'], ['pop', 'Pop'], ['slide', 'Geser dari kiri'], ['drop', 'Jatuh memantul'], ['type', 'Ketik / gambar garis'],
-    ['kenburns', 'Zoom pelan'], ['float', 'Melayang'], ['pulse', 'Denyut'], ['wiggle', 'Goyang'], ['out', 'Keluar pudar'], ['clear', 'Hapus semua gerak'],
+    ['kenburns', 'Zoom pelan'], ['float', 'Melayang'], ['pulse', 'Denyut'], ['wiggle', 'Goyang'],
+    ['flip', 'Balik 3D'], ['tilt', 'Kartu miring 3D'], ['spin3d', 'Putar 3D'], ['out', 'Keluar pudar'], ['clear', 'Hapus semua gerak'],
   ];
   function applyMotion(l, id) {
     const W = S.doc.width, H = S.doc.height, t0 = l.start || 0, t1 = l.end ?? S.doc.duration, span = Math.max(0.05, t1 - t0);
@@ -1268,6 +1271,9 @@
       case 'float': repeat('y', 1, [y, y - H * 0.012]); break;
       case 'pulse': repeat('scale', 0.4, [sc, sc * 1.06]); break;
       case 'wiggle': keys('rotation', [0, -4, 4, -3, 2, 0].map((v, i) => [at(i * 0.15), base('rotation') + v, 'smooth'])); break;
+      case 'flip': keys('rotateY', [[t0, -90, 'out'], [at(0.6), 0]]); keys('opacity', [[t0, 0, 'out'], [at(0.15), op]]); break;
+      case 'tilt': keys('rotateX', [[t0, 70, 'outBack'], [at(0.7), 0]]); keys('z', [[t0, 600, 'out'], [at(0.7), 0]]); break;
+      case 'spin3d': keys('rotateY', [[t0, 0, 'inOut'], [at(Math.min(span, 1.2)), 360]]); break;
       case 'out': l.transOut = { type: 'fade', duration: Math.min(0.4, span / 2), ease: 'in' }; break;
       case 'clear': l.keys = {}; delete l.transIn; delete l.transOut; break;
       default: break;
@@ -1528,12 +1534,13 @@
         ${field('FPS', `<input type="number" data-dmeta="fps" value="${d.fps}">`)}
         ${field('Durasi (dtk)', `<input type="number" step="0.1" data-dmeta="duration" value="${d.duration}">`)}
         ${field('Latar', `<input type="color" data-dmeta="background" value="${esc(String(d.background || '#000000').slice(0, 7))}">`)}
+        ${field('Kamera 3D (px)', `<input type="number" min="100" step="50" data-dmeta="perspective" value="${d.perspective ?? 2000}" title="Jarak kamera untuk lapisan 3D. Makin kecil, makin kuat perspektifnya">`)}
         ${field('Font', `<input type="text" data-dmeta="fonts" value="${esc((d.fonts || []).join(', '))}" placeholder="Fraunces, Plus Jakarta Sans">`)}
         ${details('grade', 'Filter video', `<p class="st-hint">Berlaku untuk seluruh video, di atas semua lapisan. Pilih filter lalu atur kekuatannya, atau setel angkanya sendiri.</p>
           ${filterChips('video', d.grade && d.grade.preset, 'grade')}
           ${d.grade ? field('Kekuatan', `<input type="range" min="0" max="1" step="0.05" data-filter-amount="video" value="${d.grade.amount ?? 1}" aria-label="Kekuatan filter video">`)
             + [...COLOR_FIELDS, ['vignette', 'Vinyet', 0.01]].map(([k, label, step]) => field(label, `<input type="number" step="${step}" data-grade="${k}" value="${+(+(d.grade[k] || 0)).toFixed(3)}">`)).join('') : ''}`, !!d.grade)}
-        <p class="st-hint">Klik objek di video atau di daftar untuk mengeditnya. Spasi putar, ← → per frame, K keyframe posisi, Delete hapus, Ctrl+Z urungkan.</p>`;
+        <p class="st-hint">Klik objek di video atau di daftar untuk mengeditnya. Spasi putar, ← → per frame, P keyframe posisi, J/K lompat keyframe, Delete hapus, Ctrl+Z urungkan. Tekan ? untuk semua pintasan.</p>`;
     }
   }
 
@@ -1673,6 +1680,7 @@
         const v = readInput(el);
         if (k === 'fonts') doc.fonts = String(v).split(',').map(s => s.trim()).filter(Boolean);
         else if (k === 'width' || k === 'height') doc[k] = Math.max(16, Math.round(v / 2) * 2);
+        else if (k === 'perspective') doc.perspective = Math.max(100, +v || 2000);
         else doc[k] = v;
       });
       if (el.dataset.dmeta === 'fonts') loadFonts();

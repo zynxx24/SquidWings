@@ -125,7 +125,7 @@
     return last.v;
   }
 
-  const TRANSFORM_DEFAULTS = { x: 0, y: 0, scale: 1, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, blur: 0, draw: 1,
+  const TRANSFORM_DEFAULTS = { x: 0, y: 0, scale: 1, scaleX: 1, scaleY: 1, rotation: 0, rotateX: 0, rotateY: 0, z: 0, opacity: 1, blur: 0, draw: 1,
     brightness: 0, contrast: 0, saturation: 0, hue: 0, temperature: 0, fade: 0 };
   // The order the engine takes them in (color_ops in sqengine.c).
   const COLOR_ADJUST = ['brightness', 'contrast', 'saturation', 'hue', 'temperature', 'fade'];
@@ -181,6 +181,78 @@
     s.stroke = valueAt(k, 'stroke', t, layer.stroke ?? null);
     if (doc) { applyWiggle(layer, s, t); applyTransitions(layer, s, t, doc); } else s.wipes = [];
     return s;
+  }
+
+  /* ── 3D (sqengine.c: the projection in prepare_layer, task_warp) ──────── */
+  const has3d = s => !!(s.rotateX || s.rotateY || s.z);
+  /** The flat layer turned around x then y about its own point, moved z away, seen by a camera d px in front.
+   *  Returns the 3x3 H (q -> device, homogeneous), its inverse, or null when the layer is edge-on. */
+  function projection3d(rotateX, rotateY, z, d) {
+    const a = rotateX * Math.PI / 180, b = rotateY * Math.PI / 180;
+    const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+    const H = [d * cb, d * sb * sa, 0, 0, d * ca, 0, -sb, cb * sa, d + z];
+    const det = H[0] * (H[4] * H[8] - H[5] * H[7]) - H[1] * (H[3] * H[8] - H[5] * H[6]) + H[2] * (H[3] * H[7] - H[4] * H[6]);
+    if (Math.abs(det) < 1e-12) return null;
+    const inv = [
+      (H[4] * H[8] - H[5] * H[7]) / det, (H[2] * H[7] - H[1] * H[8]) / det, (H[1] * H[5] - H[2] * H[4]) / det,
+      (H[5] * H[6] - H[3] * H[8]) / det, (H[0] * H[8] - H[2] * H[6]) / det, (H[2] * H[3] - H[0] * H[5]) / det,
+      (H[3] * H[7] - H[4] * H[6]) / det, (H[1] * H[6] - H[0] * H[7]) / det, (H[0] * H[4] - H[1] * H[3]) / det,
+    ];
+    return { H, inv };
+  }
+  /** Where a point of the flat layer (relative to its own point) lands on screen, or null behind the camera. */
+  function project3d(P, qx, qy) {
+    const H = P.H, w = H[6] * qx + H[7] * qy + H[8];
+    if (w <= 0) return null;
+    return [(H[0] * qx + H[1] * qy + H[2]) / w, (H[3] * qx + H[4] * qy + H[5]) / w];
+  }
+  /** Project the flat picture on `flat` into `out`: each device pixel looks up its spot on the flat layer
+   *  (premultiplied bilinear, as the engine), only over the box the layer can land in. */
+  function warp3d(flat, out, s, doc, base, gscale) {
+    const W = flat.width, H = flat.height;
+    const P = projection3d(s.rotateX || 0, s.rotateY || 0, (s.z || 0) * gscale, (doc.perspective || 2000) * gscale);
+    const o = out.getContext('2d');
+    if (!P) return;
+    const src = flat.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+    // The flat picture's own box (alpha > 0), so only the pixels it can reach are visited.
+    let fx0 = W, fy0 = H, fx1 = -1, fy1 = -1;
+    for (let y = 0; y < H; y++) {
+      const row = y * W * 4;
+      for (let x = 0; x < W; x++) if (src[row + x * 4 + 3]) { if (x < fx0) fx0 = x; if (x > fx1) fx1 = x; if (y < fy0) fy0 = y; fy1 = y; }
+    }
+    if (fx1 < 0) return;
+    const pv = base.transformPoint({ x: s.x, y: s.y });
+    let dx0 = 0, dy0 = 0, dx1 = W, dy1 = H;
+    const corners = [[fx0, fy0], [fx1 + 1, fy0], [fx1 + 1, fy1 + 1], [fx0, fy1 + 1]].map(([x, y]) => project3d(P, x - pv.x, y - pv.y));
+    if (corners.every(Boolean)) {
+      dx0 = Math.max(0, Math.floor(Math.min(...corners.map(c => c[0] + pv.x))) - 2); dx1 = Math.min(W, Math.ceil(Math.max(...corners.map(c => c[0] + pv.x))) + 2);
+      dy0 = Math.max(0, Math.floor(Math.min(...corners.map(c => c[1] + pv.y))) - 2); dy1 = Math.min(H, Math.ceil(Math.max(...corners.map(c => c[1] + pv.y))) + 2);
+    }
+    if (dx1 <= dx0 || dy1 <= dy0) return;
+    const img = o.createImageData(dx1 - dx0, dy1 - dy0), d = img.data, v = P.inv, hr = P.H;
+    for (let y = dy0, i = 0; y < dy1; y++) {
+      const ry = y + 0.5 - pv.y;
+      for (let x = dx0; x < dx1; x++, i += 4) {
+        const rx = x + 0.5 - pv.x;
+        const c = v[6] * rx + v[7] * ry + v[8];
+        if (Math.abs(c) < 1e-12) continue;
+        const qx = (v[0] * rx + v[1] * ry + v[2]) / c, qy = (v[3] * rx + v[4] * ry + v[5]) / c;
+        if (hr[6] * qx + hr[7] * qy + hr[8] <= 0) continue;
+        const sx = pv.x + qx - 0.5, sy = pv.y + qy - 0.5;
+        if (sx < -1 || sy < -1 || sx > W || sy > H) continue;
+        const ix = Math.floor(sx), iy = Math.floor(sy), tx = sx - ix, ty = sy - iy;
+        let r = 0, g = 0, bl = 0, al = 0;
+        for (let k = 0; k < 4; k++) {
+          const xx = ix + (k & 1), yy = iy + (k >> 1);
+          if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+          const w = ((k & 1) ? tx : 1 - tx) * ((k >> 1) ? ty : 1 - ty), j = (yy * W + xx) * 4, a = src[j + 3] / 255 * w;
+          r += src[j] * a; g += src[j + 1] * a; bl += src[j + 2] * a; al += a;
+        }
+        if (al <= 0) continue;
+        d[i] = r / al + 0.5; d[i + 1] = g / al + 0.5; d[i + 2] = bl / al + 0.5; d[i + 3] = al * 255 + 0.5;
+      }
+    }
+    o.putImageData(img, dx0, dy0);
   }
 
   /* ── motion effects (sqengine.c: wiggle_hash, wiggle_noise, apply_wiggle) ── */
@@ -636,7 +708,7 @@
 
   /** The layer alone on its own canvas, with its effects and its blur, the way the engine leaves it on
    *  the scratch canvas before a shadow or a motion blur average is made from it. */
-  function renderAlone(ctx, layer, s, assets, fx, gscale, name) {
+  function renderAlone(ctx, layer, s, assets, fx, gscale, name, doc) {
     const W = ctx.canvas.width, H = ctx.canvas.height;
     const out = canvasOf(name, W, H);
     const o = out.getContext('2d');
@@ -654,6 +726,11 @@
       o.setTransform(1, 0, 0, 1, 0, 0);
       o.clearRect(0, 0, W, H);
       o.drawImage(tmp, 0, 0);
+    }
+    if (doc && has3d(s)) {
+      const projected = canvasOf(name + '3d', W, H);
+      warp3d(out, projected, s, doc, ctx.getTransform(), gscale);
+      return projected;
     }
     return out;
   }
@@ -677,14 +754,14 @@
         if (!visible(layer, tk)) continue;
         const sk = layerState(layer, tk, doc);
         if (!(sk.opacity > 0)) continue;
-        a.drawImage(renderAlone(ctx, layer, sk, assets, effectsOf(layer, sk, assets), gscale, 'alone'), 0, 0);
+        a.drawImage(renderAlone(ctx, layer, sk, assets, effectsOf(layer, sk, assets), gscale, 'alone', doc), 0, 0);
         any = true;
       }
       a.globalAlpha = 1; a.globalCompositeOperation = 'source-over';
       if (!any) return;
     } else {
       const s = layerState(layer, t, doc);
-      src = renderAlone(ctx, layer, s, assets, effectsOf(layer, s, assets), gscale, 'alone');
+      src = renderAlone(ctx, layer, s, assets, effectsOf(layer, s, assets), gscale, 'alone', doc);
     }
     const sh = layer.shadow;
     ctx.save();
@@ -719,7 +796,8 @@
       if (!visible(layer, t)) continue;
       const track = trackOf(doc, layer);
       if (track && track.hidden) continue;
-      if ((layer.shadow && layer.shadow.opacity > 0) || (layer.motionBlur && layer.motionBlur.samples > 1 && layer.type !== 'video')) {
+      if ((layer.shadow && layer.shadow.opacity > 0) || (layer.motionBlur && layer.motionBlur.samples > 1 && layer.type !== 'video')
+          || has3d(layerState(layer, t))) {
         drawMotion(ctx, doc, layer, t, assets, gscale);
         continue;
       }
@@ -816,6 +894,6 @@
   window.StudioRender = {
     EASE, EASE_NAMES, easeFn, bezierOf, TRANSITIONS, TRANSITION_NAMES, COLOR_ADJUST, valueAt, layerState, drawFrame, hitTest,
     size, scheduleAudio, visible, trackOf, hexToRgba, seekVideos, clipTime, parseCube, lutSample, effectsOf, effectPixel,
-    coverage, transAmount, colorOps, gradeOf, vignetteAt, wiggleHash, wiggleNoise,
+    coverage, transAmount, colorOps, gradeOf, vignetteAt, wiggleHash, wiggleNoise, projection3d, project3d, has3d,
   };
 })();

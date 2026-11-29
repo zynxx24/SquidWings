@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-11-29: Studio: layer 3D
+
+- Setiap lapisan bisa diputar dalam 3D seperti layer 3D After Effects: **Rotasi X**, **Rotasi Y**, dan **Z** (kedalaman) di Properti, semuanya bisa di-keyframe. Jarak kamera diatur di pengaturan video (**Kamera 3D**, bawaan 2000 px; makin kecil makin kuat perspektifnya). Lewat 90 derajat, sisi belakang lapisan terlihat terbalik.
+- Lapisan digambar datar dulu (dengan efek dan blur-nya), lalu diproyeksikan per piksel. Rumusnya sama di mesin C (ekspor) dan pratinjau: selisih rata-rata 0,01 sampai 0,06 dari 255, tepi kartu di bawah 0,75 px. Bayangan dan motion blur ikut bekerja pada lapisan 3D.
+- Preset gerak baru: Balik 3D, Kartu miring 3D, Putar 3D. AI di chat Studio tahu cara memakai 3D dan resep video tipografi "jedag-jedug".
+- Diuji dengan video tipografi beat 12 detik (1080x1920, 120 BPM): dibangun dari naskah, diekspor ke MP4 dalam 70 detik memakai GPU.
+
 ## 2026-11-29: Studio: keyframe ala After Effects, goyang, bayangan, dan motion blur
 
 - Keyframe sekarang bisa dipilih banyak (`Shift`/`Ctrl` + klik, seret kotak, `Ctrl+A`), digeser bersama dengan snap ke playhead dan keyframe lain, disalin dan ditempel di playhead (`Ctrl+C`/`Ctrl+V`), dan digeser per frame (`Alt+←/→`).

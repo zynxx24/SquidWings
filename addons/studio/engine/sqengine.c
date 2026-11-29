@@ -299,12 +299,14 @@ enum { L_TEXT, L_RECT, L_ELLIPSE, L_POLYGON, L_PATH, L_IMAGE, L_VIDEO, L_OTHER }
 enum {
     P_X, P_Y, P_SCALE, P_SCALEX, P_SCALEY, P_ROT, P_OPACITY, P_BLUR, P_DRAW, P_W, P_H, P_RADIUS, P_SIZE, P_STROKEW,
     P_BRIGHT, P_CONTRAST, P_SAT, P_HUE, P_TEMP, P_FADE,
+    P_ROTX, P_ROTY, P_Z,   /* 3D: tilt around x and y (degrees), depth (px) */
     P_COUNT
 };
 static const char *PROP_NAMES[P_COUNT] = {"x", "y", "scale", "scaleX", "scaleY", "rotation", "opacity", "blur", "draw",
                                           "w", "h", "radius", "size", "strokeWidth",
-                                          "brightness", "contrast", "saturation", "hue", "temperature", "fade"};
-static const float PROP_DEFAULTS[P_COUNT] = {0, 0, 1, 1, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+                                          "brightness", "contrast", "saturation", "hue", "temperature", "fade",
+                                          "rotateX", "rotateY", "z"};
+static const float PROP_DEFAULTS[P_COUNT] = {0, 0, 1, 1, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
 /* Transitions: how a layer comes in at its start and leaves at its end. */
 enum { T_NONE, T_FADE, T_SLIDE_L, T_SLIDE_R, T_SLIDE_U, T_SLIDE_D, T_ZOOM, T_BLUR, T_WIPE_L, T_WIPE_R, T_WIPE_U, T_WIPE_D, T_IRIS };
@@ -363,6 +365,7 @@ typedef struct {
     char *audio_out; int audio_rate;
     /* a filter on the whole frame: brightness, contrast, saturation, hue, temperature, fade, vignette */
     int has_grade; float grade[7];
+    double persp; /* 3D camera distance in video pixels */
     struct AClip *clips; int nclips;
 } Scene;
 
@@ -528,6 +531,8 @@ static void load_scene(Scene *s, const char *path) {
             s->w = atoi(fld[1]); s->h = atoi(fld[2]); s->fps = atof(fld[3]); s->duration = atof(fld[4]);
         } else if (!strcmp(k, "output") && n >= 3) {
             s->out_w = atoi(fld[1]); s->out_h = atoi(fld[2]);
+        } else if (!strcmp(k, "perspective") && n >= 2) {
+            s->persp = atof(fld[1]);
         } else if (!strcmp(k, "background") && n >= 5) {
             for (int c = 0; c < 4; c++) s->bg[c] = (float)atof(fld[1 + c]);
         } else if (!strcmp(k, "font") && n >= 3 && !cur) {
@@ -1354,7 +1359,8 @@ typedef struct {
     float blur; /* device pixels */
     /* effects: colour, chroma key, LUT, mask and wipes, applied to the layer alone before it is composited */
     int isolate;
-    int alone; /* drawn on the scratch canvas: blur, effects, shadow or motion blur */
+    int alone; /* drawn on the scratch canvas: blur, effects, shadow, motion blur or 3D */
+    int has3d; double hinv[9], hrow[3]; float pvx, pvy; /* 3D: device pixel -> flat image, the w row, the pivot */
     const Layer *L;
     float color[6]; /* brightness, contrast, saturation, hue, temperature, fade */
     int nwipe, wipe_type[2], wipe_out[2]; float wipe_a[2];
@@ -1531,6 +1537,24 @@ static void prepare_layer(const Scene *sc, Layer *L, double t, const Mat *global
     Mat m = mat_mul(*global, mat_mul(tr, mat_mul(rot, scl)));
     double s = mat_scale(&m);
     if (s < 1e-6) return;
+    if (st[P_ROTX] != 0 || st[P_ROTY] != 0 || st[P_Z] != 0) {
+        /* 3D: the flat picture turned around x then y about the layer's own point, moved z away, and seen
+         * by a camera persp px in front (render.js: projection3d). H maps (qx, qy, 1) to device pixels. */
+        double gs = mat_scale(global), d = (sc->persp > 0 ? sc->persp : 2000) * gs, z = st[P_Z] * gs;
+        double a = st[P_ROTX] * M_PI / 180, b = st[P_ROTY] * M_PI / 180;
+        double ca = cos(a), sa = sin(a), cb = cos(b), sb = sin(b);
+        double H[9] = {d * cb, d * sb * sa, 0, 0, d * ca, 0, -sb, cb * sa, d + z};
+        double det = H[0] * (H[4] * H[8] - H[5] * H[7]) - H[1] * (H[3] * H[8] - H[5] * H[6]) + H[2] * (H[3] * H[7] - H[4] * H[6]);
+        if (fabs(det) < 1e-12) return;   /* edge on: nothing to see */
+        double *v = pr->hinv;
+        v[0] = (H[4] * H[8] - H[5] * H[7]) / det; v[1] = (H[2] * H[7] - H[1] * H[8]) / det; v[2] = (H[1] * H[5] - H[2] * H[4]) / det;
+        v[3] = (H[5] * H[6] - H[3] * H[8]) / det; v[4] = (H[0] * H[8] - H[2] * H[6]) / det; v[5] = (H[2] * H[3] - H[0] * H[5]) / det;
+        v[6] = (H[3] * H[7] - H[4] * H[6]) / det; v[7] = (H[1] * H[6] - H[0] * H[7]) / det; v[8] = (H[0] * H[4] - H[1] * H[3]) / det;
+        pr->hrow[0] = H[6]; pr->hrow[1] = H[7]; pr->hrow[2] = H[8];
+        Pt pv = mat_apply(global, st[P_X], st[P_Y]);
+        pr->pvx = pv.x; pr->pvy = pv.y;
+        pr->has3d = 1;
+    }
     float tol = (float)(0.35 / s); /* flatten to ~1/3 device pixel */
     float bw = st[P_W] > 0 ? st[P_W] : 100, bh = st[P_H] > 0 ? st[P_H] : 100;
     pr->visible = 1;
@@ -1810,6 +1834,7 @@ typedef struct {
     Scene *sc;
     Canvas *cv, *scratch;
     Canvas *accum, *shade;          /* motion blur samples are averaged in accum; a drop shadow is built in shade */
+    Canvas *warp;                   /* a 3D layer is projected from scratch into warp, then the two swap */
     Canvas *target;                 /* what task_zero clears and task_blur blurs */
     Canvas *src;                    /* what task_composite lays over the frame */
     float weight;                   /* task_accum: the share of one motion blur sample */
@@ -2010,6 +2035,40 @@ static void task_shadow(void *ctx, int band, int worker) {
     }
 }
 
+/* 3D: every device pixel looks up where it falls on the flat layer (inverse projection, bilinear). */
+static void task_warp(void *ctx, int band, int worker) {
+    Job *j = ctx;
+    (void)worker;
+    const Prepared *pr = &j->pr[j->layer];
+    const Canvas *src = j->scratch;
+    int W = src->w, H = src->h, y0, y1;
+    job_band_range(j, band, &y0, &y1);
+    const double *v = pr->hinv;
+    for (int y = y0; y < y1; y++) {
+        float *d = j->warp->px + (size_t)y * W * 4;
+        double ry = y + 0.5 - pr->pvy;
+        for (int x = 0; x < W; x++, d += 4) {
+            double rx = x + 0.5 - pr->pvx;
+            double a = v[0] * rx + v[1] * ry + v[2], b = v[3] * rx + v[4] * ry + v[5], c = v[6] * rx + v[7] * ry + v[8];
+            d[0] = d[1] = d[2] = d[3] = 0;
+            if (fabs(c) < 1e-12) continue;
+            double qx = a / c, qy = b / c;
+            if (pr->hrow[0] * qx + pr->hrow[1] * qy + pr->hrow[2] <= 0) continue;   /* behind the camera */
+            double fx = pr->pvx + qx - 0.5, fy = pr->pvy + qy - 0.5;
+            if (fx < -1 || fy < -1 || fx > W || fy > H) continue;
+            int ix = (int)floor(fx), iy = (int)floor(fy);
+            float tx = (float)(fx - ix), ty = (float)(fy - iy);
+            for (int k = 0; k < 4; k++) {
+                int xx = ix + (k & 1), yy = iy + (k >> 1);
+                if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+                float w = ((k & 1) ? tx : 1 - tx) * ((k >> 1) ? ty : 1 - ty);
+                const float *s = src->px + ((size_t)yy * W + xx) * 4;
+                d[0] += s[0] * w; d[1] += s[1] * w; d[2] += s[2] * w; d[3] += s[3] * w;
+            }
+        }
+    }
+}
+
 static void run_blur(Pool *pool, Job *job, Canvas *target, float radius) {
     job->target = target;
     job->radius = radius;
@@ -2027,6 +2086,12 @@ static void render_alone(Pool *pool, Job *job, Prepared *pr) {
     pool_for(pool, job->bands, task_layer, job);
     if (pr->isolate) pool_for(pool, job->bands, task_effects, job);
     if (pr->blur > 0) run_blur(pool, job, job->scratch, pr->blur);
+    if (pr->has3d && job->warp) {
+        pool_for(pool, job->bands, task_warp, job);
+        Canvas *flat = job->scratch;
+        job->scratch = job->warp;
+        job->warp = flat;
+    }
 }
 
 static void composite(Pool *pool, Job *job, Canvas *src) {
@@ -2045,7 +2110,7 @@ static void render_frame(Scene *sc, Pool *pool, Job *job, double t) {
         double gs = mat_scale(&global);
         int samples = L->mb_samples > 1 && L->type != L_VIDEO ? L->mb_samples : 0;
         job->layer = i;
-        Canvas *src = job->scratch;
+        Canvas *src = NULL;
         if (samples) {
             /* Motion blur: the layer at `samples` moments across the shutter, averaged. */
             double span = L->mb_shutter / 360.0 / sc->fps;
@@ -2070,13 +2135,14 @@ static void render_frame(Scene *sc, Pool *pool, Job *job, double t) {
         } else {
             prepare_layer(sc, L, t, &global, pr);
             if (!pr->visible) continue;
-            pr->alone = pr->blur > 0 || pr->isolate || L->has_shadow;
+            pr->alone = pr->blur > 0 || pr->isolate || L->has_shadow || pr->has3d;
             if (!pr->alone) {
                 pool_for(pool, job->bands, task_layer, job);
                 prepared_free(pr);
                 continue;
             }
             render_alone(pool, job, pr);
+            src = job->scratch;
             prepared_free(pr);
         }
         if (L->has_shadow) {
@@ -2153,6 +2219,15 @@ static int has_blur(const Scene *sc) {
         for (int p = P_BRIGHT; p <= P_FADE; p++) if (L->stat[p] != 0 || L->num_keys[p]) return 1;
         if (L->tin.type >= T_BLUR || L->tout.type >= T_BLUR) return 1; /* blur, wipes, iris */
         if (L->has_shadow || L->mb_samples > 1) return 1;
+        if (L->stat[P_ROTX] != 0 || L->stat[P_ROTY] != 0 || L->stat[P_Z] != 0 || L->num_keys[P_ROTX] || L->num_keys[P_ROTY] || L->num_keys[P_Z]) return 1;
+    }
+    return 0;
+}
+
+static int has_3d(const Scene *sc) {
+    for (int i = 0; i < sc->nlayers; i++) {
+        const Layer *L = &sc->layers[i];
+        if (L->stat[P_ROTX] != 0 || L->stat[P_ROTY] != 0 || L->stat[P_Z] != 0 || L->num_keys[P_ROTX] || L->num_keys[P_ROTY] || L->num_keys[P_Z]) return 1;
     }
     return 0;
 }
@@ -2170,7 +2245,7 @@ static int has_shadow(const Scene *sc) {
 /* Set up buffers for a W x H output, fitting the threads into the memory cap. */
 static void setup(Scene *sc, Opts *o, int W, int H, Canvas *cv, Canvas *scratch, Job *job, Pool *pool, double extra_bytes) {
     double frame = (double)W * H * 4 * sizeof(float);
-    double fixed = frame + (has_blur(sc) ? frame : 0) + (has_mblur(sc) ? frame : 0) + (has_shadow(sc) ? frame : 0)
+    double fixed = frame + (has_blur(sc) ? frame : 0) + (has_mblur(sc) ? frame : 0) + (has_shadow(sc) ? frame : 0) + (has_3d(sc) ? frame : 0)
                    + image_bytes(sc) + extra_bytes;
     int threads = o->threads;
     int bands = threads * 2;
@@ -2195,6 +2270,7 @@ static void setup(Scene *sc, Opts *o, int W, int H, Canvas *cv, Canvas *scratch,
     memset(job, 0, sizeof(*job));
     job->sc = sc; job->cv = cv; job->scratch = scratch;
     if (has_mblur(sc)) { job->accum = xmalloc(sizeof(Canvas)); job->accum->w = W; job->accum->h = H; job->accum->px = xmalloc((size_t)W * H * 4 * sizeof(float)); }
+    if (has_3d(sc)) { job->warp = xmalloc(sizeof(Canvas)); job->warp->w = W; job->warp->h = H; job->warp->px = xmalloc((size_t)W * H * 4 * sizeof(float)); }
     if (has_shadow(sc)) { job->shade = xmalloc(sizeof(Canvas)); job->shade->w = W; job->shade->h = H; job->shade->px = xmalloc((size_t)W * H * 4 * sizeof(float)); }
     job->pr = xcalloc((size_t)(sc->nlayers ? sc->nlayers : 1), sizeof(Prepared));
     job->bands = bands;
