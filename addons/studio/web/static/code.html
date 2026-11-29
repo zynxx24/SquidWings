@@ -54,6 +54,12 @@
     <div id="panel-preview" class="ce-panel" role="tabpanel" aria-labelledby="tab-preview">
       <div class="ce-stage"><iframe id="preview" title="Pratinjau halaman" sandbox="allow-scripts" hidden></iframe>
         <p id="preview-empty" class="ce-empty">Pilih proyek untuk melihat pratinjau.</p></div>
+      <div id="player" class="ce-player" hidden>
+        <button id="player-play" class="st-btn" type="button" aria-label="Putar">Putar</button>
+        <input id="player-time" type="range" min="0" max="0" step="0.01" value="0" aria-label="Waktu pratinjau">
+        <output id="player-clock" for="player-time" aria-live="off">0:00.0 / 0:00.0</output>
+      </div>
+      <p id="player-note" class="ce-player-note" hidden></p>
       <button id="refresh-preview" class="st-link" type="button">Muat ulang pratinjau</button>
     </div>
     <div id="panel-render" class="ce-panel" role="tabpanel" aria-labelledby="tab-render" hidden>

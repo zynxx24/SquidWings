@@ -47,6 +47,11 @@ _TOKEN = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
 HEADERS = {
     # frame-ancestors 'self': only this server's own pages (the Studio's Video Editor preview) may frame an app.
     "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; frame-ancestors 'self'",
+    # The sandbox gives the page an origin of its own, so its own scripts, fonts and textures count as
+    # cross-origin: the server-wide CORP same-origin would block them, and fonts, modules, WebGL textures
+    # and fetch() need CORS. Only this app's files are served under its token, so nothing else opens up.
+    "Cross-Origin-Resource-Policy": "cross-origin",
+    "Access-Control-Allow-Origin": "*",
     "X-Frame-Options": "SAMEORIGIN",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -140,6 +145,29 @@ def publish(html: Path) -> str:
         shutil.rmtree(target, ignore_errors=True)
         raise
     return token
+
+
+_SCRIPT_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,60}\.js$")
+
+
+def add_script(token: str, name: str, source: str) -> None:
+    """Add a script to app ``token``'s frozen copy and load it at the end of its page (the Video Editor's player).
+
+    Both files are written as new files and moved into place, so a page that was hard-linked to the
+    original is replaced in the copy and never changed in the chat's folder.
+    """
+    page = resolve(token, "")
+    if page is None or not _SCRIPT_NAME.match(name):
+        raise ValueError("unknown app or bad script name")
+    folder = page.parent
+    html = page.read_text(encoding="utf-8", errors="replace")
+    tag = f'<script src="{name}"></script>'
+    cut = html.lower().rfind("</body>")
+    html = html + tag if cut < 0 else html[:cut] + tag + html[cut:]
+    for target, text in ((folder / name, source), (page, html)):
+        fresh = target.with_name(f".{target.name}.{secrets.token_hex(4)}")
+        fresh.write_text(text, encoding="utf-8")
+        os.replace(fresh, target)
 
 
 def publish_file(path: Path) -> str:

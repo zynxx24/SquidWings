@@ -71,6 +71,10 @@ Halaman `/studio/code` (tombol **Video kode** di Studio, atau tombol **Edit di V
 
 Struktur, animasi, dan logika diubah di IDE (tombol **Buka di IDE**) atau lewat AI. Pratinjau HTML memakai salinan ber-sandbox (`/a/`), proyek React dilihat dari hasil render. **Render** memakai `video_render` lewat render hub (satu render sekaligus, prioritas rendah, GPU kalau lolos uji).
 
+Pratinjau proyek HyperFrames punya pemutar (Putar/Jeda dan penggeser waktu). Salinan pratinjaunya diberi `hf-player.js`, yang memutar timeline halaman, menampilkan klip hanya di waktunya, mengirim event `hf-seek` ke adegan canvas dan WebGL (Three.js), dan menyelaraskan audio dan video. File proyek tidak diubah.
+
+Proyek yang teksnya berasal dari naskah atau perlu disiapkan dulu boleh menulis `scripts.prerender` di `package.json`. Render menjalankan `npm run prerender` lebih dulu (dengan `SQ_PYTHON` menunjuk Python aplikasi ini), lalu berhenti dengan log-nya kalau gagal. Contohnya video tipografi 3D yang menyalin editan halaman ke `naskah.md` dan membuat ulang suaranya. Langkah ini menjalankan kode proyek, sama seperti render Remotion.
+
 Pembacaan dan penulisan file dikerjakan engine C, bukan backend Python:
 
 ```bash

@@ -22,6 +22,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -118,6 +119,41 @@ async def _run(argv: list[str], cwd: Path, timeout_s: float, env: dict[str, str]
         kill_tree(process.pid)
         raise
     return process.returncode or 0, (output or b"").decode("utf-8", "replace"), timed_out
+
+
+PREPARE_SECONDS = 600
+
+
+def _prepare_script(folder: Path) -> bool:
+    """Whether the project names its own ``prerender`` step in package.json (sync the script, rebuild the sound)."""
+    package = folder / "package.json"
+    if not package.is_file() or package.stat().st_size > 512_000:
+        return False
+    try:
+        scripts = json.loads(package.read_text(encoding="utf-8")).get("scripts") or {}
+    except (OSError, ValueError, AttributeError):
+        return False
+    return isinstance(scripts, dict) and isinstance(scripts.get("prerender"), str) and bool(scripts["prerender"].strip())
+
+
+async def _prepare(folder: Path) -> dict[str, Any] | None:
+    """Run ``npm run prerender`` before a render when the project has one; an error dict when it fails.
+
+    It runs the project's own code, as a Remotion render already does. ``SQ_PYTHON`` points at this app's
+    Python, so a step that needs numpy or Pillow finds them on every machine.
+    """
+    if not _prepare_script(folder):
+        return None
+    npm = shutil.which("npm")
+    if not npm:
+        return {"ok": False, "error": "Proyek ini butuh npm untuk langkah persiapan render (prerender). " + toolkit.install_hint("node")}
+    code, log, timed_out = await _run([npm, "run", "--silent", "prerender"], folder, PREPARE_SECONDS,
+                                      {"SQ_PYTHON": sys.executable}, low_priority=True)
+    if code == 0 and not timed_out:
+        return None
+    why = "waktu habis" if timed_out else f"kode {code}"
+    return {"ok": False, "error": f"Persiapan render (npm run prerender) gagal: {why}. Perbaiki lalu render lagi.",
+            "log_tail": _tail(log)}
 
 
 def _tail(text: str, limit: int = 1500) -> str:
@@ -585,6 +621,9 @@ async def video_render(project: str, output: str = "", composition: str = "", sh
     # machine, and the GPU encoder when one passed its test (brain/utils/render_hub.py).
     used: dict[str, Any] = {}
     async with render_hub.render_slot(f"{engine} {folder.name}"):
+        failed = await _prepare(folder)
+        if failed:
+            return {**failed, "engine": engine}
         if engine == "hyperframes":
             argv = [*_hyperframes(), "render", "-o", str(dest), "--workers", str(render_hub.chrome_workers())]
             if composition:

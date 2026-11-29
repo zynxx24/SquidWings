@@ -50,6 +50,12 @@
 }
 .ce-stage iframe, .ce-stage video { flex: 1; width: 100%; border: 0; background: #000; }
 .ce-stage iframe { background: var(--surface); }
+.ce-player { display: flex; align-items: center; gap: var(--s-2); }
+.ce-player[hidden], .ce-player-note[hidden] { display: none; }
+.ce-player .st-btn { min-width: 76px; justify-content: center; }
+.ce-player input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.ce-player output { font: 500 var(--fs-xs) var(--mono); color: var(--muted); white-space: nowrap; }
+.ce-player-note { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
 .ce-render-state { margin: 0; font-size: var(--fs-sm); color: var(--muted); white-space: pre-wrap; }
 .ce-render-state[data-kind="error"] { color: var(--err); }
 

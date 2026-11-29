@@ -9,7 +9,7 @@
   const S = {
     session: params.get('session') || '', project: params.get('project') || '', path: params.get('path') || '',
     projects: [], files: [], kind: '', blocks: [], stamp: '', pending: new Map(), filter: '', show: 'all', ide: false,
-    busy: false, poll: 0,
+    busy: false, poll: 0, player: null,
   };
   const $ = id => document.getElementById(id);
   const embedded = (() => { try { return window.self !== window.top; } catch { return true; } })();
@@ -269,17 +269,43 @@
   async function refreshPreview() {
     const frame = $('preview');
     const page = /\.html?$/i.test(S.path) ? S.path : 'index.html';
+    showPlayer(false);
     try {
       const data = await call('code/preview', { method: 'POST', body: JSON.stringify({ project: S.project, path: page }) });
+      S.player = { on: Boolean(data.player), time: 0, duration: 0, playing: false };
       frame.src = data.url;
       frame.hidden = false;
       $('preview-empty').hidden = true;
+      if (data.player) note('Memuat video...');
     } catch (err) {
       frame.hidden = true;
       $('preview-empty').hidden = false;
       $('preview-empty').textContent = `Pratinjau tidak tersedia: ${err.message}`;
     }
   }
+
+  // ── the preview player (HyperFrames pages hold still until something seeks them: hf-player.js) ──
+  const clock = seconds => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, '0')}`;
+  function note(text) { $('player-note').hidden = !text; $('player-note').textContent = text; }
+  function showPlayer(on) { $('player').hidden = !on; if (!on) note(''); }
+  function tellPlayer(message) { $('preview').contentWindow?.postMessage({ type: 'sq-player', ...message }, '*'); }
+
+  window.addEventListener('message', e => {
+    if (e.source !== $('preview').contentWindow || !e.data || e.data.type !== 'sq-player' || !S.player?.on) return;
+    const { time, duration, playing, soundBlocked } = e.data;
+    if (![time, duration].every(Number.isFinite)) return;
+    Object.assign(S.player, { time, duration, playing: Boolean(playing) });
+    showPlayer(true);
+    note(soundBlocked ? 'Suara tidak bisa diputar di pratinjau ini; hasil render tetap bersuara.' : '');
+    const slider = $('player-time');
+    slider.max = String(duration);
+    if (document.activeElement !== slider) slider.value = String(time);
+    $('player-clock').value = `${clock(time)} / ${clock(duration)}`;
+    $('player-play').textContent = playing ? 'Jeda' : 'Putar';
+    $('player-play').setAttribute('aria-label', playing ? 'Jeda' : 'Putar');
+  });
+  $('player-play').addEventListener('click', () => tellPlayer({ action: S.player?.playing ? 'pause' : 'play' }));
+  $('player-time').addEventListener('input', e => tellPlayer({ action: 'seek', time: Number(e.target.value) }));
 
   // fresh: a render just replaced the file under the same name, so the player must fetch it again.
   function showRender(url, fresh = false) {

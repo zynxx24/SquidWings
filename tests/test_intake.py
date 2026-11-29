@@ -114,6 +114,43 @@ def test_the_app_route_sends_the_sandbox_policy_and_needs_no_pin(tmp_path: Path)
         assert page.status_code == 200 and "Hai" in page.text
         assert page.headers["content-security-policy"].startswith("sandbox allow-scripts")
         assert far.get("/").status_code in (303, 401), "the rest of the app still needs the PIN"
+        assert "access-control-allow-origin" not in far.get("/api/config").headers, "only apps are open to other origins"
+    finally:
+        web_access.set_public_mode(False)
+
+
+def test_a_script_added_to_an_app_never_changes_the_original(tmp_path: Path) -> None:
+    """A page of 1 MB and up is hard-linked into the copy: adding the player must not write through the link."""
+    page = tmp_path / "index.html"
+    page.write_text("<body><h1>Hai</h1>" + " " * app_links.LINK_FROM_BYTES + "</body>", encoding="utf-8")
+    before = page.read_text(encoding="utf-8")
+    token = app_links.publish(page)
+    app_links.add_script(token, "player.js", "window.x = 1;")
+    copy = app_links.resolve(token, "index.html")
+    assert copy is not None and copy.read_text(encoding="utf-8").endswith('<script src="player.js"></script></body>')
+    assert page.read_text(encoding="utf-8") == before, "the chat's own file is untouched"
+    assert app_links.resolve(token, "player.js") is not None
+    with pytest.raises(ValueError):
+        app_links.add_script(token, "../luar.js", "x")
+
+
+def test_a_sandboxed_app_can_load_its_own_scripts_fonts_and_textures(tmp_path: Path) -> None:
+    """The sandbox makes the page its own origin: its files must be readable from there (CORP, CORS)."""
+    from fastapi.testclient import TestClient
+
+    from brain.security import web_access
+    from web.server import app
+
+    (tmp_path / "js").mkdir()
+    (tmp_path / "index.html").write_text('<script src="js/app.js"></script><h1>Hai</h1>', encoding="utf-8")
+    (tmp_path / "js" / "app.js").write_text("document.title = 'x';", encoding="utf-8")
+    token = app_links.publish(tmp_path / "index.html")
+    web_access.set_public_mode(True)
+    try:
+        script = TestClient(app, client=("203.0.113.9", 5000)).get(f"/a/{token}/js/app.js", headers={"Origin": "null"})
+        assert script.status_code == 200
+        assert script.headers["cross-origin-resource-policy"] == "cross-origin"
+        assert script.headers["access-control-allow-origin"] == "*"
     finally:
         web_access.set_public_mode(False)
 

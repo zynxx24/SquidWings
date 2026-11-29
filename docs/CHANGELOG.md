@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-11-30: Video kode: video 3D bisa diedit dan diputar di editor
+
+- Pratinjau proyek HyperFrames di **Video kode** sekarang bisa diputar: tombol Putar/Jeda dan penggeser waktu. Sebelumnya pratinjau hanya menampilkan halaman diam, dan adegan 3D (WebGL) tidak tergambar sama sekali.
+- Bug: halaman HTML yang dibagikan sebagai app (`/a/`) gagal memuat file JS, font, dan gambarnya sendiri kalau file itu terpisah. Sandbox membuat halaman punya origin sendiri, lalu header server `same-origin` memblokirnya. Ini juga memengaruhi app di chat dan Telegram. Sekarang `/a/` mengizinkan file app itu sendiri dimuat.
+- Render dari Video kode menjalankan langkah `prerender` milik proyek lebih dulu kalau ada di `package.json`. Kalau gagal, render berhenti dan log-nya ditampilkan.
+- Contoh pertama: video tipografi 3D Letusan Toba. Judul 3D, keterangan, label, kredit, warna, dan waktu tiap adegan bisa diubah dari editor. Kalau satu adegan dipanjangkan, adegan sesudahnya ikut bergeser bersama kamera dan letusannya, lalu render menyalin perubahan itu ke `naskah.md` dan membuat ulang suaranya.
+
 ## 2026-11-30: Studio: video transparan, dan link Studio langsung
 
 - Klip video **transparan** (WebM VP8 atau VP9 dengan alpha, misalnya judul 3D tanpa latar) sekarang tetap transparan saat diekspor. Sebelumnya mesin render membacanya sebagai gambar penuh, sehingga latar di bawahnya tertutup hitam. Klip transparan juga tidak dibuatkan proxy, karena proxy H.264 menghilangkan transparansinya.

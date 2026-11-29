@@ -113,6 +113,58 @@ async def test_video_render_uses_the_hub_and_falls_back_to_the_cpu(monkeypatch: 
     assert "--gpu" in runs[0] and "--gpu" not in runs[1] and runs[0][runs[0].index("--workers") + 1] == "3"
 
 
+def _project_with_prerender(tmp_path: Path) -> Path:
+    project = tmp_path / "vid"
+    project.mkdir()
+    (project / "hyperframes.json").write_text("{}")
+    (project / "package.json").write_text(json.dumps({"scripts": {"prerender": "node src/build.mjs --sync"}}))
+    return project
+
+
+async def test_a_project_prerender_step_runs_first_with_this_python(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import sys
+
+    from tools.toolbox import media_tools
+
+    _project_with_prerender(tmp_path)
+    runs: list[tuple[list[str], Any]] = []
+
+    async def fake_run(argv: list[str], cwd: Path, timeout_s: float, env: Any = None, low_priority: bool = False):
+        runs.append((argv, env))
+        if "-o" in argv:
+            dest = Path(argv[argv.index("-o") + 1])
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(b"\x00" * 10)
+        return 0, "", False
+
+    monkeypatch.setattr(media_tools, "_run", fake_run)
+    monkeypatch.setattr(media_tools, "_hyperframes", lambda: ["hyperframes"])
+    monkeypatch.setattr(media_tools.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(render_hub, "gpu_ready", lambda: False)
+    result = await media_tools.video_render("vid", share=False, workspace_path=str(tmp_path))
+    assert result["ok"]
+    assert runs[0][0] == ["/usr/bin/npm", "run", "--silent", "prerender"] and runs[0][1] == {"SQ_PYTHON": sys.executable}
+    assert runs[1][0][:2] == ["hyperframes", "render"]
+
+
+async def test_a_failed_prerender_stops_the_render_and_says_why(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from tools.toolbox import media_tools
+
+    _project_with_prerender(tmp_path)
+    runs: list[list[str]] = []
+
+    async def fake_run(argv: list[str], cwd: Path, timeout_s: float, env: Any = None, low_priority: bool = False):
+        runs.append(argv)
+        return 1, "Error: adegan 3 durasinya 0", False
+
+    monkeypatch.setattr(media_tools, "_run", fake_run)
+    monkeypatch.setattr(media_tools, "_hyperframes", lambda: ["hyperframes"])
+    monkeypatch.setattr(media_tools.shutil, "which", lambda name: f"/usr/bin/{name}")
+    result = await media_tools.video_render("vid", share=False, workspace_path=str(tmp_path))
+    assert not result["ok"] and "prerender" in result["error"] and "adegan 3" in result["log_tail"]
+    assert len(runs) == 1, "no render after a failed preparation"
+
+
 def test_the_slot_works_from_two_event_loops_at_once() -> None:
     import threading
 

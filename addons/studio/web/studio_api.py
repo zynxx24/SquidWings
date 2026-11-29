@@ -570,6 +570,8 @@ def _code_error(exc: StudioError) -> HTTPException:
     return HTTPException(status_code=422, detail=str(exc))
 
 
+PLAYER_SCRIPT = Path(__file__).resolve().parent / "static" / "hf-player.js"
+PLAYER_NAME = "__sq_player.js"
 _code_tasks: set[asyncio.Task[None]] = set()     # running code renders, kept so the loop does not drop them
 
 
@@ -640,9 +642,12 @@ async def code_preview(session: str, payload: dict[str, Any]) -> dict[str, Any]:
         page = folder / "index.html"
     try:
         token = await asyncio.to_thread(app_links.publish, page)
+        if kind == "hyperframes":
+            # A HyperFrames page holds still until a player seeks it: the copy gets one the editor can drive.
+            await asyncio.to_thread(app_links.add_script, token, PLAYER_NAME, PLAYER_SCRIPT.read_text(encoding="utf-8"))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"Pratinjau tidak bisa dibuat: {exc}") from exc
-    return {"url": app_links.path_for(token)}
+    return {"url": app_links.path_for(token), "player": kind == "hyperframes"}
 
 
 @router.post("/api/studio/{session}/code/render")

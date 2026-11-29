@@ -203,6 +203,12 @@ def test_the_editor_api(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     assert client.post(f"{base}/preview", json={"project": "remo"}).status_code == 422
     preview = client.post(f"{base}/preview", json={"project": "video/antrean", "path": "index.html"}).json()
     assert preview["url"].startswith("/a/") and client.get(preview["url"]).status_code == 200
+    # A HyperFrames page holds still until something seeks it: the preview copy (only) gets the editor's player.
+    shown = client.get(preview["url"]).text
+    assert preview["player"] is True and shown.rstrip().endswith("</html>") and '<script src="__sq_player.js"></script></body>' in shown
+    player = client.get(preview["url"].rsplit("/", 1)[0] + "/__sq_player.js")
+    assert player.status_code == 200 and "hf-seek" in player.text
+    assert "__sq_player" not in (workspace / "video" / "antrean" / "index.html").read_text(encoding="utf-8")
     page = client.get("/studio/code")
     assert page.status_code == 200 and "code.js" in page.text and "frame-src 'self'" in page.headers["content-security-policy"]
 
