@@ -400,3 +400,49 @@ def test_router_lockout_becomes_a_retryable_error() -> None:
     with pytest.raises(RateLimitError) as locked:
         client._handle_error(_response(503, "model unavailable (reset after 12s)"), "m")
     assert locked.value.retry_after == 12
+
+
+async def test_pipeline_searches_run_at_once_and_compile_needs_no_model(tmp_path: Any) -> None:
+    """Measured live: two searches one after the other, then a 69 s model call whose brief EXECUTE
+    saw only 1,000 characters of. Now the searches overlap and the sources go to EXECUTE whole."""
+    started: list[float] = []
+    registry = ToolRegistry()
+
+    async def web_search(query: str, max_results: int = 5) -> dict[str, Any]:
+        started.append(asyncio.get_running_loop().time())
+        await asyncio.sleep(0.2)
+        return {"ok": True, "results": [{"title": f"Judul {query}", "url": f"https://x.test/{len(query)}", "snippet": f"Fakta {query} " * 40}]}
+
+    research = registry._tools.pop("web_research", None)
+    original = registry._tools.get("web_search")
+    registry.register(
+        ToolSchema(name="web_search", description="s",
+                   parameters=[ToolParameter(name="query", param_type=ParamType.STRING, description="q", required=True)]),
+        web_search,
+    )
+
+    class NoModel:
+        async def chat_completion(self, **_: Any) -> Any:
+            raise AssertionError("COMPILE must not call a model")
+
+    try:
+        memory = AgentWorkingMemory(workspace_path=str(tmp_path))
+        pipeline = PipelineExecutor(api_client=NoModel(), tool_registry=registry, working_memory=memory)  # type: ignore[arg-type]
+        state = memory.get_or_create("s", "t", goal="berita")
+        state.plan_steps = ["cari berita", "rangkum"]
+        state.search_queries = ["ai", "chip", "ai"]
+        begin = asyncio.get_running_loop().time()
+        await pipeline._run_search(state)
+        took = asyncio.get_running_loop().time() - begin
+        await pipeline._run_compile(state, "m")
+    finally:
+        if original:
+            registry._tools["web_search"] = original
+        if research:
+            registry._tools["web_research"] = research
+    assert len(started) == 2, "a repeated query is searched once"
+    assert took < 0.35 and max(started) - min(started) < 0.1, "the searches overlap"
+    assert [r.query for r in state.web_results] == ["ai", "chip"], "results keep the query order"
+    block = state.to_cache_block()
+    assert "https://x.test/2" in block and "https://x.test/4" in block and "Fakta chip" in block
+    assert "1. cari berita" in block and len(state.compiled) <= 9_000

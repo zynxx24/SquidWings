@@ -1348,12 +1348,28 @@ def _start_naming(orch: Any, session_id: str, tag: str, message: str) -> asyncio
         return None
 
 
+# The cheap models that write titles take 3 to 30 seconds. The answer's "done" no longer waits for
+# them: the title is finished in the background and the page fetches it a little later.
+NAMING_WAIT_S = 30
+_naming_tasks: set[asyncio.Task[Any]] = set()
+
+
+def _name_later(orch: Any, session_id: str, tag: str, task: asyncio.Task[str | None] | None) -> bool:
+    """Finish the AI title after the turn, without holding up its "done". True when one is coming."""
+    if task is None:
+        return False
+    later = asyncio.ensure_future(_finish_naming(orch, session_id, tag, task))
+    _naming_tasks.add(later)
+    later.add_done_callback(_naming_tasks.discard)
+    return True
+
+
 async def _finish_naming(orch: Any, session_id: str, tag: str, task: asyncio.Task[str | None] | None) -> str | None:
     """After the turn: keep the AI's title and rename the folder to match. Returns the new label."""
     if task is None:
         return None
     try:
-        title = await asyncio.wait_for(task, timeout=5)
+        title = await asyncio.wait_for(task, timeout=NAMING_WAIT_S)
     except Exception:  # noqa: BLE001 - slow or failed: the quick title stays and the next turn asks again
         task.cancel()
         return None
@@ -1589,11 +1605,10 @@ async def _run_live_turn(
             live.emit({"type": "content", "content": response.content})
         latency = (time.time() - start_time) * 1000
         await record_files()
-        titled = await _finish_naming(orch, session_id, "web", title_task)
-        if titled:
-            live.emit({"type": "meta", "event": "title", "session_id": session_id, "title": titled})
+        naming = _name_later(orch, session_id, "web", title_task)
         live.emit({
             "type": "done",
+            "naming": naming,
             "model_used": response.model_used,
             "task_type": response.task_type,
             "difficulty": response.difficulty,
@@ -1643,10 +1658,8 @@ async def _run_quick_turn(live: live_turns.LiveTurn, session_id: str, request: d
         answer = f"**{title}**" + (f"\n{details}" if details else "") + f"\n\n{shown}\n\nTersimpan di `{result['file']}`."
         live.emit({"type": "content", "content": answer})
         store.add_message(session_id, "assistant", answer, model_used="menu-cepat")
-        titled = await _finish_naming(orch, session_id, "web", title_task)
-        if titled:
-            live.emit({"type": "meta", "event": "title", "session_id": session_id, "title": titled})
-        live.emit({"type": "done", "model_used": "menu-cepat", "total_tokens": 0,
+        naming = _name_later(orch, session_id, "web", title_task)
+        live.emit({"type": "done", "naming": naming, "model_used": "menu-cepat", "total_tokens": 0,
                    "latency_ms": round((time.time() - started) * 1000), "status": "success"})
     except quick_actions.QuickActionError as exc:
         reason = f"Download tidak jadi: {exc}"

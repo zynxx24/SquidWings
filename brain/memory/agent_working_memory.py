@@ -32,7 +32,7 @@ _MAX_THINKING_CHARS = 2_000   # keep most recent slice of thinking
 _MAX_WEB_SNIPPET   = 400      # per result
 _MAX_TOOL_RESULT   = 600      # per tool call result
 _MAX_PLAN_CHARS    = 1_200
-_MAX_COMPILE_CHARS = 3_000
+_MAX_COMPILE_CHARS = 9_000
 
 
 class AgentStage(StrEnum):
@@ -219,14 +219,15 @@ class WorkingMemoryState:
         if self.thinking:
             lines.append(f"\nPrevious thinking (tail):\n{self.thinking[-800:]}")
 
-        if self.web_results:
+        if self.compiled:
+            # The plan and the sources already read, whole (pipeline COMPILE), so EXECUTE does not
+            # search the web again for what is here.
+            lines.append(f"\nBahan:\n{self.compiled[:_MAX_COMPILE_CHARS]}")
+        elif self.web_results:
             lines.append("\nWeb research:")
             for r in self.web_results[:4]:
                 lines.append(f"  [{r.query}] {r.title} — {r.snippet[:200]}")
                 lines.append(f"   source: {r.url}")
-
-        if self.compiled:
-            lines.append(f"\nCompiled insight:\n{self.compiled[:1000]}")
 
         if self.tools_done:
             lines.append("\nTools already executed:")

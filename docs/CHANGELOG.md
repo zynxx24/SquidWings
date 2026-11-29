@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-11-29: riset tanpa kerja dobel, "selesai" tidak menunggu judul
+
+- Riset (PLAN, SEARCH, COMPILE, EXECUTE) dulu memanggil model di tahap COMPILE untuk menulis ringkasan sekitar 8.700 huruf (69 detik di satu jawaban berita), padahal EXECUTE hanya membaca 1.000 huruf pertamanya, sehingga model mencari di web lagi. Sekarang COMPILE menyusun rencana dan sumber yang sudah dibaca tanpa model (instan), dan EXECUTE menerimanya utuh sampai 9.000 huruf beserta URL-nya.
+- Pencarian di tahap SEARCH berjalan bersamaan, tidak lagi satu per satu. Query yang sama hanya dicari sekali.
+- Di web, tanda "selesai" pada pesan pertama sebuah chat dulu bisa menunggu sampai 5 detik untuk judul buatan AI. Sekarang "selesai" langsung dikirim, judul diselesaikan di belakang (sampai 30 detik), dan halaman mengambilnya sendiri beberapa detik kemudian.
+
 ## 2026-11-29: tiap pesan 3 detik lebih cepat, RAM awal 20 MB lebih hemat
 
 - Penebak jenis tugas cadangan (model murah) ternyata butuh 3 sampai 26 detik untuk satu jawaban pendek, sehingga hampir setiap pesan menunggu 3 detik sampai batas waktunya habis, lalu tetap memakai tebakan kata kunci. Sekarang, setelah gagal dua kali berturut-turut, penebak itu istirahat 15 menit dan pesan langsung jalan. Log menyebut jenis errornya (misalnya `TimeoutError`), tidak lagi kosong.

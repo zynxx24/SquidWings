@@ -1092,6 +1092,16 @@
     }
   }
 
+  // "done" no longer waits for the AI title (cheap models take up to 30 s): fetch it a little later.
+  function awaitTitle(session) {
+    [6000, 15000, 32000].forEach(delay => setTimeout(async () => {
+      if (S.session !== session) return;
+      await loadSessions();
+      const found = (S.sessions || []).find(x => x.session_id === session);
+      if (found && found.title && S.session === session) showTitle(found.title);
+    }, delay));
+  }
+
   function settleTurn() {
     setBusy(false);
     S.stopTurn = null;
@@ -1121,6 +1131,7 @@
         turn.finish();
         turn.foot({ model: m.model_used, tokens: m.total_tokens, ms: m.latency_ms, harness: m.harness });
         settleTurn();
+        if (m.naming) awaitTitle(S.session);
       } else if (m.type === 'stopped') { turn.finish(); turn.stopped(); settleTurn(); }
       else if (m.type === 'error') { turn.finish(); turn.error(m.content); settleTurn(); }
     };

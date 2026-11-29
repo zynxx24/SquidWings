@@ -119,3 +119,32 @@ def test_attach_without_a_running_answer_says_so(orch: _Orch):
     with TestClient(server.app) as client, client.websocket_connect("/ws/chat") as ws:
         ws.send_json({"type": "attach", "session_id": "sess-ffffffffffff"})
         assert ws.receive_json() == {"type": "attach", "running": False, "session_id": "sess-ffffffffffff"}
+
+
+def test_done_does_not_wait_for_a_slow_ai_title(orch: _Orch, monkeypatch: pytest.MonkeyPatch):
+    """Cheap title models take up to 30 s; the answer's "done" must not wait for one."""
+    named: list[str] = []
+
+    async def slow_title() -> str:
+        await asyncio.sleep(1.5)
+        return "Judul AI"
+
+    def start_naming(_orch, _session, _tag, _message):
+        return asyncio.ensure_future(slow_title())
+
+    async def finish(_orch, session_id, _tag, task):
+        named.append(await task)
+        return None
+
+    monkeypatch.setattr(server, "_start_naming", start_naming)
+    monkeypatch.setattr(server, "_finish_naming", finish)
+    orch.release.set()
+    session = "sess-feedface0001"
+    with TestClient(server.app) as client, client.websocket_connect("/ws/chat") as ws:
+        ws.send_json({"message": "halo", "session_id": session})
+        begin = time.time()
+        while (m := ws.receive_json()).get("type") != "done":
+            pass
+        took = time.time() - begin
+        assert m["naming"] is True and took < 1.2, f"done waited {took:.1f}s for the title"
+        _wait(lambda: named == ["Judul AI"], 5)
