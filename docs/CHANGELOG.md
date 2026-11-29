@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-11-29: bagian berat dikerjakan Go, tetap satu run
+
+- Membaca halaman web dan `file_search` sekarang dikerjakan worker Go. Untuk halaman web: 8 halaman asli dibaca dalam 247 ms, dulu 1,5 detik, dengan RAM puncak 74 MB (dulu 90 MB). Halaman 600 KB: 179 ms (dulu 1,7 detik). `file_search` yang menyisir semua file 3 sampai 5 kali lebih cepat.
+- Hasilnya sama dengan Python. Ini diuji per kata di 8 halaman asli dan 33 halaman lokal, dan sama byte demi byte di halaman kalibrasi; pencarian file sama jumlah, file, baris, dan teksnya. Satu yang berbeda dengan sengaja: Hacker News, yang di Python hanya menjadi tabel kosong, sekarang terbaca isinya.
+- Tetap satu run: Python menyalakan worker sebagai proses anak (tanpa port), membangunnya sendiri bila belum ada atau sesudah update, dan worker ikut berhenti bersama Python. Tanpa Go di mesin, Python yang mengerjakan seperti dulu. `SQUIDWINGS_GO_WORKER=off` mematikannya.
+
 ## 2026-11-29: riset tanpa kerja dobel, "selesai" tidak menunggu judul
 
 - Riset (PLAN, SEARCH, COMPILE, EXECUTE) dulu memanggil model di tahap COMPILE untuk menulis ringkasan sekitar 8.700 huruf (69 detik di satu jawaban berita), padahal EXECUTE hanya membaca 1.000 huruf pertamanya, sehingga model mencari di web lagi. Sekarang COMPILE menyusun rencana dan sumber yang sudah dibaca tanpa model (instan), dan EXECUTE menerimanya utuh sampai 9.000 huruf beserta URL-nya.

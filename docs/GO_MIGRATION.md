@@ -25,6 +25,7 @@ Yang tetap program luar (dipanggil Go sebagai proses, bukan ditulis ulang): `yt-
 | Fase | Isi | Selesai bila |
 |---|---|---|
 | 0 | Gateway Go: menyalakan Python di port internal, menyajikan `/static` sendiri (gzip, cache), meneruskan rute lain dan WebSocket, header keamanan | `run-go.sh` membuka halaman chat yang sama; tes Go lulus |
+| 0b | Worker Go untuk bagian berat: `file_search` dan baca halaman web (`extract_page`), dinyalakan Python sendiri | selesai 2026-11-29, lihat bagian di bawah |
 | 1 | Rute baca: `/api/health`, `/api/config`, `/api/models`, `/api/sessions`, `/api/cache`, `/api/brief` | jawaban Go sama dengan Python untuk data yang sama |
 | 2 | Klien model dan router: provider, key, harga, autopilot (Auto hemat), penjelasan error model terkunci | tes router lama ditulis ulang dan lulus |
 | 3 | Keamanan: access PIN, cookie, link sekali ketuk, rate limit, penjaga perintah (`command_risk`), taint | serangan skill `redhat` nol celah |
@@ -49,3 +50,22 @@ Yang tetap program luar (dipanggil Go sebagai proses, bukan ditulis ulang): `yt-
 - `/static/...` (kecuali folder add-on) dijawab Go untuk browser di komputer ini, dengan gzip dan header keamanan yang sama dengan `brain/security/headers.py`. Permintaan dari luar tetap lewat Python, supaya PIN akses berlaku.
 - Rute lain, Server-Sent Events, dan WebSocket diteruskan ke Python apa adanya.
 - Untuk akses dari HP lewat tunnel, sementara pakai server Python langsung (`main.py web --tunnel`). Gateway menolak `--host` selain loopback sampai Fase 3 memindahkan access PIN ke Go.
+
+## Fase 0b: bagian berat di worker Go
+
+Diukur dulu, baru dipindah. Memilih tool dan skill (1 sampai 7 ms) dan menjalankan tool file kecil (2 sampai 5 ms) sudah cepat, jadi tetap di Python. Yang berat:
+
+| Bagian | Python | Go | Kesamaan hasil |
+|---|---|---|---|
+| Baca halaman web 600 KB (`extract_page`) | 1.717 ms | 179 ms | sama per kata; halaman kalibrasi sama byte demi byte |
+| 8 halaman asli (Wikipedia, docs Python, MDN, blog Go, PEP 8, GitHub, HN) | 1.502 ms, RAM puncak 90 MB | 247 ms, 54 + 20 MB | 99,2 sampai 100% kata sama; HN: Python hanya tabel kosong, Go berisi |
+| `file_search` teks di 2.865 file | 343 sampai 423 ms | 50 sampai 113 ms | sama (jumlah, file, baris, teks) |
+| `file_search` yang cepat berhenti | 15 sampai 50 ms | 20 sampai 60 ms | sama |
+
+Cara kerjanya (tetap satu run):
+
+- `brain/utils/go_worker.py` menyalakan `go/bin/squidwings worker` sebagai proses anak. Permintaan dan jawaban berupa JSON per baris lewat stdin/stdout: tanpa port, tidak bisa dijangkau dari jaringan. Worker berhenti saat Python berhenti, juga bila Python dimatikan paksa.
+- Binary dibangun otomatis di belakang (`go build`) bila belum ada atau lebih tua dari kode Go, misalnya setelah update. Selama itu, dan di mesin tanpa Go, Python yang mengerjakan, dan log menyebutnya sekali.
+- Regex yang hanya dibaca sama oleh mesin Python (`\b`, look-around, back-reference, `\A`, `\Z`) tetap dikerjakan Python. Baris dicocokkan beserta `\n`-nya, seperti Python, sehingga `$`, `\s` dan `[^x]` berarti sama.
+- Bedanya yang disengaja: file dibaca urut nama (Python: urut direktori). Hasilnya selalu sama, tapi bila batas `max_files` atau `max_hits` memotong, file yang terbaca duluan bisa berbeda.
+- `SQUIDWINGS_GO_WORKER=off` mematikannya.

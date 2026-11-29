@@ -55,6 +55,7 @@ from brain.utils import (
     cache,
     daily_brief,
     file_history,
+    go_worker,
     local_ocr,
     preview,
     quick_actions,
@@ -109,6 +110,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         get_orchestrator()
     except Exception as exc:  # pragma: no cover - defensive
         logger.warning(f"[web] eager orchestrator init failed: {exc}")
+    # The Go worker (file search, web pages) is built now if missing or older than the Go sources.
+    go_worker.warm()
     # Endpoints in .env move to the Router page once; from then on they are managed there.
     try:
         from brain.model.router.store import get_store

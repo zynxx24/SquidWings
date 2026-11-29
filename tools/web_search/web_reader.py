@@ -134,6 +134,14 @@ def _compact(text: str) -> str:
 
 def extract_page(markup: str, url: str) -> Page:
     """The readable part of an HTML document, as Markdown-like text."""
+    # Go does the whole page in one pass (brain/utils/go_worker.py, about 1.6 s -> tens of ms for
+    # 600 KB); without the worker the libraries below do it.
+    from brain.utils import go_worker
+
+    via_go = go_worker.extract(markup)
+    if via_go is not None:
+        return Page(url=url, title=str(via_go.get("title") or "")[:200], text=str(via_go.get("text") or ""),
+                    published=str(via_go.get("published") or ""))
     # Loaded on the first page read, not at server start (bs4, lxml and markdownify: about 15 MB).
     from bs4 import BeautifulSoup
     from markdownify import markdownify

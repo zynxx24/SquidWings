@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from brain.config.settings import get_settings
+from brain.utils import go_worker
 from brain.utils.logger import get_logger
 from tools.local_ops.backup import backup_file
 from tools.local_ops.path_guard import (
@@ -98,6 +99,15 @@ def _file_search_sync(
 ) -> dict[str, Any]:
     if not pattern:
         return _error("pattern must not be empty")
+
+    # Go reads the files in parallel (brain/utils/go_worker.py); a regex only Python's engine reads
+    # the same way, or no worker on this machine, and the search below answers.
+    via_go = go_worker.search({
+        "workspace": str(workspace), "pattern": pattern, "glob": glob or "", "regex": use_regex,
+        "case_sensitive": case_sensitive, "max_hits": max_hits, "max_files": max_files,
+    })
+    if via_go is not None:
+        return via_go
 
     flags = 0 if case_sensitive else re.IGNORECASE
     if use_regex:

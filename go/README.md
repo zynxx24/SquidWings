@@ -6,6 +6,9 @@ SquidWings dalam Go. Pindahnya bertahap: rencana, fase, dan aturannya ada di `do
 |---|---|
 | `cmd/squidwings/` | Gateway: menyalakan server Python di port internal, lalu berdiri di depannya |
 | `internal/gateway/` | Menyajikan `/static` sendiri (gzip, header keamanan), meneruskan rute lain dan WebSocket ke Python, aturan lokal atau jarak jauh |
+| `internal/worker/` | `squidwings worker`: bagian berat untuk Python lewat stdin/stdout (JSON per baris), dinyalakan `brain/utils/go_worker.py` |
+| `internal/fsearch/` | `file_search`: teks atau regex di file workspace, dibaca paralel |
+| `internal/webextract/` | Halaman HTML jadi Markdown ringkas, aturan sama dengan `web_reader.extract_page` |
 | `internal/backend/` | Menyalakan dan mematikan server Python beserta proses anaknya (Linux, macOS, Windows) |
 
 ## Jalankan dan tes
