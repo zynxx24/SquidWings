@@ -37,6 +37,11 @@ OPEN_PREFIXES = ("/v/", "/a/", "/access/link/")
 LINK_TTL_S = 30 * 60
 
 
+def required() -> bool:
+    """False when the owner switched every PIN off (REMOTE_PIN=off): then anyone with the address gets in."""
+    return os.getenv("REMOTE_PIN", "on").strip().lower() not in {"0", "off", "false", "no"}
+
+
 def is_open(path: str) -> bool:
     return path in OPEN_PATHS or path.startswith(OPEN_PREFIXES)
 _ITERATIONS = 200_000

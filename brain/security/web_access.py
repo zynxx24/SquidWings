@@ -225,9 +225,10 @@ class WebSecurityMiddleware:
                 await self._http_error(send, 429, "Too many requests; please retry later.", retry_after=exc.retry_after)
             return
 
-        # Anyone but this machine needs the access cookie (the PIN page and its login call excepted).
+        # Anyone but this machine needs the access cookie (the PIN page and its login call excepted),
+        # unless the owner switched PINs off with REMOTE_PIN=off.
         remote = not self._from_this_machine(scope, headers) and not access_gate.is_open(str(scope.get("path") or ""))
-        if remote and not access_gate.valid(self._cookies(headers.get("cookie", "")).get(access_gate.COOKIE)):
+        if remote and access_gate.required() and not access_gate.valid(self._cookies(headers.get("cookie", "")).get(access_gate.COOKIE)):
             await self._deny_remote(scope, send, kind, headers)
             return
 

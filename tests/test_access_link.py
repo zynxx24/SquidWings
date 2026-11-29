@@ -75,9 +75,46 @@ def test_the_message_carries_a_working_link(monkeypatch) -> None:
         sent.append({"parts": parts, **kwargs})
         return 1
 
-    monkeypatch.delenv("TELEGRAM_ACCESS_LINK", raising=False)
+    monkeypatch.setenv("TELEGRAM_ACCESS_LINK", "1")
     monkeypatch.setattr("brain.agent.team_outputs.send_rich", fake_send)
     server.send_access_link("https://abc.trycloudflare.com/")
     url = sent[0]["buttons"][0]["url"]
     assert url.startswith("https://abc.trycloudflare.com/access/link/")
     assert access_gate.link_valid(url.rsplit("/", 1)[1])
+
+
+def test_remote_pin_off_lets_everyone_in_without_a_pin(monkeypatch) -> None:
+    from web.router_api import can_edit
+
+    monkeypatch.setenv("REMOTE_PIN", "off")
+    web_access.set_public_mode(True)
+    try:
+        access_gate.set_pin("246810")
+        client = _client()
+        assert client.get("/api/tunnel", headers=FAR).status_code == 200
+
+        class Far:
+            client = type("C", (), {"host": "203.0.113.9"})()
+            headers = {"host": "abc.trycloudflare.com", "x-forwarded-for": "203.0.113.9"}
+
+        assert can_edit(Far(), None)  # type: ignore[arg-type]
+        monkeypatch.setenv("REMOTE_PIN", "on")
+        assert client.get("/api/tunnel", headers=FAR).status_code == 401
+    finally:
+        web_access.set_public_mode(False)
+
+
+def test_with_pins_off_telegram_gets_the_plain_address(monkeypatch) -> None:
+    from web import server
+
+    sent: list[dict] = []
+
+    async def fake_send(parts, chat_id="", **kwargs):
+        sent.append({"parts": parts, **kwargs})
+        return 1
+
+    monkeypatch.setenv("REMOTE_PIN", "off")
+    monkeypatch.setenv("TELEGRAM_ACCESS_LINK", "1")
+    monkeypatch.setattr("brain.agent.team_outputs.send_rich", fake_send)
+    server.send_access_link("https://abc.trycloudflare.com")
+    assert sent[0]["buttons"][0]["url"] == "https://abc.trycloudflare.com"

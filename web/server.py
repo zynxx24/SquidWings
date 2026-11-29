@@ -270,11 +270,14 @@ def open_to_public() -> None:
     switched off for public use as a second line behind the PIN.
     """
     set_public_mode(True)
-    fresh = access_gate.ensure_pin()
-    if fresh:
-        print(f"\n  PIN akses jarak jauh: {fresh}  (simpan; ganti dari komputer ini lewat PUT /api/access/pin)\n",
-              flush=True)
-    logger.info("[web] Remote access needs the access PIN (/access)")
+    if not access_gate.required():
+        logger.warning("[web] REMOTE_PIN=off: anyone with the address can use the agent, no PIN is asked")
+    else:
+        fresh = access_gate.ensure_pin()
+        if fresh:
+            print(f"\n  PIN akses jarak jauh: {fresh}  (simpan; ganti dari komputer ini lewat PUT /api/access/pin)\n",
+                  flush=True)
+        logger.info("[web] Remote access needs the access PIN (/access)")
     try:
         backend = sandbox.active_backend()
     except sandbox.SandboxError:
@@ -352,10 +355,14 @@ def send_access_link(public_url: str) -> None:
         return
     from brain.agent.team_outputs import OutputError, send_rich
 
-    link = f"{public_url.rstrip('/')}/access/link/{access_gate.link_token()}"
-    minutes = access_gate.LINK_TTL_S // 60
-    text = (f"<b>SquidWings sudah jalan</b>\n\nKetuk tombol di bawah untuk masuk tanpa PIN. Link ini berlaku "
-            f"{minutes} menit, setelah itu browser tetap masuk selama 30 hari.\n\nAlamat: {public_url}")
+    if access_gate.required():
+        link = f"{public_url.rstrip('/')}/access/link/{access_gate.link_token()}"
+        minutes = access_gate.LINK_TTL_S // 60
+        text = (f"<b>SquidWings sudah jalan</b>\n\nKetuk tombol di bawah untuk masuk tanpa PIN. Link ini berlaku "
+                f"{minutes} menit, setelah itu browser tetap masuk selama 30 hari.\n\nAlamat: {public_url}")
+    else:
+        link = public_url
+        text = f"<b>SquidWings sudah jalan</b>\n\nPIN mati, langsung buka saja.\n\nAlamat: {public_url}"
     try:
         asyncio.run(send_rich([text], buttons=[{"label": "Buka SquidWings", "url": link}]))
         logger.info("[web] Login link sent to Telegram")

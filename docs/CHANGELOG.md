@@ -5,6 +5,7 @@
 - Begitu `main.py web --tunnel` mendapat alamat publik, harness mengirim pesan ke chat Telegram pemilik dengan tombol "Buka SquidWings". Ketuk sekali, browser langsung masuk tanpa mengetik PIN, lalu tetap masuk selama 30 hari.
 - Link berlaku 30 menit dan ditandatangani dengan rahasia yang sama dengan cookie akses. Mengganti PIN mematikan semua link yang sudah terkirim. PIN akses tetap bisa dipakai seperti biasa.
 - `TELEGRAM_ACCESS_LINK=0` mematikan pengiriman link.
+- `REMOTE_PIN=off` di `.env` mematikan semua PIN (akses jarak jauh dan router). Siapa pun yang punya alamat tunnel bisa langsung memakai agent, dan Telegram hanya menerima alamatnya.
 
 ## 2026-11-29: skill redhat dirombak untuk serangan jaman sekarang
 

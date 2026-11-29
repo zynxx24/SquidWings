@@ -2510,6 +2510,9 @@ Examples:
 
         is_public = enable_tunnel or not is_loopback_host(args.host)
         if is_public:
+            from dotenv import load_dotenv
+
+            load_dotenv(override=False)  # REMOTE_PIN lives in .env, otherwise read only after the tunnel opens
             open_to_public()
 
         if enable_tunnel:
@@ -2538,9 +2541,12 @@ Examples:
             )
 
         if is_public:
+            from brain.security import access_gate
+
             panel_lines.append(
                 "[bold yellow]Dari luar komputer ini perlu PIN akses, atau link masuk yang dikirim ke "
-                "Telegram (berlaku 30 menit).[/bold yellow]"
+                "Telegram (berlaku 30 menit).[/bold yellow]" if access_gate.required() else
+                "[bold red]REMOTE_PIN=off: siapa pun yang punya URL ini bisa memakai agent tanpa PIN.[/bold red]"
             )
 
         from brain.config.edition import trading_enabled

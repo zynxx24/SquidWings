@@ -22,13 +22,14 @@ from brain.model.router import usage as usage_log
 from brain.model.router.groups import grouped, provider_labels
 from brain.model.router.rotation import get_rotator
 from brain.model.router.store import AUTH_MODES, KINDS, STRATEGIES, StoreError, get_store
+from brain.security import access_gate
 from brain.security.web_access import is_local_request
 
 router = APIRouter(prefix="/api/router", tags=["router"])
 
 
 def can_edit(request: Request, pin: str | None = None) -> bool:
-    if is_local_request(request):
+    if is_local_request(request) or not access_gate.required():
         return True
     # From elsewhere (already past the access PIN) the router PIN is still required; without one, only here.
     return get_store().has_pin() and get_store().check_pin(pin)
