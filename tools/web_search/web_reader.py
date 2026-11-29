@@ -23,8 +23,6 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 import httpx
-from bs4 import BeautifulSoup
-from markdownify import markdownify
 
 from brain.config.settings import get_settings
 from brain.utils import agent_reach
@@ -136,6 +134,10 @@ def _compact(text: str) -> str:
 
 def extract_page(markup: str, url: str) -> Page:
     """The readable part of an HTML document, as Markdown-like text."""
+    # Loaded on the first page read, not at server start (bs4, lxml and markdownify: about 15 MB).
+    from bs4 import BeautifulSoup
+    from markdownify import markdownify
+
     soup = BeautifulSoup(markup, "lxml")
     title = soup.title.get_text(" ", strip=True) if soup.title else ""
     published = ""

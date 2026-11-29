@@ -49,17 +49,27 @@ It reads text only. It cannot describe a photo or a chart.
 
 from __future__ import annotations
 
+import importlib
 import io
 import math
 import os
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any
-
-import numpy as np
+from typing import TYPE_CHECKING, Any
 
 from brain.utils.logger import get_logger
+
+if TYPE_CHECKING:
+    import numpy as np
+else:
+    class _Numpy:
+        """numpy on first use: the server starts without it (about 18 MB) until an image is read."""
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(importlib.import_module("numpy"), name)
+
+    np = _Numpy()
 
 logger = get_logger(__name__)
 

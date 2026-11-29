@@ -7,6 +7,7 @@ import inspect
 import json
 import math
 import re
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -17,6 +18,11 @@ from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
 ModelSelector = str | Callable[[], str | None] | None
+# The cheap models a router offers can take 3 to 30 seconds even for this one-line answer, and
+# every message waited for it. After this many failures in a row the fallback rests, and messages
+# go on with the quick keyword guess instead of paying the timeout each time.
+FAILURES_BEFORE_REST = 2
+REST_SECONDS = 15 * 60
 
 
 class LLMIntentClassifier:
@@ -35,8 +41,27 @@ class LLMIntentClassifier:
         self._client = api_client
         self._model = model
         self._timeout = timeout
+        self._failures = 0
+        self._resting_until = 0.0
+
+    def resting(self) -> bool:
+        """True while the fallback sits out after failing ``FAILURES_BEFORE_REST`` times in a row."""
+        return time.monotonic() < self._resting_until
+
+    def _failed(self, exc: Exception) -> None:
+        self._failures += 1
+        reason = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+        if self._failures >= FAILURES_BEFORE_REST:
+            self._resting_until = time.monotonic() + REST_SECONDS
+            logger.warning(f"[classifier] LLM fallback unavailable ({reason}); failed {self._failures} times in a row, "
+                           f"resting {REST_SECONDS // 60} minutes so messages do not wait for it")
+            self._failures = 0
+        else:
+            logger.warning(f"[classifier] LLM fallback unavailable: {reason}")
 
     async def classify(self, user_input: str) -> ClassificationResult | None:
+        if self.resting():
+            return None
         model = self._model() if callable(self._model) else self._model
         if not model:
             return None
@@ -70,6 +95,7 @@ class LLMIntentClassifier:
             confidence = float(data["confidence"])
             if not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0:
                 raise ValueError("confidence outside 0..1")
+            self._failures = 0
             return ClassificationResult(
                 task_type=task_type,
                 confidence=confidence,
@@ -77,7 +103,7 @@ class LLMIntentClassifier:
                 matched_rules=["llm_fallback"],
             )
         except Exception as exc:
-            logger.warning(f"[classifier] LLM fallback unavailable: {exc}")
+            self._failed(exc)
             return None
 
     @staticmethod

@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-11-29: tiap pesan 3 detik lebih cepat, RAM awal 20 MB lebih hemat
+
+- Penebak jenis tugas cadangan (model murah) ternyata butuh 3 sampai 26 detik untuk satu jawaban pendek, sehingga hampir setiap pesan menunggu 3 detik sampai batas waktunya habis, lalu tetap memakai tebakan kata kunci. Sekarang, setelah gagal dua kali berturut-turut, penebak itu istirahat 15 menit dan pesan langsung jalan. Log menyebut jenis errornya (misalnya `TimeoutError`), tidak lagi kosong.
+- numpy (khusus OCR), bs4, lxml, dan markdownify (khusus membaca halaman web) baru dimuat saat pertama dipakai. RAM server saat start turun dari 102 MB ke 82 MB.
+- Ukuran yang lain sudah cepat dan tidak diubah: memilih skill sekitar 1,5 ms, memilih tool dari 201 tool sekitar 7 ms, menjalankan tool file 2 sampai 5 ms, perintah shell sekitar 34 ms. Sisa waktu sebuah jawaban hampir seluruhnya waktu tunggu model.
+
 ## 2026-11-29: mulai pindah ke Go, fase 0 (gateway)
 
 - SquidWings mulai ditulis ulang dalam Go, bertahap dan tanpa berhenti dipakai. Rencana lengkap, urutan fase, dan aturannya ada di `docs/GO_MIGRATION.md`.
