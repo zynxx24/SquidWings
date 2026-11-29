@@ -36,7 +36,14 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-COMMANDS = [("menu", "Menu cepat: download video, analisa dokumen, perbaiki ZIP"), ("start", "Mulai dan lihat menu cepat")]
+COMMANDS = [
+    ("start", "Mulai: sambutan, tombol, dan menu cepat"),
+    ("menu", "Menu cepat: download video, analisa dokumen, perbaiki ZIP"),
+    ("baru", "Topik baru: kosongkan ingatan chat ini"),
+    ("status", "Keadaan chat ini"),
+    ("tombol", "Lihat dan atur tombol di bawah kolom ketik"),
+    ("bantuan", "Semua perintah dan cara pakai"),
+]
 ICONS = {"video": "⬇️", "dokumen": "📄", "zip": "🗜", "link": "🔗", "transkrip": "🎙", "pdf": "📑"}
 ASK = "ask"
 WAITING = {

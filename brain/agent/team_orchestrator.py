@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from brain.agent import session_stack, telegram_format, telegram_quick
+from brain.agent import session_stack, telegram_format, telegram_quick, telegram_widgets
 from brain.agent.orchestrator import AgentResponse, Orchestrator
 from brain.agent.team_chats import ChatLog, Limiter
 from brain.agent.team_flow import (
@@ -3212,6 +3212,9 @@ class TeamOrchestrator:
             if owner:
                 # Menu cepat: /menu, and a card of its own for a message that is only a link.
                 home = self._quick_home(owner_teams, text)
+                if home is not None and private and self._owner_widget(home, chat_id, message, text):
+                    taken.append(home.id)
+                    continue
                 if home is not None and telegram_quick.is_menu_command(text):
                     self._spawn(telegram_quick.show_menu(chat_id))
                     continue
@@ -3243,6 +3246,16 @@ class TeamOrchestrator:
         it is on). None when no flow of the owner's takes it."""
         flows = self._owner_flows_for(owner_teams, text or "menu")
         return flows[0] if flows else None
+
+    def _owner_widget(self, home: Team, chat_id: str, message: dict[str, Any], text: str) -> bool:
+        """The owner's commands (/start, /status, /baru, /tombol, /bantuan) and own keyboard buttons
+        (brain/agent/telegram_widgets.py). True when this message is one of them."""
+        if self._attachment(message) is not None:
+            return False
+        if not telegram_widgets.wants(text):
+            return False
+        self._spawn(telegram_widgets.answer(self, home, chat_id, message, text))
+        return True
 
     def _quick_press(self, callback: dict[str, Any], allowed: str) -> None:
         """A press on a Menu cepat button: only the owner, in the owner's private chat, may use one."""

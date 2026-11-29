@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from brain.agent import telegram_format
+from brain.agent import telegram_format, telegram_widgets
 from brain.agent.team_flow import normalize_node_config, render_template, to_flow
 from brain.agent.team_orchestrator import MAX_TEAM_MEMBERS, team_templates
 from brain.agent.team_outputs import OutputError, check_database, database_options, send_telegram
@@ -276,6 +276,43 @@ async def telegram_preview(payload: TelegramPreview) -> dict[str, Any]:
     if composed.cut and not any(b["kind"] == "web" for b in buttons):
         buttons.insert(0, {"label": "Buka lengkap", "kind": "web"})
     return {"parts": composed.parts, "html": composed.html, "cut": composed.cut, "buttons": buttons}
+
+
+class WidgetsInput(BaseModel):
+    widgets: list[dict[str, Any]] = Field(default_factory=list, max_length=telegram_widgets.MAX_WIDGETS)
+    push: bool = True
+
+
+def widgets_view(widgets: list[telegram_widgets.Widget], pushed: str = "") -> dict[str, Any]:
+    return {"widgets": [w.as_dict() for w in widgets], "kinds": telegram_widgets.KINDS,
+            "max": telegram_widgets.MAX_WIDGETS, "max_label": telegram_widgets.MAX_LABEL, "pushed": pushed}
+
+
+@router.get("/telegram/widgets")
+async def get_telegram_widgets() -> dict[str, Any]:
+    """The owner's buttons under Telegram's message box."""
+    return widgets_view(telegram_widgets.store().load())
+
+
+@router.put("/telegram/widgets", dependencies=[Depends(admin)])
+async def save_telegram_widgets(payload: WidgetsInput) -> dict[str, Any]:
+    """Save the buttons. With ``push`` the owner's chat gets them at once (Telegram shows a new keyboard only
+    with a message)."""
+    try:
+        widgets = telegram_widgets.store().save(payload.widgets)
+    except telegram_widgets.WidgetError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    pushed = ""
+    owner = credentials.get("telegram_chat_id")
+    if payload.push and owner and credentials.get("telegram_bot_token"):
+        await telegram_widgets.send_card(owner, "⌨️ Tombol diperbarui dari web.", widgets)
+        pushed = "terkirim ke Telegram"
+    return widgets_view(widgets, pushed)
+
+
+@router.delete("/telegram/widgets", dependencies=[Depends(admin)])
+async def reset_telegram_widgets() -> dict[str, Any]:
+    return widgets_view(telegram_widgets.store().reset())
 
 
 @router.get("/{team_id}/events")

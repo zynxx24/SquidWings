@@ -113,6 +113,18 @@ class ChatLog:
             recent = list(entry["turns"])[-turns * 2:] if entry else []
         return "\n".join(f"{item['who']}: {item['text']}" for item in recent)
 
+    def count(self, team: str, chat: str) -> int:
+        """How many messages of this chat are remembered."""
+        with self._lock:
+            entry = self._load().get(self._key(team, chat))
+            return len(entry["turns"]) if entry else 0
+
+    def forget_chat(self, team: str, chat: str) -> None:
+        """Forget one chat's turns (Telegram /baru), leaving the team's other chats alone."""
+        with self._lock:
+            if self._load().pop(self._key(team, chat), None) is not None:
+                self._save()
+
     def forget(self, team: str) -> None:
         with self._lock:
             chats = self._load()

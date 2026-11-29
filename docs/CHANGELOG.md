@@ -1,5 +1,14 @@
 # Catatan perubahan
 
+## 2026-11-29: tombol Telegram yang bisa diatur sendiri, dan halaman chat yang lebih rapi
+
+- Bot Telegram sekarang punya keyboard sendiri di bawah kolom ketik, khusus untuk pemilik. Isinya bisa diatur: tombol **Tanya AI** mengirim pertanyaan yang ditulis pemilik (misalnya "📰 Berita hari ini"), jenis lain langsung menjalankan aksi (Menu cepat, Chat baru, Status, Bantuan). Bawaannya enam tombol, paling banyak dua belas.
+- Atur dari web di Tim agent › Kredensial › Tombol Telegram, lengkap dengan pratinjau keyboard seperti di HP. "Simpan & kirim ke Telegram" langsung memperbarui keyboard di chat pemilik.
+- Atur juga dari Telegram: `/tombol` (daftar), `/tombol tambah Nama = pertanyaan`, `/tombol hapus 3`, `/tombol reset`.
+- Perintah baru: `/start` (kartu sambutan, keyboard, dan Menu cepat), `/baru` (kosongkan ingatan chat, file tetap ada), `/status`, `/bantuan`. Semuanya muncul di tombol menu bot. Pelanggan bot publik tidak pernah mendapat keyboard atau perintah ini.
+- Halaman chat: nama model tampil pendek (`deepseek-v4.1-flash`, bukan jalur router lengkap), chat dari Telegram dapat badge `TG`, kartu saran sejajar dan rapi di HP, kartu Brief sejajar dengan kolom ketik dan memudar di bawah bila masih ada isi, daftar chat memudar di bawah alih-alih memotong baris, `Ctrl K` tidak tampil di HP.
+- Tombol Simpan/Tes di halaman Kredensial turun baris di layar sempit, tidak lagi terdorong keluar layar.
+
 ## 2026-11-29: link masuk ke Telegram saat tunnel dibuka
 
 - Begitu `main.py web --tunnel` mendapat alamat publik, harness mengirim pesan ke chat Telegram pemilik dengan tombol "Buka SquidWings". Ketuk sekali, browser langsung masuk tanpa mengetik PIN, lalu tetap masuk selama 30 hari.

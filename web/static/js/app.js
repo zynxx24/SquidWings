@@ -186,9 +186,11 @@
   });
 
   const shortModel = id => String(id || '').split('/').pop();
+  // A router path such as "lh/vk/deepseek/deepseek-v4" reads as its last part; the group already names the provider.
+  const modelName = m => (m.display_name && !m.display_name.includes('/') ? m.display_name : shortModel(m.display_name || m.id));
   // "[web] Title" -> ['web', 'Title']: the tag says where a chat started; people read the title.
   const splitTag = title => {
-    const m = /^\[(web|terminal|team)\]\s*/i.exec(title || '');
+    const m = /^\[(web|terminal|team|telegram)\]\s*/i.exec(title || '');
     return m ? [m[1].toLowerCase(), title.slice(m[0].length)] : ['', title || ''];
   };
   const showTitle = title => { $('chat-title').textContent = splitTag(title)[1] || 'Chat'; };
@@ -279,7 +281,7 @@
     S.models.forEach(m => { (groups[m.group_label || m.provider] ||= []).push(m); });
     const options = Object.entries(groups).sort(([a], [b]) => a.localeCompare(b)).map(([label, list]) =>
       `<optgroup label="${esc(label)}">${list.map(m =>
-        `<option value="${esc(m.id)}" ${m.id === selected ? 'selected' : ''}>${esc(m.display_name)}</option>`).join('')}</optgroup>`).join('');
+        `<option value="${esc(m.id)}" title="${esc(m.id)}" ${m.id === selected ? 'selected' : ''}>${esc(modelName(m))}</option>`).join('')}</optgroup>`).join('');
     select.innerHTML = (withAuto ? `<option value="auto" ${selected === 'auto' ? 'selected' : ''}>Auto (hemat: model termurah yang andal)</option>` : '') + options;
   }
 
@@ -364,7 +366,7 @@
       const label = pins.has(s.session_id) ? 'Disematkan' : groupLabel(s.updated_at);
       if (label !== group) { html += `<div class="session-group">${label}</div>`; group = label; }
       // "[web] Title": the place a chat started in becomes a small tag, the title stays readable.
-      const m = /^\[(web|terminal|team)\]\s*/i.exec(s.title || '');
+      const m = /^\[(web|terminal|team|telegram)\]\s*/i.exec(s.title || '');
       const where = m ? m[1].toLowerCase() : '';
       let title = (m ? (s.title || '').slice(m[0].length) : s.title) || 'Chat';
       if (/^\[?\s*no answer\b/i.test(title)) title = 'Chat tanpa judul';   // an old title made from a failed reply

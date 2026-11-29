@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from brain.agent import team_orchestrator, telegram_quick
+from brain.agent import team_orchestrator, telegram_quick, telegram_widgets
 from brain.utils import quick_actions as qa
 from tests.test_harness_template import setup  # noqa: F401 - the owner's Telegram harness flow
 from tests.test_live_turns import orch  # noqa: F401 - a chat orchestrator that needs no model
@@ -142,12 +142,17 @@ async def test_telegram_offers_a_menu_for_a_lone_link_and_for_menu(setup: Any, m
     async def show_menu(chat_id: str) -> None:
         calls.append(("menu", chat_id))
 
+    async def welcome_card(method: str, payload: dict[str, Any]) -> dict[str, Any]:
+        calls.append(("card", payload["chat_id"]))
+        return {}
+
     monkeypatch.setattr(telegram_quick, "offer_link", offer_link)
     monkeypatch.setattr(telegram_quick, "show_menu", show_menu)
+    monkeypatch.setattr(telegram_widgets, "telegram_call", welcome_card)
     taken = manager._handle_updates(_updates(_owner(YT), _owner("/menu"), _owner("/start@squidbot")))
     await asyncio.wait_for(manager.drain_customers(), timeout=5)
-    assert calls == [("link", "42", team.id, YT), ("menu", "42"), ("menu", "42")]
-    assert taken == [team.id], "the link went to the menu, not to the AI"
+    assert calls == [("link", "42", team.id, YT), ("menu", "42"), ("card", "42"), ("menu", "42")], "/start: welcome card, then the menu"
+    assert taken == [team.id, team.id], "the link went to the menu and /start to its card, neither to the AI"
 
 
 async def test_only_the_owner_may_press_a_button(setup: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811

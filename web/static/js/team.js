@@ -2765,7 +2765,8 @@
           <button class="btn btn-primary" type="button" data-cred-save="${group.key}">Simpan</button></div>
         <p class="cred-msg hint" aria-live="polite"></p>
       </section>`;
-    }).join('') + '<p class="hint creds-foot">Disimpan di web/data/credentials.json. Nilai dari sini menang atas .env dan langsung berlaku, tanpa restart.</p>';
+    }).join('') + WIDGETS_CARD + '<p class="hint creds-foot">Disimpan di web/data/credentials.json. Nilai dari sini menang atas .env dan langsung berlaku, tanpa restart.</p>';
+    loadWidgets();
     $('creds-body').querySelectorAll('[data-cred-save]').forEach(button => {
       button.onclick = async () => {
         const card = button.closest('.cred-card');
@@ -2802,6 +2803,121 @@
         button.disabled = false;
       };
     });
+  }
+
+  /* ── Tombol Telegram: the owner's own keyboard under the message box (brain/agent/telegram_widgets.py) ── */
+  const WIDGETS_CARD = `<section class="cred-card tw-card" id="tg-widgets" aria-labelledby="tw-title">
+      <header><span class="node-icon" data-cat="output">${nodeIcon('telegram', 18)}</span>
+        <div><h3 id="tw-title">Tombol Telegram</h3><p class="hint">Tombol di bawah kolom ketik bot, khusus untukmu. Tombol <b>Tanya AI</b> mengirim pertanyaan yang kamu tulis; jenis lain langsung menjalankan aksinya. Bisa juga diatur dari Telegram dengan /tombol.</p></div></header>
+      <div class="tw-layout">
+        <div class="tw-list" aria-live="polite"><p class="hint">Memuat…</p></div>
+        <figure class="tw-phone" aria-label="Pratinjau keyboard di Telegram">
+          <div class="tw-screen"><div class="tw-bubble">Halo! Tulis tugas, atau pilih tombol.</div></div>
+          <div class="tw-input">Tulis tugas, atau pilih tombol</div>
+          <div class="tw-keys"></div>
+          <figcaption class="hint">Pratinjau</figcaption>
+        </figure>
+      </div>
+      <div class="cred-actions">
+        <button class="btn btn-ghost" type="button" data-tw="add">${icon('plus', 14)}Tombol</button>
+        <button class="btn btn-ghost" type="button" data-tw="reset">Kembalikan bawaan</button>
+        <button class="btn btn-primary" type="button" data-tw="save">Simpan &amp; kirim ke Telegram</button>
+      </div>
+      <p class="cred-msg hint tw-msg" aria-live="polite"></p>
+    </section>`;
+  const TW = { widgets: [], kinds: {}, max: 12, maxLabel: 32 };
+
+  async function loadWidgets() {
+    const box = $('tg-widgets');
+    if (!box) return;
+    box.querySelectorAll('[data-tw]').forEach(button => { button.onclick = () => widgetAction(button.dataset.tw); });
+    try { takeWidgets(await api('/api/teams/telegram/widgets')); } catch (e) { box.querySelector('.tw-list').innerHTML = `<p class="hint hint-warn">${esc(e.message)}</p>`; }
+  }
+
+  function takeWidgets(data) {
+    Object.assign(TW, { widgets: data.widgets.map(w => ({ ...w })), kinds: data.kinds, max: data.max, maxLabel: data.max_label });
+    renderWidgets();
+  }
+
+  function widgetMsg(text, warn) {
+    const msg = document.querySelector('#tg-widgets .tw-msg');
+    if (msg) { msg.textContent = text; msg.className = `cred-msg hint tw-msg${warn ? ' hint-warn' : text ? ' ok' : ''}`; }
+  }
+
+  function renderWidgetKeys() {
+    const keys = document.querySelector('#tg-widgets .tw-keys');
+    if (!keys) return;
+    keys.innerHTML = TW.widgets.length
+      ? TW.widgets.map((w, i) => `<span class="tw-key" style="--i:${i}">${esc(w.label || 'Tanpa nama')}</span>`).join('')
+      : '<span class="tw-empty">Keyboard disembunyikan</span>';
+  }
+
+  function renderWidgets() {
+    const list = document.querySelector('#tg-widgets .tw-list');
+    if (!list) return;
+    const kindOptions = selected => Object.entries(TW.kinds).map(([id, label]) => `<option value="${esc(id)}" ${id === selected ? 'selected' : ''}>${esc(label)}</option>`).join('');
+    list.innerHTML = TW.widgets.length ? TW.widgets.map((w, i) => `<div class="tw-row" data-i="${i}">
+        <span class="tw-num" aria-hidden="true">${i + 1}</span>
+        <div class="tw-fields">
+          <div class="tw-line">
+            <input class="tw-label" value="${esc(w.label)}" maxlength="${TW.maxLabel}" placeholder="Nama tombol, boleh emoji" aria-label="Nama tombol ${i + 1}">
+            <select class="tw-kind" aria-label="Jenis tombol ${i + 1}">${kindOptions(w.kind)}</select>
+          </div>
+          ${w.kind === 'prompt' ? `<textarea class="tw-text" rows="2" maxlength="2000" placeholder="Pertanyaan yang dikirim ke AI saat tombol ditekan" aria-label="Pertanyaan tombol ${i + 1}">${esc(w.text)}</textarea>` : ''}
+        </div>
+        <div class="tw-tools">
+          <button class="icon-btn" type="button" data-move="-1" aria-label="Naikkan tombol ${i + 1}" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button class="icon-btn" type="button" data-move="1" aria-label="Turunkan tombol ${i + 1}" ${i === TW.widgets.length - 1 ? 'disabled' : ''}>↓</button>
+          <button class="icon-btn tw-del" type="button" aria-label="Hapus tombol ${i + 1}">${icon('trash', 14)}</button>
+        </div>
+      </div>`).join('') : '<p class="hint">Belum ada tombol. Tambah satu, atau simpan kosong untuk menyembunyikan keyboard.</p>';
+    list.querySelectorAll('.tw-row').forEach(row => {
+      const w = TW.widgets[Number(row.dataset.i)];
+      row.querySelector('.tw-label').oninput = e => { w.label = e.target.value; renderWidgetKeys(); };
+      row.querySelector('.tw-kind').onchange = e => { w.kind = e.target.value; if (w.kind !== 'prompt') w.text = ''; renderWidgets(); };
+      const text = row.querySelector('.tw-text');
+      if (text) text.oninput = e => { w.text = e.target.value; };
+      row.querySelectorAll('[data-move]').forEach(button => {
+        button.onclick = () => {
+          const from = Number(row.dataset.i), to = from + Number(button.dataset.move);
+          [TW.widgets[from], TW.widgets[to]] = [TW.widgets[to], TW.widgets[from]];
+          renderWidgets();
+          document.querySelector(`#tg-widgets .tw-row[data-i="${to}"] [data-move="${button.dataset.move}"]`)?.focus();
+        };
+      });
+      row.querySelector('.tw-del').onclick = () => { TW.widgets.splice(Number(row.dataset.i), 1); renderWidgets(); };
+    });
+    const add = document.querySelector('#tg-widgets [data-tw="add"]');
+    if (add) add.disabled = TW.widgets.length >= TW.max;
+    renderWidgetKeys();
+  }
+
+  async function widgetAction(what) {
+    widgetMsg('');
+    if (what === 'add') {
+      TW.widgets.push({ label: '', kind: 'prompt', text: '' });
+      renderWidgets();
+      document.querySelector('#tg-widgets .tw-row:last-child .tw-label')?.focus();
+      return;
+    }
+    try {
+      if (what === 'reset') {
+        if (!confirm('Kembalikan tombol Telegram ke bawaan? Tombol buatanmu hilang.')) return;
+        takeWidgets(await credApi('/api/teams/telegram/widgets', 'DELETE'));
+        widgetMsg('Tombol kembali ke bawaan.');
+        return;
+      }
+      const empty = TW.widgets.findIndex(w => !w.label.trim() || (w.kind === 'prompt' && !w.text.trim()));
+      if (empty >= 0) {
+        const named = Boolean(TW.widgets[empty].label.trim());
+        widgetMsg(`Tombol ${empty + 1} belum lengkap: ${named ? 'tulis pertanyaan yang dikirim ke AI' : 'beri nama tombolnya'}.`, true);
+        document.querySelector(`#tg-widgets .tw-row[data-i="${empty}"] ${named ? '.tw-text' : '.tw-label'}`)?.focus();
+        return;
+      }
+      const saved = await credApi('/api/teams/telegram/widgets', 'PUT', { widgets: TW.widgets, push: true });
+      takeWidgets(saved);
+      widgetMsg(saved.pushed ? 'Tersimpan dan terkirim ke Telegram.' : 'Tersimpan. Bot token atau chat ID belum diisi, jadi belum dikirim ke Telegram.');
+    } catch (e) { widgetMsg(e.message, true); }
   }
 
   /* ── Export to app.js and data.js ────────────────── */

@@ -27,6 +27,12 @@
     return box;
   };
 
+  // "[web] Title" reads as "Title" here, as it does in the chat list.
+  const plain = title => String(title || '').replace(/^\[(web|terminal|team|telegram)\]\s*/i, '');
+  // The fade at the bottom says there is more; it goes once the end is in view.
+  const markEnd = () => card.classList.toggle('is-end', card.scrollTop + card.clientHeight >= card.scrollHeight - 4);
+  card.addEventListener('scroll', markEnd, { passive: true });
+
   const render = brief => {
     card.replaceChildren();
     const head = el('div', 'brief-head');
@@ -42,12 +48,13 @@
     card.appendChild(el('p', 'brief-sum',
       `${brief.chat_count} chat sejak kemarin, ${brief.file_count} file dibuat atau diubah.`));
     const blocks = [
-      list('Masih menggantung', brief.hanging.map(h => ({ strong: `${h.chat}: `, text: h.text }))),
+      list('Masih menggantung', brief.hanging.map(h => ({ strong: `${plain(h.chat)}: `, text: h.text }))),
       list('Hasil kerja', brief.files.slice(0, 6).map(f => ({ text: f }))),
-      list('Chat', brief.chats.slice(0, 4).map(c => ({ strong: `${c.label}: `, text: c.asked }))),
+      list('Chat', brief.chats.slice(0, 4).map(c => ({ strong: `${plain(c.label)}: `, text: c.asked }))),
     ];
     blocks.filter(Boolean).forEach(block => card.appendChild(block));
     card.classList.remove('hidden');
+    requestAnimationFrame(markEnd);
   };
 
   fetch('/api/brief')

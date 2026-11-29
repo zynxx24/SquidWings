@@ -344,7 +344,7 @@
 #view-team .cred-input { display: flex; gap: 6px; }
 #view-team .cred-input input { flex: 1; min-width: 0; font-family: var(--mono); }
 #view-team .cred-field small { display: block; margin-top: 4px; font-size: 12px; }
-#view-team .cred-actions { display: flex; justify-content: flex-end; gap: 6px; }
+#view-team .cred-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 #view-team .cred-msg:not(:empty) { margin-top: 8px; }
 #view-team .creds-foot { margin-top: 4px; }
 
@@ -414,3 +414,41 @@
 #view-team .rival { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: var(--fs-sm); }
 #view-team .harness-check { align-items: flex-start; padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--accent-line); border-radius: var(--r-md); background: var(--accent-soft); }
 #view-team .harness-check span { line-height: 1.45; }
+
+/* Tombol Telegram: the editor on the left, a phone-sized preview of the keyboard on the right */
+#view-team .tw-layout { display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 16px; align-items: start; margin-bottom: 12px; }
+#view-team .tw-list { display: grid; gap: 8px; }
+#view-team .tw-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-md, 12px);
+  background: var(--bg); animation: tw-in 320ms var(--out, ease-out) both; }
+#view-team .tw-row:focus-within { border-color: var(--accent-line, var(--accent)); box-shadow: 0 0 0 3px var(--accent-soft); }
+@keyframes tw-in { from { opacity: 0; transform: translateY(6px); } }
+#view-team .tw-num { display: grid; place-items: center; width: 24px; height: 24px; margin-top: 6px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font: 700 12px var(--mono); }
+#view-team .tw-fields { display: grid; gap: 6px; min-width: 0; }
+#view-team .tw-line { display: grid; grid-template-columns: minmax(0, 1fr) 136px; gap: 6px; }
+/* grid children default to their content's width; these must be allowed to shrink on a phone */
+#view-team .creds-body > *, #view-team .tw-layout > *, #view-team .tw-row > *, #view-team .tw-line > * { min-width: 0; }
+#view-team .tw-fields input, #view-team .tw-fields select, #view-team .tw-fields textarea { width: 100%; min-width: 0; }
+#view-team .tw-fields textarea { resize: vertical; min-height: 54px; max-height: 160px; field-sizing: content; font: inherit; font-size: 13.5px; }
+#view-team .tw-tools { display: flex; gap: 2px; }
+#view-team .tw-tools .icon-btn:disabled { opacity: .3; cursor: default; }
+#view-team .tw-del:hover { color: var(--err); }
+
+#view-team .tw-phone { position: sticky; top: 12px; margin: 0; padding: 10px; border: 1px solid var(--line-strong); border-radius: 26px; background: var(--surface-2); box-shadow: var(--shadow-md); }
+#view-team .tw-screen { min-height: 120px; padding: 12px 8px; border-radius: 18px 18px 6px 6px; background: color-mix(in srgb, #2aabee 10%, var(--bg)); display: flex; align-items: flex-end; }
+#view-team .tw-bubble { max-width: 85%; padding: 7px 10px; border-radius: 12px 12px 12px 4px; background: var(--surface); font-size: 12.5px; line-height: 1.35; box-shadow: var(--shadow-sm); }
+#view-team .tw-input { margin-top: 6px; padding: 8px 12px; border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 12.5px; }
+#view-team .tw-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 6px; }
+#view-team .tw-key { overflow: hidden; padding: 8px 6px; border-radius: 8px; background: var(--surface); box-shadow: 0 1px 0 var(--line-strong); text-align: center; font-size: 12.5px; font-weight: 550;
+  text-overflow: ellipsis; white-space: nowrap; animation: tw-key-in 360ms var(--spring, ease-out) both; animation-delay: calc(var(--i, 0) * 30ms); }
+#view-team .tw-key:last-child:nth-child(odd) { grid-column: 1 / -1; }
+@keyframes tw-key-in { from { opacity: 0; transform: scale(.92); } }
+#view-team .tw-empty { grid-column: 1 / -1; padding: 8px; text-align: center; color: var(--muted); font-size: 12.5px; }
+#view-team .tw-phone figcaption { margin-top: 8px; text-align: center; }
+@media (max-width: 820px) {
+  #view-team .tw-layout { grid-template-columns: 1fr; }
+  #view-team .tw-phone { position: static; max-width: 300px; justify-self: center; width: 100%; }
+  #view-team .tw-line { grid-template-columns: 1fr; }
+  #view-team .tw-row { grid-template-columns: minmax(0, 1fr) auto; }
+  #view-team .tw-num { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { #view-team .tw-row, #view-team .tw-key { animation: none; } }
