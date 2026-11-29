@@ -162,3 +162,34 @@ async def test_too_big_even_zipped_gets_a_download_card(manager: TeamOrchestrato
     note = await manager._send_run_files(run, "42", ["film.mp4"])
     assert "1 file terkirim" in note
     assert cards and cards[0]["buttons"][0]["url"].endswith("/film.mp4") and "Unduh" in cards[0]["buttons"][0]["label"]
+
+
+def test_sending_an_old_file_again_counts(tmp_path: Path) -> None:
+    """Live bug: "kirim lagi undangan-makan.html" shared an old, unchanged file; the run saw no new file, so
+    neither the document nor its app card (the web app button) reached Telegram."""
+    import time
+
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    page = workspace / "undangan-makan.html"
+    page.write_text("<h1>Undangan</h1>", encoding="utf-8")
+    os.utime(page, (time.time() - 3600, time.time() - 3600))
+    shared_files.add(workspace, "undangan-makan.html")            # an earlier run shared it
+    before = set(shared_files.shared(workspace))
+    started = time.time()
+    assert TeamOrchestrator._new_shares(workspace, before, started) == [], "nothing shared yet in this run"
+    time.sleep(0.01)
+    shared_files.add(workspace, "undangan-makan.html")            # this run shares it again
+    assert TeamOrchestrator._new_shares(workspace, before, started) == ["undangan-makan.html"]
+    assert shared_files.shared(workspace) == ["undangan-makan.html"], "listed once"
+
+
+def test_dead_local_links_leave_telegram_messages() -> None:
+    from brain.agent.telegram_format import compose
+
+    answer = ("File HTML undangan sudah dikirim.\n\n"
+              "[Unduh File HTML Undangan](/api/session/team-f0c47198005d/files/undangan-makan.html)\n\n"
+              "[Buka aplikasi](/a/Lij3MqnRoF6Kj8/undangan-makan.html)\n\nSumber: [contoh](https://contoh.test)")
+    html = "".join(compose(answer).parts)
+    assert "Buka aplikasi" not in html and "Unduh File HTML" not in html
+    assert 'href="https://contoh.test"' in html and "sudah dikirim" in html

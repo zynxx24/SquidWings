@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## 2026-11-29: "kirim lagi file X" lewat Telegram benar-benar mengirim, dengan tombol web app
+
+- Meminta ulang file yang sudah pernah dibuat (misalnya "kirim file html undangan") dulu tidak mengirim apa-apa: AI membagikan file lama yang tidak berubah, dan alur hanya mengenali file baru atau yang baru ditulis ulang. Akibatnya dokumen dan kartu aplikasinya (tombol **Buka aplikasi** yang membuka web app di Telegram) tidak terkirim. Sekarang setiap `share_file` dicatat waktunya, jadi membagikan ulang juga terkirim.
+- Baris jawaban yang hanya berisi tautan ke server ini (`[Buka aplikasi](/a/...)`, `[Unduh ...](/api/session/...)`) dibuang dari pesan Telegram. Di Telegram tautan itu hanya teks mati; tombol yang asli datang bersama file dan kartu aplikasinya.
+
 ## 2026-11-29: file besar ke Telegram
 
 - File HTML yang diminta lewat Telegram tidak lagi hilang karena batas 30 MB. Dulu batas itu dihitung atas seluruh folder chat, bukan halamannya saja, sehingga halaman kecil di samping sebuah video ikut ditolak, dan file HTML-nya sendiri juga tidak dikirim. Sekarang kartu aplikasi dan file dikirim terpisah: gagal satu tidak menahan yang lain.

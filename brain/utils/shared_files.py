@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -46,15 +47,33 @@ def shared(workspace: str | Path) -> list[str]:
     return [str(item) for item in items] if isinstance(items, list) else []
 
 
-def add(workspace: str | Path, relative: str) -> None:
-    items = shared(workspace)
-    if relative in items:
-        return
-    path = _manifest(workspace)
+def _times_file(workspace: str | Path) -> Path:
+    return Path(workspace) / ".agent_memory" / "shared_at.json"
+
+
+def shared_at(workspace: str | Path) -> dict[str, float]:
+    """When each file was last shared (share_file again counts), for telling which a run handed over."""
+    try:
+        data = json.loads(_times_file(workspace).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): float(v) for k, v in data.items()} if isinstance(data, dict) else {}
+
+
+def _write_json(path: Path, data: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps([*items, relative]), encoding="utf-8")
+    temporary.write_text(json.dumps(data), encoding="utf-8")
     temporary.replace(path)
+
+
+def add(workspace: str | Path, relative: str) -> None:
+    """Share a file. Sharing it again, unchanged, still counts as handing it over now: "kirim lagi file X"
+    used to send nothing, because only new or rewritten files were noticed."""
+    items = shared(workspace)
+    if relative not in items:
+        _write_json(_manifest(workspace), [*items, relative])
+    _write_json(_times_file(workspace), {**shared_at(workspace), relative: time.time()})
 
 
 def kind_of(name: str) -> str:

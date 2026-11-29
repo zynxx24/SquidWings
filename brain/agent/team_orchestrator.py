@@ -1797,14 +1797,16 @@ class TeamOrchestrator:
 
     @staticmethod
     def _new_shares(workspace: Path, before: set[str], since: float) -> list[str]:
-        """Files shared during this run: new to the list, or shared before and written again since it started."""
+        """Files shared during this run: new to the list, written again since it started, or shared again
+        (share_file on an old, unchanged file, as for "kirim lagi file X")."""
         found = []
+        times = shared_files.shared_at(workspace)
         for relative in shared_files.shared(workspace):
             path = shared_files.resolve(workspace, relative)
             if path is None:
                 continue
             with contextlib.suppress(OSError):
-                if relative not in before or path.stat().st_mtime >= since:
+                if relative not in before or path.stat().st_mtime >= since or times.get(relative, 0.0) >= since:
                     found.append(relative)
         return found
 

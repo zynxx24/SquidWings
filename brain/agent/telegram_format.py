@@ -283,11 +283,22 @@ def _hard_split(text: str, limit: int = MESSAGE_LIMIT) -> list[str]:
     return [*parts, rest] if rest else parts
 
 
+# A line that is only a link to this server ("[Buka aplikasi](/a/<token>/x.html)", "[Unduh x](/api/session/...)"):
+# it works in the web chat, but in Telegram it is dead text. The file and its app card arrive as their own
+# messages with real buttons, so the line goes.
+_LOCAL_LINK_LINE = re.compile(r"^[ \t]*(?:!?\[[^\]\n]*\]\((?:/a/|/api/session/|/static/)[^)\s]*\)[ \t]*)+$", re.MULTILINE)
+
+
+def drop_local_links(text: str) -> str:
+    return re.sub(r"\n{3,}", "\n\n", _LOCAL_LINK_LINE.sub("", text)).strip()
+
+
 def compose(text: str, style: str = "auto", summarize: bool = False) -> Message:
     """What to send for ``text``. ``style`` "auto" makes it read well, "plain" sends it as it is.
 
     With ``summarize`` (a web page can hold the rest), long text or a long table becomes one short message.
     """
+    text = drop_local_links(text) or text
     if style == "plain":
         return Message(_hard_split(text), html=False)
     data = parse_json(text)
