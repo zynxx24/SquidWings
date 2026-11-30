@@ -72,3 +72,23 @@
   .page-code .st-actions .st-btn span { display: inline; }  /* three buttons fit with their words */
 }
 @media (prefers-reduced-motion: reduce) { .ce-row { transition: none; } }
+
+/* live sync: edits show in the preview before they are saved */
+.ce-sync { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+.ce-sync .st-check { margin-left: 0; color: var(--text); font-weight: 600; }
+.ce-sync .st-check input { accent-color: var(--accent); width: 16px; height: 16px; }
+.ce-sync .st-link { margin-left: auto; }
+.ce-sync-state { font-size: var(--fs-xs); color: var(--muted); }
+.ce-sync-state:not(:empty)::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+.ce-sync-state[data-kind="ok"] { color: var(--ok, var(--accent)); }
+.ce-sync-state[data-kind="busy"] { color: var(--accent); }
+.ce-sync-state[data-kind="busy"]::before { animation: ce-pulse 900ms ease-in-out infinite; }
+.ce-sync-state[data-kind="warn"] { color: var(--warn); }
+.ce-sync-state[data-kind="error"] { color: var(--err); }
+@keyframes ce-pulse { 50% { opacity: .25; } }
+.ce-row.is-invalid { border-color: var(--warn); box-shadow: inset 3px 0 0 var(--warn); }
+.ce-invalid { margin: 0; font-size: var(--fs-xs); color: var(--warn); }
+@media (prefers-reduced-motion: reduce) { .ce-sync-state[data-kind="busy"]::before { animation: none; } }
+/* the rebuilt preview loads behind the one being watched, then takes its place */
+.ce-stage { position: relative; }
+.ce-stage .ce-staging { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; pointer-events: none; }

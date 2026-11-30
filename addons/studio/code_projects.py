@@ -299,33 +299,87 @@ def blocks(workspace: Path, project: str, path: str) -> dict[str, Any]:
             "stamp": stamp(target), "blocks": out}
 
 
-def save(workspace: Path, project: str, path: str, base: str, edits: list[dict[str, Any]]) -> dict[str, Any]:
-    """Apply ``edits`` ([{id, value}]) when the file still has stamp ``base``; returns the fresh blocks."""
-    folder, _kind = project_folder(workspace, project)
-    target = _file(folder, path)
-    if not isinstance(edits, list) or not edits:
-        raise CodeProjectError("Tidak ada perubahan untuk disimpan.")
+def _plan(folder: Path, target: Path, base: str, edits: Any, *, lenient: bool) -> tuple[str, list[dict[str, str]]]:
+    """The engine's patch plan for ``edits`` on ``target`` (still at stamp ``base``).
+
+    Strict (a save): the first bad value stops everything. Lenient (the live preview): a value that is
+    half typed is left out and reported, so the rest still shows.
+    """
+    if not isinstance(edits, list):
+        raise CodeProjectError("Perubahan harus berupa daftar.")
     if len(edits) > MAX_EDITS:
         raise CodeProjectError(f"Paling banyak {MAX_EDITS} perubahan sekali simpan.")
     if stamp(target) != base:
         raise ConflictError(stamp(target))
     data = target.read_bytes()
     family = _family(target)
-    current = {f"{b['start']}:{b['len']}": b for b in _scan(target)}
-    lines = []
+    current = {f"{b['start']}:{b['len']}": b for b in _scan(target)} if edits else {}
+    lines, skipped = [], []
     for edit in edits:
         block = current.get(str((edit or {}).get("id", "")))
         if block is None:
             raise ConflictError(stamp(target))
-        if not _shown(block, family, data)[1]:
-            raise CodeProjectError(f"{_label(block)}: bagian ini hanya bisa diubah di IDE.")
-        new = encode(block, (edit or {}).get("value"), family, data, folder, target)
-        lines.append(f"{block['start']}\t{block['len']}\t{quote(block['value'], safe='')}\t{quote(new, safe='')}\n")
-    with tempfile.TemporaryDirectory(prefix="sq-patch-") as scratch:
-        plan = Path(scratch) / "edits.tsv"
-        plan.write_text("".join(lines), encoding="utf-8")
         try:
-            _engine("patch", str(target), str(plan))
+            if not _shown(block, family, data)[1]:
+                raise CodeProjectError(f"{_label(block)}: bagian ini hanya bisa diubah di IDE.")
+            new = encode(block, (edit or {}).get("value"), family, data, folder, target)
         except ConflictError:
-            raise ConflictError(stamp(target)) from None
+            raise
+        except CodeProjectError as exc:
+            if not lenient:
+                raise
+            skipped.append({"id": f"{block['start']}:{block['len']}", "error": str(exc)})
+            continue
+        lines.append(f"{block['start']}\t{block['len']}\t{quote(block['value'], safe='')}\t{quote(new, safe='')}\n")
+    return "".join(lines), skipped
+
+
+def _patch(target: Path, plan: str) -> None:
+    with tempfile.TemporaryDirectory(prefix="sq-patch-") as scratch:
+        plan_file = Path(scratch) / "edits.tsv"
+        plan_file.write_text(plan, encoding="utf-8")
+        _engine("patch", str(target), str(plan_file))
+
+
+def save(workspace: Path, project: str, path: str, base: str, edits: list[dict[str, Any]]) -> dict[str, Any]:
+    """Apply ``edits`` ([{id, value}]) when the file still has stamp ``base``; returns the fresh blocks."""
+    folder, _kind = project_folder(workspace, project)
+    target = _file(folder, path)
+    if not isinstance(edits, list) or not edits:
+        raise CodeProjectError("Tidak ada perubahan untuk disimpan.")
+    plan, _ = _plan(folder, target, base, edits, lenient=False)
+    try:
+        _patch(target, plan)
+    except ConflictError:
+        raise ConflictError(stamp(target)) from None
     return blocks(workspace, project, path)
+
+
+def stamps(workspace: Path, project: str, path: str) -> dict[str, str]:
+    """Cheap change marks for the editor's two-way sync: the open file, and the project as a whole."""
+    folder, _kind = project_folder(workspace, project)
+    files = editable_files(folder)
+    whole = f"{max((f['modified'] for f in files), default=0)}-{len(files)}"
+    return {"file": stamp(_file(folder, path)) if path else "", "project": whole}
+
+
+def preview_copy(workspace: Path, project: str, path: str, base: str, edits: Any, destination: Path) -> list[dict[str, str]]:
+    """Write ``path`` with the unsaved ``edits`` to ``destination`` (a preview copy); the project file is not touched.
+
+    The copy is always rebuilt from the saved file, so an edit taken back disappears from the preview too.
+    ``destination`` may be a hard link to the original (big files in an app copy), so it is replaced by
+    a new file, never written through. Returns the edits left out (values not valid yet) with the reason.
+    """
+    folder, _kind = project_folder(workspace, project)
+    target = _file(folder, path)
+    plan, skipped = _plan(folder, target, base, edits or [], lenient=True)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    fresh = destination.with_name(f".{destination.name}.live-{os.urandom(4).hex()}")
+    try:
+        fresh.write_bytes(target.read_bytes())
+        if plan:
+            _patch(fresh, plan)
+        os.replace(fresh, destination)
+    finally:
+        fresh.unlink(missing_ok=True)
+    return skipped

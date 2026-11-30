@@ -352,3 +352,71 @@ def test_lint_advice_on_file_structure_is_not_a_warning() -> None:
         {"severity": "warning", "code": "timeline_track_too_dense", "message": "5 timed elements"},
         {"severity": "warning", "code": "missing_alt", "message": "real"}]}}
     assert [f["code"] for f in media_tools._check_findings(report)] == ["missing_alt"]
+
+
+@needs_cc
+def test_live_preview_shows_unsaved_edits_in_its_copy_only(workspace: Path, tmp_path: Path) -> None:
+    source = workspace / "video" / "antrean" / "index.html"
+    got = code_projects.blocks(workspace, "video/antrean", "index.html")
+    judul, latar = _by(got["blocks"], "judul"), _by(got["blocks"], "--latar")
+    copy = tmp_path / "copy" / "index.html"
+    copy.parent.mkdir()
+    os.link(source, copy)                     # a big file in an app copy is a hard link to the chat's file
+    skipped = code_projects.preview_copy(workspace, "video/antrean", "index.html", got["stamp"],
+                                         [{"id": judul["id"], "value": "Judul baru"}, {"id": latar["id"], "value": "#12"}], copy)
+    shown = copy.read_text(encoding="utf-8")
+    assert "Judul baru" in shown and "Antrean &amp; harapan" not in shown
+    assert [s["id"] for s in skipped] == [latar["id"]] and "#0B3C49" in shown, "a half-typed colour is left out, the rest shows"
+    assert source.read_text(encoding="utf-8") == HTML, "the project file stays as saved"
+    # Taking the edit back rebuilds the copy from the saved file.
+    assert code_projects.preview_copy(workspace, "video/antrean", "index.html", got["stamp"], [], copy) == []
+    assert copy.read_text(encoding="utf-8") == HTML
+    with pytest.raises(ConflictError):
+        code_projects.preview_copy(workspace, "video/antrean", "index.html", "stale-stamp", [], copy)
+
+
+@needs_cc
+def test_live_preview_api_reuses_its_copy_and_keeps_the_player(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from web.server import app
+
+    monkeypatch.setenv("SQUIDWINGS_WORKSPACE", str(workspace))
+    client = TestClient(app, client=("127.0.0.1", 50000))
+    base = "/api/studio/sess-abcdef123456/code"
+    got = client.get(f"{base}/blocks", params={"project": "video/antrean", "path": "index.html"}).json()
+    first = client.post(f"{base}/preview", json={"project": "video/antrean", "path": "index.html"}).json()
+    edit = {"project": "video/antrean", "path": "index.html", "token": first["token"], "file": "index.html", "base": got["stamp"],
+            "edits": [{"id": _by(got["blocks"], "judul")["id"], "value": "Langsung tampil"}]}
+    live = client.post(f"{base}/preview", json=edit).json()
+    assert live["token"] == first["token"] and live["skipped"] == [], "typing never piles up new copies"
+    shown = client.get(live["url"]).text
+    assert "Langsung tampil" in shown and '<script src="__sq_player.js"></script>' in shown
+    assert '<script src="__sq_live.js"></script>' in shown, "texts and colours also change in place while typing"
+    live_script = client.get(live["url"].rsplit("/", 1)[0] + "/__sq_live.js").text
+    assert "sq-live" in live_script and "textContent" in live_script and "innerHTML" not in live_script
+    assert "Langsung tampil" not in (workspace / "video" / "antrean" / "index.html").read_text(encoding="utf-8")
+    stale = client.post(f"{base}/preview", json={**edit, "base": "old"})
+    assert stale.status_code == 409
+    foreign = client.post(f"{base}/preview", json={**edit, "token": "x" * 43}).json()
+    assert foreign["token"] != first["token"], "a token that is not this page's copy gets a new copy"
+
+
+@needs_cc
+def test_stamps_tell_the_editor_when_the_ai_changed_the_project(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from web.server import app
+
+    monkeypatch.setenv("SQUIDWINGS_WORKSPACE", str(workspace))
+    client = TestClient(app, client=("127.0.0.1", 50000))
+    url = "/api/studio/sess-abcdef123456/code/stamp"
+    before = client.get(url, params={"project": "video/antrean", "path": "index.html"}).json()
+    assert before["file"] == code_projects.blocks(workspace, "video/antrean", "index.html")["stamp"]
+    css = workspace / "video" / "antrean" / "gaya.css"
+    css.write_text(":root { --x: #fff; }", encoding="utf-8")
+    later = time.time() + 5
+    os.utime(css, (later, later))
+    after = client.get(url, params={"project": "video/antrean", "path": "index.html"}).json()
+    assert after["file"] == before["file"] and after["project"] != before["project"], "another file of the project changed"
+    assert client.get(url, params={"project": "../luar"}).status_code == 422

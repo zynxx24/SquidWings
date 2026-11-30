@@ -25,6 +25,7 @@ import json
 import os
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -587,6 +588,8 @@ def _code_error(exc: StudioError) -> HTTPException:
 
 PLAYER_SCRIPT = Path(__file__).resolve().parent / "static" / "hf-player.js"
 PLAYER_NAME = "__sq_player.js"
+LIVE_SCRIPT = Path(__file__).resolve().parent / "static" / "live-patch.js"
+LIVE_NAME = "__sq_live.js"
 _code_tasks: set[asyncio.Task[None]] = set()     # running code renders, kept so the loop does not drop them
 
 
@@ -639,6 +642,15 @@ async def code_blocks_save(session: str, payload: dict[str, Any]) -> dict[str, A
         raise _code_error(exc) from exc
 
 
+@router.get("/api/studio/{session}/code/stamp")
+async def code_stamp(session: str, project: str = Query(..., max_length=500), path: str = Query("", max_length=500)) -> dict[str, str]:
+    """Change marks the editor polls, so an edit by the AI or the IDE shows without a reload."""
+    try:
+        return await asyncio.to_thread(code_projects.stamps, _workspace(session), project, path)
+    except StudioError as exc:
+        raise _code_error(exc) from exc
+
+
 @router.post("/api/studio/{session}/code/preview")
 async def code_preview(session: str, payload: dict[str, Any]) -> dict[str, Any]:
     """A frozen, sandboxed copy of an HTML page of the project (the same /a/ apps the chat shares)."""
@@ -655,14 +667,49 @@ async def code_preview(session: str, payload: dict[str, Any]) -> dict[str, Any]:
     page = folder / path
     if not app_links.is_app(page):
         page = folder / "index.html"
-    try:
-        token = await asyncio.to_thread(app_links.publish, page)
+    root = page.resolve().parent
+
+    def add_scripts(token: str) -> None:
+        # Every copy takes texts and colours in place as they are typed (live-patch.js). A HyperFrames page
+        # also holds still until a player seeks it, so its copy gets one the editor can drive.
+        app_links.add_script(token, LIVE_NAME, LIVE_SCRIPT.read_text(encoding="utf-8"))
         if kind == "hyperframes":
-            # A HyperFrames page holds still until a player seeks it: the copy gets one the editor can drive.
-            await asyncio.to_thread(app_links.add_script, token, PLAYER_NAME, PLAYER_SCRIPT.read_text(encoding="utf-8"))
+            app_links.add_script(token, PLAYER_NAME, PLAYER_SCRIPT.read_text(encoding="utf-8"))
+
+    # Live sync reuses the editor's own copy (one per page it opened), so typing never piles up copies.
+    token = str(payload.get("token") or "")
+    try:
+        if not (token and app_links.source_of(token) == str(root) and app_links.entry(token) == page.name):
+            token = await asyncio.to_thread(app_links.publish, page)
+            await asyncio.to_thread(add_scripts, token)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"Pratinjau tidak bisa dibuat: {exc}") from exc
-    return {"url": app_links.path_for(token), "player": kind == "hyperframes"}
+    out: dict[str, Any] = {"url": app_links.path_for(token), "player": kind == "hyperframes", "token": token, "skipped": [], "note": ""}
+    file = payload.get("file")
+    if isinstance(file, str) and file:
+        out.update(await asyncio.to_thread(_live_edits, workspace, project, folder, root, token, file, payload, add_scripts))
+    return out
+
+
+def _live_edits(workspace: Path, project: str, folder: Path, root: Path, token: str, file: str, payload: dict[str, Any],
+                add_scripts: Callable[[str], None]) -> dict[str, Any]:
+    """Put the unsaved edits of ``file`` into the preview copy ``token``; the project itself stays as saved."""
+    from brain.utils import app_links
+
+    try:
+        relative = (folder / file).resolve().relative_to(root).as_posix()
+    except ValueError:
+        return {"note": "File ini di luar folder halaman, jadi pratinjau memakai versi yang tersimpan."}
+    destination = app_links.copy_path(token, relative)
+    if destination is None:
+        return {"note": "Pratinjau tidak bisa memakai file ini."}
+    try:
+        skipped = code_projects.preview_copy(workspace, project, file, str(payload.get("base") or ""), payload.get("edits"), destination)
+    except StudioError as exc:
+        raise _code_error(exc) from exc
+    if destination == app_links.resolve(token, ""):
+        add_scripts(token)         # the page itself was written again from the saved file: its scripts go back in
+    return {"skipped": skipped}
 
 
 @router.post("/api/studio/{session}/code/render")

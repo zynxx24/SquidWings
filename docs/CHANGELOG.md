@@ -1,5 +1,13 @@
 # Catatan perubahan
 
+## 2026-11-30: Video kode: sinkron otomatis tiga lapis
+
+- Mengubah teks atau warna di **Video kode** sekarang langsung terlihat di pratinjau, tanpa Simpan dulu. Teks yang punya `id` dan warna di variabel CSS berubah dalam sekejap. Perubahan lain (waktu, media, judul 3D) tampil sesaat setelah berhenti mengetik. File proyek baru berubah saat **Simpan**.
+- Pratinjau tidak lagi berkedip hitam dan tidak kembali ke awal: versi baru dimuat di belakang, dibawa ke detik yang sedang ditonton, lalu menggantikan yang lama.
+- Kalau AI atau IDE mengubah proyek saat editor terbuka, isian dan pratinjau ikut diperbarui sendiri dalam beberapa detik. Isian yang belum disimpan tetap ada.
+- Isian yang belum valid (misalnya warna yang baru setengah diketik) diberi tanda dan keterangan cara memperbaikinya; isian lain tetap tampil di pratinjau.
+- Sinkron otomatis bisa dimatikan dengan kotak centang di bawah pratinjau.
+
 ## 2026-11-30: Studio: halaman Riwayat proyek dari semua chat
 
 - Membuka tab **Studio video** sekarang menampilkan **Riwayat proyek**: semua video yang pernah dibuat, dari semua chat, yang terakhir diubah paling atas dan dikelompokkan per tanggal. Mirip beranda CapCut. Sebelumnya Studio hanya melihat proyek milik chat yang sedang terbuka, lalu langsung membuka proyek pertama.

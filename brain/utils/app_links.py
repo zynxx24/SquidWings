@@ -140,11 +140,34 @@ def publish(html: Path) -> str:
                 raise ValueError(f"{html.name} needs more than {MAX_BYTES // 2**20} MB or {MAX_FILES} files "
                                  "to open as an app")
             _place(source, target / "files" / relative)
-        (target / "meta.json").write_text(json.dumps({"entry": html.name, "made_at": time.time()}), encoding="utf-8")
+        (target / "meta.json").write_text(json.dumps({"entry": html.name, "made_at": time.time(), "source": str(root)}),
+                                          encoding="utf-8")
     except Exception:
         shutil.rmtree(target, ignore_errors=True)
         raise
     return token
+
+
+def source_of(token: str) -> str:
+    """The folder app ``token`` was copied from ('' for an unknown token or one made before this was kept)."""
+    if not _TOKEN.match(token or ""):
+        return ""
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        return str(json.loads((store() / token / "meta.json").read_text(encoding="utf-8")).get("source") or "")
+    return ""
+
+
+def copy_path(token: str, relative: str) -> Path | None:
+    """Where ``relative`` lives in app ``token``'s copy (it may not exist yet), or None when it would escape it.
+
+    For the Video Editor's live preview, which rewrites one file of its own copy. Write a new file and move
+    it into place: a big file in the copy is a hard link to the chat's own file.
+    """
+    if entry(token) is None:
+        return None
+    root = (store() / token / "files").resolve()
+    candidate = (root / relative).resolve()
+    return candidate if candidate.is_relative_to(root) and candidate != root else None
 
 
 _SCRIPT_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,60}\.js$")

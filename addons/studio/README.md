@@ -71,6 +71,12 @@ Halaman `/studio/code` (tombol **Video kode** di Studio, atau tombol **Edit di V
 
 Struktur, animasi, dan logika diubah di IDE (tombol **Buka di IDE**) atau lewat AI. Pratinjau HTML memakai salinan ber-sandbox (`/a/`), proyek React dilihat dari hasil render. **Render** memakai `video_render` lewat render hub (satu render sekaligus, prioritas rendah, GPU kalau lolos uji).
 
+**Sinkron otomatis** (bisa dimatikan di bawah pratinjau) bekerja dalam tiga lapis, dan file proyek baru berubah saat **Simpan**:
+
+1. Instan: teks yang punya `id` dan warna di variabel CSS (`--nama`) langsung berubah di halaman pratinjau lewat `live-patch.js`, sebelum apa pun dibangun ulang. Warna yang belum valid tidak dikirim. Halaman yang membangun gambarnya dari DOM sekali saja (judul WebGL) bisa mendengarkan event `sq-live`.
+2. Tanpa kedip: sesaat setelah berhenti mengetik (450 ms), salinan pratinjau ditulis ulang dari file tersimpan ditambah isian yang belum disimpan (`code_projects.preview_copy`, salinan yang sama dipakai ulang, tidak menumpuk). Salinan baru dimuat di bingkai tersembunyi, dibawa ke detik yang sama, lalu menggantikan yang lama. Isian yang belum valid diberi tanda beserta cara memperbaikinya, dan sisanya tetap tampil.
+3. Dua arah: editor memeriksa `GET .../code/stamp` setiap 2,5 detik. Kalau AI atau IDE mengubah file yang terbuka, isian dimuat ulang (isian yang belum disimpan tetap ada), dan kalau file lain di proyek berubah, pratinjau dibangun ulang. Isian yang sedang diketik tidak ditarik; pembaruan menunggu sampai fokus pindah.
+
 Pratinjau proyek HyperFrames punya pemutar (Putar/Jeda dan penggeser waktu). Salinan pratinjaunya diberi `hf-player.js`, yang memutar timeline halaman, menampilkan klip hanya di waktunya, mengirim event `hf-seek` ke adegan canvas dan WebGL (Three.js), dan menyelaraskan audio dan video. File proyek tidak diubah.
 
 Proyek yang teksnya berasal dari naskah atau perlu disiapkan dulu boleh menulis `scripts.prerender` di `package.json`. Render menjalankan `npm run prerender` lebih dulu (dengan `SQ_PYTHON` menunjuk Python aplikasi ini), lalu berhenti dengan log-nya kalau gagal. Contohnya video tipografi 3D yang menyalin editan halaman ke `naskah.md` dan membuat ulang suaranya. Langkah ini menjalankan kode proyek, sama seperti render Remotion.

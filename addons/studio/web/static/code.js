@@ -10,7 +10,11 @@
     session: params.get('session') || '', project: params.get('project') || '', path: params.get('path') || '',
     projects: [], files: [], kind: '', blocks: [], stamp: '', pending: new Map(), filter: '', show: 'all', ide: false,
     busy: false, poll: 0, player: null,
+    // live sync: unsaved edits show in the preview's own copy while the project file stays as saved
+    live: localStorage.getItem('code-live-sync') !== 'off', previewToken: '', liveTimer: 0, liveBusy: false, liveAgain: false,
+    resume: null, skipped: new Map(),
   };
+  const LIVE_DELAY_MS = 450;
   const $ = id => document.getElementById(id);
   const embedded = (() => { try { return window.self !== window.top; } catch { return true; } })();
 
@@ -79,6 +83,8 @@
   }
 
   async function loadFiles() {
+    S.projectMark = '';
+    S.previewToken = '';
     const data = await call(`code/files?project=${encodeURIComponent(S.project)}`).catch(err => { banner(err.message); return null; });
     if (!data) return;
     S.files = data.files;
@@ -193,6 +199,8 @@
       if (value === b.value) S.pending.delete(b.id); else S.pending.set(b.id, value);
       wrap.classList.toggle('is-changed', S.pending.has(b.id));
       updateSave();
+      patchNow(b, value);
+      scheduleLive();
     };
     const head = el('label', { for: id }, el('code', { text: b.label }), unit(b) ? el('span', { class: 'ce-unit', text: unit(b) }) : null);
     const field = el('div', { class: 'ce-field' });
@@ -221,7 +229,18 @@
       field.append(input);
     }
     const wrap = el('div', { class: `ce-row${S.pending.has(b.id) ? ' is-changed' : ''}`, 'data-id': b.id }, head, field);
+    showInvalid(wrap);
     return wrap;
+  }
+
+  /** A value the preview left out (half typed, or not valid) says why under its field. */
+  function showInvalid(wrap) {
+    const reason = S.skipped.get(wrap.dataset.id);
+    wrap.classList.toggle('is-invalid', Boolean(reason));
+    let line = wrap.querySelector('.ce-invalid');
+    if (!reason) { if (line) line.remove(); return; }
+    if (!line) { line = el('p', { class: 'ce-invalid', role: 'status' }); wrap.append(line); }
+    line.textContent = `Belum dipakai di pratinjau: ${reason}`;
   }
 
   function updateSave() {
@@ -241,7 +260,9 @@
       const data = await call('code/blocks', { method: 'PUT', body: JSON.stringify({ project: S.project, path: S.path, base: S.stamp, edits }) });
       S.blocks = data.blocks;
       S.stamp = data.stamp;
+      S.projectMark = '';          // our own save: the next poll takes the new mark without a second rebuild
       S.pending.clear();
+      S.skipped.clear();
       banner('');
       S.busy = false;
       render();
@@ -266,23 +287,129 @@
     }
   }
 
-  async function refreshPreview() {
+  function syncState(text, kind = '') { const s = $('sync-state'); s.textContent = text; s.dataset.kind = kind; }
+
+  /**
+   * Show the page with the unsaved edits in it. fresh: a new copy of the whole project (after a save, a project
+   * change, or "Muat ulang"); otherwise only the edited file of the editor's own copy is written again.
+   */
+  async function refreshPreview(fresh = true) {
+    if (S.kind === 'remotion') return;
     const frame = $('preview');
     const page = /\.html?$/i.test(S.path) ? S.path : 'index.html';
-    showPlayer(false);
+    const body = { project: S.project, path: page, token: fresh ? '' : S.previewToken };
+    if (S.path) Object.assign(body, { file: S.path, base: S.stamp, edits: [...S.pending].map(([id, value]) => ({ id, value })) });
+    // Keep the moment being watched: the reloaded page goes back to it (and keeps playing if it was).
+    const shownNow = `${S.project}|${page}`;
+    S.resume = S.player && S.player.on && S.player.time > 0 && S.shown === shownNow ? { time: S.player.time, playing: S.player.playing } : null;
+    S.shown = shownNow;
+    if (fresh) showPlayer(false);
+    syncState('Menyinkronkan…', 'busy');
+    let data;
     try {
-      const data = await call('code/preview', { method: 'POST', body: JSON.stringify({ project: S.project, path: page }) });
-      S.player = { on: Boolean(data.player), time: 0, duration: 0, playing: false };
-      frame.src = data.url;
-      frame.hidden = false;
-      $('preview-empty').hidden = true;
-      if (data.player) note('Memuat video...');
+      data = await call('code/preview', { method: 'POST', body: JSON.stringify(body) });
     } catch (err) {
+      if (err.status === 409) {
+        banner('File ini diubah di tempat lain (mungkin oleh AI). Bagian dimuat ulang; perubahanmu yang belum tersimpan tetap ada.');
+        await loadBlocks(true);
+        scheduleLive();
+        return;
+      }
+      syncState('');
+      if (!fresh && !frame.hidden) { syncState(`Pratinjau belum ikut: ${err.message}`, 'error'); return; }
       frame.hidden = true;
       $('preview-empty').hidden = false;
       $('preview-empty').textContent = `Pratinjau tidak tersedia: ${err.message}`;
+      return;
     }
+    S.previewToken = data.token;
+    S.skipped = new Map((data.skipped || []).map(s => [s.id, s.error]));
+    document.querySelectorAll('.ce-row[data-id]').forEach(showInvalid);
+    // The address stays the same after a live write; the extra query makes the frame load it again.
+    const url = `${data.url}?v=${Date.now()}`;
+    if (frame.hidden || !frame.getAttribute('src')) {
+      S.player = { on: Boolean(data.player), time: 0, duration: 0, playing: false };
+      frame.src = url;
+      frame.hidden = false;
+    } else {
+      stage(url, Boolean(data.player));
+    }
+    $('preview-empty').hidden = true;
+    if (data.player && !S.resume) note('Memuat video...');
+    const left = S.skipped.size;
+    syncState(data.note || (left ? `${left} isian belum valid, belum dipakai`
+      : S.pending.size ? 'Pratinjau memakai perubahan yang belum disimpan' : 'Pratinjau sama dengan file'), left || data.note ? 'warn' : 'ok');
   }
+
+  /**
+   * Layer 1 of the sync: a text with an id, or a colour held in a CSS variable, changes in the page at once
+   * (live-patch.js in the copy). The rebuilt copy follows a moment later for everything else.
+   */
+  function patchNow(b, value) {
+    if (!S.live || !/\.(html?|css)$/i.test(S.path)) return;
+    let patch = null;
+    if (b.kind === 'color' && b.key.startsWith('--') && window.CSS && CSS.supports('color', value)) patch = { kind: 'var', name: b.key, value };
+    else if (b.kind === 'text' && /\.html?$/i.test(S.path) && /^[A-Za-z][\w:.-]*$/.test(b.key)) patch = { kind: 'text', id: b.key, value };
+    if (!patch) return;
+    for (const frame of document.querySelectorAll('.ce-stage iframe')) frame.contentWindow?.postMessage({ type: 'sq-live', patches: [patch] }, '*');
+  }
+
+  /** Every change to a field: show it in the preview shortly after typing stops, one request at a time. */
+  function scheduleLive() {
+    if (!S.live || S.kind === 'remotion' || !S.previewToken) return;
+    clearTimeout(S.liveTimer);
+    syncState('Menyinkronkan…', 'busy');
+    S.liveTimer = setTimeout(runLive, LIVE_DELAY_MS);
+  }
+  async function runLive() {
+    if (S.liveBusy) { S.liveAgain = true; return; }
+    S.liveBusy = true;
+    try { await refreshPreview(false); } finally { S.liveBusy = false; }
+    if (S.liveAgain) { S.liveAgain = false; runLive(); }
+  }
+
+  /**
+   * Layer 2: the rebuilt copy loads in a hidden frame behind the one being watched, is taken to the same moment,
+   * and only then takes its place. No blank flash, no jump back to the start.
+   */
+  let staged = null;
+  const STAGE_GIVE_UP_MS = 8000;
+  function stage(url, player) {
+    if (staged) { clearTimeout(staged.timer); staged.frame.remove(); }
+    const frame = $('preview').cloneNode(false);
+    frame.removeAttribute('id');
+    frame.className = 'ce-staging';
+    frame.setAttribute('aria-hidden', 'true');
+    frame.tabIndex = -1;
+    staged = { frame, player, seeked: false, timer: setTimeout(promote, STAGE_GIVE_UP_MS) };
+    if (!player) frame.addEventListener('load', () => setTimeout(promote, 120), { once: true });
+    frame.src = url;
+    $('preview').after(frame);
+  }
+  function promote() {
+    if (!staged) return;
+    const { frame, player, timer } = staged;
+    staged = null;
+    clearTimeout(timer);
+    const old = $('preview');
+    frame.id = 'preview';
+    frame.className = '';
+    frame.removeAttribute('aria-hidden');
+    frame.removeAttribute('tabindex');
+    old.remove();
+    S.player = S.player && player ? S.player : { on: player, time: 0, duration: 0, playing: false };
+    S.player.on = player;
+  }
+  window.addEventListener('message', e => {
+    if (!staged || e.source !== staged.frame.contentWindow || !e.data || e.data.type !== 'sq-player') return;
+    if (staged.seeked || !(e.data.duration > 0)) return;
+    staged.seeked = true;
+    const resume = S.resume;
+    S.resume = null;
+    const tell = message => staged.frame.contentWindow.postMessage({ type: 'sq-player', ...message }, '*');
+    if (resume) { tell({ action: 'seek', time: Math.min(resume.time, e.data.duration) }); if (resume.playing) tell({ action: 'play' }); }
+    setTimeout(promote, 150);
+  });
 
   // ── the preview player (HyperFrames pages hold still until something seeks them: hf-player.js) ──
   const clock = seconds => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, '0')}`;
@@ -296,6 +423,12 @@
     if (![time, duration].every(Number.isFinite)) return;
     Object.assign(S.player, { time, duration, playing: Boolean(playing) });
     showPlayer(true);
+    if (S.resume && duration > 0) {
+      const { time: at, playing: wasPlaying } = S.resume;
+      S.resume = null;
+      tellPlayer({ action: 'seek', time: Math.min(at, duration) });
+      if (wasPlaying) tellPlayer({ action: 'play' });
+    }
     note(soundBlocked ? 'Suara tidak bisa diputar di pratinjau ini; hasil render tetap bersuara.' : '');
     const slider = $('player-time');
     slider.max = String(duration);
@@ -383,16 +516,53 @@
   $('save').addEventListener('click', save);
   $('render').addEventListener('click', startRender);
   $('open-ide').addEventListener('click', openIde);
-  $('refresh-preview').addEventListener('click', refreshPreview);
+  $('refresh-preview').addEventListener('click', () => refreshPreview(true));
+  $('live-sync').checked = S.live;
+  $('live-sync').addEventListener('change', e => {
+    S.live = e.target.checked;
+    localStorage.setItem('code-live-sync', S.live ? 'on' : 'off');
+    if (S.live) scheduleLive(); else { clearTimeout(S.liveTimer); syncState('Sinkron otomatis mati: tekan Muat ulang untuk melihat perubahan'); }
+  });
   $('tab-preview').addEventListener('click', () => selectTab('preview'));
   $('tab-render').addEventListener('click', () => selectTab('render'));
   document.addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
   });
-  document.addEventListener('visibilitychange', () => {
-    // Back from the chat or the IDE: show what the AI changed, unless the person is mid-edit.
-    if (document.visibilityState === 'visible' && S.path && !S.pending.size && !S.busy) loadBlocks();
+  /**
+   * Layer 3, the other direction: the AI or the IDE changed the project. The open file's fields reload (unsaved
+   * values kept) and the preview is rebuilt, without a reload of this page. A field being typed in is not pulled
+   * away: the update waits until it loses focus.
+   */
+  const SYNC_EVERY_MS = 2500;
+  async function pollChanges() {
+    if (document.hidden || S.busy || !S.project || S.kind === '') return;
+    let marks;
+    try {
+      marks = await call(`code/stamp?project=${encodeURIComponent(S.project)}&path=${encodeURIComponent(S.path)}`);
+    } catch { return; }
+    const fileChanged = Boolean(S.path && S.stamp && marks.file && marks.file !== S.stamp);
+    const projectChanged = Boolean(S.projectMark && marks.project !== S.projectMark);
+    S.projectMark = marks.project;
+    if (!fileChanged && !projectChanged) return;
+    if (fileChanged && $('list').contains(document.activeElement)) { S.deferred = true; return; }
+    await applyOutsideChange(fileChanged);
+  }
+  async function applyOutsideChange(fileChanged) {
+    if (fileChanged) {
+      await loadBlocks(S.pending.size > 0);
+      banner(S.pending.size ? 'File ini baru diubah di tempat lain (mungkin oleh AI). Isian dimuat ulang; perubahanmu yang belum disimpan tetap ada.' : '');
+    }
+    if (S.kind !== 'remotion') refreshPreview(true);
+  }
+  $('list').addEventListener('focusout', () => {
+    setTimeout(() => {
+      if (!S.deferred || $('list').contains(document.activeElement)) return;
+      S.deferred = false;
+      applyOutsideChange(true);
+    }, 0);
   });
+  setInterval(pollChanges, SYNC_EVERY_MS);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pollChanges(); });
   window.addEventListener('beforeunload', e => { if (S.pending.size) { e.preventDefault(); e.returnValue = ''; } });
   loadProjects();
 })();
