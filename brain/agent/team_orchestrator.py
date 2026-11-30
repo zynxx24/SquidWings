@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import html
 import json
 import os
 import re
@@ -55,6 +56,7 @@ from brain.agent.team_outputs import (
     upload_limit,
 )
 from brain.agent.team_views import PublicPages, ViewStore, subtitle_for
+from brain.agent.telegram_tasks import OwnerTasks, Task
 from brain.config import credentials
 from brain.config.constants import ResponseStatus
 from brain.config.edition import STUDIO_NOTE, addon_enabled, studio_enabled, studio_module
@@ -1440,6 +1442,8 @@ class TeamOrchestrator:
         self._customer_gate = asyncio.Semaphore(MAX_PUBLIC_RUNS)
         self._chat_locks: dict[str, asyncio.Lock] = {}
         self._chat_waiting: dict[str, int] = {}
+        # The owner's own tasks, numbered, so several can wait and be listed or cancelled (/antrean, /batal).
+        self.owner_tasks = OwnerTasks()
         self._customer_tasks: set[asyncio.Task[None]] = set()
         # Set when a chat's run reaches a delay, so the chat is free again while the run waits.
         self._chat_released: dict[str, asyncio.Event] = {}
@@ -3415,20 +3419,40 @@ class TeamOrchestrator:
             self._spawn(self._say(chat_id, NO_TEXT))
             return False
         key = f"{team.id}:{chat_id}"
-        if self._chat_waiting.get(key, 0) >= MAX_WAITING_PER_CHAT:
+        task: Task | None = None
+        if owner:
+            task = self.owner_tasks.add(chat_id, team.id, text)
+            if task is None:
+                self._spawn(self._say(chat_id, f"Antrean penuh ({self.owner_tasks.limit} tugas). Tunggu sebagian selesai, "
+                                                "atau kosongkan dengan /batal semua. Tugas ini belum dicatat."))
+                return False
+            waiting = self.owner_tasks.ahead(chat_id, task)
+            if waiting:
+                task.waited = True
+                self._spawn(self._say(chat_id, f"📥 Tugas #{task.number} masuk antrean ke-{waiting + 1}. Saya kerjakan "
+                                                "setelah tugas sebelumnya selesai. /antrean untuk melihat, "
+                                                f"/batal {task.number} untuk membatalkan."))
+        elif self._chat_waiting.get(key, 0) >= MAX_WAITING_PER_CHAT:
             return False
         self._chat_waiting[key] = self._chat_waiting.get(key, 0) + 1
-        self._spawn(self._chat_turn(team.id, chat_id, self._sender_name(message), text, owner))
+        self._spawn(self._chat_turn(team.id, chat_id, self._sender_name(message), text, owner, task))
         return True
 
-    async def _chat_turn(self, team_id: str, chat_id: str, sender: str, text: str, owner: bool) -> None:
+    async def _chat_turn(self, team_id: str, chat_id: str, sender: str, text: str, owner: bool,
+                         task: Task | None = None) -> None:
         """One message, from waiting for its turn to the reply. One at a time per chat; strangers share a few slots."""
         key = f"{team_id}:{chat_id}"
         lock = self._chat_locks.setdefault(key, asyncio.Lock())
         try:
             async with lock:
+                if task is not None and task.cancelled:
+                    return
                 if owner:
-                    await self._answer_chat(team_id, chat_id, sender, text, owner=True)
+                    if task is not None:
+                        self.owner_tasks.start(task)
+                        if task.waited:
+                            await self._say(chat_id, f"▶️ Mulai tugas #{task.number}: {task.title}")
+                    await self._answer_chat(team_id, chat_id, sender, text, owner=True, owner_task=task)
                 else:
                     async with self._customer_gate:
                         await self._answer_chat(team_id, chat_id, sender, text, owner=False)
@@ -3438,6 +3462,8 @@ class TeamOrchestrator:
             logger.exception("[teams] Answering Telegram chat %s failed", chat_id)
             await self._say(chat_id, f"Gagal menjawab: {exc}" if owner else SORRY_TEXT)
         finally:
+            if task is not None:
+                self.owner_tasks.finish(chat_id, task)
             left = self._chat_waiting.get(key, 1) - 1
             if left > 0:
                 self._chat_waiting[key] = left
@@ -3446,7 +3472,8 @@ class TeamOrchestrator:
                 if not lock.locked():
                     self._chat_locks.pop(key, None)
 
-    async def _answer_chat(self, team_id: str, chat_id: str, sender: str, text: str, *, owner: bool) -> None:
+    async def _answer_chat(self, team_id: str, chat_id: str, sender: str, text: str, *, owner: bool,
+                           owner_task: Task | None = None) -> None:
         team = self.store.get_team(team_id)
         if team is None or not team.active or team.schedule.get("mode") != "telegram":
             return
@@ -3477,6 +3504,8 @@ class TeamOrchestrator:
                 team.id, task, trigger, exclusive=False, budget=PUBLIC_BUDGET if public else None,
                 title=quick_title(f"{sender}: {message}" if public else message),
             )
+            if owner_task is not None:
+                self.owner_tasks.start(owner_task, run.id)
             runner = self._tasks.get(run.id)
             if runner is not None:
                 released = asyncio.create_task(self._chat_released.setdefault(run.id, asyncio.Event()).wait())
@@ -3491,6 +3520,24 @@ class TeamOrchestrator:
             await asyncio.gather(typing, return_exceptions=True)
         self._chat_released.pop(run.id, None)
         await self._finish_chat(team, self.store.get_run(run.id) or run, chat_id, public)
+
+    async def cancel_owner_tasks(self, chat_id: str, which: str) -> str:
+        """``/batal``: cancel the owner's tasks (a waiting one is skipped, a running one is stopped). HTML reply."""
+        picked = self.owner_tasks.pick(chat_id, which)
+        if not picked:
+            if not self.owner_tasks.tasks(chat_id):
+                return "📭 Tidak ada tugas yang sedang jalan atau menunggu."
+            return f"Tugas \"{html.escape(which.strip())}\" tidak ada di antrean. Lihat nomornya dengan /antrean."
+        stopped: list[str] = []
+        for task in picked:
+            task.cancelled = True
+            self.owner_tasks.finish(chat_id, task)
+            if task.run_id:
+                with contextlib.suppress(KeyError):
+                    await self.cancel_run(task.run_id)
+            stopped.append(f"#{task.number} {html.escape(task.title)}")
+        left = len(self.owner_tasks.tasks(chat_id))
+        return "🛑 <b>Dibatalkan</b>\n" + "\n".join(stopped) + (f"\n\nMasih di antrean: {left}." if left else "")
 
     async def _finish_later(self, team: Team, run_id: str, chat_id: str, public: bool, runner: asyncio.Task[None]) -> None:
         try:

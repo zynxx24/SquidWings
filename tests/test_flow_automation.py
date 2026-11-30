@@ -159,7 +159,9 @@ async def test_the_owner_chats_with_a_flow_like_any_chat(tmp_path: Path, setting
     await asyncio.wait_for(manager.drain_customers(), timeout=5)
     runs = sorted(manager.store.list_runs(team.id), key=lambda r: r.created_at)
     assert [r.status for r in runs] == ["completed", "completed"]
-    assert sent == [("Jakarta cerah, 31 derajat", "42")] * 2
+    notices = [text for text, _chat in sent if text.startswith(("📥", "▶️"))]
+    assert [text for text, _chat in sent if text not in notices] == ["Jakarta cerah, 31 derajat"] * 2
+    assert notices[0].startswith("📥 Tugas #2 masuk antrean ke-2") and notices[1] == "▶️ Mulai tugas #2: kalau besok?"
     second = runs[1].task
     assert "Pemilik: cuaca jakarta?" in second and "Asisten: Jakarta cerah, 31 derajat" in second
     assert second.endswith("[PESAN BARU]\nkalau besok?") and "[PENGIRIM]" not in second

@@ -9,6 +9,7 @@ the label back to its button.
 * ``/status`` the chat's flow, what it remembers, the buttons
 * ``/baru``   forget this chat's recent turns, to start a new topic
 * ``/tombol`` list the buttons; ``/tombol tambah Label = pertanyaan``, ``/tombol hapus 3``, ``/tombol reset``
+* ``/antrean`` the owner's tasks, running and waiting; ``/batal 3``, ``/batal``, ``/batal semua`` cancel them
 
 The buttons are kept in the data folder (``telegram_widgets.json``) and can also be edited on the web page
 (Tim agent > Kredensial > Tombol Telegram, ``/api/teams/telegram/widgets``). Only the owner's private chat gets
@@ -47,7 +48,7 @@ MAX_WIDGETS = 12
 MAX_LABEL = 32
 MAX_PROMPT = 2000
 PER_ROW = 2
-COMMANDS = {"/start", "/status", "/baru", "/tombol", "/bantuan", "/help"}
+COMMANDS = {"/start", "/status", "/baru", "/tombol", "/bantuan", "/help", "/antrean", "/batal"}
 PLACEHOLDER = "Tulis tugas, atau pilih tombol"
 
 DEFAULTS: list[dict[str, str]] = [
@@ -195,13 +196,16 @@ def describe(widgets: list[Widget]) -> str:
 
 HELP = (
     "<b>Cara pakai</b>\n"
-    "• Tulis tugas atau pertanyaan seperti biasa.\n"
+    "• Tulis tugas atau pertanyaan seperti biasa. Boleh kirim beberapa sekaligus: "
+    "dikerjakan satu per satu dan kamu dikabari tiap tugas mulai.\n"
     "• Kirim link atau file tanpa keterangan: tombol yang cocok muncul sendiri.\n"
     "• Tombol di bawah kolom ketik bisa kamu atur sendiri.\n\n"
     "<b>Perintah</b>\n"
     "/menu · Menu cepat\n"
     "/baru · mulai topik baru (ingatan chat dikosongkan)\n"
     "/status · keadaan chat ini\n"
+    "/antrean · tugas yang jalan dan menunggu\n"
+    "/batal 3 · batalkan tugas nomor 3 (<code>/batal</code> yang terakhir, <code>/batal semua</code>)\n"
     "/tombol · lihat dan atur tombol\n\n"
     "<b>Atur tombol</b>\n"
     "<code>/tombol tambah 📈 Harga emas = Berapa harga emas hari ini?</code>\n"
@@ -269,6 +273,7 @@ def status_text(orch: TeamOrchestrator, team: Team, chat_id: str, widgets: list[
     flows = len(orch._telegram_teams())
     return (f"📊 <b>Status</b>\n"
             f"Alur yang menjawab: <b>{html.escape(team.name)}</b>\n"
+            f"Tugas: {len(orch.owner_tasks.tasks(chat_id))} di antrean (/antrean)\n"
             f"Ingatan chat: {remembered} pesan" + (f" (dipakai {keep} giliran terakhir)" if keep else " (tidak dipakai)") + "\n"
             f"Alur Telegram aktif: {flows}\n"
             f"Tombol: {len(widgets)}\n"
@@ -294,7 +299,8 @@ async def answer(orch: TeamOrchestrator, team: Team, chat_id: str, message: dict
         orch._take_chat(team, chat_id, message, widget.text, owner=True)
         return
     kind = widget.kind if widget is not None else {"/start": "start", "/status": "status", "/baru": "new",
-                                                    "/tombol": "manage", "/bantuan": "help", "/help": "help"}[command]
+                                                    "/tombol": "manage", "/bantuan": "help", "/help": "help",
+                                                    "/antrean": "queue", "/batal": "cancel"}[command]
     if kind == "start":
         name = str((message.get("from") or {}).get("first_name") or "")
         await send_card(chat_id, welcome(name, widgets), widgets)
@@ -306,6 +312,10 @@ async def answer(orch: TeamOrchestrator, team: Team, chat_id: str, message: dict
     elif kind == "new":
         orch._chats.forget_chat(team.id, chat_id)
         await send_card(chat_id, "🧹 <b>Chat baru.</b> Ingatan percakapan sebelumnya sudah dikosongkan. File di folder chat tetap ada.")
+    elif kind == "queue":
+        await send_card(chat_id, orch.owner_tasks.describe(chat_id))
+    elif kind == "cancel":
+        await send_card(chat_id, await orch.cancel_owner_tasks(chat_id, rest))
     elif kind == "help":
         await send_card(chat_id, HELP, widgets)
     elif kind == "manage":

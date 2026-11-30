@@ -41,6 +41,8 @@ COMMANDS = [
     ("menu", "Menu cepat: download video, analisa dokumen, perbaiki ZIP"),
     ("baru", "Topik baru: kosongkan ingatan chat ini"),
     ("status", "Keadaan chat ini"),
+    ("antrean", "Tugas yang sedang jalan dan menunggu"),
+    ("batal", "Batalkan tugas: /batal 3, /batal, /batal semua"),
     ("tombol", "Lihat dan atur tombol di bawah kolom ketik"),
     ("bantuan", "Semua perintah dan cara pakai"),
 ]
