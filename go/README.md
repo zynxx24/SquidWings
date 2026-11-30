@@ -14,8 +14,9 @@ SquidWings dalam Go. Pindahnya bertahap: rencana, fase, dan aturannya ada di `do
 ## Jalankan dan tes
 
 ```bash
-./linux.sh go                        # dari folder repo: http://127.0.0.1:8080, Python di 8090 (Windows: windows.bat go)
-./linux.sh go -attach http://127.0.0.1:8090 -port 8081   # pakai server Python yang sudah jalan
+./linux.sh                           # dari folder repo: http://127.0.0.1:8080, Python di 8090 (Windows: windows.bat)
+./linux.sh --tunnel                  # plus link Cloudflare untuk HP ke gateway
+./linux.sh -attach http://127.0.0.1:8090 -port 8081   # pakai server Python yang sudah jalan
 cd go && go test ./...               # tes Go (juga dijalankan scripts/check_all.sh)
 ```
 

@@ -24,7 +24,7 @@ Yang tetap program luar (dipanggil Go sebagai proses, bukan ditulis ulang): `yt-
 
 | Fase | Isi | Selesai bila |
 |---|---|---|
-| 0 | Gateway Go: menyalakan Python di port internal, menyajikan `/static` sendiri (gzip, cache), meneruskan rute lain dan WebSocket, header keamanan | `./linux.sh go` membuka halaman chat yang sama; tes Go lulus |
+| 0 | Gateway Go: menyalakan Python di port internal, menyajikan `/static` sendiri (gzip, cache), meneruskan rute lain dan WebSocket, header keamanan | `./linux.sh` membuka halaman chat yang sama; tes Go lulus |
 | 0b | Worker Go untuk bagian berat: `file_search` dan baca halaman web (`extract_page`), dinyalakan Python sendiri | selesai 2026-11-29, lihat bagian di bawah |
 | 1 | Rute baca: `/api/health`, `/api/config`, `/api/models`, `/api/sessions`, `/api/cache`, `/api/brief` | jawaban Go sama dengan Python untuk data yang sama |
 | 2 | Klien model dan router: provider, key, harga, autopilot (Auto hemat), penjelasan error model terkunci | tes router lama ditulis ulang dan lulus |
@@ -44,12 +44,14 @@ Yang tetap program luar (dipanggil Go sebagai proses, bukan ditulis ulang): `yt-
 
 ## Fase 0: yang ada sekarang
 
-`go/cmd/squidwings` adalah gateway. Jalankan `./linux.sh go` (Windows: `windows.bat go`, atau `cd go && go run ./cmd/squidwings`).
+`go/cmd/squidwings` adalah gateway. Sejak 2026-12-01 gateway ini yang dijalankan launcher secara bawaan: `./linux.sh` (Windows: `windows.bat`, atau `cd go && go run ./cmd/squidwings`).
 
 - Gateway mendengarkan di `127.0.0.1:8080` dan menyalakan `main.py web` di `127.0.0.1:8090`.
 - `/static/...` (kecuali folder add-on) dijawab Go untuk browser di komputer ini, dengan gzip dan header keamanan yang sama dengan `brain/security/headers.py`. Permintaan dari luar tetap lewat Python, supaya PIN akses berlaku.
 - Rute lain, Server-Sent Events, dan WebSocket diteruskan ke Python apa adanya.
-- Untuk akses dari HP lewat tunnel, sementara pakai server Python langsung (`main.py web --tunnel`). Gateway menolak `--host` selain loopback sampai Fase 3 memindahkan access PIN ke Go.
+- `--tunnel` membuka link Cloudflare ke gateway (Python membuka tunnelnya dengan `--tunnel-port`). Header tunnel (`Cf-Connecting-Ip`) diteruskan apa adanya, jadi Python tetap menganggapnya jarak jauh dan aturan PIN (`REMOTE_PIN`) sama seperti tanpa gateway. Gateway menolak `--host` selain loopback sampai Fase 3 memindahkan access PIN ke Go.
+- Python di belakang gateway tetap update sendiri dari GitHub (saat menyala dan tiap 12 jam); `-no-update` mematikannya. Gateway Go yang ikut berubah dibangun ulang oleh launcher saat dijalankan berikutnya.
+- Diukur 2026-12-01, 23 file statis halaman chat: Python 37 ms dan 1.268 KB, gateway 8 ms dan 340 KB (gzip). Logika chat (model, tool) masih Python sampai fase berikutnya.
 
 ## Fase 0b: bagian berat di worker Go
 

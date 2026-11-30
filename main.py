@@ -2399,6 +2399,10 @@ Examples:
         help="Expose the Web GUI publicly through Cloudflare Tunnel (default: disabled)",
     )
     web_parser.add_argument(
+        "--tunnel-port", type=int, default=None,
+        help="Port the tunnel points at, when the Go gateway stands in front of this server (default: this server's port)",
+    )
+    web_parser.add_argument(
         "--strict-port", action="store_true",
         help="Stop with an error when the port is busy, instead of moving to the next free port",
     )
@@ -2517,7 +2521,9 @@ Examples:
 
         if enable_tunnel:
             console.print("[bold yellow]🌐 Starting Cloudflare Tunnel...[/bold yellow]")
-            tunnel = CloudflareTunnel(port=args.port)
+            # Behind the Go gateway the public link goes to the gateway; the PIN is still checked here,
+            # because the gateway passes the tunnel's headers on (go/internal/gateway IsLocal).
+            tunnel = CloudflareTunnel(port=args.tunnel_port or args.port)
             public_url = tunnel.start()
 
         local_url = f"http://{args.host}:{args.port}"

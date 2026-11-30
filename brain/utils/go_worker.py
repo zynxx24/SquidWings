@@ -202,7 +202,7 @@ class _Worker:
             if (hello.get("result") or {}).get("protocol") != PROTOCOL:
                 self._resting_until = time.monotonic() + REST_AFTER_CRASHES_S
                 self.stop()
-                self._note("versi binary tidak cocok dengan kode Python; bangun ulang dengan ./linux.sh go")
+                self._note("versi binary tidak cocok dengan kode Python; bangun ulang dengan ./linux.sh")
                 raise GoWorkerError("versi tidak cocok")
             proc._sq_checked = True  # type: ignore[attr-defined]
         answer = self._send(proc, op, args, timeout)

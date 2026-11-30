@@ -19,7 +19,11 @@ type Config struct {
 	Root   string
 	Python string // empty: the repo's .venv
 	Port   int
-	Args   []string // extra arguments for `main.py web`
+	// NoUpdate skips Python's update from GitHub at start and every 12 hours (main.py --no-update).
+	NoUpdate bool
+	// TunnelPort, when set, opens the Cloudflare tunnel and points it at this port (the gateway).
+	TunnelPort int
+	Args       []string // extra arguments for `main.py web`
 }
 
 // Process is a running Python server.
@@ -37,8 +41,23 @@ func Interpreter(root string) string {
 	return filepath.Join(root, ".venv", "bin", "python")
 }
 
-// Start launches `main.py --no-update web` on 127.0.0.1:<Port> and waits until /api/health answers.
-// The gateway owns updates and the public address, so Python gets --no-update and stays on loopback.
+// Arguments is the command line for Python: `main.py web` on 127.0.0.1:<Port>, never on another
+// address. Python keeps updating itself (it restarts in place with execv, so the process stays
+// the same) unless NoUpdate. With TunnelPort the public link goes to the gateway; Python still
+// checks the access PIN, because the gateway passes the tunnel's headers on.
+func Arguments(cfg Config) []string {
+	args := []string{"main.py"}
+	if cfg.NoUpdate {
+		args = append(args, "--no-update")
+	}
+	args = append(args, "web", "--host", "127.0.0.1", "--port", fmt.Sprint(cfg.Port), "--strict-port")
+	if cfg.TunnelPort > 0 {
+		args = append(args, "--tunnel", "--tunnel-port", fmt.Sprint(cfg.TunnelPort))
+	}
+	return append(args, cfg.Args...)
+}
+
+// Start launches Python (Arguments) and waits until /api/health answers.
 func Start(ctx context.Context, cfg Config) (*Process, error) {
 	python := cfg.Python
 	if python == "" {
@@ -47,8 +66,7 @@ func Start(ctx context.Context, cfg Config) (*Process, error) {
 	if _, err := os.Stat(python); err != nil {
 		return nil, fmt.Errorf("Python tidak ditemukan di %s; jalankan dulu: python scripts/setup.py", python)
 	}
-	args := append([]string{"main.py", "--no-update", "web", "--host", "127.0.0.1", "--port", fmt.Sprint(cfg.Port), "--strict-port"}, cfg.Args...)
-	cmd := exec.Command(python, args...)
+	cmd := exec.Command(python, Arguments(cfg)...)
 	cmd.Dir = cfg.Root
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

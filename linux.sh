@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Start SquidWings on Linux or macOS, without activating the venv:
-#   ./linux.sh                 web UI on http://127.0.0.1:8080
-#   ./linux.sh --tunnel        web UI plus a public link for your phone (Cloudflare); the link also goes to Telegram
-#   ./linux.sh --port 9000     any web option (./linux.sh web --help for the list)
+# Start SquidWings on Linux or macOS, without activating the venv. The Go gateway is the default:
+# it serves the page itself and passes the rest to Python (docs/GO_MIGRATION.md).
+#   ./linux.sh                 web UI on http://127.0.0.1:8080 through the Go gateway
+#   ./linux.sh --tunnel        the same plus a public link for your phone (Cloudflare); the link also goes to Telegram
+#   ./linux.sh --port 9000     any gateway option (./linux.sh -h for the list)
+#   ./linux.sh web [options]   the Python server alone, without the gateway (./linux.sh web --help)
 #   ./linux.sh chat            terminal chat
-#   ./linux.sh go              the same app through the Go gateway (docs/GO_MIGRATION.md); go -h for its options
 #   ./linux.sh addon list      any other main.py command and its options
-# The first run makes .venv and installs requirements (scripts/setup.py).
+# Without Go (and no built gateway) the Python server runs alone. The first run makes .venv and
+# installs requirements (scripts/setup.py).
 set -euo pipefail
 cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
@@ -26,28 +28,27 @@ if [[ ! -x "$PY" ]]; then
     "$BASE" scripts/setup.py
 fi
 
+# No command, only options (--tunnel, --port 9000), or `go`: the gateway.
+gateway=0
 if [[ "${1:-}" == "go" ]]; then
     shift
-    for arg in "$@"; do
-        if [[ "$arg" == "--tunnel" || "$arg" == "-tunnel" ]]; then
-            echo "Gateway Go belum mendukung --tunnel (access PIN masih di Python). Pakai: ./linux.sh --tunnel" >&2
-            exit 2
-        fi
-    done
-    if ! command -v go >/dev/null 2>&1; then
-        echo "Go belum terpasang. Pasang dari https://go.dev/dl, atau pakai ./linux.sh (Python saja)." >&2
-        exit 1
-    fi
-    BIN=go/bin/squidwings
-    if [[ ! -x "$BIN" ]] || [[ -n "$(find go -name '*.go' -newer "$BIN" -print -quit)" ]] || [[ go/go.mod -nt "$BIN" ]]; then
-        echo "Membangun gateway Go..."
-        (cd go && go build -trimpath -o bin/squidwings ./cmd/squidwings)
-    fi
-    exec "$BIN" -root "$PWD" "$@"
+    gateway=1
+elif [[ $# -eq 0 || "$1" == -* ]]; then
+    gateway=1
 fi
 
-# No command, or only options (--tunnel, --port 9000): they are options of the web UI.
-if [[ $# -eq 0 || "$1" == -* ]] && [[ "${1:-}" != "-h" && "${1:-}" != "--help" ]]; then
+if [[ $gateway -eq 1 ]]; then
+    BIN=go/bin/squidwings
+    if command -v go >/dev/null 2>&1; then
+        if [[ ! -x "$BIN" ]] || [[ -n "$(find go -name '*.go' -newer "$BIN" -print -quit)" ]] || [[ go/go.mod -nt "$BIN" ]]; then
+            echo "Membangun gateway Go..."
+            (cd go && go build -trimpath -o bin/squidwings ./cmd/squidwings)
+        fi
+    fi
+    if [[ -x "$BIN" ]]; then
+        exec "$BIN" -root "$PWD" "$@"
+    fi
+    echo "Go belum terpasang, jadi server Python jalan sendiri tanpa gateway. Pasang Go dari https://go.dev/dl supaya lebih cepat." >&2
     set -- web "$@"
 fi
 exec "$PY" main.py "$@"

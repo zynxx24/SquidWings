@@ -47,10 +47,15 @@ func run() error {
 	attach := flag.String("attach", "", "pakai server Python yang sudah jalan di alamat ini (contoh http://127.0.0.1:8090), tanpa menyalakan yang baru")
 	root := flag.String("root", "", "folder repo SquidWings (bawaan: induk folder go/)")
 	python := flag.String("python", "", "interpreter Python (bawaan: .venv repo)")
+	tunnel := flag.Bool("tunnel", false, "buka link Cloudflare untuk HP ke gateway ini; PIN akses tetap diperiksa Python, link dikirim ke Telegram")
+	noUpdate := flag.Bool("no-update", false, "jangan ambil versi terbaru dari GitHub saat menyala dan tiap 12 jam")
 	flag.Parse()
 
 	if ip := net.ParseIP(*host); *host != "localhost" && (ip == nil || !ip.IsLoopback()) {
-		return fmt.Errorf("--host %s ditolak: sampai access PIN pindah ke Go (fase 3), gateway hanya untuk komputer ini. Untuk HP, pakai: main.py web --tunnel", *host)
+		return fmt.Errorf("--host %s ditolak: sampai access PIN pindah ke Go (fase 3), gateway hanya untuk komputer ini. Untuk HP, pakai --tunnel", *host)
+	}
+	if *tunnel && *attach != "" {
+		return errors.New("--tunnel tidak bisa dengan --attach: tunnel dibuka oleh server Python yang dinyalakan gateway")
 	}
 	repo, err := repoRoot(*root)
 	if err != nil {
@@ -64,7 +69,11 @@ func run() error {
 	var py *backend.Process
 	if target == "" {
 		log.Printf("[gateway] menyalakan server Python di 127.0.0.1:%d", *backendPort)
-		py, err = backend.Start(ctx, backend.Config{Root: repo, Python: *python, Port: *backendPort})
+		cfg := backend.Config{Root: repo, Python: *python, Port: *backendPort, NoUpdate: *noUpdate}
+		if *tunnel {
+			cfg.TunnelPort = *port
+		}
+		py, err = backend.Start(ctx, cfg)
 		if err != nil {
 			return err
 		}

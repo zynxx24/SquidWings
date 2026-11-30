@@ -29,13 +29,13 @@ The harness has the same rules for the models it runs: `brain/system_prompt/` (p
 
 ```bash
 python scripts/setup.py                 # .venv + requirements (uses uv when present)
-./linux.sh                              # web UI, no venv activation (Windows: windows.bat); other args go to main.py
-./linux.sh --tunnel                     # web UI plus a Cloudflare link for the phone (PIN-guarded, sent to Telegram)
+./linux.sh                              # web UI through the Go gateway (Windows: windows.bat); no Go: Python alone
+./linux.sh --tunnel                     # plus a Cloudflare link for the phone to the gateway (sent to Telegram)
+./linux.sh web                          # the Python server alone; other commands (chat, addon ...) go to main.py
 .venv/bin/python main.py web            # http://127.0.0.1:8080  (Windows: .venv\Scripts\python)
 .venv/bin/python main.py chat           # terminal chat
 .venv/bin/python -m pytest -q           # offline test suite, ~3 min
 bash scripts/check_all.sh               # ruff, mypy, compile, pytest, import, and gofmt/vet/test for go/
-./linux.sh go                           # the same app through the Go gateway (docs/GO_MIGRATION.md)
 ```
 
 Pass `--no-update` to `main.py` while developing, or it fast-forwards from GitHub on start. Do not run long live-model sessions to test a change: the suite is offline on purpose.
@@ -50,7 +50,7 @@ Pass `--no-update` to `main.py` while developing, or it fast-forwards from GitHu
 | `tools/` | Every AI tool, one folder per segment; `toolbox/` holds the hidden on-demand tools |
 | `web/` | FastAPI server and chat page |
 | `addons/` | Optional, **off by default**: `trading/`, `studio/` (`python main.py addon install <name>`) |
-| `go/` | The Go port: `cmd/squidwings` gateway, `internal/` packages; `./linux.sh go` runs it, `go test ./...` tests it |
+| `go/` | The Go port: `cmd/squidwings` gateway, `internal/` packages; `./linux.sh` runs it (the default), `go test ./...` tests it |
 | `data/` | Runtime output (logs, audit chain, reports), git-ignored |
 
 ## Rules that keep it working
@@ -60,7 +60,7 @@ Pass `--no-update` to `main.py` while developing, or it fast-forwards from GitHu
 - **Scale.** Skills and tools will keep growing. Rank with `brain/harness/relevance.py` (IDF-weighted triggers, BM25) so the most relevant come first; hidden toolbox tools stay on demand (`find_tools`).
 - **Caches** go through `brain/utils/cache.py` (named, bounded, TTL, `clear_session` on chat delete, stats at `/api/cache`). Anything built from files uses `FileWatch` so edits apply without a restart. No new unbounded module-level dicts.
 - **Per-chat isolation.** State, caches and installed kits are keyed by the session (`get_active_session()`); a chat never sees another chat's data.
-- **Security is not optional.** Shell commands go through `brain/security/command_risk.py` (parsed, not regex: recursive deletes outside the work folder, piping fetched text into a shell, key material, root shells are refused; `sudo <one command>` is allowed). `terminal_run` is guarded like `execute_command`; the guard fails closed. Remote web access needs the access PIN (`brain/security/access_gate.py`) unless the owner sets `REMOTE_PIN=off`; this machine never does. Outside content taints the chat (`brain/security/taint.py`): sudo, fetched installers and `git push` then wait for the user's yes.
+- **Security is not optional.** Shell commands go through `brain/security/command_risk.py` (parsed, not regex: recursive deletes outside the work folder, piping fetched text into a shell, key material, root shells are refused; `sudo <one command>` is allowed). `terminal_run` is guarded like `execute_command`; the guard fails closed. Remote web access needs the access PIN (`brain/security/access_gate.py`) unless the owner sets `REMOTE_PIN=off`; on this machine the owner chose `REMOTE_PIN=off` (2026-12-01), so keep it and do not re-suggest a PIN. Outside content taints the chat (`brain/security/taint.py`): sudo, fetched installers and `git push` then wait for the user's yes.
 - **Stay in sync.** The checkout fast-forwards to GitHub by itself (`AUTO_UPDATE`, default `apply`; `notify` only reports) and installs changed packages held to `requirements.lock`. GitHub skills follow upstream daily too, each source pinned to the commit in use in `skills/sources.json`, every move logged (`python main.py skills history`); `SKILL_SOURCES_AUTO_APPROVE=0` holds them for `skills approve`.
 - **Runtime data lives outside the checkout** (`brain/config/paths.py` `MOVABLE` → `~/.local/share/squidwings`, links left behind). New runtime folders join `MOVABLE` and `.gitignore`.
 - **Uploads and shared files are one path everywhere.** Web, terminal (`/upload`) and Telegram go through `brain/utils/intake.py` (ZIPs checked and scanned by `brain/security/file_scan.py`, skills installed by `skills/installer.py` into the user data folder). HTML the agent shares opens as a sandboxed app (`brain/utils/app_links.py`, `/a/<token>/`). Telegram's default chat is the harness flow, made once by `ensure_telegram_harness()`; the owner's on/off on the Tim agent page is final.

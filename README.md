@@ -44,10 +44,12 @@ Lalu jalankan, tanpa perlu mengaktifkan venv:
 
 | OS | Web | Web + link untuk HP | Chat terminal | Perintah lain |
 |---|---|---|---|---|
-| Linux, macOS | `./linux.sh` | `./linux.sh --tunnel` | `./linux.sh chat` | `./linux.sh addon list`, `./linux.sh doctor`, `./linux.sh go` (gateway Go) |
-| Windows | `windows.bat` | `windows.bat --tunnel` | `windows.bat chat` | `windows.bat addon list`, `windows.bat go` |
+| Linux, macOS | `./linux.sh` | `./linux.sh --tunnel` | `./linux.sh chat` | `./linux.sh addon list`, `./linux.sh doctor`, `./linux.sh web` (Python saja) |
+| Windows | `windows.bat` | `windows.bat --tunnel` | `windows.bat chat` | `windows.bat addon list`, `windows.bat web` |
 
-`linux.sh` dan `windows.bat` memakai `.venv` sendiri, dan kalau `.venv` belum ada mereka menjalankan `scripts/setup.py` dulu (jadi langkah setup di atas juga boleh dilewati). Opsi saja (`--tunnel`, `--port 9000`) dianggap opsi web. `--tunnel` membuka link Cloudflare untuk HP dan mengirimnya ke Telegram, dan link itu dijaga access PIN. Perintah lain diteruskan ke `main.py`. `go` menjalankan app yang sama lewat gateway Go (`docs/GO_MIGRATION.md`), yang belum mendukung `--tunnel`.
+Web jalan lewat **gateway Go** (`docs/GO_MIGRATION.md`): Go menyajikan file halaman sendiri dengan gzip dan meneruskan sisanya ke Python. Halaman chat termuat sekitar 4 kali lebih cepat (diukur: 37 ms jadi 8 ms, 1.268 KB jadi 340 KB). Gateway dibangun otomatis bila Go terpasang; tanpa Go, server Python jalan sendiri dan launcher menyebutnya.
+
+`linux.sh` dan `windows.bat` memakai `.venv` sendiri, dan kalau `.venv` belum ada mereka menjalankan `scripts/setup.py` dulu (jadi langkah setup di atas juga boleh dilewati). Opsi saja (`--tunnel`, `--port 9000`) adalah opsi gateway; `./linux.sh -h` menampilkan semuanya. `--tunnel` membuka link Cloudflare untuk HP ke gateway dan mengirimnya ke Telegram; aturan PIN akses sama seperti tanpa gateway (`REMOTE_PIN`). Perintah lain diteruskan ke `main.py`, dan `web` menjalankan server Python tanpa gateway.
 
 Buka http://127.0.0.1:8080. Provider dan API key bisa diatur di halaman **Router**, atau salin `.env.example` ke `.env`.
 
