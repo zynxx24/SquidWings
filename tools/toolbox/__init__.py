@@ -13,6 +13,7 @@ from brain.utils import session_settings
 from brain.utils.workspace_context import get_active_workspace
 
 from . import (  # noqa: F401 - importing registers the tools in the catalog
+    browser_tools,
     data_tools,
     datastore_tools,
     dev_tools,

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Login untuk asisten</title>
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/browser/login.css">
+<script src="/static/js/page.js"></script>
+</head>
+<body class="bl-page">
+<main class="bl-card" aria-labelledby="bl-title">
+  <p class="bl-kicker">Asisten digital</p>
+  <h1 id="bl-title">Simpan login untuk asisten</h1>
+  <p class="bl-lead">Asisten memakai email dan password ini untuk masuk ke situs saat mengerjakan tugasmu. Password disimpan
+    terenkripsi di komputer ini, tidak dikirim ke AI, dan hanya diketik di situs yang sama.</p>
+
+  <form id="bl-form" class="bl-form" autocomplete="off" novalidate>
+    <label for="bl-site">Situs</label>
+    <input id="bl-site" name="site" type="text" inputmode="url" placeholder="classroom.google.com" required spellcheck="false">
+    <p class="bl-hint">Akun Google, Microsoft, atau Apple berlaku untuk semua layanan mereka (Classroom, Gmail, Drive).</p>
+
+    <label for="bl-email">Email atau nama pengguna</label>
+    <input id="bl-email" name="email" type="text" inputmode="email" autocomplete="off" required spellcheck="false">
+
+    <label for="bl-password">Password</label>
+    <div class="bl-pass">
+      <input id="bl-password" name="password" type="password" autocomplete="new-password" required>
+      <button id="bl-show" type="button" class="bl-ghost" aria-pressed="false" aria-controls="bl-password">Lihat</button>
+    </div>
+
+    <p id="bl-status" class="bl-status" role="status" aria-live="polite"></p>
+    <button id="bl-save" type="submit" class="bl-primary">Simpan login</button>
+  </form>
+
+  <section class="bl-saved" aria-labelledby="bl-saved-title">
+    <h2 id="bl-saved-title">Login yang tersimpan</h2>
+    <ul id="bl-list" class="bl-list"></ul>
+  </section>
+</main>
+<script src="/static/browser/login.js"></script>
+</body>
+</html>

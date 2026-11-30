@@ -24,6 +24,9 @@ from brain.utils import cache
 UNTRUSTED_TOOLS = frozenset({
     "web_read", "web_search", "web_research", "gmaps_scrape", "gmaps_import", "places_search", "media_info",
     "media_download", "transcribe", "http_status",
+    # the digital assistant's Chrome: every result carries the page's own text
+    "browser_open", "browser_view", "browser_click", "browser_type", "browser_choose", "browser_key", "browser_scroll",
+    "browser_back", "browser_upload", "browser_login",
 })
 TURNS = 2                       # the turn that read outside text, and the next one
 APPROVE_WORDS = re.compile(

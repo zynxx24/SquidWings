@@ -1,6 +1,14 @@
 # Kajian: asisten digital yang memakai Chrome dan akun sendiri
 
-Status: kajian, belum ada kode. Ditulis 2026-11-30.
+Status: fase 1 dibangun 2026-11-30 (`brain/browser/`, `tools/toolbox/browser_tools.py`, skill `asisten-digital`, formulir `/browser/login`).
+
+Keputusan pengguna (2026-11-30), yang menggantikan bagian 4, 6, 7, 8, dan 13 di bawah:
+
+* Semua profil Chrome dipakai; akun dipilih dari nama dan email profil.
+* Asisten yang login, dengan email dan password yang diberikan pengguna lewat formulir aman (bukan lewat chat). Verifikasi perangkat atau kode diserahkan ke pengguna.
+* File boleh dicari di semua folder pengguna (kecuali folder tersembunyi dan folder rahasia).
+* Situs yang disebut pengguna dianggap tepercaya: tombol kirim ditekan tanpa bertanya lagi.
+* Pemberitahuan dikirim di chat tempat pengguna memberi perintah (web atau Telegram).
 
 ## 1. Tujuan
 

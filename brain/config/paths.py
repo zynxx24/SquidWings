@@ -95,8 +95,9 @@ def secret_stores() -> list[Path]:
     from brain.model.router.store import store_dir
     from brain.utils.datastore.registry import DATA_DIR
 
+    # browser/: the assistant's encrypted site logins and its Chrome profiles (their cookies are live sessions).
     return [ROOT / ".env", credentials.get_store().path, store_dir(), DATA_DIR,
-            ROOT / "addons" / "trading" / "data" / "bridge_secret"]
+            ROOT / "addons" / "trading" / "data" / "bridge_secret", user_data_root() / "browser"]
 
 
 # What the app writes while it runs, relative to the project root. They move to the user's data folder and the

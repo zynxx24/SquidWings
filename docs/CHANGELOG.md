@@ -1,5 +1,13 @@
 # Catatan perubahan
 
+## 2026-11-30: Asisten digital: kerjakan tugas di Chrome dengan akunmu
+
+- Instruksi seperti "upload laporan PKL ke Google Classroom pakai akun sekolah" sekarang dikerjakan sendiri oleh asisten: memilih profil Chrome dari nama dan email, mencari situsnya di history dan bookmark, login, mencari file di folder-foldermu, mengunggah, lalu menekan Serahkan. Hasilnya dilaporkan di chat yang sama dengan screenshot.
+- Login: asisten memakai email dan password yang kamu simpan lewat formulir `/browser/login`. Password terenkripsi di komputer ini, tidak lewat chat, tidak pernah dilihat AI, dan hanya diketik di situs pemiliknya.
+- Kalau situs meminta manusia (CAPTCHA, verifikasi perangkat, kode 2 langkah, login ditolak), asisten berhenti dan memberi tahu halaman dan langkahnya. Selesaikan di jendela Chrome itu, lalu balas "lanjut".
+- Asisten hanya mengetik dan mengunggah di situs yang kamu sebut, jadi halaman lain tidak bisa membelokkan file atau password ke tempat lain.
+- Chrome 136 ke atas menolak dikendalikan di profil aslimu, jadi setiap profil punya jendela Chrome milik asisten sendiri. Login cukup sekali per akun.
+
 ## 2026-11-30: Video kode: sinkron otomatis tiga lapis
 
 - Mengubah teks atau warna di **Video kode** sekarang langsung terlihat di pratinjau, tanpa Simpan dulu. Teks yang punya `id` dan warna di variabel CSS berubah dalam sekejap. Perubahan lain (waktu, media, judul 3D) tampil sesaat setelah berhenti mengetik. File proyek baru berubah saat **Simpan**.

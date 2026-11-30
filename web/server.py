@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field
 from brain.agent import session_stack
 from brain.agent.orchestrator import Orchestrator
 from brain.agent.team_orchestrator import TeamOrchestrator, TeamStore
+from brain.browser import session as browser_session
 from brain.classifier.continuation import is_continuation_input
 from brain.config.settings import get_settings
 from brain.model.router.groups import group_of, provider_labels
@@ -96,6 +97,7 @@ async def shutdown_event() -> None:
     if _orchestrator:
         await _orchestrator.close()
         _orchestrator = None
+    browser_session.close_all()     # the assistant's Chrome windows; saved logins and sessions stay on disk
     logger.info("[web] Server shutdown complete")
 
 
@@ -171,9 +173,11 @@ app.state.team_orchestrator = None
 # The team canvas is a development-optional feature: it is not mounted at all
 # when disabled, so the endpoints 404 instead of leaking a half-wired surface.
 # Menu cepat: the action list and the auto menu of the chat (web/quick_api.py).
+from web.browser_api import router as browser_router  # noqa: E402 - the digital assistant's login form
 from web.quick_api import router as quick_router  # noqa: E402 - next to the other routers it joins
 
 app.include_router(quick_router)
+app.include_router(browser_router)
 
 _TEAMS_ENABLED = get_settings().teams_enabled
 if _TEAMS_ENABLED:
@@ -1131,6 +1135,7 @@ async def delete_session(session_id: str) -> dict[str, Any]:
         orch.session_manager.delete_session(session_id)
     _override_models.pop(session_id, None)
     web_terminal.close(session_id)
+    browser_session.close(session_id)  # the assistant's Chrome windows of this chat
     cache.clear_session(session_id)   # pages, decisions, anything cached for this chat
     # The chat's folder holds its vault, graph, memory, and files. Only ever a
     # direct child of the sessions folder, under an id already checked to be plain.
