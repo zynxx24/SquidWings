@@ -24,7 +24,7 @@ Yang tetap program luar (dipanggil Go sebagai proses, bukan ditulis ulang): `yt-
 
 | Fase | Isi | Selesai bila |
 |---|---|---|
-| 0 | Gateway Go: menyalakan Python di port internal, menyajikan `/static` sendiri (gzip, cache), meneruskan rute lain dan WebSocket, header keamanan | `run-go.sh` membuka halaman chat yang sama; tes Go lulus |
+| 0 | Gateway Go: menyalakan Python di port internal, menyajikan `/static` sendiri (gzip, cache), meneruskan rute lain dan WebSocket, header keamanan | `./linux.sh go` membuka halaman chat yang sama; tes Go lulus |
 | 0b | Worker Go untuk bagian berat: `file_search` dan baca halaman web (`extract_page`), dinyalakan Python sendiri | selesai 2026-11-29, lihat bagian di bawah |
 | 1 | Rute baca: `/api/health`, `/api/config`, `/api/models`, `/api/sessions`, `/api/cache`, `/api/brief` | jawaban Go sama dengan Python untuk data yang sama |
 | 2 | Klien model dan router: provider, key, harga, autopilot (Auto hemat), penjelasan error model terkunci | tes router lama ditulis ulang dan lulus |
@@ -44,7 +44,7 @@ Yang tetap program luar (dipanggil Go sebagai proses, bukan ditulis ulang): `yt-
 
 ## Fase 0: yang ada sekarang
 
-`go/cmd/squidwings` adalah gateway. Jalankan `./run-go.sh` (atau `cd go && go run ./cmd/squidwings`).
+`go/cmd/squidwings` adalah gateway. Jalankan `./linux.sh go` (Windows: `windows.bat go`, atau `cd go && go run ./cmd/squidwings`).
 
 - Gateway mendengarkan di `127.0.0.1:8080` dan menyalakan `main.py web` di `127.0.0.1:8090`.
 - `/static/...` (kecuali folder add-on) dijawab Go untuk browser di komputer ini, dengan gzip dan header keamanan yang sama dengan `brain/security/headers.py`. Permintaan dari luar tetap lewat Python, supaya PIN akses berlaku.

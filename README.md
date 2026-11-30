@@ -42,12 +42,12 @@ python scripts/setup.py     # bikin .venv dan pasang requirements (pakai uv kala
 
 Lalu jalankan, tanpa perlu mengaktifkan venv:
 
-| OS | Web | Chat terminal | Perintah lain |
-|---|---|---|---|
-| Linux, macOS | `./run.sh` | `./run.sh chat` | `./run.sh addon list`, `./run.sh doctor`, ... |
-| Windows | `run.bat` | `run.bat chat` | `run.bat addon list`, ... |
+| OS | Web | Web + link untuk HP | Chat terminal | Perintah lain |
+|---|---|---|---|---|
+| Linux, macOS | `./linux.sh` | `./linux.sh --tunnel` | `./linux.sh chat` | `./linux.sh addon list`, `./linux.sh doctor`, `./linux.sh go` (gateway Go) |
+| Windows | `windows.bat` | `windows.bat --tunnel` | `windows.bat chat` | `windows.bat addon list`, `windows.bat go` |
 
-`run.sh` dan `run.bat` memakai `.venv` sendiri, dan kalau `.venv` belum ada mereka menjalankan `scripts/setup.py` dulu (jadi langkah setup di atas juga boleh dilewati). Argumen apa pun diteruskan ke `main.py`.
+`linux.sh` dan `windows.bat` memakai `.venv` sendiri, dan kalau `.venv` belum ada mereka menjalankan `scripts/setup.py` dulu (jadi langkah setup di atas juga boleh dilewati). Opsi saja (`--tunnel`, `--port 9000`) dianggap opsi web. `--tunnel` membuka link Cloudflare untuk HP dan mengirimnya ke Telegram, dan link itu dijaga access PIN. Perintah lain diteruskan ke `main.py`. `go` menjalankan app yang sama lewat gateway Go (`docs/GO_MIGRATION.md`), yang belum mendukung `--tunnel`.
 
 Buka http://127.0.0.1:8080. Provider dan API key bisa diatur di halaman **Router**, atau salin `.env.example` ke `.env`.
 

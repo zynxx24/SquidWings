@@ -2,7 +2,7 @@
 
 ``go/bin/squidwings worker`` reads one JSON request per line on stdin and answers on stdout, so
 it has no port and nothing on the network can reach it. It exits when Python does (its stdin
-closes), so the app is still one run: ``./run.sh`` or ``main.py`` starts everything.
+closes), so the app is still one run: ``./linux.sh`` or ``main.py`` starts everything.
 
 What it does today, measured against the Python code it replaces:
 
@@ -202,7 +202,7 @@ class _Worker:
             if (hello.get("result") or {}).get("protocol") != PROTOCOL:
                 self._resting_until = time.monotonic() + REST_AFTER_CRASHES_S
                 self.stop()
-                self._note("versi binary tidak cocok dengan kode Python; bangun ulang dengan ./run-go.sh")
+                self._note("versi binary tidak cocok dengan kode Python; bangun ulang dengan ./linux.sh go")
                 raise GoWorkerError("versi tidak cocok")
             proc._sq_checked = True  # type: ignore[attr-defined]
         answer = self._send(proc, op, args, timeout)

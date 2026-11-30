@@ -85,12 +85,13 @@ The harness has the same rules for the models it runs: `brain/system_prompt/` (p
 
 ```bash
 python scripts/setup.py                 # .venv + requirements (uses uv when present)
-./run.sh                                # web UI, no venv activation (Windows: run.bat); args go to main.py
+./linux.sh                              # web UI, no venv activation (Windows: windows.bat); other args go to main.py
+./linux.sh --tunnel                     # web UI plus a Cloudflare link for the phone (PIN-guarded, sent to Telegram)
 .venv/bin/python main.py web            # http://127.0.0.1:8080  (Windows: .venv\Scripts\python)
 .venv/bin/python main.py chat           # terminal chat
 .venv/bin/python -m pytest -q           # offline test suite, ~3 min
 bash scripts/check_all.sh               # ruff, mypy, compile, pytest, import, and gofmt/vet/test for go/
-./run-go.sh                             # the same app through the Go gateway (docs/GO_MIGRATION.md)
+./linux.sh go                           # the same app through the Go gateway (docs/GO_MIGRATION.md)
 ```
 
 Pass `--no-update` to `main.py` while developing, or it fast-forwards from GitHub on start. Do not run long live-model sessions to test a change: the suite is offline on purpose.
@@ -105,7 +106,7 @@ Pass `--no-update` to `main.py` while developing, or it fast-forwards from GitHu
 | `tools/` | Every AI tool, one folder per segment; `toolbox/` holds the hidden on-demand tools |
 | `web/` | FastAPI server and chat page |
 | `addons/` | Optional, **off by default**: `trading/`, `studio/` (`python main.py addon install <name>`) |
-| `go/` | The Go port: `cmd/squidwings` gateway, `internal/` packages; `./run-go.sh` runs it, `go test ./...` tests it |
+| `go/` | The Go port: `cmd/squidwings` gateway, `internal/` packages; `./linux.sh go` runs it, `go test ./...` tests it |
 | `data/` | Runtime output (logs, audit chain, reports), git-ignored |
 
 ## Rules that keep it working
