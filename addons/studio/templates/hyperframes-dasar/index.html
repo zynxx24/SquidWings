@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- Video dasar SquidWings (HyperFrames). Ubah label-N, judul-N, keterangan-N, warna di :root, dan durasi adegan-N
+     di sini atau di Studio > Video kode. Tiap adegan mulai saat adegan sebelumnya selesai; Render menulis ulang
+     waktu mulainya (alat/waktu.mjs). -->
+<html lang="id" data-resolution="{{RES}}">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width={{W}}, height={{H}}">
+    <title>{{JUDUL}}</title>
+    <script src="assets/js/gsap.min.js"></script>
+    <style>
+      :root { --latar: #10151f; --latar-2: #233a4f; --aksen: #ffb703; --teks: #f8f4ec; --panel: #0b1018; --label-teks: #10151f; }
+      @font-face { font-family: 'Jakarta'; font-weight: 200 800; src: url('assets/fonts/PlusJakartaSans-latin.woff2') format('woff2');
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212; }
+      @font-face { font-family: 'Jakarta'; font-weight: 200 800; src: url('assets/fonts/PlusJakartaSans-latin-ext.woff2') format('woff2');
+        unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F, U+A720-A7FF; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: {{W}}px; height: {{H}}px; overflow: hidden; background: var(--latar); }
+      #root { position: relative; width: {{W}}px; height: {{H}}px; overflow: hidden; font-family: 'Jakarta', sans-serif; color: var(--teks); --u: {{U}}px; }
+      #latar { position: absolute; inset: 0; background:
+        radial-gradient(55% 40% at 18% 22%, var(--latar-2), transparent 70%),
+        radial-gradient(45% 35% at 85% 78%, color-mix(in srgb, var(--aksen) 32%, transparent), transparent 70%),
+        var(--latar); background-size: 170% 170%; }
+      #garis { position: absolute; left: calc(var(--u) * 8); top: calc(var(--u) * 8); width: calc(var(--u) * 12); height: calc(var(--u) * 1.1); background: var(--aksen); }
+      .adegan { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 3);
+        padding: calc(var(--u) * 8); }
+      .label { align-self: flex-start; font-weight: 700; font-size: calc(var(--u) * 2.6); letter-spacing: 0.14em; text-transform: uppercase;
+        color: var(--label-teks); background: var(--aksen); padding: calc(var(--u) * 1) calc(var(--u) * 1.8); border-radius: calc(var(--u) * 0.6); }
+      .judul { font-weight: 800; font-size: calc(var(--u) * 11); line-height: 0.95; letter-spacing: -0.03em; text-transform: uppercase; overflow-wrap: anywhere; }
+      .judul.sedang { font-size: calc(var(--u) * 8.5); }
+      .keterangan { max-width: 30ch; font-weight: 500; font-size: calc(var(--u) * 3.6); line-height: 1.4;
+        background: color-mix(in srgb, var(--panel) 82%, transparent); border-left: calc(var(--u) * 0.8) solid var(--aksen);
+        padding: calc(var(--u) * 2.2) calc(var(--u) * 3); }
+      .label:empty, .judul:empty, .keterangan:empty { display: none; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="16" data-width="{{W}}" data-height="{{H}}">
+      <div id="latar" class="clip" data-start="0" data-duration="16" data-track-index="0"></div>
+      <div id="garis" class="clip" data-start="0" data-duration="16" data-track-index="0"></div>
+      <div id="adegan-1" class="clip adegan" data-start="0" data-duration="3.5" data-track-index="1">
+        <p id="label-1" class="label" data-masuk>SquidWings Studio</p>
+        <h1 id="judul-1" class="judul" data-masuk>{{JUDUL}}</h1>
+        <p id="keterangan-1" class="keterangan" data-masuk>Satu kalimat pembuka yang membuat orang mau terus menonton.</p>
+      </div>
+      <div id="adegan-2" class="clip adegan" data-start="3.5" data-duration="4" data-track-index="1">
+        <p id="label-2" class="label" data-masuk>Masalahnya</p>
+        <h2 id="judul-2" class="judul sedang" data-masuk>Apa yang bikin repot</h2>
+        <p id="keterangan-2" class="keterangan" data-masuk>Ceritakan masalah penonton dengan kata-kata mereka sendiri.</p>
+      </div>
+      <div id="adegan-3" class="clip adegan" data-start="7.5" data-duration="4" data-track-index="1">
+        <p id="label-3" class="label" data-masuk>Solusinya</p>
+        <h2 id="judul-3" class="judul sedang" data-masuk>Cara kita membantu</h2>
+        <p id="keterangan-3" class="keterangan" data-masuk>Satu bukti nyata: angka, hasil, atau contoh.</p>
+      </div>
+      <div id="adegan-4" class="clip adegan" data-start="11.5" data-duration="4.5" data-track-index="1">
+        <p id="label-4" class="label" data-masuk>Ajakan</p>
+        <h2 id="judul-4" class="judul" data-masuk>Coba sekarang</h2>
+        <p id="keterangan-4" class="keterangan" data-masuk>Tulis alamat, tanggal, atau kontak di sini.</p>
+      </div>
+    </div>
+    <script>
+      // adegan.js reads the scenes above and adds their motion to this timeline.
+      window.__timelines = window.__timelines || {};
+      window.__timelines.main = gsap.timeline({ paused: true });
+    </script>
+    <script src="assets/js/adegan.js"></script>
+  </body>
+</html>

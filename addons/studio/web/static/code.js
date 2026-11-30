@@ -94,6 +94,7 @@
     if (!S.files.some(f => f.path === S.path)) S.path = S.files.length ? S.files[0].path : '';
     $('file-select').value = S.path;
     $('open-ide').hidden = !S.ide;
+    $('duplicate').disabled = false;
     $('render').disabled = S.kind === 'html';
     $('render').title = S.kind === 'html' ? 'Halaman HTML biasa tidak dirender. Minta AI menjadikannya proyek HyperFrames.' : 'Render jadi MP4';
     $('tab-preview').hidden = S.kind === 'remotion';
@@ -498,7 +499,7 @@
 
   function showEmpty(text) {
     $('list').replaceChildren(el('p', { class: 'ce-empty', text }));
-    for (const id of ['save', 'render', 'open-ide']) $(id).disabled = true;
+    for (const id of ['save', 'render', 'open-ide', 'duplicate']) $(id).disabled = true;
     $('preview-empty').textContent = text;
   }
 
@@ -516,6 +517,32 @@
   $('save').addEventListener('click', save);
   $('render').addEventListener('click', startRender);
   $('open-ide').addEventListener('click', openIde);
+  $('duplicate').addEventListener('click', () => {
+    if (!S.project) return;
+    $('dup-from').textContent = `Dari: ${S.project}`;
+    $('dup-name').value = `${S.project.split('/').pop()}-salinan`;
+    $('dup-error').textContent = '';
+    $('dup-dialog').showModal();
+    $('dup-name').select();
+  });
+  $('dup-cancel').addEventListener('click', () => $('dup-dialog').close());
+  $('dup-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = $('dup-name').value.trim();
+    if (!name) { $('dup-error').textContent = 'Beri nama salinannya dulu.'; return; }
+    if (S.pending.size && !confirm('Ada perubahan yang belum disimpan. Salinan memakai versi yang tersimpan. Lanjut?')) return;
+    $('dup-create').disabled = true;
+    try {
+      const made = await call('code/duplicate', { method: 'POST', body: JSON.stringify({ project: S.project, name }) });
+      $('dup-dialog').close();
+      S.pending.clear();
+      S.project = made.project; S.path = '';
+      await loadProjects();
+      banner(`Salinan ${made.project} siap. Ubah isinya sesukamu; video aslinya tetap.`, 'ok');
+    } catch (err) {
+      $('dup-error').textContent = err.message;
+    } finally { $('dup-create').disabled = false; }
+  });
   $('refresh-preview').addEventListener('click', () => refreshPreview(true));
   $('live-sync').checked = S.live;
   $('live-sync').addEventListener('change', e => {

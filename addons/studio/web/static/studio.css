@@ -377,8 +377,12 @@ body.st-scrubbing, body.st-scrubbing * { cursor: ew-resize !important; user-sele
 
 .st-card { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left;
   font: inherit; cursor: pointer; animation: st-card-in 420ms var(--out) both; }
-.st-lib-grid .st-card:nth-child(2) { animation-delay: 30ms; } .st-lib-grid .st-card:nth-child(3) { animation-delay: 60ms; }
-.st-lib-grid .st-card:nth-child(4) { animation-delay: 90ms; } .st-lib-grid .st-card:nth-child(n+5) { animation-delay: 120ms; }
+/* a card or its wrapper rises in, one after another */
+.st-lib-grid > * { animation: st-card-in 420ms var(--out) both; }
+.st-lib-grid > * .st-card, .st-lib-grid > .st-card { animation: none; }
+.st-lib-grid > .st-card-new { animation: st-card-in 420ms var(--out) both; }
+.st-lib-grid > :nth-child(2) { animation-delay: 30ms; } .st-lib-grid > :nth-child(3) { animation-delay: 60ms; }
+.st-lib-grid > :nth-child(4) { animation-delay: 90ms; } .st-lib-grid > :nth-child(n+5) { animation-delay: 120ms; }
 @keyframes st-card-in { from { opacity: 0; transform: translateY(8px); } }
 .st-card-thumb { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; margin-bottom: var(--s-2); overflow: hidden;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--code-bg); color: var(--code-text);
@@ -411,3 +415,30 @@ body.st-scrubbing, body.st-scrubbing * { cursor: ew-resize !important; user-sele
 }
 .st-card-thumb.no-media .st-card-ph::after { content: "Belum dirender"; position: absolute; bottom: 9px; left: 0; right: 0; text-align: center;
   font: 600 var(--fs-xs) var(--sans); color: var(--code-text); opacity: .75; }
+
+/* new video: the kind first (HyperFrames code video by default), then the shape */
+.st-kinds { border: 0; padding: 0; margin: 0 0 var(--s-3); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); }
+.st-kinds legend { font-size: var(--fs-sm); font-weight: 600; margin-bottom: 6px; padding: 0; }
+.st-kind { position: relative; display: flex !important; flex-direction: column; gap: 4px !important; margin: 0 !important; padding: var(--s-3);
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease), transform 260ms var(--spring); }
+.st-kind:hover { border-color: var(--line-strong); transform: translateY(-2px); }
+.st-kind input { position: absolute; opacity: 0; pointer-events: none; }
+.st-kind:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.st-kind:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.st-kind b { font-size: var(--fs-md); font-weight: 700; }
+.st-kind small { color: var(--muted); font-size: var(--fs-xs); line-height: 1.45; }
+#new-duration-row[hidden] { display: none; }
+@media (max-width: 520px) { .st-kinds { grid-template-columns: 1fr; } }
+
+/* history cards: a duplicate button over the picture */
+.st-card-wrap { position: relative; min-width: 0; display: flex; flex-direction: column; }
+.st-card-dup { position: absolute; top: 6px; right: 6px; z-index: 2; display: inline-flex; align-items: center; gap: 5px; min-height: 30px;
+  padding: 0 10px; border: 0; border-radius: var(--r-pill); background: rgb(0 0 0 / 66%); color: #fff; font: 700 11px var(--sans); cursor: pointer;
+  opacity: 0; transform: translateY(-3px); transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease), background-color var(--dur); }
+.st-card-dup .st-ico { width: 14px; height: 14px; }
+.st-card-wrap:hover .st-card-dup, .st-card-dup:focus-visible, .st-card-wrap:focus-within .st-card-dup { opacity: 1; transform: none; }
+.st-card-dup:hover { background: rgb(0 0 0 / 82%); }
+.st-card-dup:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: none) { .st-card-dup { opacity: 1; transform: none; } }
+.st-card-wrap .st-card-badge { left: 7px; }

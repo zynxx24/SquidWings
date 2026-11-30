@@ -92,6 +92,33 @@ sqengine patch FILE EDITS   # baris "start<TAB>len<TAB>lama<TAB>baru" (%XX), dit
 
 Tim agent **Video lengkap: rencana, video, editor** (mode `codevideo`) memakai alur ini: perencana menulis `naskah.md` final lebih dulu, pembuat video membangun proyek dengan teks ber-`id` dan warna di variabel CSS supaya bisa diedit tanpa koding, lalu pemeriksa mencocokkan video dengan naskah. Hasil run memberi tombol Video Editor dan IDE untuk setiap proyek yang diubahnya.
 
+## Video baru: HyperFrames yang bisa diedit seperti Toba
+
+Sejak proyek Toba, video baru dibuat sebagai proyek HyperFrames yang diedit di **Video kode**, bukan kanvas motion.json.
+Tombol **Baru** (dan kartu **Buat video baru** di Riwayat) memilih **Video kode (HyperFrames)** sebagai bawaan; **Kanvas
+Studio** tetap ada untuk keyframe bebas. AI memakai tool `studio_video_new` dengan aturan yang sama.
+
+Template `templates/hyperframes-dasar` (dibuat oleh `video_templates.create`) mengikuti pola Toba:
+
+* setiap teks punya `id` (`label-N`, `judul-N`, `keterangan-N`), setiap warna adalah variabel `:root`, setiap adegan
+  adalah `adegan-N` dengan `data-duration`; adegan berikutnya bergeser saat satu adegan dipanjangkan;
+* gerak dibangun dari halaman (`assets/js/adegan.js`, GSAP lokal), jadi isian yang diedit langsung terpakai di pratinjau;
+* `alat/waktu.mjs` (prerender) menulis waktu mulai dan panjang video ke `index.html` sebelum render;
+* font (Plus Jakarta Sans, OFL) dan GSAP ikut di proyek: diputar dan dirender tanpa internet;
+* bentuk 9:16, 16:9, 1:1, dan 4:5; ukuran teks mengikuti `--u` (1% dari sisi terpendek).
+
+## Duplikat
+
+**Duplikat** (di kartu Riwayat dan di bilah atas Video kode, tool AI `studio_duplicate`) menyalin video dengan nama baru di
+chat yang sama, supaya isinya bisa diubah sementara aslinya tetap. Cocok untuk "buat seperti Toba tapi tentang X".
+
+* Video kode: seluruh folder disalin (`node_modules` ikut, supaya build salinan tetap jalan), tanpa cache dan render
+  (`renders/`, `.layers/`, `.hyperframes/`, dan sejenisnya). `package.json` dan `meta.json` memakai nama baru.
+* Proyek Studio: folder `studio/<nama>` tanpa hasil ekspor (`out/`).
+* Salinan selalu file baru, bukan hard link: build sebuah proyek bisa menulis ulang file di tempat (Toba membuat ulang
+  suaranya), dan lewat link itu akan mengubah aslinya.
+* API: `POST /api/studio/{sesi}/code/new`, `POST .../code/duplicate`, `POST .../project/{nama}/duplicate`.
+
 ## Riwayat proyek
 
 Membuka tab Studio video tanpa memilih proyek menampilkan **Riwayat proyek**: semua video dari semua chat, yang terakhir diubah paling atas, dikelompokkan per tanggal (Hari ini, Kemarin, 7 hari terakhir, lalu per bulan). Tombol **Riwayat** di bilah atas membukanya kapan saja, dan Esc kembali ke proyek yang sedang terbuka.
@@ -119,6 +146,7 @@ Membuka tab Studio video tanpa memilih proyek menampilkan **Riwayat proyek**: se
 | `harness_studio.txt` | Protokol chat revisi di dalam editor |
 | `web/` | API Studio (proyek, aset, render server, still, proxy, aliran events) dan halaman editor (`web/static/`) |
 | `library.py` | Riwayat proyek: video dari semua chat, terbaru di atas |
+| `video_templates.py`, `templates/` | Video baru dari template HyperFrames yang bisa diedit, dan duplikat video |
 | `code_projects.py` | Proyek video kode: cari proyek, blok lewat `sqengine blocks`, simpan lewat `sqengine patch` dengan validasi tiap nilai |
 | `tools/` | Tool agent `studio_*`, termasuk `studio_still` (engine) dan `studio_captions` |
 | `skills/` | Skill `studio` |

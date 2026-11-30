@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-11-30: Studio: video baru = HyperFrames yang bisa diedit seperti Toba, dan Duplikat
+
+- **Video baru** sekarang dibuat sebagai proyek HyperFrames yang diedit di Video kode, seperti Letusan Toba: judul, label, keterangan, warna, dan durasi tiap adegan jadi isian, dan pratinjaunya langsung ikut. Kalau satu adegan dipanjangkan, adegan berikutnya ikut bergeser. Kanvas Studio (keyframe) tetap bisa dipilih.
+- Template dasarnya tersedia dalam bentuk 9:16, 16:9, 1:1, dan 4:5, membawa font dan animasinya sendiri, jadi diputar dan dirender tanpa internet.
+- **Duplikat** di kartu Riwayat dan di Video kode: salin video (misalnya Toba) dengan nama baru di chat yang sama, lalu ubah isinya. Video aslinya tidak berubah. Cache dan hasil render tidak ikut disalin.
+- AI juga membuat video baru dengan cara ini (`studio_video_new`) dan bisa menduplikat video (`studio_duplicate`).
+
 ## 2026-11-30: Asisten digital: kerjakan tugas di Chrome dengan akunmu
 
 - Instruksi seperti "upload laporan PKL ke Google Classroom pakai akun sekolah" sekarang dikerjakan sendiri oleh asisten: memilih profil Chrome dari nama dan email, mencari situsnya di history dan bookmark, login, mencari file di folder-foldermu, mengunggah, lalu menekan Serahkan. Hasilnya dilaporkan di chat yang sama dengan screenshot.

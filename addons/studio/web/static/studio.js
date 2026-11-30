@@ -165,7 +165,7 @@
       b.type = 'button'; b.className = 'st-card st-card-new';
       b.innerHTML = `<span class="st-card-thumb"><svg viewBox="0 0 24 24" aria-hidden="true" class="st-ico"><path d="M12 5v14M5 12h14"/></svg></span>
         <span class="st-card-name">${S.session ? 'Buat video baru' : 'Buat dari chat'}</span>
-        <span class="st-card-meta">${S.session ? 'Kanvas kosong di chat ini' : 'Setiap video disimpan di folder chat'}</span>`;
+        <span class="st-card-meta">${S.session ? 'HyperFrames atau kanvas Studio' : 'Setiap video disimpan di folder chat'}</span>`;
       b.onclick = S.session ? openNewDialog : goChat;
       return b;
     }
@@ -187,8 +187,44 @@
       b.title = it.kind === 'studio' ? 'Buka di Studio' : 'Buka di Video kode (edit teks, warna, dan waktu)';
       b.onclick = () => open(it).catch(err => banner(esc(err.message)));
       thumb(box, it);
-      return b;
+      const wrap = document.createElement('div');
+      wrap.className = 'st-card-wrap';
+      const dup = document.createElement('button');
+      dup.type = 'button'; dup.className = 'st-card-dup';
+      dup.setAttribute('aria-label', `Duplikat ${it.kind === 'studio' ? it.name : it.project}`);
+      dup.title = 'Duplikat: salin video ini untuk diubah isinya';
+      dup.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" class="st-ico"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><span>Duplikat</span>';
+      dup.onclick = () => askDuplicate(it);
+      wrap.append(b, dup);
+      return wrap;
     }
+
+    /** Copy a video under a new name in its own chat, then open the copy to change its content. */
+    function askDuplicate(it) {
+      const shown = it.kind === 'studio' ? it.name : it.project;
+      $('dup-from').textContent = `Dari: ${shown} (chat ${it.chat})`;
+      $('dup-name').value = `${(it.kind === 'studio' ? it.name : it.project.split('/').pop())}-salinan`;
+      $('dup-error').textContent = '';
+      $('dup-form').onsubmit = async e => {
+        e.preventDefault();
+        const name = $('dup-name').value.trim();
+        if (!name) { $('dup-error').textContent = 'Beri nama salinannya dulu.'; return; }
+        $('dup-create').disabled = true;
+        try {
+          const where = `/api/studio/${encodeURIComponent(it.session)}`;
+          const made = it.kind === 'studio'
+            ? await api(`${where}/project/${encodeURIComponent(it.project)}/duplicate`, { method: 'POST', ...json({ name }) })
+            : await api(`${where}/code/duplicate`, { method: 'POST', ...json({ project: it.project, name }) });
+          $('dup-dialog').close();
+          await open({ ...it, project: made.project, name: made.name });
+        } catch (err) {
+          $('dup-error').textContent = err.message;
+        } finally { $('dup-create').disabled = false; }
+      };
+      $('dup-dialog').showModal();
+      $('dup-name').select();
+    }
+    $('dup-cancel').onclick = () => $('dup-dialog').close();
 
     /** A real frame for each card: Studio projects ask the engine for one (lazily), code videos show their render. */
     function thumb(box, it) {
@@ -2504,15 +2540,27 @@
   }
   $('new-project').onclick = openNewDialog;
   $('new-cancel').onclick = () => $('new-dialog').close();
+  // Only a Studio canvas takes a length up front; a HyperFrames video's length is the sum of its scenes.
+  const kindChanged = () => { $('new-duration-row').hidden = (new FormData($('new-form')).get('kind') || 'hf') !== 'studio'; };
+  document.querySelectorAll('#new-form input[name="kind"]').forEach(r => r.addEventListener('change', kindChanged));
+  kindChanged();
   $('new-form').onsubmit = async e => {
     e.preventDefault();
     const name = $('new-name').value.trim();
     if (!name) { $('new-error').textContent = 'Beri nama dulu, misalnya promo-kopi.'; $('new-name').focus(); return; }
     const [width, height] = (new FormData($('new-form')).get('fmt') || '1080x1920').split('x').map(Number);
     const duration = Math.min(600, Math.max(1, Number($('new-duration').value) || 8));
+    const kind = new FormData($('new-form')).get('kind') || 'hf';
     $('new-create').disabled = true;
     try {
       if (S.dirty) await save();
+      if (kind === 'hf') {
+        // A HyperFrames video from the basic template: edited in Video kode, like the Toba film.
+        const made = await api(`${base()}/code/new`, { method: 'POST', ...json({ name, width, height, title: name }) });
+        $('new-dialog').close();
+        location.href = made.url;
+        return;
+      }
       const created = await api(`${base()}/projects`, { method: 'POST', ...json({ name, width, height, fps: 30, duration, title: name }) });
       S.name = created.name;
       $('new-dialog').close();

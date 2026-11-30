@@ -28,12 +28,13 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
-from addons.studio import code_projects, library, renderer, studio_doc
+from addons.studio import code_projects, library, renderer, studio_doc, video_templates
 from addons.studio.studio_doc import ConflictError, StudioError
 from brain.config.settings import get_settings
 from brain.utils import shared_files
@@ -134,6 +135,16 @@ async def get_project(session: str, name: str) -> dict[str, Any]:
     except StudioError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"name": name, "doc": doc, "stamp": stamp}
+
+
+@router.post("/api/studio/{session}/project/{name}/duplicate")
+async def project_duplicate(session: str, name: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Copy a Studio project under a new name (its exports stay with the original)."""
+    try:
+        return await asyncio.to_thread(video_templates.duplicate_studio, _workspace(session), name,
+                                       str((payload or {}).get("name") or ""))
+    except StudioError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/api/studio/{session}/project/{name}/stamp")
@@ -640,6 +651,29 @@ async def code_blocks_save(session: str, payload: dict[str, Any]) -> dict[str, A
                                        str(payload.get("base") or ""), payload.get("edits") or [])
     except StudioError as exc:
         raise _code_error(exc) from exc
+
+
+@router.post("/api/studio/{session}/code/new")
+async def code_new(session: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """A new HyperFrames video from the basic template, editable like the Toba film."""
+    try:
+        made = await asyncio.to_thread(video_templates.create, _workspace(session), str(payload.get("name") or "video"),
+                                       int(payload.get("width") or 1080), int(payload.get("height") or 1920),
+                                       str(payload.get("title") or ""))
+    except (StudioError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {**made, "url": f"/studio/code?{urlencode({'session': session, 'project': made['project']})}"}
+
+
+@router.post("/api/studio/{session}/code/duplicate")
+async def code_duplicate(session: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Copy a code video under a new name in the same chat, to change its content while the original stays."""
+    try:
+        made = await asyncio.to_thread(video_templates.duplicate_code, _workspace(session), str(payload.get("project") or ""),
+                                       str(payload.get("name") or ""))
+    except StudioError as exc:
+        raise _code_error(exc) from exc
+    return {**made, "url": f"/studio/code?{urlencode({'session': session, 'project': made['project']})}"}
 
 
 @router.get("/api/studio/{session}/code/stamp")

@@ -192,8 +192,13 @@
 <dialog id="new-dialog" class="st-dialog st-new">
   <form id="new-form" method="dialog">
     <h2>Video baru</h2>
-    <p class="st-hint">Pilih bentuknya dulu; isi, warna dan durasi bisa diubah kapan saja, atau minta AI mengisinya.</p>
+    <p class="st-hint">Pilih jenis dan bentuknya dulu; isi, warna dan durasi bisa diubah kapan saja, atau minta AI mengisinya.</p>
     <label>Nama <input id="new-name" type="text" maxlength="60" value="promo" required autocomplete="off"></label>
+    <fieldset class="st-kinds">
+      <legend>Jenis</legend>
+      <label class="st-kind"><input type="radio" name="kind" value="hf" checked><b>Video kode (HyperFrames)</b><small>Diedit seperti Toba: teks, warna, dan durasi adegan sebagai isian, pratinjau langsung ikut</small></label>
+      <label class="st-kind"><input type="radio" name="kind" value="studio"><b>Kanvas Studio</b><small>Lapisan dan keyframe bebas di timeline</small></label>
+    </fieldset>
     <fieldset class="st-formats">
       <legend>Bentuk</legend>
       <label class="st-format"><input type="radio" name="fmt" value="1080x1920" checked><span class="st-ratio r916"></span><b>9:16</b><small>Reels, TikTok, Shorts</small></label>
@@ -201,11 +206,25 @@
       <label class="st-format"><input type="radio" name="fmt" value="1080x1080"><span class="st-ratio r11"></span><b>1:1</b><small>Feed persegi</small></label>
       <label class="st-format"><input type="radio" name="fmt" value="1080x1350"><span class="st-ratio r45"></span><b>4:5</b><small>Feed Instagram</small></label>
     </fieldset>
-    <label>Durasi (detik) <input id="new-duration" type="number" min="1" max="600" step="1" value="8"></label>
+    <label id="new-duration-row">Durasi (detik) <input id="new-duration" type="number" min="1" max="600" step="1" value="8"></label>
     <p id="new-error" class="st-error" role="alert"></p>
     <div class="st-dialog-actions">
       <button value="cancel" class="st-btn" type="button" id="new-cancel">Batal</button>
       <button class="st-btn primary" type="submit" id="new-create">Buat video</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dup-dialog" class="st-dialog st-new">
+  <form id="dup-form" method="dialog">
+    <h2>Duplikat video</h2>
+    <p id="dup-from" class="st-hint"></p>
+    <label>Nama salinan <input id="dup-name" type="text" maxlength="60" required autocomplete="off"></label>
+    <p class="st-hint">Salinan ada di chat yang sama. Isinya bisa diubah bebas; video aslinya tidak ikut berubah.</p>
+    <p id="dup-error" class="st-error" role="alert"></p>
+    <div class="st-dialog-actions">
+      <button class="st-btn" type="button" id="dup-cancel">Batal</button>
+      <button class="st-btn primary" type="submit" id="dup-create">Duplikat dan buka</button>
     </div>
   </form>
 </dialog>

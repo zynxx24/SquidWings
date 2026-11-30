@@ -4,9 +4,31 @@ description: Video motion yang bisa diedit di Studio web - layer teks, bentuk, p
 triggers: studio, studio video, editor video, caption otomatis, auto caption, subtitle video, video editor, keyframe, keyframes, timeline video, motion.json, catatan video, revisi video, video motion, motion video, edit video, bisa diedit, intro video, lower third, animasi teks, kinetic typography, transisi video, green screen, chroma key, color grading, lut, mask video, wiggle, drop shadow, bayangan, motion blur, 3d, layer 3d, jedag jedug, tipografi beat
 scope: contextual
 context: video, motion, animasi, animation, studio, keyframe, timeline, reels, tiktok, shorts, youtube, iklan, promo, intro, mp4, catatan, revisi, detik, durasi, musik
-tools: studio_create, studio_get, studio_save, studio_notes, studio_note_done, studio_list, studio_still, studio_captions, style_pick, load_skill, share_file
+tools: studio_video_new, studio_duplicate, studio_create, studio_get, studio_save, studio_notes, studio_note_done, studio_list, studio_still, studio_captions, style_pick, load_skill, share_file
 ---
-# Studio: video motion sebagai data
+# Studio: video yang bisa diedit pengguna
+
+## Video baru: HyperFrames yang bisa diedit seperti Toba (bawaan)
+
+Sejak proyek Toba, video baru dibuat sebagai **proyek HyperFrames** yang diedit pengguna di **Studio > Video kode** tanpa
+koding, dengan pratinjau yang langsung ikut berubah. Kanvas Studio (motion.json, di bawah) hanya dipakai kalau pengguna
+memintanya.
+
+1. `studio_video_new(nama, shape, title)` membuat `video/<nama>/` dari template dasar: `index.html`,
+   `assets/js/adegan.js`, font dan GSAP lokal, `alat/waktu.mjs`.
+2. Isi `index.html` dengan video sebenarnya, dengan aturan yang membuatnya bisa diedit:
+   * setiap teks yang bisa diubah punya `id` (`label-N`, `judul-N`, `keterangan-N`, atau nama lain yang jelas);
+   * setiap warna adalah variabel di `:root` (`--aksen`, `--latar`, ...), dan CSS memakai `var(...)`;
+   * setiap adegan adalah `<div id="adegan-N" class="clip adegan" data-start data-duration>`. Tambah adegan dengan
+     menyalin satu blok. Adegan mulai saat adegan sebelumnya selesai (`adegan.js` saat diputar, `waktu.mjs` saat render);
+   * gerak dibangun dari halaman di `assets/js/adegan.js` dan didaftarkan ke `window.__timelines.main`, jadi teks,
+     warna, dan durasi yang diedit langsung terpakai. Adegan 3D (canvas, WebGL) membaca teks dan waktunya dari DOM
+     saat dimuat, seperti Toba.
+3. Beri pengguna tombol dari hasil tool (`▶ Lihat & edit video ... di Video kode`), lalu rangkum adegannya.
+4. Versi lain dari video yang sudah ada ("buat seperti Toba tapi tentang ...", "versi untuk cabang lain"):
+   `studio_duplicate(project, nama)`, lalu ubah isinya di salinan. Video aslinya tidak berubah.
+
+## Kanvas Studio: video motion sebagai data (kalau diminta)
 
 Video di Studio adalah satu file `studio/<nama>/motion.json`. Kamu menulisnya, pengguna memutar dan mengeditnya di halaman Studio (menu "Studio video" di web), menggeser keyframe, memotong lapisan di playhead (tombol Potong, tombol S), mengatur musik, dan menaruh **catatan bernomor** di frame. Ekspor MP4 dilakukan pengguna dari Studio (tombol Ekspor MP4); render-nya jalan di server dengan engine C (GPU kalau ada) dan tetap jalan walau HP pengguna tidur. Kamu dan editor menulis file yang sama, jadi selalu pakai `stamp`.
 

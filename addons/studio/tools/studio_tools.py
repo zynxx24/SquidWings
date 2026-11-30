@@ -61,13 +61,14 @@ def _summary(doc: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@spec("studio_create", "Start a new Studio video project (a motion.json with a background, a title and a shape) "
-      "that the user can open, play, edit with keyframes and comment on. Then write the real video with studio_save.",
+@spec("studio_create", "Start a Studio canvas project (a motion.json with keyframes and free layers). Use it only when "
+      "the user asks for the Studio canvas, keyframes or motion.json; any other new video is studio_video_new. "
+      "Then write the real video with studio_save.",
       "studio", [param("name", description="Short project name, e.g. 'promo kopi'."),
                  param("width", "int", required=False, default=1080), param("height", "int", required=False, default=1920),
                  param("fps", "int", required=False, default=30), param("duration", "num", "Seconds.", required=False, default=8),
                  param("title", description="Text for the starter title.", required=False, default="Judul video")],
-      keywords="buat video studio, video baru, proyek video, motion video, video editor", lead=True, workspace=True,
+      keywords="kanvas studio, motion.json, video keyframe, motion video", lead=True, workspace=True,
       read_only=False)
 def studio_create(name: str, width: int = 1080, height: int = 1920, fps: int = 30, duration: float = 8,
                   title: str = "Judul video", workspace_path: str | None = None) -> dict[str, Any]:
@@ -80,6 +81,53 @@ def studio_create(name: str, width: int = 1080, height: int = 1920, fps: int = 3
     return {"ok": True, "name": slug, "file": f"studio/{slug}/motion.json", "stamp": stamp, "open": _link(slug),
             "next": "Write the real video with studio_save(name, doc). Put pictures and music in studio/<name>/assets/.",
             "summary": _summary(doc), **_button(slug)}
+
+
+def _code_button(project: str) -> dict[str, Any]:
+    link = f"/studio/code?{urlencode({'session': get_active_session(), 'project': project})}"
+    return {"open": link, "shared": True, "markdown": f"[▶ Lihat & edit video \"{project}\" di Video kode]({link})"}
+
+
+@spec("studio_video_new", "Start a new video the user can edit like the Toba film: a HyperFrames project from the basic "
+      "template in video/<name>, where every text has an id (label-N, judul-N, keterangan-N), every colour is a :root "
+      "variable and every scene (adegan-N) has its own length; the next scene moves when one gets longer. The user "
+      "changes all of that in Studio > Video kode, with a live preview. Then write the real content into index.html "
+      "(keep the ids and the adegan-N pattern; add scenes by copying one block) and assets/js/adegan.js for motion. "
+      "This is the default for any new video.",
+      "studio", [param("name", description="Short project name, e.g. 'promo kopi'."),
+                 param("shape", description="9:16 (Reels, TikTok), 16:9 (YouTube), 1:1, or 4:5.", required=False,
+                       default="9:16", enum=["9:16", "16:9", "1:1", "4:5"]),
+                 param("title", description="Title of the first scene.", required=False, default="")],
+      keywords="video baru, buat video, bikin video, proyek video, video promo, video reels, video tiktok, video editor, "
+               "bisa diedit seperti toba", lead=True, workspace=True, read_only=False)
+def studio_video_new(name: str, shape: str = "9:16", title: str = "", workspace_path: str | None = None) -> dict[str, Any]:
+    from addons.studio import video_templates
+
+    sizes = {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080), "4:5": (1080, 1350)}
+    if shape not in sizes:
+        return {"ok": False, "error": "shape harus 9:16, 16:9, 1:1, atau 4:5."}
+    made = video_templates.create(_files.workspace(workspace_path), name, *sizes[shape], title or name)
+    return {"ok": True, **made, "files": ["index.html", "assets/js/adegan.js", "README.md"],
+            "next": "Fill index.html with the real scenes; keep every id. Preview and edit in Video kode.",
+            **_code_button(made["project"])}
+
+
+@spec("studio_duplicate", "Copy a video under a new name in this chat so its content can be changed while the original "
+      "stays: a code video (its folder, e.g. 'letusan-toba' or 'video/promo') or a Studio project (its name). Caches and "
+      "renders are not copied.",
+      "studio", [param("project", description="The video to copy: code project folder or Studio project name."),
+                 param("name", description="Name for the copy.", required=False, default="")],
+      keywords="duplikat video, salin video, copy video, versi lain video, video seperti toba", lead=True, workspace=True,
+      read_only=False)
+def studio_duplicate(project: str, name: str = "", workspace_path: str | None = None) -> dict[str, Any]:
+    from addons.studio import video_templates
+
+    root = _files.workspace(workspace_path)
+    if "/" not in project and studio_doc.doc_path(root, project).is_file():
+        made = video_templates.duplicate_studio(root, project, name)
+        return {"ok": True, **made, **_button(made["project"])}
+    made = video_templates.duplicate_code(root, project, name)
+    return {"ok": True, **made, **_code_button(made["project"])}
 
 
 @spec("studio_get", "Read a Studio video project: the whole motion.json, a summary, and the stamp to pass to studio_save.",

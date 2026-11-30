@@ -23,6 +23,7 @@
   </div>
   <span id="save-state" class="st-save" aria-live="polite"></span>
   <div class="st-actions">
+    <button id="duplicate" class="st-btn" type="button" aria-label="Duplikat proyek" title="Salin video ini dengan nama baru untuk diubah isinya; aslinya tetap"><svg viewBox="0 0 24 24" aria-hidden="true" class="st-ico"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><span>Duplikat</span></button>
     <button id="open-ide" class="st-btn" type="button" aria-label="Buka di IDE" title="Buka file ini di IDE untuk mengubah kodenya"><svg viewBox="0 0 24 24" aria-hidden="true" class="st-ico"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg><span>Buka di IDE</span></button>
     <button id="render" class="st-btn" type="button" aria-label="Render jadi MP4" title="Render jadi MP4 (memakai render hub, GPU kalau ada)"><svg viewBox="0 0 24 24" aria-hidden="true" class="st-ico"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span>Render</span></button>
     <button id="save" class="st-btn primary" type="button" aria-label="Simpan perubahan" title="Simpan perubahan (Ctrl+S)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" class="st-ico"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></svg><span>Simpan</span></button>
@@ -73,6 +74,19 @@
     </div>
   </section>
 </main>
+<dialog id="dup-dialog" class="st-dialog st-new">
+  <form id="dup-form" method="dialog">
+    <h2>Duplikat video</h2>
+    <p id="dup-from" class="st-hint"></p>
+    <label>Nama salinan <input id="dup-name" type="text" maxlength="60" required autocomplete="off"></label>
+    <p class="st-hint">Salinan ada di chat yang sama. Isinya bisa diubah bebas; video aslinya tidak ikut berubah.</p>
+    <p id="dup-error" class="st-error" role="alert"></p>
+    <div class="st-dialog-actions">
+      <button class="st-btn" type="button" id="dup-cancel">Batal</button>
+      <button class="st-btn primary" type="submit" id="dup-create">Duplikat dan buka</button>
+    </div>
+  </form>
+</dialog>
 <script src="/static/studio/code.js"></script>
 </body>
 </html>
