@@ -43,6 +43,10 @@ How an image is read, so that nearly every image with text gives its text
 7. Line by line: each line still read with less than ``LINE_RETRY_BELOW`` confidence is cut out
    with a margin and read again on its own, enlarged, contrast-equalised and as black on white,
    and the surest of those readings replaces it. One smudged line no longer costs the page.
+8. Spaces: on a justified line the recogniser may write two words as one when the gap between them is wide;
+   its word boxes still split there, so the space is put back (``_spaced``).
+9. Reading order: the lines are put in the order a person reads them (brain/utils/reading_order.py), a column
+   at a time on a page set in columns, with drop caps and letter-spaced headings joined back into words.
 
 It reads text only. It cannot describe a photo or a chart.
 """
@@ -58,6 +62,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from brain.utils import reading_order
 from brain.utils.logger import get_logger
 
 if TYPE_CHECKING:
@@ -90,6 +95,8 @@ GAP_INK_STD = 12.0        # a band with less pixel spread than this is empty pap
 MAX_GAPS = 12
 BLANK_STD = 4.0           # pixel spread below this with no text found: a blank page, not retried
 TIERS = ("max", "best", "latin", "fast")
+MIN_WORD_PIECE = 3        # word boxes shorter than this on average are letters of letter-spaced text
+BOX_PAD = 0.3             # share of a line box's height the detector adds on each side of its text
 
 _engines: dict[str, Any] = {}
 _failed: set[str] = set()
@@ -150,13 +157,47 @@ class _V3:
             self._ocr = RapidOCR(params=params)
 
     def run(self, image: np.ndarray, *, det: bool = True, cls: bool = True) -> list[Box]:
-        out = self._ocr(image, use_det=det, use_cls=cls, use_rec=True)
-        txts, scores = out.txts or (), out.scores or ()
+        try:
+            out = self._ocr(image, use_det=det, use_cls=cls, use_rec=True, return_word_box=True)
+        except TypeError:      # a 3.x release before word boxes
+            out = self._ocr(image, use_det=det, use_cls=cls, use_rec=True)
+        words = getattr(out, "word_results", None) or ()
+        txts = tuple(_spaced(str(t), w) for t, w in zip(out.txts or (), [*words, *[None] * len(out.txts or ())], strict=False))
+        scores = out.scores or ()
         if not det:
             h, w = image.shape[:2]
             return [([[0, 0], [w, 0], [w, h], [0, h]], str(t), float(s)) for t, s in zip(txts, scores, strict=False)]
         boxes = out.boxes if out.boxes is not None else []
         return [(np.asarray(b, dtype=float).tolist(), str(t), float(s)) for b, t, s in zip(boxes, txts, scores, strict=False)]
+
+
+def _spaced(text: str, words: Any) -> str:
+    """The line with the spaces the recogniser dropped put back.
+
+    On a justified line the gap between two words can be twice as wide as usual, and the recogniser then often
+    writes them as one ("tahunenampuluhan"). Its word boxes still split there (a gap of more than about 0.8 of
+    the text height). A space goes back only between two pieces that are not CJK, and only when the pieces put
+    together are exactly the line, so nothing is ever taken away or reordered.
+    """
+    try:
+        pieces = [str(w[0]) for w in words or ()]
+    except (TypeError, IndexError, KeyError):
+        return text
+    if len(pieces) < 2 or "".join(pieces) != "".join(text.split()):
+        return text
+    if sum(len(p) for p in pieces) / len(pieces) < MIN_WORD_PIECE:
+        return text           # letter-spaced ("P R O L O G"): every gap is wide, the pieces are not words
+    out = pieces[0]
+    rest = text.lstrip()[len(pieces[0]):]
+    for piece in pieces[1:]:
+        had_space = rest[:1].isspace()
+        rest = rest.lstrip()[len(piece):]
+        out += (" " if had_space or (not _cjk(out[-1]) and not _cjk(piece[0])) else "") + piece
+    return out
+
+
+def _cjk(char: str) -> bool:
+    return "\u2e80" <= char <= "\u9fff" or "\uac00" <= char <= "\ud7af" or "\uf900" <= char <= "\ufaff" or "\uff00" <= char <= "\uffef"
 
 
 class _V1:
@@ -474,17 +515,23 @@ def _lines(boxes: list[tuple[float, float, float, str]]) -> str:
 
 
 def _text(reading: Reading) -> str:
-    """Lines in reading order. A tilted line's upright frame is taller than its text, so rows are
-    grouped by each box's centre and its real text height (the short side of the box)."""
-    boxes = []
+    """Lines in reading order, a column at a time (brain/utils/reading_order.py). A tilted line's upright frame
+    is taller than its text, so rows are grouped by each box's centre and its real text height (the short side
+    of the box)."""
+    spans = []
     for corners, text, _ in reading.boxes:
         pts = np.asarray(corners, dtype=float)
         height = min(float(np.linalg.norm(pts[0] - pts[3])), float(np.linalg.norm(pts[1] - pts[2])))
         if len(pts) != 4 or height <= 0:
             height = float(pts[:, 1].max() - pts[:, 1].min())
         middle = float(pts[:, 1].mean())
-        boxes.append((middle - height / 2, float(pts[:, 0].min()), height, text))
-    return _lines(boxes)
+        # The detector pads every box; without the padding a narrow gutter between columns shows again.
+        x0, x1 = float(pts[:, 0].min()), float(pts[:, 0].max())
+        pad = min(BOX_PAD * height, (x1 - x0) / 4)
+        spans.append(reading_order.Span(x0 + pad, middle - height / 2, x1 - pad, middle + height / 2, text))
+    found, _ = reading_order.blocks(reading_order.join_drop_caps(spans))
+    text = "\n\n".join(_lines([(s.top, s.x0, s.height, s.text) for s in block]) for block in found)
+    return reading_order.join_spaced_letters(text)
 
 
 def read_image_detail(data: bytes, budget_s: float | None = None) -> OcrResult:

@@ -107,3 +107,28 @@ def test_every_addon_manifest_lists_real_files():
         spec = edition.manifest(name)
         assert spec["files"] and all((edition.ROOT / f).is_file() for f in spec["files"]), name
         assert set(spec["manual"]) == {"windows", "linux", "macos"}, name
+
+
+def test_the_game_addon_page_works_under_the_servers_csp(monkeypatch):
+    """The game is one page plus its script file: the server only runs scripts from files (script-src 'self')."""
+    import re
+
+    from web import server
+
+    page = (edition.ROOT / "addons/game/web/static/index.html").read_text(encoding="utf-8")
+    scripts = re.findall(r"<script([^>]*)>(.*?)</script>", page, flags=re.S)
+    assert scripts == [(' src="/static/game/game.js"', "")], "no inline script: the CSP would block it"
+    assert not re.search(r"\son[a-z]+=", page), "no inline event handlers either"
+    client = TestClient(server.app, client=("127.0.0.1", 50000))
+    monkeypatch.setattr(server, "addon_enabled", lambda name: name == "game")
+    framed = client.get("/game?embed=1")
+    assert framed.status_code == 200 and "/static/game/game.js" in framed.text
+    assert "frame-ancestors 'self'" in framed.headers["content-security-policy"]
+    own_tab = client.get("/game/play")
+    assert "gyroscope=(self)" in own_tab.headers["permissions-policy"], "the game's own tab may read the tilt"
+    assert "gyroscope=()" in framed.headers["permissions-policy"], "inside the chat page it may not"
+    assert client.get("/api/config").json()["features"]["game"] is True
+    monkeypatch.setattr(server, "addon_enabled", lambda name: False)
+    off = client.get("/game?embed=1")
+    assert "Game tidak terpasang" in off.text and "game.js" not in off.text
+    assert client.get("/game/play").status_code == 200 and client.get("/api/config").json()["features"]["game"] is False

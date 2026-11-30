@@ -124,6 +124,9 @@ SORRY_TEXT = "Maaf, lagi ada gangguan. Pesanmu sudah kami terima dan akan dibala
 SLOW_TEXT = "Pelan-pelan ya, aku balas satu per satu 😊"
 FULL_TEXT = "Maaf, balasan otomatis hari ini sudah penuh. Pesanmu kami catat dan akan dibalas."
 NO_TEXT = "Maaf, aku baru bisa membaca pesan teks. Boleh ditulis saja ya?"
+FILE_ROUTE_TEXT = "berkas"     # what a file with no caption is routed by: any flow without a trigger word
+NO_FLOW_FOR_FILE = ("File diterima, tapi belum ada flow Telegram yang menerima file tanpa kata pemicu. "
+                    "Kirim ulang dengan kata pemicu flow di caption, atau nyalakan flow Harness lewat Telegram.")
 ALERT_COOLDOWN = 600
 _SPOOF = re.compile(r"\[([A-Z][A-Z _]{5,})\]")
 # A node on the branch not taken has nothing to report, not even a failure.
@@ -3251,16 +3254,20 @@ class TeamOrchestrator:
                 if home is not None and telegram_quick.is_menu_command(text):
                     self._spawn(telegram_quick.show_menu(chat_id))
                     continue
-                link = quick_actions.only_a_link(text) if self._attachment(message) is None else ""
+                attachment = self._attachment(message)
+                link = quick_actions.only_a_link(text) if attachment is None else ""
                 if home is not None and private and link:
                     self._spawn(telegram_quick.offer_link(chat_id, home.id, link))
                     taken.append(home.id)
                     continue
-                teams = self._owner_flows_for(owner_teams, text)
+                # A file sent without a caption has no text to route by; it goes where a plain message would.
+                route = text if text.strip() or attachment is None else FILE_ROUTE_TEXT
+                teams = self._owner_flows_for(owner_teams, route)
                 if not teams and private:
                     # Nothing of the owner's own takes it: the public bot answers, but as to its owner.
-                    teams = [team for team in self._public_teams() if telegram_message(team.schedule, text) is not None][:1]
-                attachment = self._attachment(message)
+                    teams = [team for team in self._public_teams() if telegram_message(team.schedule, route) is not None][:1]
+                if attachment is not None and not teams:
+                    self._spawn(self._say(chat_id, NO_FLOW_FOR_FILE))
                 for team in teams:
                     if attachment is not None:
                         # The file is fetched and checked first; the message goes on once it is in the flow's folder.
@@ -3349,13 +3356,17 @@ class TeamOrchestrator:
         except (OutputError, OSError, ValueError) as exc:
             await self._say(chat_id, f"File {name} tidak bisa diterima: {exc}")
             return
+        except Exception as exc:  # noqa: BLE001 - this runs in a task of its own: the sender is told, never left waiting
+            logger.exception("[teams] Telegram upload %s failed", name)
+            await self._say(chat_id, f"File {name} tidak bisa diproses ({type(exc).__name__}: {exc}). Coba kirim ulang.")
+            return
         await self._say(chat_id, received.note[:3500])
         if not text and not received.skill and not received.blocked:
             # Menu cepat: buttons for what fits this file, instead of the AI asking what to do with it.
             try:
                 if await telegram_quick.offer_file(chat_id, team.id, received.saved, received.extracted, received.note):
                     return
-            except OutputError as exc:
+            except Exception as exc:  # noqa: BLE001 - without buttons the AI still asks what to do with the file
                 logger.info("[teams] Menu cepat for %s not shown: %s", name, exc)
         ask = text or ("Skill baru sudah terpasang. Ringkas kegunaannya dalam dua kalimat." if received.skill
                        else "Lihat file yang baru saya kirim, lalu tanya apa yang mau saya lakukan dengannya.")

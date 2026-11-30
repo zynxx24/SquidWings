@@ -1,0 +1,18 @@
+{
+  "name": "game",
+  "title": "Game Riso Range",
+  "description": "Game tembak 3D (Three.js) yang jalan di HP dan laptop: Battle Royale 50 pemain dengan pesawat dan paket suplai, Tarung Kill sampai 100 kill dengan leaderboard, rompi dan helm, lapangan tembak 90 detik. Buka lewat menu Game di aplikasi.",
+  "files": [
+    "addons/game/web/static/index.html",
+    "addons/game/web/static/game.js",
+    "addons/game/source/src/main.js",
+    "addons/game/source/build.mjs"
+  ],
+  "programs": [],
+  "manual": {
+    "windows": ["Tidak ada langkah tambahan: game sudah dibangun dan ikut di repo (addons/game/web/static)."],
+    "linux": ["Tidak ada langkah tambahan: game sudah dibangun dan ikut di repo (addons/game/web/static)."],
+    "macos": ["Tidak ada langkah tambahan: game sudah dibangun dan ikut di repo (addons/game/web/static)."]
+  },
+  "start": "python main.py web, lalu buka menu Game (Alt+7), atau /game/play untuk layar penuh dengan gyro di HP"
+}

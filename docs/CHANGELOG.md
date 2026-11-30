@@ -1,5 +1,15 @@
 # Catatan perubahan
 
+## 2026-12-01: Baca PDF dan scan sastra, file Telegram tanpa caption, add-on Game
+
+- **PDF dan scan dua kolom** (antologi puisi, jurnal, majalah, slide berkartu) sekarang dibaca per kolom: judul dulu, lalu kolom kiri dari atas ke bawah, lalu kolom kanan. Sebelumnya baris kiri dan kanan digabung jadi satu baris, sehingga setiap kalimat terpotong. Berlaku untuk PDF teks dan hasil OCR. Tabel, formulir, dan blok tanda tangan yang bertingkat tidak ikut dipecah.
+- **PDF dengan lapisan teks rusak** (font tanpa peta huruf, keluar sebagai `(cid:12)` atau huruf acak) sekarang dikenali, lalu halamannya dibaca ulang dari gambarnya dengan OCR.
+- **Huruf awal besar** (drop cap, `H ujan`) disambung lagi ke katanya, dan **judul berspasi lebar** (`P R O L O G`) dibaca sebagai satu kata.
+- **Spasi yang hilang** di baris rata kiri-kanan (`tahunenampuluhan`) dikembalikan dari posisi kata yang dilaporkan OCR.
+- Diukur pada 19 halaman sastra uji (puisi, prosa, ejaan lama, pantun, dua kolom, teks miring, dan satu PDF berfont rusak; versi PDF teks, scan 200 dpi, dan foto 130 dpi). Kata yang terbaca benar naik dari 72% ke 98% (PDF teks), dari 85% ke 99,7% (scan), dan dari 83% ke 96% (foto). Halaman dua kolom naik dari 15-18% ke 94-98%, PDF berfont rusak dari 0% ke seluruh isinya terbaca.
+- **Telegram:** file, foto, atau voice note yang dikirim tanpa caption tidak lagi didiamkan. File diterima, diperiksa, lalu ditawari tombol aksi atau ditanya mau diapakan. Kalau tidak ada flow yang bisa menerima file, bot membalas dan menjelaskan caranya.
+- **Add-on Game (Riso Range):** game tembak 3D dengan mode Battle Royale dan Tarung Kill sekarang jadi add-on, dibuka lewat menu **Game** (Alt+7). Nyalakan dengan `python main.py addon install game`, lalu restart server. Di HP, tombol buka di tab baru (`/game/play`) memberi layar penuh dan gyro. Game berhenti menggambar saat kamu pindah ke chat, supaya perangkat tidak panas.
+
 ## 2026-11-30: Studio: video baru = HyperFrames yang bisa diedit seperti Toba, dan Duplikat
 
 - **Video baru** sekarang dibuat sebagai proyek HyperFrames yang diedit di Video kode, seperti Letusan Toba: judul, label, keterangan, warna, dan durasi tiap adegan jadi isian, dan pratinjaunya langsung ikut. Kalau satu adegan dipanjangkan, adegan berikutnya ikut bergeser. Kanvas Studio (keyframe) tetap bisa dipilih.

@@ -15,6 +15,7 @@
 
   const ICONS = {
     plus: '<path d="M12 5v14M5 12h14"/>',
+    target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
     x: '<path d="M6 6l12 12M18 6 6 18"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
     menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
@@ -133,6 +134,8 @@
       newTab: () => (LOCAL ? `http://${location.hostname}/trading` : '/trading'),
     },
     router: { title: 'Router & token', path: '/router', loading: 'Membuka router model', src: () => '/router?embed=1', newTab: () => '/router' },
+    // Add-on game: layar penuh di frame; gyro hanya di tab sendiri (/game/play), shell tidak meneruskannya.
+    game: { title: 'Game', path: '/game', loading: 'Memuat game', src: () => '/game?embed=1', newTab: () => '/game/play', allow: 'fullscreen' },
     ide: {
       title: 'IDE', path: '/ide', loading: 'Membuka IDE',
       src: () => {
@@ -1701,7 +1704,7 @@
     const frame = document.createElement('iframe');
     frame.className = 'app-frame';
     frame.title = app.title;
-    frame.setAttribute('allow', 'clipboard-write');
+    frame.setAttribute('allow', ['clipboard-write', app.allow].filter(Boolean).join('; '));
     frame.classList.toggle('hidden', S.view !== name);
     const f = frames[name] = { frame, name, state: 'loading', started: Date.now(), timer: 0 };
     frame.addEventListener('load', () => {
@@ -1847,10 +1850,11 @@
     e.preventDefault();
     showView(link.dataset.view);
   }));
-  // Alt+1 chat, Alt+2 team, Alt+3 trading, Alt+4 router, Alt+5 studio, Alt+6 IDE.
+  // Alt+1 chat, Alt+2 team, Alt+3 trading, Alt+4 router, Alt+5 studio, Alt+6 IDE, Alt+7 game.
   window.addEventListener('keydown', e => {
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
-    const name = { 1: 'chat', 2: 'team', 3: 'trading', 4: 'router', 5: 'studio', 6: 'ide' }[e.key];
+    const name = { 1: 'chat', 2: 'team', 3: 'trading', 4: 'router', 5: 'studio', 6: 'ide', 7: 'game' }[e.key];
+    if (name === 'game' && !S.features.game) return;
     if (name) { e.preventDefault(); showView(name); }
   });
 
@@ -1976,6 +1980,7 @@
       { group: 'Halaman', label: 'Router & token', hint: 'Alt+4', icon: 'router', run: go('router') },
       { group: 'Halaman', label: 'Studio video', hint: 'Alt+5', icon: 'film', run: go('studio') },
       ...(S.features.ide ? [{ group: 'Halaman', label: 'IDE: file dan proyek buatan AI', hint: 'Alt+6', icon: 'code', run: go('ide') }] : []),
+      ...(S.features.game ? [{ group: 'Halaman', label: 'Game: Riso Range', hint: 'Alt+7', icon: 'target', run: go('game') }] : []),
     ];
     if (window.SquidPage) for (const p of SquidPage.paletteList()) {
       list.push({ group: 'Palet warna', label: `Palet ${p.label}`, icon: 'theme', run: () => { SquidPage.applyPalette(p.id, true); showPalette(); } });
@@ -2042,7 +2047,7 @@
     if (document.querySelector('.kbd-sheet')) return;
     const rows = [
       ['Ctrl+K', 'Palet perintah: cari chat dan aksi'], ['Ctrl+Shift+O', 'Chat baru'], ['Ctrl+B', 'Tampilkan/sembunyikan daftar chat'],
-      ['Ctrl+`', 'Terminal'], ['Alt+1 … Alt+6', 'Chat, tim, trading, router, studio, IDE'], ['Enter', 'Kirim'], ['Shift+Enter', 'Baris baru'],
+      ['Ctrl+`', 'Terminal'], ['Alt+1 … Alt+7', 'Chat, tim, trading, router, studio, IDE, game'], ['Enter', 'Kirim'], ['Shift+Enter', 'Baris baru'],
       ['Esc', 'Tutup panel atau menu'], ['Ctrl+/', 'Daftar ini'], ['Klik kanan chat', 'Ganti nama, sematkan, ekspor, hapus'],
     ];
     const wrap = document.createElement('div');
@@ -2107,6 +2112,7 @@
       // Trading is an optional module: without it the link goes, and /trading shows what it is.
       $('nav-trading').classList.toggle('hidden', S.features.trading === false);
       $('nav-ide').classList.toggle('hidden', !S.features.ide);
+      $('nav-game').classList.toggle('hidden', !S.features.game);
       await loadModels();
       await loadSessions();
       const last = store.get('session');

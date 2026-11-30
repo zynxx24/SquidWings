@@ -125,6 +125,11 @@ class _Page:
     def extract_text(self):
         return self.whole
 
+    chars: list = []      # no drop caps
+
+    def extract_words(self, **_options):
+        return []         # one column
+
 
 def test_a_table_stays_in_place_on_a_page_that_starts_above_zero():
     page = _Page([_Table([["A", "B"], ["1", "2"]])], whole="judul A B 1 2 akhir", cropped="judul akhir")

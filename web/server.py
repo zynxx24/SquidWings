@@ -426,9 +426,11 @@ _NO_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
 # Add-ons keep their pages in their own folder and are served under /static/<add-on>/.
 ADDON_STATIC = {"trading": Path(__file__).resolve().parents[1] / "addons" / "trading" / "web" / "static",
                 "studio": Path(__file__).resolve().parents[1] / "addons" / "studio" / "web" / "static",
-                "ide": Path(__file__).resolve().parents[1] / "addons" / "ide" / "web" / "static"}
+                "ide": Path(__file__).resolve().parents[1] / "addons" / "ide" / "web" / "static",
+                "game": Path(__file__).resolve().parents[1] / "addons" / "game" / "web" / "static"}
 _APP_PAGES = {"trading": ADDON_STATIC["trading"] / "index.html", "router": STATIC_DIR / "router" / "index.html",
-              "studio": ADDON_STATIC["studio"] / "index.html", "ide": ADDON_STATIC["ide"] / "index.html"}
+              "studio": ADDON_STATIC["studio"] / "index.html", "ide": ADDON_STATIC["ide"] / "index.html",
+              "game": ADDON_STATIC["game"] / "index.html"}
 _ENTERPRISE_PAGE = """<!doctype html><html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Trading · tidak terpasang</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.6 system-ui,sans-serif;
@@ -498,6 +500,37 @@ async def serve_ide(embed: bool = False) -> HTMLResponse:
                                      "X-Frame-Options": "SAMEORIGIN"})
 
 
+GAME_NOTE = "Add-on game belum aktif. Nyalakan dengan: python main.py addon install game, lalu jalankan ulang server."
+# The game reads the phone's tilt for aiming (gyro). The server turns those sensors off everywhere else; the game's
+# own tab may use them for itself. In the chat page's frame they stay off, since the shell does not pass them on.
+GAME_PERMISSIONS = ("accelerometer=(self), gyroscope=(self), magnetometer=(self), camera=(), geolocation=(), "
+                    "microphone=(), payment=(), usb=()")
+
+
+def _game_off() -> HTMLResponse:
+    return HTMLResponse(content=(_ENTERPRISE_PAGE % GAME_NOTE).replace("Trading · tidak terpasang", "Game · tidak terpasang")
+                        .replace("Modul trading tidak terpasang", "Game tidak terpasang"),
+                        headers={**_NO_CACHE, **embeddable_headers()})
+
+
+@app.get("/game", response_class=HTMLResponse)
+async def serve_game(embed: bool = False) -> HTMLResponse:
+    """The main page opened on the game (add-on). ``?embed=1`` is the game itself, for its frame."""
+    if not embed:
+        return _shell()
+    if not addon_enabled("game"):
+        return _game_off()
+    return _page(_APP_PAGES["game"], embeddable_headers())
+
+
+@app.get("/game/play", response_class=HTMLResponse)
+async def serve_game_page() -> HTMLResponse:
+    """The game in a tab of its own: full screen on a phone, with the gyro."""
+    if not addon_enabled("game"):
+        return _game_off()
+    return _page(_APP_PAGES["game"], {"Permissions-Policy": GAME_PERMISSIONS})
+
+
 @app.get("/studio/frame", response_class=HTMLResponse)
 async def serve_studio_frame() -> HTMLResponse:
     """Frames of a Studio video side by side, drawn by the Studio's own renderer (for studio_still)."""
@@ -524,6 +557,8 @@ if studio_enabled() and ADDON_STATIC["studio"].is_dir():
     app.mount("/static/studio", StaticFiles(directory=str(ADDON_STATIC["studio"])), name="static-studio")
 if addon_enabled("ide") and ADDON_STATIC["ide"].is_dir():
     app.mount("/static/ide", StaticFiles(directory=str(ADDON_STATIC["ide"])), name="static-ide")
+if addon_enabled("game") and ADDON_STATIC["game"].is_dir():
+    app.mount("/static/game", StaticFiles(directory=str(ADDON_STATIC["game"])), name="static-game")
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
@@ -996,7 +1031,9 @@ async def health_check() -> dict[str, Any]:
 async def client_config() -> dict[str, Any]:
     """Feature flags the frontend needs to render its navigation."""
     settings = get_settings()
-    return {"edition": edition(), "features": {"teams": settings.teams_enabled, "trading": trading_enabled(), "ide": addon_enabled("ide")}}
+    features = {"teams": settings.teams_enabled, "trading": trading_enabled(), "ide": addon_enabled("ide"),
+                "game": addon_enabled("game")}
+    return {"edition": edition(), "features": features}
 
 
 @app.get("/api/security")

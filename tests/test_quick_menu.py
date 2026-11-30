@@ -232,3 +232,41 @@ def test_a_button_token_survives_a_restart(monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.setattr(qa.time, "time", lambda: 10**10)
     qa._tokens.clear()
     assert qa.recall(token) is None, "a day later the button is gone"
+
+
+async def test_a_file_without_a_caption_is_taken_not_ignored(setup: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """A document, photo or voice note sent with no caption has no text to route by; it still reaches the harness chat."""
+    manager, team, _sent = setup
+    uploads: list[tuple[str, str]] = []
+
+    async def fake_upload(team_: Any, chat_id: str, message: dict[str, Any], text: str, attachment: tuple[str, str]) -> None:
+        uploads.append((team_.id, attachment[1]))
+
+    monkeypatch.setattr(manager, "_owner_upload", fake_upload)
+    doc = _owner(message_id=7, document={"file_id": "D1", "file_name": "puisi.pdf"})
+    photo = _owner(message_id=8, photo=[{"file_id": "P0"}, {"file_id": "P1"}])
+    del doc["message"]["text"], photo["message"]["text"]
+    taken = manager._handle_updates(_updates(doc, photo))
+    await asyncio.wait_for(manager.drain_customers(), timeout=5)
+    assert uploads == [(team.id, "puisi.pdf"), (team.id, "foto-8.jpg")]
+    assert taken == [team.id, team.id]
+
+
+async def test_a_file_that_fails_to_unpack_is_answered_not_dropped(setup: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    import zipfile
+
+    from brain.utils import intake
+
+    manager, team, sent = setup
+
+    async def fake_download(file_id: str) -> bytes:
+        return b"PK broken"
+
+    def broken(folder: Path, name: str, data: bytes) -> Any:
+        raise zipfile.BadZipFile("File is not a zip file")
+
+    monkeypatch.setattr(team_orchestrator, "download_telegram_file", fake_download)
+    monkeypatch.setattr(intake, "accept", broken)
+    monkeypatch.setattr(manager, "_flow_folder", lambda t: tmp_path)
+    await manager._owner_upload(team, "42", {"message_id": 3}, "", ("Z1", "arsip.zip"))
+    assert sent and "arsip.zip tidak bisa diproses" in sent[-1][0] and "BadZipFile" in sent[-1][0]

@@ -100,6 +100,8 @@ htmlcov/
 !skills/*/**/*.json
 !skills/sources.json
 !addons/*/addon.json
+!addons/game/source/package.json
+!addons/game/source/package-lock.json
 !addons/*/skills/*/**/*.json
 !tests/eval_data/*.json
 !.claude/settings.json
@@ -134,6 +136,8 @@ skills/.sources/
 
 # IDE add-on editor build (npm install in addons/ide/build)
 addons/ide/build/node_modules/
+addons/game/source/node_modules/
+addons/game/source/riso-range.html
 
 # === Runtime data lives in the user's data folder (brain/config/paths.py MOVABLE); these are links to it ===
 /data

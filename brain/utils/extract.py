@@ -4,8 +4,9 @@ Nothing is filtered or interpreted here. Every line of text stays, in page order
 reads the result and decides what it means. The only things skipped are images under
 MIN_IMAGE_SIDE, which are bullets and line art, not content.
 
-* PDF: text line by line with tables in place, plus the images on each page. A page with no text
-  is a scan, so the whole page becomes an image.
+* PDF: text line by line with tables in place, plus the images on each page. Columns are read one after
+  the other (brain/utils/reading_order.py). A page with no text is a scan, and so is a page whose text is
+  garbage (a font without a map to real letters): the whole page becomes an image.
 * Office, EPUB, ZIP, Outlook, notebooks: the text through MarkItDown, plus every image in the archive.
 * Anything else: readable bytes as text, or a plain note that the file has no text.
 
@@ -22,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from brain.utils import local_ocr
+from brain.utils import local_ocr, reading_order
 from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -39,7 +40,11 @@ INTENT_HEAD_CHARS = 400
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff"}
 ARCHIVE_SUFFIXES = {".docx", ".pptx", ".xlsx", ".epub", ".zip", ".odt", ".odp", ".ods"}
 DOCUMENT_SUFFIXES = {".pdf", ".xls", ".msg", ".ipynb", *ARCHIVE_SUFFIXES}
+GARBLED_CIDS = 3                 # this many unmapped glyphs, "(cid:12)", and the text layer is garbage
+GARBLED_SHARE = 0.35             # or this share of lower-case words without a vowel
+GARBLED_MIN_WORDS = 12
 NO_TEXT = "[Tidak ada teks yang bisa dibaca dari file ini.]"
+GARBLED = "[Lapisan teks halaman ini rusak (font tanpa peta huruf), jadi halaman dibaca dari gambarnya.]"
 OCR_FAILED = "[Gambar ini belum terbaca.]"
 TOO_BIG = "[Arsip ini terlalu besar untuk dibuka: {size} MB setelah dibuka, batasnya {limit} MB.]"
 
@@ -47,6 +52,9 @@ PREVIEW_FOLDERS = ("docProps/", "Thumbnails/")
 _XML_TAG = re.compile(r"<[^>]+>")
 _LOCAL_IMAGE_LINK = re.compile(r"!\[[^\]]*\]\((?!https?:)[^)]*\)")
 _FILE_BLOCK = re.compile(r'<file name="([^"]*)"[^>]*>\n?(.*?)\n?</file>', re.S)
+_CID = re.compile(r"\(cid:\d+\)")
+_WORD = re.compile(r"[^\W\d_]{3,}")
+_VOWEL = re.compile(r"[aeiouyAEIOUYàáâäèéêëìíîïòóôöùúûü]")
 
 
 @dataclass
@@ -94,7 +102,47 @@ def _table_markdown(table: Any) -> str:
 
 def _text(page: Any) -> str:
     # Two trailing spaces are a Markdown line break, so compaction keeps each line as a line.
-    return "  \n".join(line.rstrip() for line in (page.extract_text() or "").split("\n") if line.strip())
+    text = "  \n".join(line.rstrip() for line in (page.extract_text() or "").split("\n") if line.strip())
+    for letter in _drop_caps(page):
+        # The drop cap stands apart from the rest of its word: "H ujan" is "Hujan".
+        text = re.sub(rf"(?m)^{re.escape(letter)} (?=[^\W\d_A-Z])", letter, text, count=1)
+    return reading_order.join_spaced_letters(text)
+
+
+def _drop_caps(page: Any) -> list[str]:
+    """Single capital letters set far bigger than the text around them, in page order."""
+    sizes = sorted(float(c.get("size") or 0) for c in page.chars if str(c.get("text", "")).strip())
+    if not sizes:
+        return []
+    body = sizes[len(sizes) // 2]
+    return [str(c["text"]) for c in page.chars if str(c.get("text", "")).isupper()
+            and len(str(c["text"])) == 1 and str(c["text"]) not in reading_order.STANDALONE_LETTERS
+            and float(c.get("size") or 0) >= reading_order.DROP_CAP_LINES * body]
+
+
+def _spans(page: Any) -> list[reading_order.Span]:
+    """Every word with its box; reading_order finds the lines and the columns."""
+    return [reading_order.Span(w["x0"], w["top"], w["x1"], w["bottom"], str(w["text"]))
+            for w in page.extract_words(extra_attrs=["size"])]
+
+
+def _column_blocks(page: Any) -> list[str] | None:
+    """The page a column at a time, or None when it has no columns (the plain reading is then the right one)."""
+    found, columns = reading_order.blocks(reading_order.join_drop_caps(_spans(page)))
+    if not columns:
+        return None
+    return [reading_order.join_spaced_letters("  \n".join(reading_order.lines(block))) for block in found]
+
+
+def _garbled(text: str) -> bool:
+    """A text layer that is not words: glyphs without a map to letters ("(cid:12)"), or letters swapped for
+    others, which leaves most words without a vowel. Upper-case words are left out: acronyms have no vowels."""
+    if len(_CID.findall(text)) >= GARBLED_CIDS:
+        return True
+    words = [w for w in _WORD.findall(text) if not w.isupper()]
+    if len(words) < GARBLED_MIN_WORDS:
+        return False
+    return sum(1 for w in words if not _VOWEL.search(w)) / len(words) > GARBLED_SHARE
 
 
 def _is_data_table(table: Any) -> bool:
@@ -109,7 +157,8 @@ def _page_blocks(page: Any) -> list[str]:
     whole = _text(page)
     tables = sorted((t for t in page.find_tables() if _is_data_table(t)), key=lambda t: t.bbox[1])
     if not tables:
-        return [whole] if whole else []
+        columns = _column_blocks(page) if whole else None
+        return columns or ([whole] if whole else [])
     left, top, right, bottom = page.bbox      # not always (0, 0): some pages start above zero
     blocks: list[str] = []
     for table in tables:
@@ -166,7 +215,10 @@ def extract_pdf(data: bytes, prefix: str = "") -> Extracted:
                 blocks = _page_blocks(page)
                 found: list[Image] = []
                 room = MAX_IMAGES - len(images)
-                if room > 0 and sum(len(block) for block in blocks) < MIN_CHARS_PER_PAGE:
+                garbled = _garbled("\n".join(blocks))
+                if garbled:
+                    blocks = [GARBLED]
+                if room > 0 and (garbled or sum(len(block) for block in blocks) < MIN_CHARS_PER_PAGE):
                     image_only += 1
                     found = [_scanned_page(pdf[number - 1], number)]
                 elif room > 0:

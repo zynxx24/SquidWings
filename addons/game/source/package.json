@@ -1,0 +1,20 @@
+{
+  "name": "riso-range",
+  "version": "1.0.0",
+  "description": "Game tembak 3D Riso Range, add-on game SquidWings",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "build": "node build.mjs --addon",
+    "build:file": "node build.mjs",
+    "build:debug": "node build_dbg.mjs"
+  },
+  "dependencies": {
+    "@fontsource/fraunces": "^5.3.0",
+    "@fontsource/plus-jakarta-sans": "^5.3.0",
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^25.19.0",
+    "three": "^0.187.0"
+  }
+}
