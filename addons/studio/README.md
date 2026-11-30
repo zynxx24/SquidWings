@@ -86,6 +86,17 @@ sqengine patch FILE EDITS   # baris "start<TAB>len<TAB>lama<TAB>baru" (%XX), dit
 
 Tim agent **Video lengkap: rencana, video, editor** (mode `codevideo`) memakai alur ini: perencana menulis `naskah.md` final lebih dulu, pembuat video membangun proyek dengan teks ber-`id` dan warna di variabel CSS supaya bisa diedit tanpa koding, lalu pemeriksa mencocokkan video dengan naskah. Hasil run memberi tombol Video Editor dan IDE untuk setiap proyek yang diubahnya.
 
+## Riwayat proyek
+
+Membuka tab Studio video tanpa memilih proyek menampilkan **Riwayat proyek**: semua video dari semua chat, yang terakhir diubah paling atas, dikelompokkan per tanggal (Hari ini, Kemarin, 7 hari terakhir, lalu per bulan). Tombol **Riwayat** di bilah atas membukanya kapan saja, dan Esc kembali ke proyek yang sedang terbuka.
+
+* Isinya proyek Studio (`motion.json`) dan video kode (HyperFrames, Remotion). Halaman HTML biasa tidak dimasukkan karena bukan video.
+* Gambar kartu: proyek Studio memakai satu frame dari engine (`/still`, dimuat saat kartu terlihat). Video kode memakai render terakhir yang sudah dibagikan, dan diputar tanpa suara saat kursor di atasnya. Proyek tanpa keduanya diberi label "Belum dirender".
+* Ada pencarian (nama video atau chat) dan saringan: Semua, Chat ini, Studio, Video kode.
+* Kartu dibuka di sesi chat asalnya, jadi editor, tab Chat AI, dan simpanannya tetap di chat itu. Video kode dibuka di **Video kode**.
+* Ini satu-satunya tempat yang melihat lintas chat, dan memang disengaja, supaya video lama bisa dicari tanpa ingat chat mana. Halaman ini hanya membaca. Folder chat yang sudah dihapus (id-nya tidak lagi mengarah ke folder itu) tidak ditampilkan.
+* API: `GET /api/studio-library` (`library.py`).
+
 ## Langkah manual
 
 | OS | Yang perlu dilakukan sendiri |
@@ -101,6 +112,7 @@ Tim agent **Video lengkap: rencana, video, editor** (mode `codevideo`) memakai a
 | `studio_doc.py`, `studio_context.py` | Dokumen motion.json dan konteks untuk agent |
 | `harness_studio.txt` | Protokol chat revisi di dalam editor |
 | `web/` | API Studio (proyek, aset, render server, still, proxy, aliran events) dan halaman editor (`web/static/`) |
+| `library.py` | Riwayat proyek: video dari semua chat, terbaru di atas |
 | `code_projects.py` | Proyek video kode: cari proyek, blok lewat `sqengine blocks`, simpan lewat `sqengine patch` dengan validasi tiap nilai |
 | `tools/` | Tool agent `studio_*`, termasuk `studio_still` (engine) dan `studio_captions` |
 | `skills/` | Skill `studio` |

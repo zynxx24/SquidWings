@@ -32,7 +32,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
-from addons.studio import code_projects, renderer, studio_doc
+from addons.studio import code_projects, library, renderer, studio_doc
 from addons.studio.studio_doc import ConflictError, StudioError
 from brain.config.settings import get_settings
 from brain.utils import shared_files
@@ -86,6 +86,21 @@ async def _body(request: Request, limit: int) -> bytes:
     if not buffer:
         raise HTTPException(status_code=400, detail="File kosong")
     return bytes(buffer)
+
+
+# ── history (every chat) ──────────────────────────────────────────────────────────
+def _chat_titles() -> dict[str, str]:
+    """Each chat's title by session id, for old folders still named after their id."""
+    from web.server import get_orchestrator
+
+    return {s["session_id"]: s.get("name") or "" for s in get_orchestrator().conversation_store.list_sessions()}
+
+
+@router.get("/api/studio-library")
+async def library_list() -> dict[str, Any]:
+    """The history page: every video project from every chat, newest first."""
+    titles = await asyncio.to_thread(_chat_titles)
+    return {"projects": await asyncio.to_thread(library.projects, titles)}
 
 
 # ── projects ────────────────────────────────────────────────────────────────────

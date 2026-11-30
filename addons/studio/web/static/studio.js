@@ -99,24 +99,280 @@
   function banner(html) { const b = $('banner'); b.innerHTML = html; b.hidden = !html; }
 
   /* ── loading ───────────────────────────────────── */
+  /* The chat's own projects fill the quick switcher; with no project asked for, the history page opens. */
   async function loadProjects() {
-    if (!S.session) { emptyStage('session'); return; }
-    const { projects } = await api(`${base()}/projects`);
+    const { projects } = S.session ? await api(`${base()}/projects`) : { projects: [] };
+    if (S.name && !projects.some(p => p.name === S.name)) {
+      banner(`Proyek <b>${esc(S.name)}</b> tidak ada lagi di chat ini. Pilih video lain dari riwayat.`);
+      S.name = '';
+    }
     const select = $('project-select');
-    select.innerHTML = projects.length ? projects.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('')
-      : '<option value="">Belum ada proyek</option>';
-    if (!S.name && projects.length) S.name = projects[0].name;
-    if (S.name && !projects.some(p => p.name === S.name)) S.name = projects.length ? projects[0].name : '';
+    const options = projects.map(p => new Option(p.name, p.name));
+    if (!S.name) {
+      const hint = new Option(projects.length ? 'Pilih proyek' : S.session ? 'Belum ada di chat ini' : 'Pilih dari riwayat', '');
+      hint.disabled = true;
+      options.unshift(hint);
+    }
+    select.replaceChildren(...options);
+    select.disabled = !projects.length;
     select.value = S.name;
-    if (S.name) await openProject(S.name); else emptyStage('none');
+    if (S.name) { Library.hide(); await openProject(S.name); } else { S.doc = null; await Library.show(); }
   }
 
+  /** Forget the pictures, clips and sounds of the previous chat before another chat's project opens. */
+  function resetMedia() {
+    S.images = {}; S.videos = {}; S.buffers = {}; S.peaks = {}; S.luts = {}; S.proxies = {}; S.assetList = [];
+  }
+
+  /* ── history: every video from every chat (like CapCut's home) ── */
+  const Library = (() => {
+    const KIND = { studio: 'Studio', hyperframes: 'HyperFrames', remotion: 'Remotion' };
+    const stills = new Map();          // session/project/modified -> object URL of a rendered frame
+    const queue = [];
+    let items = [], filter = 'all', query = '', busy = false, observer = null, loading = false;
+
+    const isOpen = () => !$('library').hidden;
+    const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function when(ts) {
+      const seconds = Date.now() / 1000 - ts;
+      if (seconds < 60) return 'baru saja';
+      if (seconds < 3600) return `${Math.floor(seconds / 60)} menit lalu`;
+      if (seconds < 86400) return `${Math.floor(seconds / 3600)} jam lalu`;
+      const d = new Date(ts * 1000);
+      return `${d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`;
+    }
+    function group(ts) {
+      const day = new Date(ts * 1000); day.setHours(0, 0, 0, 0);
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const days = Math.round((today - day) / 86400000);
+      if (days <= 0) return 'Hari ini';
+      if (days === 1) return 'Kemarin';
+      if (days < 7) return '7 hari terakhir';
+      return day.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+    }
+    const clock = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+
+    function visible() {
+      const q = query.trim().toLowerCase();
+      return items.filter(it => (filter === 'all' || (filter === 'chat' ? it.session === S.session
+        : filter === 'studio' ? it.kind === 'studio' : it.kind !== 'studio'))
+        && (!q || `${it.name} ${it.project} ${it.chat} ${KIND[it.kind] || ''}`.toLowerCase().includes(q)));
+    }
+
+    function newTile() {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'st-card st-card-new';
+      b.innerHTML = `<span class="st-card-thumb"><svg viewBox="0 0 24 24" aria-hidden="true" class="st-ico"><path d="M12 5v14M5 12h14"/></svg></span>
+        <span class="st-card-name">${S.session ? 'Buat video baru' : 'Buat dari chat'}</span>
+        <span class="st-card-meta">${S.session ? 'Kanvas kosong di chat ini' : 'Setiap video disimpan di folder chat'}</span>`;
+      b.onclick = S.session ? openNewDialog : goChat;
+      return b;
+    }
+
+    function card(it) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'st-card';
+      // Names and chat titles come from folders the AI made: text nodes only, never markup.
+      const span = (cls, text) => { const s = document.createElement('span'); s.className = cls; if (text) s.textContent = text; return s; };
+      const box = span('st-card-thumb');
+      const w = Number(it.width), h = Number(it.height);
+      if (w > 0 && h > 0) box.style.setProperty('--ratio', `${w} / ${h}`);
+      const ph = span('st-card-ph');
+      ph.setAttribute('aria-hidden', 'true');
+      ph.append(span(''));
+      box.append(ph, span('st-card-badge', KIND[it.kind] || it.kind));
+      if (it.duration) box.append(span('st-card-dur', clock(Number(it.duration))));
+      b.append(box, span('st-card-name', it.kind === 'studio' ? it.name : it.project), span('st-card-meta', `${it.chat} · ${when(it.modified)}`));
+      b.title = it.kind === 'studio' ? 'Buka di Studio' : 'Buka di Video kode (edit teks, warna, dan waktu)';
+      b.onclick = () => open(it).catch(err => banner(esc(err.message)));
+      thumb(box, it);
+      return b;
+    }
+
+    /** A real frame for each card: Studio projects ask the engine for one (lazily), code videos show their render. */
+    function thumb(box, it) {
+      const key = `${it.session}/${it.project}/${it.modified}`;
+      if (it.kind === 'studio' && stills.has(key)) { showImage(box, stills.get(key)); return; }
+      if (it.kind === 'studio') { box.dataset.still = key; box._item = it; observer && observer.observe(box); return; }
+      if (it.render_url) showVideo(box, it.render_url); else box.classList.add('no-media');
+    }
+    function showImage(box, url) {
+      const img = document.createElement('img');
+      img.alt = ''; img.src = url; img.decoding = 'async';
+      img.onload = () => box.classList.add('has-media');
+      box.prepend(img);
+    }
+    function showVideo(box, url) {
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.preload = 'metadata'; v.loop = true;
+      // The first second is often a fade from black: show a frame a third of the way in.
+      let poster = 0;
+      v.addEventListener('loadedmetadata', () => { poster = Math.min(4, (v.duration || 0) / 3); v.currentTime = poster; }, { once: true });
+      v.addEventListener('seeked', () => box.classList.add('has-media'), { once: true });
+      v.addEventListener('error', () => box.classList.add('no-media'), { once: true });
+      v.src = url;
+      const card = box.closest('.st-card');
+      if (!reduced()) {
+        card.addEventListener('pointerenter', () => { v.play().catch(() => {}); });
+        card.addEventListener('pointerleave', () => { v.pause(); v.currentTime = poster; });
+      }
+      box.prepend(v);
+    }
+    async function drain() {
+      if (busy) return;
+      busy = true;
+      while (queue.length) {
+        const box = queue.shift();
+        const it = box._item;
+        if (!box.isConnected || !it) continue;
+        try {
+          const response = await fetch(`/api/studio/${encodeURIComponent(it.session)}/project/${encodeURIComponent(it.project)}/still`, {
+            method: 'POST', ...json({ t: Math.min(1.5, (it.duration || 2) / 3), scale: 0.25 }) });
+          if (!response.ok) throw new Error(String(response.status));
+          const url = URL.createObjectURL(await response.blob());
+          stills.set(box.dataset.still, url);
+          showImage(box, url);
+        } catch (_) {
+          // No frame from the engine (not built, or the project needs a file that is gone): use the last export.
+          if (it.render_url) showVideo(box, it.render_url); else box.classList.add('no-media');
+        }
+      }
+      busy = false;
+    }
+    function watch() {
+      if (observer) observer.disconnect();
+      observer = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+        entries.forEach(e => { if (e.isIntersecting) { observer.unobserve(e.target); queue.push(e.target); } });
+        drain();
+      }, { rootMargin: '200px' }) : null;
+    }
+
+    function render() {
+      const body = $('lib-body');
+      document.querySelectorAll('.st-lib-filters button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.filter === filter)));
+      document.querySelector('.st-lib-filters [data-filter="chat"]').hidden = !S.session;
+      queue.length = 0;
+      watch();
+      const shown = visible();
+      const blocks = [];
+      if (!shown.length) {
+        const searching = query.trim() || filter !== 'all';
+        const note = notice(searching ? 'Tidak ada yang cocok' : 'Belum ada video', searching
+          ? `Tidak ada video ${query.trim() ? `dengan kata “${query.trim()}”` : 'di saringan ini'}.`
+          : 'Buat video baru di sini, atau tulis di chat apa videonya. Semua video yang dibuat akan tercatat di halaman ini.');
+        if (searching) {
+          const reset = document.createElement('button');
+          reset.type = 'button'; reset.className = 'st-btn'; reset.textContent = 'Tampilkan semua';
+          reset.onclick = () => { query = ''; filter = 'all'; $('lib-search').value = ''; render(); };
+          note.append(reset);
+        }
+        blocks.push(note);
+      }
+      let grid = null, last = '';
+      shown.forEach((it, i) => {
+        const name = group(it.modified);
+        if (name !== last) {
+          last = name;
+          const section = document.createElement('section');
+          section.className = 'st-lib-group';
+          const heading = document.createElement('h2');
+          heading.textContent = name;
+          section.append(heading);
+          grid = document.createElement('div');
+          grid.className = 'st-lib-grid';
+          if (i === 0) grid.append(newTile());
+          section.append(grid);
+          blocks.push(section);
+        }
+        grid.append(card(it));
+      });
+      if (!shown.length) {
+        const g = document.createElement('div'); g.className = 'st-lib-grid'; g.append(newTile()); blocks.push(g);
+      }
+      body.replaceChildren(...blocks);
+    }
+
+    async function load() {
+      if (loading) return;
+      loading = true;
+      $('lib-body').innerHTML = '<p class="st-empty">Memuat riwayat…</p>';
+      try {
+        ({ projects: items } = await api('/api/studio-library'));
+        render();
+      } catch (err) {
+        const note = notice('Riwayat tidak bisa dimuat', err.message);
+        const retry = document.createElement('button');
+        retry.type = 'button'; retry.className = 'st-btn primary'; retry.textContent = 'Coba lagi';
+        retry.onclick = () => load();
+        note.append(retry);
+        $('lib-body').replaceChildren(note);
+      } finally { loading = false; }
+    }
+
+    /** A heading and one line of explanation, as text. */
+    function notice(title, text) {
+      const note = document.createElement('div');
+      note.className = 'st-lib-empty';
+      const h = document.createElement('h2'); h.textContent = title;
+      const p = document.createElement('p'); p.textContent = text;
+      note.append(h, p);
+      return note;
+    }
+
+    async function show() {
+      if (S.playing) pause();
+      if (S.dirty) await save();
+      Live.close();
+      document.body.classList.add('st-lib-open');
+      $('library').hidden = false;
+      $('open-library').setAttribute('aria-pressed', 'true');
+      setEditable(false);
+      remember('');
+      await load();
+    }
+    function hide() {
+      if (!isOpen()) return;
+      document.body.classList.remove('st-lib-open');
+      $('library').hidden = true;
+      $('open-library').setAttribute('aria-pressed', 'false');
+      remember(S.name);
+      if (S.doc) { setEditable(true); Live.open(); renderAll(); }
+    }
+
+    /** Open a card: a Studio project in its own chat's session; a code video in the Video kode editor. */
+    async function open(it) {
+      if (it.kind !== 'studio') {
+        location.href = `/studio/code?${new URLSearchParams({ session: it.session, project: it.project })}`;
+        return;
+      }
+      if (it.session !== S.session) { S.session = it.session; S.doc = null; resetMedia(); }
+      S.name = it.project;
+      remember(S.name);
+      await loadProjects();
+    }
+
+    /** Keep the address in step, so a reload opens the same project (or the history). */
+    function remember(project) {
+      const q = new URLSearchParams(location.search);
+      if (S.session) q.set('session', S.session); else q.delete('session');
+      if (project) q.set('project', project); else q.delete('project');
+      history.replaceState(null, '', `${location.pathname}?${q}`);
+    }
+
+    $('lib-search').addEventListener('input', e => { query = e.target.value; render(); });
+    document.querySelectorAll('.st-lib-filters button').forEach(b => { b.onclick = () => { filter = b.dataset.filter; render(); }; });
+    $('open-library').onclick = () => {
+      if (isOpen() && S.doc) { hide(); return; }
+      if (isOpen()) { load(); return; }
+      show().catch(err => banner(esc(err.message)));
+    };
+    return { show, hide, isOpen, remember };
+  })();
+
   /* No project to show: say why in the middle of the stage, with the one thing to do next. */
+  // With no project to show, the history page opens; the stage itself only ever explains a failure.
   const EMPTY = {
-    session: ['Buka Studio dari sebuah chat', 'Setiap chat punya folder dan proyek videonya sendiri. Buka chat, lalu tekan Studio di sana, atau minta AI membuat video.',
-      [['Ke chat', 'chat', true]]],
-    none: ['Belum ada video di chat ini', 'Mulai dari kanvas kosong dengan bentuk yang kamu pilih, atau tulis di chat apa videonya, AI menyusun lapisan dan animasinya di sini.',
-      [['Buat video baru', 'new', true], ['Minta AI di chat', 'chat', false]]],
     error: ['Studio tidak bisa dibuka', 'Server tidak menjawab atau proyeknya rusak. Detailnya ada di pita atas.', [['Coba lagi', 'retry', true]]],
   };
   const EDIT_CONTROLS = ['undo', 'redo', 'send-ai', 'export', 'to-start', 'prev-frame', 'play', 'next-frame', 'zoom-in', 'zoom-out', 'add-track'];
@@ -142,7 +398,7 @@
       return b;
     }));
     $('stage-empty').hidden = false;
-    $('inspector').innerHTML = `<p class="st-empty">${esc(kind === 'none' ? 'Properti lapisan muncul di sini setelah ada video.' : 'Belum ada proyek terbuka.')}</p>`;
+    $('inspector').innerHTML = '<p class="st-empty">Belum ada proyek terbuka.</p>';
     ['layer-list', 'audio-list', 'note-list', 'tl-rows', 'ruler'].forEach(id => { $(id).innerHTML = ''; });
     $('tl-rows').innerHTML = '<p class="st-empty st-tl-empty">Lapisan dan musik tampil sebagai batang di sini, dengan keyframe ◆ di atasnya.</p>';
     $('clock').textContent = '0:00.00 / 0:00.00';
@@ -154,6 +410,7 @@
   async function openProject(name, keepView = false) {
     const data = await api(`${base()}/project/${encodeURIComponent(name)}`);
     S.name = name; S.doc = data.doc; S.stamp = data.stamp; S.dirty = false;
+    Library.remember(name);
     const wasEmpty = !$('stage-empty').hidden || document.body.classList.contains('st-nodoc');
     $('stage-empty').hidden = true;
     setEditable(true);
@@ -2189,6 +2446,11 @@
   /* ── keyboard ──────────────────────────────────── */
   document.addEventListener('keydown', e => {
     const inField = e.target instanceof Element && e.target.closest('input, textarea, select');
+    if (Library.isOpen()) {
+      // The editor's keys sleep behind the history page; Esc goes back to the open project.
+      if (e.key === 'Escape' && S.doc && !inField) { e.preventDefault(); Library.hide(); }
+      return;
+    }
     if (e.key === '?' && !inField) { e.preventDefault(); $('keys-dialog').showModal(); return; }
     if (!S.doc) return;
     const typing = e.target instanceof Element && e.target.closest('input, textarea, select');
@@ -2226,7 +2488,13 @@
   });
 
   /* ── projects ──────────────────────────────────── */
-  $('project-select').onchange = async e => { if (S.dirty) await save(); S.name = e.target.value; if (S.name) openProject(S.name); };
+  $('project-select').onchange = async e => {
+    if (S.dirty) await save();
+    S.name = e.target.value;
+    if (!S.name) return;
+    await openProject(S.name);
+    Library.hide();
+  };
   /* New video: a dialog with the shapes drawn to scale, instead of two prompt() boxes. */
   function openNewDialog() {
     if (!S.session) { goChat(); return; }
@@ -2538,7 +2806,7 @@
   window.addEventListener('message', e => {
     if (e.source !== window.parent || !e.data || e.data.type !== 'sq-studio-open') return;
     const changed = e.data.session && e.data.session !== S.session;
-    if (changed) { S.session = e.data.session; S.name = ''; S.images = {}; S.buffers = {}; S.peaks = {}; }
+    if (changed) { S.session = e.data.session; S.name = ''; S.doc = null; resetMedia(); }
     if (e.data.project) S.name = e.data.project;
     if (changed || e.data.project) loadProjects().catch(err => banner(esc(err.message)));
   });

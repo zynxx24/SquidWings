@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-11-30: Studio: halaman Riwayat proyek dari semua chat
+
+- Membuka tab **Studio video** sekarang menampilkan **Riwayat proyek**: semua video yang pernah dibuat, dari semua chat, yang terakhir diubah paling atas dan dikelompokkan per tanggal. Mirip beranda CapCut. Sebelumnya Studio hanya melihat proyek milik chat yang sedang terbuka, lalu langsung membuka proyek pertama.
+- Isinya proyek Studio dan video kode (HyperFrames, Remotion). Kartu menampilkan frame dari video, durasi, jenis, nama chat asal, dan waktu diubah. Video yang sudah dirender diputar tanpa suara saat kursor di atasnya.
+- Ada pencarian, saringan (Semua, Chat ini, Studio, Video kode), dan kartu **Buat video baru**.
+- Kartu dibuka di chat asalnya, jadi simpanan dan chat revisi tetap masuk ke chat itu. Tombol **Riwayat** di bilah atas membuka halaman ini kapan saja, dan Esc kembali ke editor.
+
 ## 2026-11-30: Video kode: video 3D bisa diedit dan diputar di editor
 
 - Pratinjau proyek HyperFrames di **Video kode** sekarang bisa diputar: tombol Putar/Jeda dan penggeser waktu. Sebelumnya pratinjau hanya menampilkan halaman diam, dan adegan 3D (WebGL) tidak tergambar sama sekali.
