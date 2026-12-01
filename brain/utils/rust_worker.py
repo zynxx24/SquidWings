@@ -19,7 +19,8 @@ What it does today, measured against the code it replaces (docs/RUST_MIGRATION.m
   pulldown-cmark in place of markdown-it;
 * ``ocr``     images read into text: brain/utils/local_ocr.py's whole reading (turns, clean-up passes,
   line retries, reading order) on RapidOCR's PP-OCRv6 models, run by OpenVINO or the ONNX Runtime
-  library the Python packages installed. Python decodes each image; the pixels go to the worker.
+  library the Python packages installed, or on an NVIDIA GPU through the CUDA build setup installs
+  (brain/utils/hardware.py: NVIDIA when there is one, else the CPU). Python decodes each image.
   On 39 real images: 98% of the words the same (16 images identical), 18% faster in all.
 """
 
@@ -60,6 +61,7 @@ _worker = NativeWorker(Spec(
     sources=_sources, install_hint="https://rustup.rs",
     scratch_env="CARGO_TARGET_DIR", built=executable(Path("release") / "squidwings").as_posix(),
     prebuilt=executable(RUST_DIR / "target" / "release" / "squidwings"),
+    run_env=lambda: _hardware().library_env(),
 ))
 atexit.register(_worker.stop)
 
@@ -157,8 +159,20 @@ OCR_MODELS = {"best": ("PP-OCRv6_det_small.onnx", "PP-OCRv6_rec_small.onnx"),
 OCR_CLS_MODEL = "ch_ppocr_mobile_v2.0_cls_mobile.onnx"
 
 
+def _hardware() -> Any:
+    from brain.utils import hardware
+
+    return hardware
+
+
 def onnxruntime_library() -> Path | None:
-    """The ONNX Runtime library the onnxruntime package installed, which the worker loads."""
+    """The ONNX Runtime library the worker loads: the CUDA build setup installed when this machine has
+    an NVIDIA GPU (brain/utils/hardware.py), else the one the onnxruntime package installed."""
+    hardware = _hardware()
+    if hardware.use_cuda():
+        gpu = hardware.onnxruntime_gpu_library()
+        if gpu is not None:
+            return Path(gpu)
     spec = importlib.util.find_spec("onnxruntime")
     if spec is None or spec.origin is None:
         return None
@@ -205,7 +219,8 @@ def ocr_read(images: list[Any], tier: str, image_s: float, total_s: float) -> li
     if library is None or models is None:
         return None
     openvino = openvino_library()
-    args = {"library": str(library), "openvino": str(openvino) if openvino else "", **models,
+    cuda = _hardware().use_cuda() and _hardware().onnxruntime_gpu_library() == library
+    args = {"library": str(library), "openvino": str(openvino) if openvino else "", "cuda": cuda, **models,
             "image_s": image_s, "total_s": total_s,
             "images": [_ocr_image(image) for image in images]}
     try:

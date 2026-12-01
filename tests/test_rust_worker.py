@@ -347,3 +347,17 @@ def test_ocr_reads_a_batch_and_marks_a_broken_image(monkeypatch: pytest.MonkeyPa
     assert found is not None and len(found) == 2
     assert found[0] is not None and "slide" in found[0]["text"]
     assert found[1] is None
+
+
+def test_ocr_asked_for_cuda_without_a_gpu_build_reads_on_the_cpu() -> None:
+    from brain.utils import local_ocr
+
+    library, models = rust_worker.onnxruntime_library(), rust_worker.ocr_models(local_ocr.tier())
+    if library is None or models is None:
+        pytest.skip("ONNX Runtime or the OCR models are not installed here")
+    picture = local_ocr._prepare(_text_picture(["Tanpa GPU tetap terbaca"], "PNG"))
+    answer = rust_worker._worker.call("ocr", {
+        "library": str(library), "openvino": "", "cuda": True, **models, "image_s": 30, "total_s": 60,
+        "images": [rust_worker._ocr_image(picture)]}, timeout=120)
+    assert answer["backend"] != "cuda"
+    assert "terbaca" in answer["results"][0]["text"]

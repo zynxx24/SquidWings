@@ -165,6 +165,9 @@ def test_the_engine_order_is_nvidia_then_openvino_then_cpu(monkeypatch):
     installed("openvino")
     monkeypatch.setattr(local_ocr, "_cuda_available", lambda: True)
     assert local_ocr._backends() == ["cuda", "openvino", "onnxruntime"]
+    monkeypatch.setenv("SQUIDWINGS_DEVICE", "cpu")
+    assert local_ocr._backends() == ["openvino", "onnxruntime"], "the owner asked for the CPU"
+    monkeypatch.delenv("SQUIDWINGS_DEVICE")
     monkeypatch.setattr(local_ocr, "_cuda_available", lambda: False)
     assert local_ocr._backends() == ["openvino", "onnxruntime"], "no NVIDIA card: Intel/AMD engine first"
     installed()

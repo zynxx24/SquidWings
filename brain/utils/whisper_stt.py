@@ -5,7 +5,7 @@ Hugging Face cache) the first time it is used, then loaded once per process and 
 
 * ``VOICE_STT_MODEL``: tiny, base (default), small, medium, large-v3, turbo... Bigger is slower
   and more accurate; ``small`` is a good step up for Indonesian.
-* ``VOICE_STT_DEVICE``: auto (default: a CUDA GPU when there is one, else the CPU), cpu, or cuda.
+* ``VOICE_STT_DEVICE``: auto (default: brain/utils/hardware.py, an NVIDIA GPU when there is one, else the CPU), cpu, or cuda.
 """
 
 from __future__ import annotations
@@ -61,9 +61,12 @@ def model_name(override: str = "") -> str:
 
 
 def _device() -> tuple[str, str]:
-    wanted = os.getenv("VOICE_STT_DEVICE", "").strip().lower() or "auto"
-    if wanted == "cpu":
+    from brain.utils import hardware
+
+    wanted = os.getenv("VOICE_STT_DEVICE", "").strip().lower() or hardware.wanted()
+    if wanted == "cpu" or (wanted == "auto" and not hardware.use_cuda()):
         return "cpu", "int8"
+    hardware.preload_cuda_libraries()      # cuBLAS and cuDNN from setup's GPU folder, found by name
     try:
         import ctranslate2
 

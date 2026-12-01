@@ -164,7 +164,9 @@ def _backends() -> list[str]:
     """The engines to try for the upper tiers, best first; ONNX Runtime on the CPU always last."""
     choice = os.getenv("OCR_ENGINE", "auto").strip().lower()
     order = list(BACKENDS[BACKENDS.index(choice):]) if choice in BACKENDS else list(BACKENDS)
-    if "cuda" in order and not _cuda_available():
+    from brain.utils import hardware
+
+    if "cuda" in order and (hardware.wanted() == "cpu" or not _cuda_available()):
         order.remove("cuda")
     if "openvino" in order and importlib.util.find_spec("openvino") is None:
         order.remove("openvino")

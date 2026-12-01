@@ -63,6 +63,8 @@ class Spec:
     # A program a developer already built from these sources (``cargo build --release``): copied in
     # place of a build of its own when it is newer than every source.
     prebuilt: Path | None = None
+    # Extra environment for the worker process (where the CUDA libraries are, on an NVIDIA machine).
+    run_env: Callable[[], dict[str, str]] | None = None
 
 
 class NativeWorker:
@@ -234,7 +236,7 @@ class NativeWorker:
                 [str(self.spec.binary), "worker"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 # Buffered: unbuffered, each answer line was read a byte at a time (7 MB: 1.7 s, now 35 ms).
                 # Every request is flushed, so nothing waits in the buffer.
-                stderr=None, cwd=ROOT, bufsize=PIPE_BUFFER,
+                stderr=None, cwd=ROOT, bufsize=PIPE_BUFFER, env=self._run_env(),
             )
         except OSError as exc:
             self._note(f"tidak bisa dijalankan ({type(exc).__name__}: {exc})")
@@ -242,6 +244,10 @@ class NativeWorker:
         self._proc = proc
         threading.Thread(target=self._read, args=(proc,), name=f"{self.tag}-worker-read", daemon=True).start()
         return proc
+
+    def _run_env(self) -> dict[str, str] | None:
+        extra = self.spec.run_env() if self.spec.run_env is not None else {}
+        return {**os.environ, **extra} if extra else None
 
     def _read(self, proc: subprocess.Popen[bytes]) -> None:
         assert proc.stdout is not None

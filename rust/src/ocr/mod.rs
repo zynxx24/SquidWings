@@ -62,11 +62,25 @@ fn session(env: &Environment, model: &Path) -> Result<Session, String> {
         .map_err(|e| format!("model {} tidak bisa dimuat: {e}", model.display()))
 }
 
+/// A session on the NVIDIA GPU: ONNX Runtime's CUDA provider, which only the GPU build of the library
+/// has (brain/utils/hardware.py installs it). Fails rather than quietly running on the CPU.
+fn cuda_session(env: &Environment, model: &Path) -> Result<Session, String> {
+    let provider = ort::ep::CUDA::default().build().error_on_failure();
+    Session::builder(env)
+        .map_err(|e| e.to_string())?
+        .with_execution_providers([provider])
+        .map_err(|e| format!("CUDA tidak bisa dipakai: {e}"))?
+        .commit_from_file(model)
+        .map_err(|e| format!("model {} tidak bisa dimuat di CUDA: {e}", model.display()))
+}
+
 impl Engine {
-    /// The three models on OpenVINO when its library is given and loads, else on ONNX Runtime.
+    /// The three models on the NVIDIA GPU when `cuda` asks for it and it works, else on OpenVINO when
+    /// its library is given and loads (Intel and AMD processors), else on ONNX Runtime on the CPU.
     pub fn load(
         library: &Path,
         openvino: Option<&Path>,
+        cuda: bool,
         streams: usize,
         det_model: &Path,
         cls_model: &Path,
@@ -80,6 +94,20 @@ impl Engine {
         let mut characters = vec!["blank".to_string()];
         characters.extend(dictionary.lines().map(str::to_string));
         characters.push(" ".to_string());
+        if cuda {
+            let loaded = (|| -> Result<Self, String> {
+                Ok(Self {
+                    det: backend::Runner::cuda(cuda_session(env, det_model)?),
+                    cls: backend::Runner::cuda(cuda_session(env, cls_model)?),
+                    rec: backend::Runner::cuda(cuda_session(env, rec_model)?),
+                    characters: characters.clone(),
+                })
+            })();
+            match loaded {
+                Ok(engine) => return Ok(engine),
+                Err(err) => eprintln!("[ocr] GPU NVIDIA tidak dipakai ({err}); CPU yang membaca"),
+            }
+        }
         if let Some(ov) = openvino {
             let loaded = (|| -> Result<Self, String> {
                 Ok(Self {
@@ -251,13 +279,14 @@ static ENGINES: OnceLock<Mutex<std::collections::HashMap<String, std::sync::Arc<
 pub fn engine(
     library: &Path,
     openvino: Option<&Path>,
+    cuda: bool,
     streams: usize,
     det_model: &Path,
     cls_model: &Path,
     rec_model: &Path,
 ) -> Result<std::sync::Arc<Engine>, String> {
     let key = format!(
-        "{}|{streams}|{}|{}|{}",
+        "{}|{cuda}|{streams}|{}|{}|{}",
         openvino.map(|p| p.display().to_string()).unwrap_or_default(),
         det_model.display(),
         cls_model.display(),
@@ -267,7 +296,7 @@ pub fn engine(
     if let Some(found) = cache.lock().map_err(|_| "cache terkunci")?.get(&key) {
         return Ok(found.clone());
     }
-    let loaded = std::sync::Arc::new(Engine::load(library, openvino, streams, det_model, cls_model, rec_model)?);
+    let loaded = std::sync::Arc::new(Engine::load(library, openvino, cuda, streams, det_model, cls_model, rec_model)?);
     cache.lock().map_err(|_| "cache terkunci")?.insert(key, loaded.clone());
     Ok(loaded)
 }

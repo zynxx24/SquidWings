@@ -33,6 +33,8 @@ def run(argv: list[str]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--addon", action="append", default=[], help="Add-on to install and switch on (trading, studio)")
+    parser.add_argument("--gpu", choices=("auto", "on", "off"), default="auto",
+                        help="library GPU: auto (hanya bila ada NVIDIA), on, off")
     args = parser.parse_args()
     if sys.version_info < MIN_PYTHON:
         print(f"Butuh Python {'.'.join(map(str, MIN_PYTHON))} atau lebih baru; ini {sys.version.split()[0]}.")
@@ -48,6 +50,13 @@ def main() -> int:
     held = ["-c", "requirements.lock"] if (ROOT / "requirements.lock").is_file() else []
     run([uv, "pip", "install", "--python", py, "-r", "requirements.txt", *held] if uv
         else [py, "-m", "pip", "install", "-r", "requirements.txt", *held])
+    # An NVIDIA GPU gets ONNX Runtime with CUDA and the NVIDIA libraries in their own folder (OCR and
+    # whisper use them); any other machine keeps the CPU engines and downloads nothing more.
+    if args.gpu != "off":
+        print("==> Perangkat untuk kerja berat")
+        gpu = [py, "-m", "brain.utils.hardware", "--install", *(["--force"] if args.gpu == "on" else [])]
+        print("  $", " ".join(gpu))
+        subprocess.run(gpu, cwd=ROOT, check=False)
     for name in args.addon:
         print(f"==> Add-on {name}")
         run([py, "main.py", "--no-update", "addon", "install", name])

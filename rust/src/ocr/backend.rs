@@ -9,7 +9,8 @@ use ort::session::Session;
 use ort::value::Tensor;
 
 pub enum Runner {
-    Ort(Mutex<Session>),
+    /// ONNX Runtime; true when the session runs on the NVIDIA GPU.
+    Ort(Mutex<Session>, bool),
     /// The compiled model and the requests not in use: several images may run at once.
     OpenVino(Mutex<openvino::CompiledModel>, Mutex<Vec<openvino::InferRequest>>),
 }
@@ -29,7 +30,11 @@ fn openvino_core(library: &Path) -> Result<&'static Mutex<openvino::Core>, Strin
 
 impl Runner {
     pub fn ort(session: Session) -> Self {
-        Runner::Ort(Mutex::new(session))
+        Runner::Ort(Mutex::new(session), false)
+    }
+
+    pub fn cuda(session: Session) -> Self {
+        Runner::Ort(Mutex::new(session), true)
     }
 
     /// `streams`: 1 reads one image fastest; 3 reads three side by side faster in all (measured on
@@ -55,7 +60,8 @@ impl Runner {
 
     pub fn name(&self) -> &'static str {
         match self {
-            Runner::Ort(_) => "onnxruntime",
+            Runner::Ort(_, true) => "cuda",
+            Runner::Ort(_, false) => "onnxruntime",
             Runner::OpenVino(..) => "openvino",
         }
     }
@@ -63,7 +69,7 @@ impl Runner {
     /// One batch through the model: the input (N, C, H, W) as floats, the first output and its shape.
     pub fn run(&self, input: Vec<f32>, shape: [usize; 4]) -> Result<(Vec<usize>, Vec<f32>), String> {
         match self {
-            Runner::Ort(session) => {
+            Runner::Ort(session, _) => {
                 let tensor = Tensor::from_array((shape, input)).map_err(|e| e.to_string())?;
                 let mut session = session.lock().map_err(|_| "model terkunci")?;
                 let outputs = session.run(ort::inputs![tensor]).map_err(|e| e.to_string())?;

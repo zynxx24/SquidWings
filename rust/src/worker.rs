@@ -129,9 +129,11 @@ fn ocr_images(args: &Value) -> Result<String, (String, bool)> {
     let images = args.get("images").and_then(Value::as_array).cloned().unwrap_or_default();
     // Three images side by side when there are several and OpenVINO runs them: 1.6 times faster in all.
     let side_by_side = if openvino.is_some() && images.len() >= OCR_PARALLEL { OCR_PARALLEL } else { 1 };
+    let cuda = args.get("cuda").and_then(Value::as_bool).unwrap_or(false);
     let engine = crate::ocr::engine(
         &path("library"),
         openvino.as_deref(),
+        cuda,
         side_by_side,
         &path("det"),
         &path("cls"),

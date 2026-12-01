@@ -110,6 +110,17 @@ Sisa selisih, sebabnya diketahui dan sengaja tidak dikejar:
 
 Ditemukan dan diperbaiki: setiap proses Python yang menyalakan worker membangun ulang Rust dari nol di folder sementara, jadi saat sumber berubah, web dan terminal masing-masing menjalankan build penuh bersamaan (tadi lima sekaligus, 2 GB folder sementara tertinggal). Sekarang hanya satu proses yang membangun (file kunci di sebelah binary), dan hasil `cargo build --release` milik developer langsung dipakai bila lebih baru dari sumber.
 
+## Fase 4c: NVIDIA bila ada, CPU bila tidak (2026-12-02, belum dicoba di GPU sungguhan)
+
+Satu keputusan perangkat untuk semua mesin: `brain/utils/hardware.py`. NVIDIA terdeteksi lewat driver (`/proc/driver/nvidia`, `/dev/nvidia0`, atau `nvidia-smi -L`; macOS tidak pernah). `SQUIDWINGS_DEVICE=auto|cpu|cuda` menimpanya.
+
+- **Setup** (`python scripts/setup.py`, `--gpu auto|on|off`): di mesin NVIDIA, ONNX Runtime versi CUDA plus cuDNN, cuBLAS, dan runtime CUDA dipasang ke folder data pengguna (`<data>/gpu`, sekitar 1,5 GB), tidak menukar paket `onnxruntime` di venv. Mesin tanpa NVIDIA tidak mengunduh apa pun.
+- **OCR (worker Rust):** urutannya CUDA, lalu OpenVINO (Intel dan AMD), lalu ONNX Runtime di CPU. Worker dijalankan dengan path library CUDA. Bila CUDA gagal dimuat, ia turun ke CPU dan tetap membaca (dites: CUDA diminta tanpa library GPU, hasil tetap terbaca di CPU).
+- **Whisper:** perangkat dari keputusan yang sama; cuBLAS dan cuDNN dari folder GPU dimuat dulu supaya CTranslate2 menemukannya.
+- **OCR Python (cadangan):** tetap memakai CUDA bila paket `onnxruntime` di venv punya provider CUDA, kecuali `SQUIDWINGS_DEVICE=cpu`.
+
+Laptop ini hanya punya GPU Intel, jadi yang terbukti baru jalur CPU, deteksi, pemilihan library, dan fallback. Jalur CUDA perlu dicoba di mesin NVIDIA: `python -m brain.utils.hardware --install`, lalu satu upload gambar.
+
 ## Fase 6: harness, diukur per bagian (2026-12-02)
 
 | Bagian | Python | Keputusan |
@@ -128,7 +139,6 @@ Urutan menurut yang paling terasa bagi pengguna. Tiap fase: ukur dulu, hasil sam
 
 | Fase | Isi | Asal (Python) | Cara di Rust |
 |---|---|---|---|
-| 4c | OCR di NVIDIA lewat CUDA | belum ada | ONNX Runtime versi GPU dimuat worker sendiri, tanpa menukar paket Python |
 | 5 | Huruf PDF langsung dari content stream (pengganti pdfminer), lalu tata letak: baris, kata, tabel, urutan kolom | pdfminer, pdfplumber, `reading_order.py` | port langsung, pagar: 28 PDF asli + tes PDF + halaman uji sastra |
 | 7 | Suara ke teks (voice note, caption Studio) | faster-whisper | whisper.cpp lewat `whisper-rs`, atau CTranslate2 |
 | 8 | Add-on Studio: bagian berat di luar mesin C dan ffmpeg | `addons/studio/` | diukur dulu |

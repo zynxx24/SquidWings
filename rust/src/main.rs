@@ -50,6 +50,7 @@ fn main() -> ExitCode {
             let result = ocr::engine(
                 std::path::Path::new(&args[1]),
                 openvino.as_deref(),
+                std::env::var("SQUIDWINGS_DEVICE").is_ok_and(|d| d == "cuda"),
                 1,
                 &models.join("PP-OCRv6_det_small.onnx"),
                 &models.join("ch_ppocr_mobile_v2.0_cls_mobile.onnx"),
