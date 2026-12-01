@@ -95,7 +95,7 @@ def test_only_one_process_builds_at_a_time(tmp_path: Path) -> None:
     spec = _spec(tmp_path, source)
     lock = spec.binary.with_name("worker.building")
     lock.parent.mkdir(parents=True)
-    lock.touch()                   # another process is building
+    lock.write_text(str(os.getpid()))   # another process (alive: this one) is building
     assert native_worker.NativeWorker(spec).build() is False      # a caller that does not wait gets Python at once
     old = time.time() - native_worker.BUILD_TIMEOUT_S - 5
     os.utime(lock, (old, old))     # ... or it died long ago: the lock is taken over and released
@@ -104,12 +104,14 @@ def test_only_one_process_builds_at_a_time(tmp_path: Path) -> None:
 
 
 def test_a_caller_that_waits_gets_the_build_another_process_finishes(tmp_path: Path) -> None:
+    import os
+
     source = tmp_path / "main.src"
     source.write_text("x")
     spec = _spec(tmp_path, source)
     lock = spec.binary.with_name("worker.building")
     lock.parent.mkdir(parents=True)
-    lock.touch()
+    lock.write_text(str(os.getpid()))
 
     def other_process_finishes() -> None:
         spec.binary.write_bytes(b"built elsewhere")
@@ -121,3 +123,19 @@ def test_a_caller_that_waits_gets_the_build_another_process_finishes(tmp_path: P
         assert native_worker.NativeWorker(spec).build(wait=True) is True
     finally:
         timer.cancel()
+
+
+def test_a_lock_left_by_a_process_that_died_is_taken_over(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    source = tmp_path / "main.src"
+    source.write_text("x")
+    spec = _spec(tmp_path, source)
+    gone = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True,
+                          check=True).stdout.strip()
+    lock = spec.binary.with_name("worker.building")
+    lock.parent.mkdir(parents=True)
+    lock.write_text(gone)
+    native_worker.NativeWorker(spec).build(wait=True)
+    assert not lock.exists()

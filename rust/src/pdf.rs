@@ -40,6 +40,8 @@ pub struct Page {
     pub height: f32,
     pub chars: Vec<Char>,
     pub shapes: Vec<Shape>,
+    /// Spaces pdfium made up from gaps: the page's spaces cannot be trusted to be the PDF's own.
+    pub guessed_spaces: usize,
 }
 
 /// Nested forms deeper than this are not looked into (a real page has two or three levels).
@@ -63,14 +65,19 @@ pub fn pages(library: &Path, data: &[u8]) -> Result<Vec<Page>, String> {
     for page in document.pages().iter() {
         let height = page.height().value;
         let width = page.width().value;
-        let mut chars = Vec::new();
+        let mut chars: Vec<Char> = Vec::new();
+        let mut guessed_spaces = 0;
         if let Ok(text) = page.text() {
             for ch in text.chars().iter() {
                 let Some(letter) = ch.unicode_char() else { continue };
-                if ch.is_generated().unwrap_or(false) {
-                    continue; // spaces and breaks pdfium made up; pdfplumber places its own
-                }
                 let Ok(bounds) = ch.loose_bounds() else { continue };
+                if ch.is_generated().unwrap_or(false) {
+                    // A space pdfium made up from a gap. It also drops real space glyphs and re-places
+                    // them this way, sometimes where none was and not always where one was, so a page
+                    // with any of them is counted and left to pdfminer (brain/utils/pdf_native.py).
+                    guessed_spaces += usize::from(letter == ' ');
+                    continue;
+                }
                 let size = ch.scaled_font_size().value;
                 // pdfminer's box: from the baseline plus the font's descent, exactly one font size tall.
                 let descent = ch
@@ -108,7 +115,7 @@ pub fn pages(library: &Path, data: &[u8]) -> Result<Vec<Page>, String> {
         for object in page.objects().iter() {
             collect_shapes(&object, &[], height, 0, &mut shapes);
         }
-        out.push(Page { width, height, chars, shapes });
+        out.push(Page { width, height, chars, shapes, guessed_spaces });
     }
     Ok(out)
 }
@@ -209,6 +216,7 @@ pub struct CompactPage<'a> {
     pub fonts: Vec<&'a str>,
     pub chars: Vec<CompactChar<'a>>,
     pub shapes: &'a [Shape],
+    pub guessed_spaces: usize,
 }
 
 pub fn compact(page: &Page) -> CompactPage<'_> {
@@ -225,5 +233,12 @@ pub fn compact(page: &Page) -> CompactPage<'_> {
             (c.text.as_str(), c.x0, c.x1, c.top, c.bottom, c.size, font, c.upright)
         })
         .collect();
-    CompactPage { width: page.width, height: page.height, fonts, chars, shapes: &page.shapes }
+    CompactPage {
+        width: page.width,
+        height: page.height,
+        fonts,
+        chars,
+        shapes: &page.shapes,
+        guessed_spaces: page.guessed_spaces,
+    }
 }

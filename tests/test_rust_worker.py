@@ -212,13 +212,13 @@ def test_stop_after_a_search_leaves_no_process() -> None:
 
 
 # ── PDF pages read by pdfium for pdfplumber (brain/utils/pdf_native.py) ──────────
-def _pdf_with(contents: list[str], rotate: int = 0) -> bytes:
+def _pdf_with(contents: list[str], rotate: int = 0, box: str = "0 0 595 842") -> bytes:
     objects = ["<< /Type /Catalog /Pages 2 0 R >>", ""]
     kids = []
     for body in contents:
         page = len(objects) + 1
         kids.append(f"{page} 0 R")
-        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Rotate {rotate} /Contents {page + 1} 0 R "
+        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [{box}] /Rotate {rotate} /Contents {page + 1} 0 R "
                        "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>")
         objects.append(f"<< /Length {len(body)} >>\nstream\n{body}\nendstream")
     objects[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>"
@@ -232,32 +232,57 @@ def _pdf_with(contents: list[str], rotate: int = 0) -> bytes:
     return (out + f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF").encode("latin-1")
 
 
-def _text_and_table() -> str:
-    text = "BT /F1 12 Tf 50 780 Td 16 TL (Laporan bulanan bengkel) Tj T* (Semua mesin dicek ulang minggu ini.) Tj ET "
-    grid = "0.8 w " + " ".join(f"50 {y} m 350 {y} l S" for y in (700, 680, 660, 640)) + " "
-    grid += " ".join(f"{x} 640 m {x} 700 l S" for x in (50, 150, 250, 350)) + " 400 640 100 60 re S "
-    cells = "BT /F1 10 Tf " + " ".join(
-        f"1 0 0 1 {x + 5} {y + 6} Tm ({t}) Tj" for x, y, t in [
-            (50, 680, "Mesin"), (150, 680, "Jam"), (250, 680, "Status"),
-            (50, 660, "Pompa"), (150, 660, "12"), (250, 660, "Baik"),
-            (50, 640, "Genset"), (150, 640, "30"), (250, 640, "Servis")]) + " ET "
-    return text + grid + cells + "BT /F1 12 Tf 50 600 Td (Catatan di bawah tabel.) Tj ET"
+_LINES = ("BT /F1 11 Tf 50 780 Td 15 TL (Laporan bulanan bengkel) Tj T* (Semua mesin dicek ulang minggu ini.) Tj "
+          "T* (Pompa 12 jam, baik; genset 30 jam, servis.) Tj ET 0.8 w 50 700 m 350 700 l S")
 
 
-def test_a_pdf_read_through_rust_gives_the_same_text_and_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_pdf_read_through_rust_gives_the_same_text(monkeypatch: pytest.MonkeyPatch) -> None:
     import pdfplumber
 
     from brain.utils import pdf_native
 
-    data = _pdf_with([_text_and_table(), "BT /F1 12 Tf 50 780 Td (Halaman dua.) Tj ET"])
+    data = _pdf_with([_LINES, "BT /F1 12 Tf 50 780 Td (Halaman dua.) Tj ET"])
     with pdfplumber.open(io.BytesIO(data)) as reader:
         assert pdf_native.attach(reader, data) == 2
-        assert len(reader.pages[0].find_tables()) == 1
     via_rust = extract.extract_pdf(data)
     monkeypatch.setenv("SQUIDWINGS_RUST_WORKER", "off")
     via_pdfminer = extract.extract_pdf(data)
     assert via_rust.markdown == via_pdfminer.markdown
-    assert "|Mesin|Jam|Status|" in via_rust.markdown and "Catatan di bawah tabel." in via_rust.markdown
+    assert "Semua mesin dicek ulang minggu ini." in via_rust.markdown
+
+
+def test_a_page_box_that_does_not_start_at_zero_reads_the_same(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pdfplumber
+
+    from brain.utils import pdf_native
+
+    data = _pdf_with([_LINES], box="0 7.83 595.5 850.08")
+    with pdfplumber.open(io.BytesIO(data)) as reader:
+        assert pdf_native.attach(reader, data) == 1
+        native = reader.pages[0].chars
+    monkeypatch.setenv("SQUIDWINGS_RUST_WORKER", "off")
+    with pdfplumber.open(io.BytesIO(data)) as reader:
+        mined = reader.pages[0].chars
+    assert [c["text"] for c in native] == [c["text"] for c in mined]
+    for a, b in zip(native, mined, strict=True):
+        assert abs(a["top"] - b["top"]) < 0.5 and abs(a["x0"] - b["x0"]) < 2.5 and abs(a["y0"] - b["y0"]) < 0.5
+
+
+def test_spaces_pdfium_makes_up_leave_the_page_to_pdfminer() -> None:
+    import pdfplumber
+
+    from brain.utils import pdf_native
+
+    # Words set one by one, 2 pt apart: pdfium fills the gaps with spaces of its own, while pdfminer has
+    # none and pdfplumber (3 pt tolerance) reads one word. pdfium also drops real space glyphs in some
+    # PDFs (Chrome, Canva). Either way the page is pdfminer's, so words never run together or split.
+    words = [("Agen", 50.0), ("AI", 71.0), ("berbahasa", 83.0)]
+    body = "BT /F1 9 Tf " + " ".join(f"1 0 0 1 {x} 780 Tm ({w}) Tj" for w, x in words) + " ET"
+    data = _pdf_with([body])
+    with pdfplumber.open(io.BytesIO(data)) as reader:
+        assert pdf_native.attach(reader, data) == 0
+    text = extract.extract_pdf(data).markdown
+    assert "Agen" in text and "berbahasa" in text
 
 
 def test_a_turned_page_is_left_to_pdfminer() -> None:

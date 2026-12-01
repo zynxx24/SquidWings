@@ -8,8 +8,10 @@ tables, crops, brain/utils/reading_order.py) is the same pdfplumber code on the 
 measured on 186,000 characters, the same letters in the same order, top and bottom equal, x within
 2.4 pt.
 
-A page pdfium and pdfminer might place differently is left to pdfminer: a turned page, a page whose
-box does not start at zero or that is cropped, or a page whose size the two disagree on.
+A page pdfium and pdfminer might read differently is left to pdfminer: a turned page, a cropped page,
+a page whose size the two disagree on, or a page where pdfium made up spaces from gaps (it drops some
+real space glyphs, so words would run together: "AgenAIberbahasa"). A page box that does not start at zero (common in PDFs
+exported from Canva and PowerPoint) is read here, shifted as pdfplumber shifts it.
 """
 
 from __future__ import annotations
@@ -40,18 +42,26 @@ def attach(reader: Any, data: bytes) -> int:
 def _comparable(page: Any, native: dict[str, Any]) -> bool:
     width, height = float(native.get("width") or 0), float(native.get("height") or 0)
     box = tuple(float(v) for v in page.mediabox)
-    return (page.rotation == 0 and box[0] == 0 and box[1] == 0 and tuple(page.cropbox) == tuple(page.mediabox)
-            and abs(box[2] - width) < SIZE_SLACK and abs(box[3] - height) < SIZE_SLACK)
+    # pdfium drops some real space glyphs and makes up spaces from gaps instead; on such a page the
+    # words pdfplumber finds may run together or split, so pdfminer reads it.
+    if native.get("guessed_spaces", 1):
+        return False
+    return (page.rotation == 0 and tuple(page.cropbox) == tuple(page.mediabox)
+            and abs(box[2] - box[0] - width) < SIZE_SLACK and abs(box[3] - box[1] - height) < SIZE_SLACK)
 
 
 def _objects(page: Any, native: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """pdfplumber's objects from pdfium's numbers. pdfium measures from the PDF's own origin; for a page
+    box that does not start at zero, pdfplumber keeps x and top in those units too, while y0 and y1 are
+    measured from the box's corner (pdfminer's), hence ``lift``."""
     number, height, doc = page.page_number, float(page.height), float(page.initial_doctop)
+    left, lift = float(page.mediabox[0]), float(page.mediabox[1])
     fonts = native.get("fonts") or []
     chars = [
         {"object_type": "char", "page_number": number, "text": text, "fontname": fonts[font] if font < len(fonts) else "",
          "size": size, "upright": upright, "x0": x0, "x1": x1, "top": top, "bottom": bottom,
-         "doctop": doc + top, "y0": height - bottom, "y1": height - top, "width": x1 - x0, "height": bottom - top,
-         "adv": x1 - x0, "matrix": (1, 0, 0, 1, x0, height - bottom), "stroking_color": None,
+         "doctop": doc + top, "y0": height - bottom + lift, "y1": height - top + lift, "width": x1 - x0,
+         "height": bottom - top, "adv": x1 - x0, "matrix": (1, 0, 0, 1, x0 - left, height - bottom + lift), "stroking_color": None,
          "non_stroking_color": None, "ncs": None, "mcid": None, "tag": None}
         for text, x0, x1, top, bottom, size, font, upright in native.get("chars") or []
     ]
@@ -63,7 +73,7 @@ def _objects(page: Any, native: dict[str, Any]) -> dict[str, list[dict[str, Any]
         objects.setdefault(shape["kind"], []).append({
             "object_type": shape["kind"], "page_number": number, "pts": pts, "path": None,
             "x0": x0, "x1": x1, "top": top, "bottom": bottom, "doctop": doc + top,
-            "y0": height - bottom, "y1": height - top, "width": x1 - x0, "height": bottom - top,
+            "y0": height - bottom + lift, "y1": height - top + lift, "width": x1 - x0, "height": bottom - top,
             "linewidth": shape["linewidth"], "stroke": shape["stroke"], "fill": shape["fill"], "evenodd": False,
             "dash": None, "stroking_color": None, "non_stroking_color": None, "mcid": None, "tag": None,
         })

@@ -109,26 +109,38 @@ class NativeWorker:
 
     def _claim_build(self) -> bool:
         """One build at a time across processes (the web server and a terminal chat each have a worker):
-        a lock file, taken over when it is older than a build may take."""
+        a lock file holding the builder's process id, taken over when that process is gone or the lock
+        is older than a build may take."""
         lock = self._build_lock()
         lock.parent.mkdir(parents=True, exist_ok=True)
         for _ in range(2):
             try:
-                os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-                return True
+                handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
-                try:
-                    if time.time() - lock.stat().st_mtime < BUILD_TIMEOUT_S:
-                        return False
-                    lock.unlink()
-                except OSError:
+                if self._lock_held(lock):
                     return False
+                lock.unlink(missing_ok=True)
+                continue
+            with os.fdopen(handle, "w") as out:
+                out.write(str(os.getpid()))
+            return True
         return False
+
+    @staticmethod
+    def _lock_held(lock: Path) -> bool:
+        try:
+            if time.time() - lock.stat().st_mtime >= BUILD_TIMEOUT_S:
+                return False
+            owner = int(lock.read_text().strip() or 0)
+        except (OSError, ValueError):
+            return True      # being written right now
+        return owner <= 0 or platform_compat.process_alive(owner)
 
     def _wait_for_other_build(self) -> bool:
         """For a caller that asked to wait: the build already running (here or in another process) ends."""
         until = time.monotonic() + BUILD_TIMEOUT_S
-        while time.monotonic() < until and (self._building or self._build_lock().exists()):
+        lock = self._build_lock()
+        while time.monotonic() < until and (self._building or (lock.exists() and self._lock_held(lock))):
             time.sleep(0.5)
         return not self.stale()
 

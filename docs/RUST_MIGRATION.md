@@ -76,6 +76,12 @@ pdfplumber membangun setiap halaman dari pdfminer, yang membaca isi halaman toke
 - Halaman yang mungkin diletakkan berbeda oleh keduanya tetap dibaca pdfminer: halaman berputar, kotak halaman yang tidak mulai dari nol atau dipotong, atau ukuran halaman yang tidak sama.
 - Membaca hurufnya sendiri kini 1,5 ms per halaman; sisa waktu ada di logika tata letak pdfplumber (fase 3b).
 
+**Koreksi (2026-12-02).** Diuji pada 28 PDF asli (292 halaman: CV, surat kampus, peraturan, slide Canva dan PowerPoint, laporan), jalur ini membuat kata menempel di 8 PDF ("AgenAIberbahasaIndonesia"). Sebabnya: API teks pdfium tidak memberi glyph spasi asli di banyak PDF (Chrome, Canva). Ia membuangnya lalu menebak spasi dari celah, kadang di tempat yang salah ("o perasi"). pdfminer memberi glyph spasinya, dan pdfplumber butuh itu saat jarak antarkata di bawah 3 pt. API publik pdfium tidak punya cara membaca kode glyph asli.
+
+Perbaikannya: worker menghitung spasi tebakan per halaman, dan halaman yang punya spasi tebakan dibaca pdfminer. Hasilnya 28 dari 28 PDF sama persis dengan pdfminer. Harganya, hampir semua halaman PDF asli (291 dari 292) kembali ke pdfminer; hanya halaman tanpa celah antarkata yang tetap cepat. Halaman yang kotaknya tidak mulai dari nol (umum di ekspor Canva dan PowerPoint) sekarang boleh lewat Rust, dengan koordinat yang digeser seperti pdfplumber.
+
+Supaya PDF kembali cepat dengan benar, huruf harus dibaca langsung dari content stream seperti pdfminer (operator teks, font, encoding, ToUnicode, lebar glyph), bukan dari API teks pdfium. Itu masuk fase 5.
+
 ## Fase 4a dan 4b: OCR (selesai 2026-12-02)
 
 Seluruh cara baca `local_ocr.py` (putar gambar, baca ulang dari salinan yang dibersihkan, cari teks di celah antarbaris, baca ulang baris yang ragu, urutan kolom) kini dikerjakan worker Rust di atas model PP-OCRv6 yang sama, lewat OpenVINO (Intel dan AMD) atau library ONNX Runtime yang dipasang paket Python. Python tetap mendekode gambar (`_prepare`): dekoder JPEG Rust membulatkan warna sedikit berbeda dari libjpeg, dan itu cukup untuk mengubah bacaan foto yang sulit.
@@ -111,7 +117,7 @@ Urutan menurut yang paling terasa bagi pengguna. Tiap fase: ukur dulu, hasil sam
 | Fase | Isi | Asal (Python) | Cara di Rust |
 |---|---|---|---|
 | 4c | OCR di NVIDIA lewat CUDA | belum ada | ONNX Runtime versi GPU dimuat worker sendiri, tanpa menukar paket Python |
-| 5 | Tata letak PDF: baris, kata, tabel, urutan kolom | pdfplumber, `reading_order.py` | port langsung, pagar: tes PDF + halaman uji sastra |
+| 5 | Huruf PDF langsung dari content stream (pengganti pdfminer), lalu tata letak: baris, kata, tabel, urutan kolom | pdfminer, pdfplumber, `reading_order.py` | port langsung, pagar: 28 PDF asli + tes PDF + halaman uji sastra |
 | 6 | Harness: peringkat BM25 skill/tool, ingatan antar-chat, hitung token, pemadat Markdown, pemeriksa ZIP, hashing | `relevance.py`, `chat_recall.py`, tiktoken, `markdown_compact.py`, `file_scan.py` | diukur dulu per bagian |
 | 7 | Suara ke teks (voice note, caption Studio) | faster-whisper | whisper.cpp lewat `whisper-rs`, atau CTranslate2 |
 | 8 | Add-on Studio: bagian berat di luar mesin C dan ffmpeg | `addons/studio/` | diukur dulu |

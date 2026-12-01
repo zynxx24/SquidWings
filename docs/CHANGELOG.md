@@ -3,6 +3,7 @@
 ## 2026-12-02: OCR dikerjakan Rust, build worker tidak lagi berulang
 
 - **OCR gambar** (slide, scan, foto, tangkapan layar) sekarang dibaca worker Rust dengan model yang sama. Diukur pada 39 gambar asli: 18% lebih cepat, 98% kata sama dengan cara lama, keyakinan rata-rata setara. `OCR_RUST=off` kembali ke OCR Python.
+- **Perbaikan PDF:** sejak kemarin, sebagian PDF (dari Chrome, Canva, Word) terbaca dengan kata menempel, misalnya "AgenAIberbahasaIndonesia". Penyebabnya mesin PDF baru (pdfium) membuang spasi asli dan menebak sendiri. Halaman seperti itu sekarang dibaca cara lama lagi; diuji pada 28 PDF asli, hasilnya sama persis dengan sebelum mesin baru. PDF jadi kembali ke kecepatan lama sampai pembaca PDF Rust yang benar selesai.
 - **Perbaikan:** setelah kode Rust berubah (misalnya setelah update), web dan terminal masing-masing membangun ulang worker dari nol pada saat yang sama, membuat laptop berat beberapa menit dan meninggalkan folder sementara sampai 2 GB. Sekarang hanya satu build yang berjalan, dan hasil `cargo build --release` yang sudah ada langsung dipakai.
 
 ## 2026-12-01: Excel, Word, dan PowerPoint dibaca jauh lebih cepat (Rust), OCR 5 kali lebih cepat

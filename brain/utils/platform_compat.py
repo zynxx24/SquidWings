@@ -55,6 +55,28 @@ def lower_own_priority(target: int = 19) -> None:
         os.nice(max(0, target - os.nice(0)))
 
 
+def process_alive(pid: int) -> bool:
+    """Whether a process with this id is still running (another SquidWings holding a lock)."""
+    if IS_WINDOWS:
+        import ctypes
+
+        kernel = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = kernel.OpenProcess(0x1000, False, pid)      # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+        kernel.CloseHandle(handle)
+        return code.value == 259                                # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 def kill_tree(pid: int, hangup: bool = False) -> None:
     """Stop a process and everything it started. ``hangup`` sends SIGHUP instead of SIGKILL on POSIX
     (a shell closing its terminal). Never raises."""
