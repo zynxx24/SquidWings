@@ -8,6 +8,7 @@
 - **Cari teks di file** (`file_search`) dan **baca halaman web** sekarang dikerjakan Rust, bukan Go: cari di 56 ribu file hampir 2 kali lebih cepat (1,3 s jadi 0,7 s), hasilnya sama persis.
 - **Perbaikan:** setelah update otomatis, upload dokumen dan pencarian file bisa hang tanpa batas waktu karena worker menunggu dirinya sendiri dibangun ulang. Sekarang langsung dikerjakan Python selama worker dibangun.
 - Jawaban besar dari worker dibaca Python 50 kali lebih cepat.
+- **Web: file diolah saat pesan dikirim.** Memilih file sekarang langsung memunculkan chip tanpa menunggu; teks, gambar, dan OCR dibaca di server saat pesan dikirim, terlihat sebagai langkah "Membaca ..." di bawah jawaban, dan tetap jalan walau HP tidur. File yang chipnya dihapus sebelum dikirim tidak pernah diolah. File yang menunggu disimpan paling lama 6 jam.
 - **PDF dibaca 3 kali lebih cepat** (102 halaman: 4,0 detik jadi 1,35 detik), dengan hasil yang sama persis. Huruf, garis, dan kotak tiap halaman kini dibaca worker Rust lewat pdfium; cara menyusun baris, tabel, dan kolom tidak berubah.
 - **Terminal web:** saat laptop sedang sibuk, prompt shell (`user@laptop:~$`) kadang ikut masuk ke hasil perintah yang dibaca AI. Sekarang hasilnya berhenti tepat di akhir perintah.
 

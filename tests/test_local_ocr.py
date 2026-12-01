@@ -157,15 +157,42 @@ def test_the_same_picture_twice_is_read_once(monkeypatch):
     assert calls == [logo, other]
 
 
-def test_openvino_is_used_when_installed_unless_turned_off(monkeypatch):
-    monkeypatch.setattr(local_ocr.importlib.util, "find_spec", lambda name: object() if name == "openvino" else None)
+def test_the_engine_order_is_nvidia_then_openvino_then_cpu(monkeypatch):
+    def installed(*names):
+        monkeypatch.setattr(local_ocr.importlib.util, "find_spec", lambda name: object() if name in names else None)
+
     monkeypatch.delenv("OCR_ENGINE", raising=False)
-    assert local_ocr._openvino_wanted()
+    installed("openvino")
+    monkeypatch.setattr(local_ocr, "_cuda_available", lambda: True)
+    assert local_ocr._backends() == ["cuda", "openvino", "onnxruntime"]
+    monkeypatch.setattr(local_ocr, "_cuda_available", lambda: False)
+    assert local_ocr._backends() == ["openvino", "onnxruntime"], "no NVIDIA card: Intel/AMD engine first"
+    installed()
+    assert local_ocr._backends() == ["onnxruntime"], "neither: the CPU build reads"
+    installed("openvino")
     monkeypatch.setenv("OCR_ENGINE", "onnxruntime")
-    assert not local_ocr._openvino_wanted()
-    monkeypatch.setattr(local_ocr.importlib.util, "find_spec", lambda name: None)
-    monkeypatch.setenv("OCR_ENGINE", "auto")
-    assert not local_ocr._openvino_wanted()
+    assert local_ocr._backends() == ["onnxruntime"]
+    monkeypatch.setenv("OCR_ENGINE", "openvino")
+    monkeypatch.setattr(local_ocr, "_cuda_available", lambda: True)
+    assert local_ocr._backends() == ["openvino", "onnxruntime"], "naming one starts there"
+
+
+def test_an_engine_that_cannot_load_hands_over_to_the_next(monkeypatch):
+    import rapidocr
+
+    tried = []
+
+    class Picky:
+        def __init__(self, params):
+            uses_cuda = params.get("EngineConfig.onnxruntime.use_cuda")
+            tried.append("cuda" if uses_cuda else ("openvino" if "Det.engine_type" in params else "cpu"))
+            if uses_cuda:
+                raise RuntimeError("CUDA driver too old")
+
+    monkeypatch.setattr(rapidocr, "RapidOCR", Picky)
+    monkeypatch.setattr(local_ocr, "_backends", lambda: ["cuda", "openvino", "onnxruntime"])
+    engine = local_ocr._V3("best")
+    assert tried == ["cuda", "openvino"] and engine.backend == "openvino"
 
 
 def test_an_icon_is_not_retried_but_a_small_label_is():

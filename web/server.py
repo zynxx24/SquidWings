@@ -76,7 +76,7 @@ from brain.utils.workspace_context import (
     session_workspace,
 )
 from tools.code_intel import quality_tools
-from web import live_turns
+from web import live_turns, pending_uploads
 from web.data_api import router as data_router
 from web.team_api import pages_router as team_pages_router
 from web.team_api import router as team_router
@@ -952,7 +952,11 @@ def _convert_to_markdown(name: str, data: bytes) -> str:
 
 @app.post("/api/upload")
 async def upload_file(request: Request, name: str = "file.txt", session: str = "") -> dict[str, Any]:
-    """Convert an uploaded document to Markdown. Body is the raw file bytes."""
+    """Keep a file picked in the chat until its message is sent (web/pending_uploads.py). Body: the raw bytes.
+
+    Only the type and size are checked here, so the chip appears at once; the file is read (text,
+    images, OCR) by the chat turn when the message goes, and never when the chip is removed first.
+    """
     safe_name = Path(name).name[:120] or "file.txt"
     ext = Path(safe_name).suffix.lower()
     if ext not in _DOC_EXTS:
@@ -973,18 +977,62 @@ async def upload_file(request: Request, name: str = "file.txt", session: str = "
     data = bytes(buffer)
     if not data:
         raise HTTPException(status_code=400, detail="Empty file")
-    try:
-        result = await asyncio.to_thread(_upload_payload, safe_name, ext, data, session)
-    except Exception as exc:
-        logger.error(f"[upload] {safe_name}: {exc}")
-        raise HTTPException(status_code=422, detail=f"Could not read file: {exc}") from exc
-    # The models take text only, so a picture goes as what OCR read. SEND_IMAGES=true is for a model that can see.
-    if ext in _IMAGE_EXTS and _env_bool("SEND_IMAGES", False):
+    token = await asyncio.to_thread(pending_uploads.put, safe_name, data)
+    return {"name": safe_name, "pending": token, "size": len(data)}
+
+
+def _upload_summary(name: str, result: dict[str, Any]) -> str:
+    """One line on what came out of a file, for the steps under the answer."""
+    if result.get("blocked") or result.get("intake"):
+        return f"{name}: {result.get('intake') or 'diterima'}"
+    parts = [f"{name}: {result.get('total_chars', 0):,} karakter".replace(",", ".")]
+    if result.get("pages"):
+        parts.append(f"{result['pages']} halaman")
+    if result.get("images"):
+        parts.append(f"{result['images']} gambar, {result.get('ocr_read', 0)} berisi teks")
+    if result.get("ocr_failed"):
+        parts.append(f"{result['ocr_failed']} gambar belum terbaca")
+    if result.get("truncated"):
+        parts.append("teks lengkap tersimpan, AI membukanya saat perlu")
+    return ", ".join(parts)
+
+
+async def _read_pending(live: live_turns.LiveTurn, session_id: str, message: str) -> tuple[str, list[str]]:
+    """The message with every file still waiting read in place (web/pending_uploads.py), and the pictures
+    to send along when SEND_IMAGES is on. A file that cannot be read becomes a note the AI sees."""
+    blocks: list[tuple[str, str]] = []
+    images: list[str] = []
+    for match in pending_uploads.BLOCK.finditer(message):
+        token = match.group(2)
+        kept = await asyncio.to_thread(pending_uploads.take, token)
+        if kept is None:
+            note = f"[File {match.group(1)} sudah tidak ada di server (lebih dari 6 jam?). Minta pengguna melampirkannya lagi.]"
+            blocks.append((match.group(0), f'<file name="{match.group(1)}">\n{note}\n</file>'))
+            continue
+        name, data = kept
+        ext = Path(name).suffix.lower()
+        live.emit({"type": "progress", "kind": "status", "text": f"Membaca {name}", "note": False})
         try:
-            result["image_data_url"] = await asyncio.to_thread(_image_data_url, data, IMAGE_MAX_SIDE)
-        except Exception as exc:
-            logger.warning(f"[upload] {safe_name}: image encode failed: {exc}")
-    return result
+            result = await asyncio.to_thread(_upload_payload, name, ext, data, session_id)
+        except Exception as exc:  # noqa: BLE001 - one unreadable file must not stop the turn
+            logger.error(f"[upload] {name}: {exc}")
+            note = f"[File {name} tidak bisa dibaca: {exc}]"
+            live.emit({"type": "progress", "kind": "status", "text": note.strip("[]"), "note": True})
+            blocks.append((match.group(0), f'<file name="{name}">\n{note}\n</file>'))
+            continue
+        live.emit({"type": "progress", "kind": "status", "text": _upload_summary(name, result), "note": True})
+        saved = f' saved="{result["saved"]}"' if result.get("saved") else ""
+        safe = name.replace('"', "'")
+        blocks.append((match.group(0), f'<file name="{safe}"{saved}>\n{result["markdown"]}\n</file>'))
+        # The models take text only, so a picture goes as what OCR read. SEND_IMAGES=true is for a model that can see.
+        if ext in _IMAGE_EXTS and _env_bool("SEND_IMAGES", False):
+            try:
+                images.append(await asyncio.to_thread(_image_data_url, data, IMAGE_MAX_SIDE))
+            except Exception as exc:  # noqa: BLE001 - the text still goes
+                logger.warning(f"[upload] {name}: image encode failed: {exc}")
+    for block, filled in blocks:
+        message = message.replace(block, filled, 1)
+    return message, images
 
 
 TRADING_SERVER_URL = "http://127.0.0.1"   # where `python main.py trading` listens; MT4 reaches port 80 only
@@ -1587,6 +1635,40 @@ async def websocket_terminal(websocket: WebSocket, session: str = Query("")) -> 
         term.unsubscribe(listener)
 
 
+async def _prepare_live_turn(
+    orch: Any, live: live_turns.LiveTurn, session_id: str, message: str, override: str | None, *,
+    locked: bool, images: list[str], continuation: bool,
+) -> None:
+    """Read the files the message brought (web/pending_uploads.py), classify, then run the turn."""
+    try:
+        if pending_uploads.BLOCK.search(message):
+            message, pictures = await _read_pending(live, session_id, message)
+            images = (images + pictures)[:MAX_CHAT_IMAGES]
+        # Routed by what the user typed, not by an attached document (the orchestrator skips its own
+        # classification when it is handed this one).
+        classification, difficulty = orch.classifier.classify_with_difficulty(intent_of(message))
+    except asyncio.CancelledError:
+        live.emit({"type": "stopped"})   # stopped while the files were still being read
+        live.finish()
+        raise
+    except Exception as exc:  # noqa: BLE001 - the page must hear about any failure
+        logger.error(f"[ws] Preparing the turn failed: {exc}")
+        live.emit({"type": "error", "content": str(exc)})
+        live.finish()
+        return
+    live.emit({
+        "type": "meta",
+        "event": "classified",
+        "task_type": classification.task_type.value,
+        "difficulty": difficulty,
+        "confidence": round(classification.confidence, 2),
+        "continuation": continuation,
+        "model": override or AUTO_MODEL,
+    })
+    await _run_live_turn(orch, live, session_id, message, override, locked=locked, images=images,
+                         classification=classification, difficulty=difficulty)
+
+
 async def _run_live_turn(
     orch: Any, live: live_turns.LiveTurn, session_id: str, message: str, override: str | None, *,
     locked: bool, images: list[str], classification: Any, difficulty: str,
@@ -1839,22 +1921,9 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 if resume_model and orch.registry.get(resume_model):
                     override = resume_model
 
-            # Send classification info first. Routed by what the user typed, not by an attached document
-            # (the orchestrator skips its own classification when it is handed this one).
-            classification, difficulty = orch.classifier.classify_with_difficulty(intent_of(message))
-
             # The turn runs as its own task and records everything it sends (web/live_turns.py):
             # a phone that sleeps or switches apps loses this connection, not the answer.
             live = live_turns.start(session_id, message)
-            live.emit({
-                "type": "meta",
-                "event": "classified",
-                "task_type": classification.task_type.value,
-                "difficulty": difficulty,
-                "confidence": round(classification.confidence, 2),
-                "continuation": is_continue,
-                "model": override or AUTO_MODEL,
-            })
             images = [
                 u for u in (data.get("images") or [])
                 if isinstance(u, str) and u.startswith("data:image/")
@@ -1862,11 +1931,10 @@ async def websocket_chat(websocket: WebSocket) -> None:
             # From the Studio's chat panel: this turn edits one video, with the editor's context.
             studio_token = studio_context.set_current(studio_context.clean(data.get("studio"))) if studio_context else None
             try:
-                live.task = asyncio.create_task(_run_live_turn(
+                live.task = asyncio.create_task(_prepare_live_turn(
                     orch, live, session_id, message, override,
                     # A model picked in the selector stays the model: its errors are shown, never routed around.
-                    locked=selected != AUTO_MODEL,
-                    images=images, classification=classification, difficulty=difficulty,
+                    locked=selected != AUTO_MODEL, images=images, continuation=is_continue,
                 ))
             finally:
                 if studio_context:

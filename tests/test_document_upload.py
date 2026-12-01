@@ -6,6 +6,7 @@ import asyncio
 import importlib.util as _ilu
 import io
 import zipfile
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +20,7 @@ from brain.harness.tiers import scaffold_for
 from brain.utils import extract as extract_module
 from brain.utils import local_ocr
 from brain.utils.extract import extract, intent_of
+from web import pending_uploads
 
 # The real OCR engine is optional on a dev box; the fake-OCR tests above still cover the flow.
 needs_ocr = pytest.mark.skipif(_ilu.find_spec("rapidocr_onnxruntime") is None, reason="rapidocr-onnxruntime not installed")
@@ -200,15 +202,22 @@ def client(tmp_path, monkeypatch):
     return TestClient(server.app)
 
 
+def _upload(client, params, content):
+    """Pick a file, then send the message: /api/upload only keeps it, the turn reads it."""
+    kept = client.post("/api/upload", params=params, content=content).json()
+    name, data = pending_uploads.take(kept["pending"])
+    return server._upload_payload(name, Path(name).suffix.lower(), data, params.get("session", ""))
+
+
 def test_upload_saves_the_full_text_with_nothing_added(client, tmp_path):
-    out = client.post("/api/upload", params={"name": "soal.pdf", "session": "s1"}, content=_pdf(WORKSHEET)).json()
+    out = _upload(client, {"name": "soal.pdf", "session": "s1"}, _pdf(WORKSHEET))
     assert out["markdown"].startswith("## Halaman 1") and out["pages"] == 3 and "RINGKASAN" not in out["markdown"]
     assert out["saved"] == "uploads/soal.md"
     assert "Jupiter" in (tmp_path / "uploads" / "soal.md").read_text(encoding="utf-8")
 
 
 def test_upload_of_a_scan_saves_its_pages_and_sends_no_image(client, tmp_path):
-    out = client.post("/api/upload", params={"name": "scan.pdf", "session": "s1"}, content=_scan()).json()
+    out = _upload(client, {"name": "scan.pdf", "session": "s1"}, _scan())
     assert out["scanned"] and out["images"] == 1 and "image_data_urls" not in out
     assert len(list((tmp_path / "uploads" / "scan_img").iterdir())) == 1
 
@@ -216,19 +225,19 @@ def test_upload_of_a_scan_saves_its_pages_and_sends_no_image(client, tmp_path):
 def test_a_long_document_keeps_its_headings_instead_of_a_blind_cut(client, tmp_path, monkeypatch):
     monkeypatch.setattr(server, "UPLOAD_INLINE_CHARS", 2_000)
     text = "\n\n".join(f"# Bab {i}\n\n" + "isi bab yang panjang " * 60 for i in range(1, 7))
-    out = client.post("/api/upload", params={"name": "buku.md", "session": "s1"}, content=text.encode()).json()
+    out = _upload(client, {"name": "buku.md", "session": "s1"}, text.encode())
     assert out["truncated"] and "# Bab 6" in out["markdown"] and "dilewati" in out["markdown"]
     assert "Bab 6" in (tmp_path / "uploads" / "buku.md").read_text(encoding="utf-8")
     assert out["total_chars"] > out["chars"]
 
 
 def test_a_filename_cannot_leave_the_uploads_folder(client, tmp_path):
-    out = client.post("/api/upload", params={"name": "../../evil.md", "session": "s1"}, content=b"# halo\n\nisi").json()
+    out = _upload(client, {"name": "../../evil.md", "session": "s1"}, b"# halo\n\nisi")
     assert out["saved"] == "uploads/evil.md" and (tmp_path / "uploads" / "evil.md").exists()
 
 
 def test_upload_without_a_session_still_works(client):
-    out = client.post("/api/upload", params={"name": "catatan.txt"}, content=b"catatan pendek").json()
+    out = _upload(client, {"name": "catatan.txt"}, b"catatan pendek")
     assert out["saved"] == "" and "catatan pendek" in out["markdown"]
 
 
@@ -309,21 +318,21 @@ def test_ocr_text_sits_right_after_the_image_it_came_from(ocr):
 
 
 def test_ocr_text_reaches_the_model_as_text(client, ocr):
-    out = client.post("/api/upload", params={"name": "scan.pdf", "session": "s1"}, content=_scan()).json()
+    out = _upload(client, {"name": "scan.pdf", "session": "s1"}, _scan())
     assert "Teks dari gambar" in out["markdown"] and out["ocr_read"] == 1
 
 
 def test_an_uploaded_picture_goes_as_text_and_not_as_an_image(client, ocr):
     buffer = io.BytesIO()
     Image.new("RGB", (120, 80), "white").save(buffer, "PNG")
-    out = client.post("/api/upload", params={"name": "foto.png", "session": "s1"}, content=buffer.getvalue()).json()
+    out = _upload(client, {"name": "foto.png", "session": "s1"}, buffer.getvalue())
     assert "Teks dari gambar" in out["markdown"] and "image_data_url" not in out
 
 
 def test_a_failed_read_is_said_out_loud(client, monkeypatch):
     monkeypatch.setenv("DOCUMENT_OCR", "true")
     monkeypatch.setattr(local_ocr, "read_images", lambda images: [None] * len(images))
-    out = client.post("/api/upload", params={"name": "scan.pdf", "session": "s1"}, content=_scan()).json()
+    out = _upload(client, {"name": "scan.pdf", "session": "s1"}, _scan())
     assert extract_module.OCR_FAILED in out["markdown"] and out["ocr_failed"] == 1
 
 

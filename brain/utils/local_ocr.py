@@ -18,10 +18,12 @@ On 14 hard test pages (tiny, faint, white on dark, turned 90/180/270, tilted, bl
 a 4,600-pixel scan, transparent, coloured serif, a table) ``best``, ``max`` and ``latin`` read every
 word; ``fast`` lost spaces and misread some (o as 0).
 
-Engine (``OCR_ENGINE``): ``auto`` (default) runs the upper tiers on OpenVINO when the ``openvino``
-package is installed, else on ONNX Runtime; ``openvino`` and ``onnxruntime`` pick one. Same model
-files, same text: measured 2026-12-01 on a Core 5 120U, OpenVINO read a slide image in 0.26 to 0.43 s
-where ONNX Runtime took 1.6 s. 97% of the time is inside the engine, which is C++ either way.
+Engine (``OCR_ENGINE``): ``auto`` (default) tries, in order, an NVIDIA card through ONNX Runtime's
+CUDA build (``cuda``; installed by ``python main.py ocr gpu``, brain/utils/ocr_gpu.py), OpenVINO on
+Intel and AMD processors (``openvino``), then ONNX Runtime on the CPU (``onnxruntime``); naming one
+starts there. An engine that cannot load hands over to the next. Same model files, same text:
+measured 2026-12-01 on a Core 5 120U, OpenVINO read a slide image in 0.26 to 0.43 s where ONNX Runtime
+took 1.6 s. 97% of the time is inside the engine, which is C++ either way.
 
 Identical images in one upload (a logo on every slide) are read once.
 
@@ -138,11 +140,35 @@ OCR_TOTAL_S = _seconds("OCR_TOTAL_S", 300.0)       # all images of one upload
 OCR_IMAGE_S = _seconds("OCR_IMAGE_S", 60.0)        # one image, before clean-up passes stop
 
 
-def _openvino_wanted() -> bool:
-    choice = os.getenv("OCR_ENGINE", "auto").strip().lower()
-    if choice == "onnxruntime":
+BACKENDS = ("cuda", "openvino", "onnxruntime")
+
+
+def _cuda_available() -> bool:
+    try:
+        import onnxruntime
+    except ImportError:
         return False
-    return importlib.util.find_spec("openvino") is not None or choice == "openvino"
+    if "CUDAExecutionProvider" not in onnxruntime.get_available_providers():
+        return False
+    preload = getattr(onnxruntime, "preload_dlls", None)       # the CUDA libraries pip installed
+    if preload is not None:
+        try:
+            preload()
+        except Exception as exc:  # noqa: BLE001 - missing CUDA libraries: the next engine reads
+            logger.warning(f"[ocr] library CUDA tidak termuat ({type(exc).__name__}: {str(exc)[:160]})")
+            return False
+    return True
+
+
+def _backends() -> list[str]:
+    """The engines to try for the upper tiers, best first; ONNX Runtime on the CPU always last."""
+    choice = os.getenv("OCR_ENGINE", "auto").strip().lower()
+    order = list(BACKENDS[BACKENDS.index(choice):]) if choice in BACKENDS else list(BACKENDS)
+    if "cuda" in order and not _cuda_available():
+        order.remove("cuda")
+    if "openvino" in order and importlib.util.find_spec("openvino") is None:
+        order.remove("openvino")
+    return order
 
 
 def tier() -> str:
@@ -171,20 +197,20 @@ class _V3:
         params["Global.log_level"] = "error"
         self.backend = "onnxruntime"
         self._ocr: Any = None
-        if _openvino_wanted():
-            from rapidocr import EngineType
-
+        for backend in _backends()[:-1]:
             try:
-                self._ocr = RapidOCR(params={**params, **{f"{task}.engine_type": EngineType.OPENVINO for task in ("Det", "Cls", "Rec")}})
-                self.backend = "openvino"
-            except Exception as exc:  # noqa: BLE001 - a broken OpenVINO install: ONNX Runtime still reads
-                logger.warning(f"[ocr] OpenVINO tidak bisa dipakai ({type(exc).__name__}: {str(exc)[:160]}); pakai ONNX Runtime")
+                self._ocr = RapidOCR(params={**params, **_engine_params(backend)})
+                self.backend = backend
+                break
+            except Exception as exc:  # noqa: BLE001 - a broken GPU or OpenVINO install: the next engine reads
+                logger.warning(f"[ocr] mesin {backend} tidak bisa dipakai ({type(exc).__name__}: {str(exc)[:160]})")
         if self._ocr is None:
             try:
                 self._ocr = RapidOCR(params=params)
             except Exception:  # noqa: BLE001 - older 3.x without the log option
                 params.pop("Global.log_level")
                 self._ocr = RapidOCR(params=params)
+        logger.info(f"[ocr] tier {level} memakai mesin {self.backend}")
 
     def run(self, image: np.ndarray, *, det: bool = True, cls: bool = True) -> list[Box]:
         try:
@@ -199,6 +225,18 @@ class _V3:
             return [([[0, 0], [w, 0], [w, h], [0, h]], str(t), float(s)) for t, s in zip(txts, scores, strict=False)]
         boxes = out.boxes if out.boxes is not None else []
         return [(np.asarray(b, dtype=float).tolist(), str(t), float(s)) for b, t, s in zip(boxes, txts, scores, strict=False)]
+
+
+def _engine_params(backend: str) -> dict[str, Any]:
+    from rapidocr import EngineType
+
+    if backend == "openvino":
+        return {f"{task}.engine_type": EngineType.OPENVINO for task in ("Det", "Cls", "Rec")}
+    if backend == "cuda":
+        # Every image has its own size: an exhaustive cuDNN search would run again for each one.
+        return {"EngineConfig.onnxruntime.use_cuda": True,
+                "EngineConfig.onnxruntime.cuda_ep_cfg.cudnn_conv_algo_search": "HEURISTIC"}
+    return {}
 
 
 def _spaced(text: str, words: Any) -> str:

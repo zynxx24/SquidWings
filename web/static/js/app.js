@@ -1065,6 +1065,8 @@
     const files = S.attachments.map(a => {
       // A quote in a name would end the attribute early, and the server could no longer find the block.
       const attr = value => String(value).replace(/"/g, "'");
+      // A picked file is read on the server when this message goes (web/pending_uploads.py).
+      if (a.pending) return `<file name="${attr(a.name)}" pending="${attr(a.pending)}"></file>`;
       const saved = a.saved ? ` saved="${attr(a.saved)}"` : '';
       return `<file name="${attr(a.name)}"${saved}>\n${a.markdown}\n</file>`;
     }).join('\n\n');
@@ -1236,10 +1238,8 @@
         const response = await fetch(`/api/upload?${query}`, { method: 'POST', body: file });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || 'Unggah gagal');
+        // Only kept for now: it is read (text, images, OCR) when the message is sent.
         S.attachments.push(data);
-        if (data.ocr_failed) toast(`${file.name}: ${data.ocr_failed} gambar belum terbaca.`);
-        else if (data.images) toast(`${file.name}: ${data.images} gambar diekstrak, ${data.ocr_read} berisi teks.`);
-        else if (data.truncated) toast(`${file.name} panjang: teks lengkap tersimpan, AI membukanya saat perlu.`);
       } catch (err) { toast(`${file.name}: ${err.message}`); }
     }
     renderChips();
