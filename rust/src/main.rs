@@ -7,6 +7,7 @@
 //! `OPENVINO_C_LIB` names its C library), for a quick look or a benchmark.
 
 mod fsearch;
+mod mdcompact;
 mod ocr;
 mod office;
 mod pdf;

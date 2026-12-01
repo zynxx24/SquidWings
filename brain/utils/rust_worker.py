@@ -15,6 +15,8 @@ What it does today, measured against the code it replaces (docs/RUST_MIGRATION.m
 * ``extract`` an HTML page to readable Markdown (web_reader.extract_page; Python 1.7 s for 600 KB);
 * ``pdf``     the characters, rectangles and lines of every PDF page, read by pdfium (the library
   pypdfium2 ships) for pdfplumber in place of pdfminer (brain/utils/pdf_native.py);
+* ``markdown`` Markdown written back compactly (brain/utils/markdown_compact.py), parsed by
+  pulldown-cmark in place of markdown-it;
 * ``ocr``     images read into text: brain/utils/local_ocr.py's whole reading (turns, clean-up passes,
   line retries, reading order) on RapidOCR's PP-OCRv6 models, run by OpenVINO or the ONNX Runtime
   library the Python packages installed. Python decodes each image; the pixels go to the worker.
@@ -107,6 +109,16 @@ def extract(html: str) -> dict[str, Any] | None:
     except WorkerError as exc:
         logger.debug(f"[rust] extract lewat Python: {exc}")
         return None
+
+
+def markdown(text: str) -> str | None:
+    """brain/utils/markdown_compact.py's rendering of ``text`` done in Rust, or None: Python renders."""
+    try:
+        found = _worker.call("markdown", {"text": text}).get("markdown")
+    except WorkerError as exc:
+        logger.debug(f"[rust] markdown lewat Python: {exc}")
+        return None
+    return found if isinstance(found, str) else None
 
 
 PDF_TIMEOUT_S = 120.0

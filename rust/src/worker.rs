@@ -175,8 +175,14 @@ fn encoded(value: &impl serde::Serialize) -> Result<String, (String, bool)> {
 /// The result, or the error and whether Python should simply do this one itself.
 fn handle(request: &Request) -> Result<String, (String, bool)> {
     match request.op.as_str() {
-        "hello" => encoded(&json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf", "ocr"]})),
+        "hello" => {
+            encoded(&json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf", "ocr", "markdown"]}))
+        }
         "ocr" => ocr_images(&request.args),
+        "markdown" => {
+            let text = request.args.get("text").and_then(Value::as_str).unwrap_or_default();
+            encoded(&json!({"markdown": crate::mdcompact::render(text)}))
+        }
         "pdf" => {
             let library = request.args.get("library").and_then(Value::as_str).unwrap_or_default();
             let base64_data = request.args.get("data").and_then(Value::as_str).unwrap_or_default();

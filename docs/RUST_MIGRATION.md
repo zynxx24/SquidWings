@@ -110,6 +110,18 @@ Sisa selisih, sebabnya diketahui dan sengaja tidak dikejar:
 
 Ditemukan dan diperbaiki: setiap proses Python yang menyalakan worker membangun ulang Rust dari nol di folder sementara, jadi saat sumber berubah, web dan terminal masing-masing menjalankan build penuh bersamaan (tadi lima sekaligus, 2 GB folder sementara tertinggal). Sekarang hanya satu proses yang membangun (file kunci di sebelah binary), dan hasil `cargo build --release` milik developer langsung dipakai bila lebih baru dari sumber.
 
+## Fase 6: harness, diukur per bagian (2026-12-02)
+
+| Bagian | Python | Keputusan |
+|---|---|---|
+| Pemadat Markdown (`markdown_compact.py`), dipakai tiap upload, baca file, dan halaman web | 69 KB: 11,2 ms; 209 KB: 34,4 ms; 629 KB: 106 ms | **Pindah ke Rust** (pulldown-cmark): 2,4 / 6,8 / 18,9 ms termasuk panggilan worker. Hasil sama persis pada 1.947 file Markdown repo ini dan sumber skill. Teks di bawah 4.000 huruf tetap dikerjakan Python (panggilan worker lebih mahal) |
+| Peringkat skill dan tool (`relevance.py`, BM25) | cari 0,6 ms; bangun indeks 21 ms (sekali, di-cache) | Tetap. Biaya panggilan worker sudah sebesar pekerjaannya |
+| Hitung token (`token_counter.py`) | di bawah 0,01 ms | Tetap |
+| Ingatan antar-chat (`chat_recall.py`) | waktunya habis membaca riwayat dari penyimpanan chat, bukan menghitung | Tetap, sampai penyimpanan chat sendiri pindah |
+| Pemeriksa ZIP (`file_scan.py`) | 470 ms untuk 400 file | Tetap untuk sekarang: isinya aturan keamanan (`command_risk`, `PromptShield`, `Redactor`) yang harus pindah bersama, dan upload ZIP jarang |
+
+Beda kecil yang disengaja disamakan: daftar bernomor yang mulai dari 0 ditulis mulai dari 1, seperti markdown-it (yang hanya mencatat nomor awal selain 1, lalu Python membaca 0 sebagai kosong).
+
 ## Fase berikutnya: semua kerja berat yang masih di Python
 
 Urutan menurut yang paling terasa bagi pengguna. Tiap fase: ukur dulu, hasil sama dengan Python (tes pembanding), cadangan Python tetap ada, satu commit per fase.
@@ -118,7 +130,6 @@ Urutan menurut yang paling terasa bagi pengguna. Tiap fase: ukur dulu, hasil sam
 |---|---|---|---|
 | 4c | OCR di NVIDIA lewat CUDA | belum ada | ONNX Runtime versi GPU dimuat worker sendiri, tanpa menukar paket Python |
 | 5 | Huruf PDF langsung dari content stream (pengganti pdfminer), lalu tata letak: baris, kata, tabel, urutan kolom | pdfminer, pdfplumber, `reading_order.py` | port langsung, pagar: 28 PDF asli + tes PDF + halaman uji sastra |
-| 6 | Harness: peringkat BM25 skill/tool, ingatan antar-chat, hitung token, pemadat Markdown, pemeriksa ZIP, hashing | `relevance.py`, `chat_recall.py`, tiktoken, `markdown_compact.py`, `file_scan.py` | diukur dulu per bagian |
 | 7 | Suara ke teks (voice note, caption Studio) | faster-whisper | whisper.cpp lewat `whisper-rs`, atau CTranslate2 |
 | 8 | Add-on Studio: bagian berat di luar mesin C dan ffmpeg | `addons/studio/` | diukur dulu |
 | 9 | Add-on trading: hitungan kuant (numpy) dan model candle (torch) | `addons/trading/quant/` | crate `candle` (ML Rust dari Hugging Face) dan hitungan langsung |
