@@ -17,7 +17,8 @@ pub fn to_markdown(package: &mut Package) -> Result<String, String> {
     let styles = package.part("word/styles.xml").map(|xml| Styles::read(&xml)).unwrap_or_default();
     let numbering = package.part("word/numbering.xml").map(|xml| numbering(&xml)).unwrap_or_default();
     let rels = package.rels(PART);
-    let mut writer = Writer { styles: &styles, numbering: &numbering, rels: &rels, blocks: Vec::new() };
+    let mut writer =
+        Writer { styles: &styles, numbering: &numbering, rels: &rels, blocks: Vec::new(), counters: HashMap::new() };
     writer.container(body);
 
     let mut out = String::new();
@@ -32,7 +33,13 @@ pub fn to_markdown(package: &mut Package) -> Result<String, String> {
         let Some(xml) = package.part(part) else { continue };
         let Ok(notes) = Document::parse(&xml) else { continue };
         let no_links = HashMap::new();
-        let mut note_writer = Writer { styles: &styles, numbering: &numbering, rels: &no_links, blocks: Vec::new() };
+        let mut note_writer = Writer {
+            styles: &styles,
+            numbering: &numbering,
+            rels: &no_links,
+            blocks: Vec::new(),
+            counters: HashMap::new(),
+        };
         for note in notes.descendants().filter(|n| n.has_tag_name(kind)) {
             let Some(id) = note.attribute((W, "id")).filter(|id| id.parse::<i64>().is_ok_and(|n| n > 0)) else {
                 continue;
@@ -125,6 +132,9 @@ struct Writer<'s> {
     numbering: &'s HashMap<(String, usize), bool>,
     rels: &'s HashMap<String, Rel>,
     blocks: Vec<Block>,
+    /// Items numbered so far per (numId, level): Word keeps counting across the document for one
+    /// numId, and a deeper level starts again under each new item above it.
+    counters: HashMap<(String, usize), usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -184,7 +194,14 @@ impl Writer<'_> {
                 self.blocks
                     .push(Block { text: format!("{} {}", "#".repeat(level), line.replace('\n', " ")), list: false });
             } else if let Some((id, level)) = list {
-                let marker = if self.numbering.get(&(id, level)).copied().unwrap_or(false) { "1." } else { "-" };
+                let marker = if self.numbering.get(&(id.clone(), level)).copied().unwrap_or(false) {
+                    self.counters.retain(|(other, deeper), _| other != &id || *deeper <= level);
+                    let count = self.counters.entry((id, level)).or_insert(0);
+                    *count += 1;
+                    format!("{count}.")
+                } else {
+                    "-".to_string()
+                };
                 let indent = "    ".repeat(level.min(8));
                 self.blocks.push(Block { text: format!("{indent}{marker} {}", line.replace('\n', " ")), list: true });
             } else {
@@ -272,8 +289,13 @@ impl Writer<'_> {
         for tr in children(tbl, "tr") {
             let mut row = Vec::new();
             for tc in children(tr, "tc") {
-                let mut cell =
-                    Writer { styles: self.styles, numbering: self.numbering, rels: self.rels, blocks: Vec::new() };
+                let mut cell = Writer {
+                    styles: self.styles,
+                    numbering: self.numbering,
+                    rels: self.rels,
+                    blocks: Vec::new(),
+                    counters: HashMap::new(),
+                };
                 cell.container(tc);
                 let text: Vec<String> = cell.blocks.into_iter().map(|b| b.text).collect();
                 row.push(text.join(" "));

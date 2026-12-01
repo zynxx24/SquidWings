@@ -202,6 +202,17 @@ def _scanned_page(page: Any, number: int) -> Image:
     return _image(stored[0] if len(stored) == 1 else page.render(scale=RENDER_SCALE).to_pil(), f"p{number}")
 
 
+SIZE_DIGITS = 3
+
+
+def _steady_sizes(page: Any) -> None:
+    """Character sizes rounded to 0.001 pt. pdfminer computes a size from the glyph's box, so one font
+    size comes out as 17.249999281249984 on one letter and 17.249999281250012 on the next; words and
+    drop caps are grouped by size, so that noise reordered whole cards on a slide."""
+    for char in page.chars:
+        char["size"] = round(float(char.get("size") or 0.0), SIZE_DIGITS)
+
+
 def extract_pdf(data: bytes, prefix: str = "") -> Extracted:
     import pdfplumber
     import pypdfium2
@@ -215,6 +226,7 @@ def extract_pdf(data: bytes, prefix: str = "") -> Extracted:
             pdf_native.attach(reader, data)     # pages from Rust (pdfium); pdfminer reads the rest
             total = len(reader.pages)
             for number, page in enumerate(reader.pages, 1):
+                _steady_sizes(page)
                 blocks = _page_blocks(page)
                 found: list[Image] = []
                 room = MAX_IMAGES - len(images)

@@ -56,26 +56,38 @@ fn with_real_spaces(chars: &[Char], hint: &crate::pdfspaces::Hint) -> Option<Vec
     let mut out = Vec::with_capacity(letters.len() + hint.spaces_after.len());
     let mut spaces = hint.spaces_after.iter().peekable();
     for (i, letter) in letters.iter().enumerate() {
+        let mut count = 0;
         while spaces.next_if(|&&at| at == i).is_some() {
-            if let Some(space) = out.last().map(|previous: &Char| space_after(previous, letter)) {
-                out.push(space);
-            }
+            count += 1;
         }
-        out.push(Char { text: letter.text.clone(), fontname: letter.fontname.clone(), ..**letter });
+        if let Some(previous) = out.last().filter(|_| count > 0) {
+            let run = spaces_between(previous, letter, count);
+            out.extend(run);
+        }
+        // pdfminer's right edge: the glyph's advance from the font's widths, not pdfium's glyph box.
+        let x1 = hint.advances.as_ref().and_then(|a| a.get(i)).map_or(letter.x1, |em| letter.x0 + em * letter.size);
+        out.push(Char { text: letter.text.clone(), fontname: letter.fontname.clone(), x1, ..**letter });
     }
-    if let Some(previous) = out.last() {
-        let trailing = spaces.count();
-        let space = space_after(previous, previous);
-        out.extend((0..trailing).map(|_| Char { text: space.text.clone(), fontname: space.fontname.clone(), ..space }));
+    let trailing = spaces.count();
+    if let Some(previous) = out.last().filter(|_| trailing > 0) {
+        let run = spaces_between(previous, previous, trailing);
+        out.extend(run);
     }
     Some(out)
 }
 
-/// A space glyph after `previous`: from its end to the next letter on the line, else a quarter em.
-fn space_after(previous: &Char, next: &Char) -> Char {
+/// `count` space glyphs after `previous`, sharing the gap to the next letter on the line (several
+/// spaces in a row must stay before that letter), else a quarter em each.
+fn spaces_between(previous: &Char, next: &Char, count: usize) -> Vec<Char> {
     let same_line = (next.bottom - previous.bottom).abs() < 0.5 * previous.size.max(1.0);
-    let x1 = if same_line && next.x0 > previous.x1 { next.x0 } else { previous.x1 + 0.25 * previous.size };
-    Char { text: " ".to_string(), x0: previous.x1, x1, fontname: previous.fontname.clone(), ..*previous }
+    let step =
+        if same_line && next.x0 > previous.x1 { (next.x0 - previous.x1) / count as f32 } else { 0.25 * previous.size };
+    (0..count)
+        .map(|k| {
+            let x0 = previous.x1 + step * k as f32;
+            Char { text: " ".to_string(), x0, x1: x0 + step, fontname: previous.fontname.clone(), ..*previous }
+        })
+        .collect()
 }
 
 /// Nested forms deeper than this are not looked into (a real page has two or three levels).
@@ -106,6 +118,8 @@ pub fn pages(library: &Path, data: &[u8]) -> Result<Vec<Page>, String> {
         if let Ok(text) = page.text() {
             for ch in text.chars().iter() {
                 let Some(letter) = ch.unicode_char() else { continue };
+                // pdfium marks a hyphen that ends a line as U+0002; the PDF (and pdfminer) has a hyphen.
+                let letter = if letter == '\u{2}' { '-' } else { letter };
                 let Ok(bounds) = ch.loose_bounds() else { continue };
                 if ch.is_generated().unwrap_or(false) {
                     // A space pdfium made up from a gap. It also drops real space glyphs and re-places

@@ -7,7 +7,7 @@
 //! When that count equals the letters pdfium reported, the spaces are put back between them; when it
 //! does not, the page is left to pdfminer (brain/utils/pdf_native.py).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use lopdf::content::Content;
 use lopdf::{Dictionary, Document, Object};
@@ -16,12 +16,17 @@ use lopdf::{Dictionary, Document, Object};
 pub struct Hint {
     pub glyphs: usize,
     pub spaces_after: Vec<usize>,
+    /// Each non-space glyph's advance in em (width / 1000, times Tz), when every font on the page has
+    /// a width table: pdfminer's right edge is x0 plus this times the size, not the glyph's box.
+    pub advances: Option<Vec<f32>>,
 }
 
 /// How a font's codes are cut and which of them are spaces. None: a font this cannot read safely.
 struct FontSpaces {
     width: usize,
     spaces: HashSet<u32>,
+    /// Advance per code in 1/1000 em, and the one for codes not listed.
+    advances: Option<(HashMap<u32, f32>, f32)>,
 }
 
 const MAX_DEPTH: usize = 8;
@@ -35,7 +40,8 @@ pub fn hints(data: &[u8]) -> Vec<Option<Hint>> {
             let fonts = doc.get_page_fonts(page).ok()?;
             let content = doc.get_page_content(page).ok()?;
             let xobjects = page_xobjects(&doc, page);
-            let mut walk = Walk { doc: &doc, hint: Hint { glyphs: 0, spaces_after: Vec::new() } };
+            let hint = Hint { glyphs: 0, spaces_after: Vec::new(), advances: Some(Vec::new()) };
+            let mut walk = Walk { doc: &doc, scaling: 1.0, hint };
             walk.content(&content, &fonts, &xobjects, 0)?;
             Some(walk.hint)
         })
@@ -70,6 +76,8 @@ fn resolve<'a>(doc: &'a Document, object: Option<&'a Object>) -> Option<&'a Obje
 
 struct Walk<'a> {
     doc: &'a Document,
+    /// Tz / 100.
+    scaling: f32,
     hint: Hint,
 }
 
@@ -86,6 +94,7 @@ impl<'a> Walk<'a> {
         let mut current: Option<Vec<u8>> = None;
         for op in &content.operations {
             match op.operator.as_str() {
+                "Tz" => self.scaling = op.operands.first().and_then(number).unwrap_or(100.0) / 100.0,
                 "Tf" => current = op.operands.first().and_then(|o| o.as_name().ok()).map(<[u8]>::to_vec),
                 "Tj" | "'" | "\"" | "TJ" => {
                     let name = current.as_ref()?;
@@ -156,6 +165,11 @@ impl<'a> Walk<'a> {
                 self.hint.spaces_after.push(self.hint.glyphs);
             } else {
                 self.hint.glyphs += 1;
+                let advance = font.advances.as_ref().map(|(table, missing)| *table.get(&value).unwrap_or(missing));
+                match (self.hint.advances.as_mut(), advance) {
+                    (Some(list), Some(width)) => list.push(width / 1000.0 * self.scaling),
+                    _ => self.hint.advances = None,
+                }
             }
         }
     }
@@ -172,17 +186,65 @@ impl<'a> Walk<'a> {
                 if encoding != b"Identity-H" && encoding != b"Identity-V" {
                     return None;
                 }
-                Some(FontSpaces { width: 2, spaces: unicode_spaces(&to_unicode?, 2)? })
+                Some(FontSpaces { width: 2, spaces: unicode_spaces(&to_unicode?, 2)?, advances: self.cid_widths(font) })
             }
             b"Type1" | b"TrueType" | b"MMType1" => {
                 let spaces = match to_unicode {
                     Some(cmap) => unicode_spaces(&cmap, 1)?,
                     None => self.encoding_spaces(font),
                 };
-                Some(FontSpaces { width: 1, spaces })
+                Some(FontSpaces { width: 1, spaces, advances: self.simple_widths(font) })
             }
             _ => None, // Type3 and anything else
         }
+    }
+
+    /// FirstChar and Widths, and the descriptor's MissingWidth, as pdfminer reads a simple font.
+    fn simple_widths(&self, font: &Dictionary) -> Option<(HashMap<u32, f32>, f32)> {
+        let first = font.get(b"FirstChar").ok().and_then(number)? as u32;
+        let widths = resolve(self.doc, font.get(b"Widths").ok())?.as_array().ok()?;
+        let table = widths
+            .iter()
+            .enumerate()
+            .filter_map(|(i, w)| Some((first + i as u32, number(resolve(self.doc, Some(w))?)?)))
+            .collect();
+        let missing = resolve(self.doc, font.get(b"FontDescriptor").ok())
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"MissingWidth").ok())
+            .and_then(number)
+            .unwrap_or(0.0);
+        Some((table, missing))
+    }
+
+    /// The descendant font's W array and DW (1000 when absent), as pdfminer reads a CID font.
+    fn cid_widths(&self, font: &Dictionary) -> Option<(HashMap<u32, f32>, f32)> {
+        let first = resolve(self.doc, font.get(b"DescendantFonts").ok())?.as_array().ok()?.first()?;
+        let descendant = resolve(self.doc, Some(first))?.as_dict().ok()?;
+        let default = descendant.get(b"DW").ok().and_then(number).unwrap_or(1000.0);
+        let mut table = HashMap::new();
+        if let Some(w) = resolve(self.doc, descendant.get(b"W").ok()).and_then(|o| o.as_array().ok()) {
+            let items: Vec<&Object> = w.iter().filter_map(|o| resolve(self.doc, Some(o))).collect();
+            let mut i = 0;
+            while i < items.len() {
+                let start = number(items[i])? as u32;
+                match items.get(i + 1)? {
+                    Object::Array(list) => {
+                        for (k, value) in list.iter().enumerate() {
+                            table.insert(start + k as u32, number(resolve(self.doc, Some(value))?)?);
+                        }
+                        i += 2;
+                    }
+                    end => {
+                        let (end, value) = (number(end)? as u32, number(items.get(i + 2)?)?);
+                        for code in start..=end.min(start + 65_535) {
+                            table.insert(code, value);
+                        }
+                        i += 3;
+                    }
+                }
+            }
+        }
+        Some((table, default))
     }
 
     /// Codes a simple font without ToUnicode draws a space with: 32, unless Differences renames it, and
@@ -213,6 +275,10 @@ impl<'a> Walk<'a> {
         }
         spaces
     }
+}
+
+fn number(object: &Object) -> Option<f32> {
+    object.as_float().ok().or_else(|| object.as_i64().ok().map(|n| n as f32))
 }
 
 /// Codes a ToUnicode CMap maps to U+0020, for codes `width` bytes long. None: a CMap this cannot read.

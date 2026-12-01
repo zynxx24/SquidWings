@@ -268,14 +268,15 @@ def test_a_page_box_that_does_not_start_at_zero_reads_the_same(monkeypatch: pyte
         assert abs(a["top"] - b["top"]) < 0.5 and abs(a["x0"] - b["x0"]) < 2.5 and abs(a["y0"] - b["y0"]) < 0.5
 
 
-def test_spaces_pdfium_makes_up_leave_the_page_to_pdfminer() -> None:
+def test_spaces_pdfium_makes_up_leave_the_page_to_pdfminer(monkeypatch: pytest.MonkeyPatch) -> None:
     import pdfplumber
 
     from brain.utils import pdf_native
 
     # Words set one by one, 2 pt apart: pdfium fills the gaps with spaces of its own, while pdfminer has
     # none and pdfplumber (3 pt tolerance) reads one word. pdfium also drops real space glyphs in some
-    # PDFs (Chrome, Canva). Either way the page is pdfminer's, so words never run together or split.
+    # PDFs (Chrome, Canva). Without the content stream's own spaces the page is pdfminer's.
+    monkeypatch.setenv("PDF_REAL_SPACES", "off")
     words = [("Agen", 50.0), ("AI", 71.0), ("berbahasa", 83.0)]
     body = "BT /F1 9 Tf " + " ".join(f"1 0 0 1 {x} 780 Tm ({w}) Tj" for w, x in words) + " ET"
     data = _pdf_with([body])
@@ -375,7 +376,7 @@ def test_the_pdfs_own_spaces_come_back_from_the_content_stream(monkeypatch: pyte
     assert native is not None and native[0]["real_spaces"]
     assert "".join(c[0] for c in native[0]["chars"]) == "AgenAIberbahasa", "no space glyphs, none put back"
     with pdfplumber.open(io.BytesIO(data)) as reader:
-        assert pdf_native.attach(reader, data) == 0, "off by default"
-    monkeypatch.setenv("PDF_REAL_SPACES", "on")
-    with pdfplumber.open(io.BytesIO(data)) as reader:
         assert pdf_native.attach(reader, data) == 1
+    monkeypatch.setenv("PDF_REAL_SPACES", "off")
+    with pdfplumber.open(io.BytesIO(data)) as reader:
+        assert pdf_native.attach(reader, data) == 0

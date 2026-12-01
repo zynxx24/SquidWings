@@ -45,10 +45,10 @@ def _comparable(page: Any, native: dict[str, Any]) -> bool:
     box = tuple(float(v) for v in page.mediabox)
     # pdfium drops some real space glyphs and makes up spaces from gaps instead; on such a page the
     # words pdfplumber finds may run together or split, so pdfminer reads it.
-    # PDF_REAL_SPACES=on (experimental) takes the page when the worker put the PDF's own spaces back
-    # from the content stream: 212 of 292 real pages, but 9 of 28 PDFs still differ from pdfminer where
-    # pdfium's glyph widths open gaps in letter-spaced text (docs/RUST_MIGRATION.md, phase 5).
-    trusted = native.get("real_spaces") and os.getenv("PDF_REAL_SPACES", "off").strip().lower() in {"1", "on", "true"}
+    # The worker put the PDF's own spaces back from the content stream (rust/src/pdfspaces.rs): on 27
+    # real PDFs not one word differs from pdfminer and 26 read identically (one slide orders its cards
+    # differently). PDF_REAL_SPACES=off leaves such pages to pdfminer again.
+    trusted = native.get("real_spaces") and os.getenv("PDF_REAL_SPACES", "on").strip().lower() not in {"0", "off", "false", "no"}
     if native.get("guessed_spaces", 1) and not trusted:
         return False
     return (page.rotation == 0 and tuple(page.cropbox) == tuple(page.mediabox)
