@@ -53,6 +53,7 @@ pdfplumber>=0.11
 pypdfium2>=4
 rapidocr-onnxruntime>=1.4      # OCR tier "fast": PP-OCRv4 models inside, offline
 rapidocr>=3.10                # OCR tiers "best" and "max": PP-OCRv6 (models fetched once)
+openvino>=2026.5 ; platform_machine in "x86_64 AMD64 aarch64 arm64"   # OCR engine: same models, 4x faster; elsewhere ONNX Runtime reads
 cryptography>=42                # Google Sheets: signs the service-account login (RS256)
 faster-whisper>=1.2.1          # Speech to text on this machine: /voice, uploads, the transcribe tool
 edge-tts>=7.2                  # Free neural text to speech (Indonesian and 300+ voices) for voice-overs, no API key

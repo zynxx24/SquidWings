@@ -1,0 +1,31 @@
+# SquidWings in Rust (docs/RUST_MIGRATION.md). Phase 1: the worker Python starts for heavy work.
+[package]
+name = "squidwings"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+base64 = "0.23.1"
+calamine = { version = "0.39.0", features = ["dates"] }
+chrono = { version = "0.4.45", default-features = false }
+ego-tree = "0.11.1"
+memchr = "2.8.3"
+rayon = "1.12.0"
+regex = "1.13.2"
+roxmltree = "0.21.2"
+scraper = "0.29.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+walkdir = "2.5.1"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "unwind"   # a panic in one request is caught and answered as an error
+
+[dev-dependencies]
+tempfile = "3.27.0"

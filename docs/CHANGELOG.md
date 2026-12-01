@@ -1,5 +1,24 @@
 # Catatan perubahan
 
+## 2026-12-01: Excel, Word, dan PowerPoint dibaca jauh lebih cepat (Rust), OCR 5 kali lebih cepat
+
+- **Excel, Word, dan PowerPoint** sekarang dibaca oleh worker Rust. Workbook 60.000 baris: 35 detik jadi setengah detik. Dokumen Word besar: 1 detik jadi 6 milidetik. Teksnya sama seperti sebelumnya, dengan tiga perbaikan di Excel: angka tidak lagi dipotong ke 6 digit, sel kosong tidak lagi tertulis `NaN`, dan tanda `|` di dalam sel tidak lagi merusak tabel. Kalau Rust belum terpasang atau sebuah file gagal dibaca, cara lama (MarkItDown) yang mengerjakan.
+- **OCR** gambar di slide dan scan sekarang memakai OpenVINO, dengan teks yang sama persis. Ikon kecil (hampir persegi, paling besar 320 px) dibaca sekali saja, tidak diulang 4 sampai 5 kali, dan gambar yang sama (misalnya logo di tiap slide) cukup dibaca sekali. Presentasi TT Beach Club (21 gambar, 17 di antaranya ikon): 85 detik jadi 13,7 detik. `OCR_ENGINE=onnxruntime` kembali ke mesin lama.
+- **Pembagian bahasa baru**: Rust untuk semua kerja berat, Python untuk machine learning, Go untuk web. Rencananya ada di `docs/RUST_MIGRATION.md`.
+- **Cari teks di file** (`file_search`) dan **baca halaman web** sekarang dikerjakan Rust, bukan Go: cari di 56 ribu file hampir 2 kali lebih cepat (1,3 s jadi 0,7 s), hasilnya sama persis.
+- **Perbaikan:** setelah update otomatis, upload dokumen dan pencarian file bisa hang tanpa batas waktu karena worker menunggu dirinya sendiri dibangun ulang. Sekarang langsung dikerjakan Python selama worker dibangun.
+- Jawaban besar dari worker dibaca Python 50 kali lebih cepat.
+- **Terminal web:** saat laptop sedang sibuk, prompt shell (`user@laptop:~$`) kadang ikut masuk ke hasil perintah yang dibaca AI. Sekarang hasilnya berhenti tepat di akhir perintah.
+
+**Untuk yang update (aman tanpa langkah tambahan):**
+
+- **Tanpa Rust terpasang** semuanya tetap jalan seperti sebelumnya lewat Python, hanya tidak secepat ini. Untuk versi cepat, pasang Rust dari https://rustup.rs lalu restart SquidWings.
+- **Dengan Rust**, worker dibangun sekali secara otomatis di belakang (sekitar 25 detik) dengan prioritas terendah dan setengah core, jadi laptop tetap enak dipakai. Folder build sementara dihapus setelahnya; yang tersisa hanya program 5 MB (`rust/bin/`). Selama build, Python yang mengerjakan.
+- **OpenVINO** (unduhan sekitar 250 MB) ikut terpasang saat update di komputer x86_64 dan ARM64. Kalau gagal atau tidak tersedia, OCR otomatis memakai mesin lama.
+- **Worker Go dihapus**, diganti worker Rust. Gateway Go (web) tetap.
+- Sudah diuji dengan file jahat: halaman web dan dokumen Word bersarang 200.000 tingkat dibaca dalam 0,04 sampai 0,16 detik tanpa membuat worker jatuh.
+- Bisa dimatikan kapan saja: `SQUIDWINGS_RUST_WORKER=off` (kembali ke Python) dan `OCR_ENGINE=onnxruntime` (mesin OCR lama).
+
 ## 2026-12-01: Baca PDF dan scan sastra, file Telegram tanpa caption, add-on Game
 
 - **PDF dan scan dua kolom** (antologi puisi, jurnal, majalah, slide berkartu) sekarang dibaca per kolom: judul dulu, lalu kolom kiri dari atas ke bawah, lalu kolom kanan. Sebelumnya baris kiri dan kanan digabung jadi satu baris, sehingga setiap kalimat terpotong. Berlaku untuk PDF teks dan hasil OCR. Tabel, formulir, dan blok tanda tangan yang bertingkat tidak ikut dipecah.

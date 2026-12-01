@@ -18,12 +18,20 @@ On 14 hard test pages (tiny, faint, white on dark, turned 90/180/270, tilted, bl
 a 4,600-pixel scan, transparent, coloured serif, a table) ``best``, ``max`` and ``latin`` read every
 word; ``fast`` lost spaces and misread some (o as 0).
 
+Engine (``OCR_ENGINE``): ``auto`` (default) runs the upper tiers on OpenVINO when the ``openvino``
+package is installed, else on ONNX Runtime; ``openvino`` and ``onnxruntime`` pick one. Same model
+files, same text: measured 2026-12-01 on a Core 5 120U, OpenVINO read a slide image in 0.26 to 0.43 s
+where ONNX Runtime took 1.6 s. 97% of the time is inside the engine, which is C++ either way.
+
+Identical images in one upload (a logo on every slide) are read once.
+
 The upper tiers come from the ``rapidocr`` package, which downloads their models once (to its own
 folder) the first time they are used. If that package or its download is unavailable, the next tier
 down is used, ending at ``fast``.
 
 How an image is read, so that nearly every image with text gives its text
 ----------------------------------------------------------------------------
+0. An icon (small, about square, fewer than ``ICON_CHARS`` read the first time) is read once only.
 1. Prepared: the camera's orientation (EXIF) applied, transparency flattened onto white, a huge
    scan scaled down to ``MAX_SIDE`` and a tiny one scaled up.
 2. Read once. When most text boxes stand upright, the page lies on its side: it is read turned 90
@@ -53,7 +61,9 @@ It reads text only. It cannot describe a photo or a chart.
 
 from __future__ import annotations
 
+import hashlib
 import importlib
+import importlib.util
 import io
 import math
 import os
@@ -94,6 +104,9 @@ GAP_LINES = 0.9           # a gap this many line heights tall between two lines 
 GAP_INK_STD = 12.0        # a band with less pixel spread than this is empty paper
 MAX_GAPS = 12
 BLANK_STD = 4.0           # pixel spread below this with no text found: a blank page, not retried
+ICON_SIDE = 320           # an image this small and about square, with fewer than ICON_CHARS read,
+ICON_RATIO = 2.0          # is an icon or a logo: clean-up passes found no text on 17 slide icons
+ICON_CHARS = 4            # (0.6 to 1.1 s each, 2026-12-01), so it is not retried
 TIERS = ("max", "best", "latin", "fast")
 MIN_WORD_PIECE = 3        # word boxes shorter than this on average are letters of letter-spaced text
 BOX_PAD = 0.3             # share of a line box's height the detector adds on each side of its text
@@ -125,6 +138,13 @@ OCR_TOTAL_S = _seconds("OCR_TOTAL_S", 300.0)       # all images of one upload
 OCR_IMAGE_S = _seconds("OCR_IMAGE_S", 60.0)        # one image, before clean-up passes stop
 
 
+def _openvino_wanted() -> bool:
+    choice = os.getenv("OCR_ENGINE", "auto").strip().lower()
+    if choice == "onnxruntime":
+        return False
+    return importlib.util.find_spec("openvino") is not None or choice == "openvino"
+
+
 def tier() -> str:
     wanted = os.getenv("OCR_TIER", "best").strip().lower()
     return wanted if wanted in TIERS else "best"
@@ -149,12 +169,22 @@ class _V3:
             params = {"Det.ocr_version": v5, "Det.model_type": ModelType.MOBILE,
                       "Rec.ocr_version": v5, "Rec.model_type": ModelType.MOBILE, "Rec.lang_type": LangRec.LATIN}
         params["Global.log_level"] = "error"
-        self._ocr: Any
-        try:
-            self._ocr = RapidOCR(params=params)
-        except Exception:  # noqa: BLE001 - older 3.x without the log option
-            params.pop("Global.log_level")
-            self._ocr = RapidOCR(params=params)
+        self.backend = "onnxruntime"
+        self._ocr: Any = None
+        if _openvino_wanted():
+            from rapidocr import EngineType
+
+            try:
+                self._ocr = RapidOCR(params={**params, **{f"{task}.engine_type": EngineType.OPENVINO for task in ("Det", "Cls", "Rec")}})
+                self.backend = "openvino"
+            except Exception as exc:  # noqa: BLE001 - a broken OpenVINO install: ONNX Runtime still reads
+                logger.warning(f"[ocr] OpenVINO tidak bisa dipakai ({type(exc).__name__}: {str(exc)[:160]}); pakai ONNX Runtime")
+        if self._ocr is None:
+            try:
+                self._ocr = RapidOCR(params=params)
+            except Exception:  # noqa: BLE001 - older 3.x without the log option
+                params.pop("Global.log_level")
+                self._ocr = RapidOCR(params=params)
 
     def run(self, image: np.ndarray, *, det: bool = True, cls: bool = True) -> list[Box]:
         try:
@@ -357,6 +387,12 @@ def _variants(image: np.ndarray) -> list[tuple[str, np.ndarray]]:
     return out
 
 
+def _icon_like(image: np.ndarray) -> bool:
+    """Small and about square: an icon or a logo, not a label (wide) or a page (big)."""
+    h, w = image.shape[:2]
+    return bool(max(h, w) <= ICON_SIDE and max(h, w) <= ICON_RATIO * max(1, min(h, w)))
+
+
 def _median_height(boxes: list[Box]) -> float:
     heights = sorted(
         min(abs(c[3][1] - c[0][1]), abs(c[2][1] - c[1][1])) or (max(p[1] for p in c) - min(p[1] for p in c))
@@ -452,6 +488,8 @@ def _fill_gaps(engine: Any, image: np.ndarray, reading: Reading, deadline: float
 def _read(engine: Any, image: np.ndarray, deadline: float) -> tuple[Reading, list[str]]:
     passes = ["asli"]
     best = Reading(_kept(engine.run(image)), "asli")
+    if _icon_like(image) and best.chars < ICON_CHARS:
+        return best, passes                                            # an icon: no text to dig out
 
     if best.boxes and _upright_share(best.boxes) >= UPRIGHT_SHARE:
         for degrees in (90, 270):
@@ -552,15 +590,22 @@ def read_images(images: list[bytes]) -> list[str | None]:
     """The text of each image, in order. None marks an image that was not read."""
     deadline = time.monotonic() + OCR_TOTAL_S
     results: list[str | None] = []
+    seen: dict[bytes, str | None] = {}     # the same picture twice (a logo on every slide) is read once
     for data in images:
+        key = hashlib.blake2b(data, digest_size=16).digest()
+        if key in seen:
+            results.append(seen[key])
+            continue
         if time.monotonic() > deadline:
             results.append(None)
             continue
         try:
-            results.append(read_image(data))
+            text: str | None = read_image(data)
         except Exception as exc:  # noqa: BLE001 - one bad image must not stop the upload
             logger.warning(f"[ocr] image not read: {exc}")
-            results.append(None)
+            text = None
+        seen[key] = text
+        results.append(text)
     return results
 
 

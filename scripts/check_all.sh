@@ -77,6 +77,16 @@ else
     echo "SKIP: Go belum terpasang, pemeriksaan go/ dilewati (pasang dari https://go.dev/dl)."
 fi
 
+# Rust (docs/RUST_MIGRATION.md): rustfmt, clippy and tests for the worker and every ported part.
+if command -v cargo >/dev/null 2>&1; then
+    run_check "Rust fmt" bash -c 'cd rust && cargo fmt --check'
+    run_check "Rust clippy" bash -c 'cd rust && cargo clippy --release --locked --all-targets --quiet -- -D warnings'
+    run_check "Rust test" bash -c 'cd rust && cargo test --release --locked --quiet'
+else
+    echo
+    echo "SKIP: Rust belum terpasang, pemeriksaan rust/ dilewati (pasang dari https://rustup.rs)."
+fi
+
 echo
 echo "================================================================"
 

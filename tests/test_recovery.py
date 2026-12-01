@@ -163,11 +163,11 @@ def test_missing_parent_folder_is_made_inside_the_workspace_only(tmp_path):
     assert result is None and calls["n"] == 0 and not outside.exists()
 
 
-def test_go_worker_is_restarted(monkeypatch):
+def test_the_worker_is_restarted(monkeypatch):
     stopped = []
-    monkeypatch.setattr("brain.utils.go_worker.stop", lambda: stopped.append(1))
+    monkeypatch.setattr("brain.utils.rust_worker.stop", lambda: stopped.append(1))
     run, _ = _runner([_ok()])
-    result, _ = asyncio.run(recovery.recover_tool_call("file_search", {}, "worker Go berhenti", run, read_only=True))
+    result, _ = asyncio.run(recovery.recover_tool_call("file_search", {}, "worker Rust berhenti", run, read_only=True))
     assert result is not None and stopped == [1]
 
 

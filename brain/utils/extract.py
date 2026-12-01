@@ -7,7 +7,9 @@ MIN_IMAGE_SIDE, which are bullets and line art, not content.
 * PDF: text line by line with tables in place, plus the images on each page. Columns are read one after
   the other (brain/utils/reading_order.py). A page with no text is a scan, and so is a page whose text is
   garbage (a font without a map to real letters): the whole page becomes an image.
-* Office, EPUB, ZIP, Outlook, notebooks: the text through MarkItDown, plus every image in the archive.
+* Office (.xlsx, .xls, .ods, .docx, .pptx): the text from the Rust worker (brain/utils/rust_worker.py,
+  70 to 100 times faster), MarkItDown when the worker is not there; plus every image in the archive.
+* EPUB, ZIP, Outlook, notebooks: the text through MarkItDown, plus every image in the archive.
 * Anything else: readable bytes as text, or a plain note that the file has no text.
 
 With ``ocr=True``, images are then read into text on this machine (brain/utils/local_ocr.py), and that
@@ -23,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from brain.utils import local_ocr, reading_order
+from brain.utils import local_ocr, reading_order, rust_worker
 from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -313,7 +315,10 @@ def _extract_raw(data: bytes, name: str, prefix: str) -> Extracted:
             logger.warning(f"[extract] {name}: PDF reader failed, using MarkItDown: {exc}")
     if suffix in ARCHIVE_SUFFIXES and _unpacked_bytes(data) > MAX_ARCHIVE_BYTES:
         return Extracted(TOO_BIG.format(size=_unpacked_bytes(data) // 2**20, limit=MAX_ARCHIVE_BYTES // 2**20))
-    if suffix in {".odt", ".odp", ".ods"}:
+    native = rust_worker.office_markdown(data, suffix) if suffix in DOCUMENT_SUFFIXES else None
+    if native is not None:
+        text = native
+    elif suffix in {".odt", ".odp", ".ods"}:
         text = _open_document_text(data)
     elif suffix in DOCUMENT_SUFFIXES:
         # MarkItDown names images it does not save. The real ones are linked below.

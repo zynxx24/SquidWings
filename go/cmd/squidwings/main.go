@@ -1,8 +1,7 @@
-// Command squidwings is the Go side of SquidWings (docs/GO_MIGRATION.md).
-//
-// Without arguments it is the gateway: it starts the Python server on an internal loopback port,
-// serves the chat page's static files itself and passes every other request to Python.
-// `squidwings worker` is started by Python itself (brain/utils/go_worker.py) for the heavy tools.
+// Command squidwings is the web side of SquidWings in Go (docs/RUST_MIGRATION.md): the
+// gateway. It starts the Python server on an internal loopback port, serves the chat page's static
+// files itself and passes every other request to Python. Heavy work runs in the Rust worker
+// (rust/, started by Python), machine learning stays in Python.
 package main
 
 import (
@@ -22,18 +21,9 @@ import (
 
 	"github.com/zynxx24/SquidWings/go/internal/backend"
 	"github.com/zynxx24/SquidWings/go/internal/gateway"
-	"github.com/zynxx24/SquidWings/go/internal/worker"
 )
 
 func main() {
-	// `squidwings worker`: the heavy tools for the Python side, over stdin and stdout.
-	if len(os.Args) > 1 && os.Args[1] == "worker" {
-		if err := worker.Serve(os.Stdin, os.Stdout); err != nil {
-			log.Printf("[worker] %v", err)
-			os.Exit(1)
-		}
-		return
-	}
 	if err := run(); err != nil {
 		log.Printf("[gateway] %v", err)
 		os.Exit(1)

@@ -1,5 +1,7 @@
 # Pindah ke Go: rencana
 
+> **Diubah (2026-12-01):** Go sekarang khusus untuk web (gateway, rute, WebSocket). Kerja berat pindah ke Rust dan machine learning tetap di Python; pembagiannya di `docs/RUST_MIGRATION.md`. Worker Go (fase 0b) sudah dicabut dan diganti worker Rust. Fase di bawah yang berupa web tetap berlaku untuk Go.
+
 Keputusan pemilik (2026-11-29): SquidWings ditulis ulang dalam Go dengan logika yang sama. Alasannya: Go menangani ribuan koneksi sekaligus (goroutine) dengan CPU dan RAM rendah, dan hasilnya satu file binary.
 
 ## Ukuran pekerjaan

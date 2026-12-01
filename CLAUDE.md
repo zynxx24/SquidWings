@@ -1,6 +1,6 @@
 # SquidWings: notes for Claude Code
 
-SquidWings is an AI agent harness (terminal + web) that runs on Windows, macOS and Linux. It is **moving from Python 3.12+ to Go** (owner's decision, 2026-11-29): a Go gateway (`go/`) stands in front, and route by route the logic moves over; the plan and phases are in `docs/GO_MIGRATION.md`. New server code goes in Go when its phase has started; until then the Python code is the source of truth. The UI, prompts and docs are in **Indonesian**; keep new user-facing text in Indonesian, code and comments in English.
+SquidWings is an AI agent harness (terminal + web) that runs on Windows, macOS and Linux. It is written in **three languages by job** (owner's decision, 2026-12-01): **Rust** for all heavy logic (`rust/`), **Python 3.12+** for machine learning and the agent, **Go** for the web (`go/` gateway, routes, WebSocket). Heavy parts move from Python to Rust one by one, measured before and after (`docs/RUST_MIGRATION.md`); web routes move to Go (`docs/GO_MIGRATION.md`). Until a part has moved, the Python code is the source of truth. The UI, prompts and docs are in **Indonesian**; keep new user-facing text in Indonesian, code and comments in English.
 
 ## How to work (always)
 
@@ -35,7 +35,7 @@ python scripts/setup.py                 # .venv + requirements (uses uv when pre
 .venv/bin/python main.py web            # http://127.0.0.1:8080  (Windows: .venv\Scripts\python)
 .venv/bin/python main.py chat           # terminal chat
 .venv/bin/python -m pytest -q           # offline test suite, ~3 min
-bash scripts/check_all.sh               # ruff, mypy, compile, pytest, import, and gofmt/vet/test for go/
+bash scripts/check_all.sh               # ruff, mypy, compile, pytest, import, gofmt/vet/test for go/, fmt/clippy/test for rust/
 ```
 
 Pass `--no-update` to `main.py` while developing, or it fast-forwards from GitHub on start. Do not run long live-model sessions to test a change: the suite is offline on purpose.
@@ -50,7 +50,8 @@ Pass `--no-update` to `main.py` while developing, or it fast-forwards from GitHu
 | `tools/` | Every AI tool, one folder per segment; `toolbox/` holds the hidden on-demand tools |
 | `web/` | FastAPI server and chat page |
 | `addons/` | Optional, **off by default**: `trading/`, `studio/` (`python main.py addon install <name>`) |
-| `go/` | The Go port: `cmd/squidwings` gateway, `internal/` packages; `./linux.sh` runs it (the default), `go test ./...` tests it |
+| `go/` | The web in Go: `cmd/squidwings` gateway, `internal/` packages; `./linux.sh` runs it (the default), `go test ./...` tests it |
+| `rust/` | Heavy logic in Rust: `squidwings worker` (Office documents, file search, web pages), started by `brain/utils/rust_worker.py`; `cargo test` tests it |
 | `data/` | Runtime output (logs, audit chain, reports), git-ignored |
 
 ## Rules that keep it working
@@ -64,7 +65,7 @@ Pass `--no-update` to `main.py` while developing, or it fast-forwards from GitHu
 - **Stay in sync.** The checkout fast-forwards to GitHub by itself (`AUTO_UPDATE`, default `apply`; `notify` only reports) and installs changed packages held to `requirements.lock`. GitHub skills follow upstream daily too, each source pinned to the commit in use in `skills/sources.json`, every move logged (`python main.py skills history`); `SKILL_SOURCES_AUTO_APPROVE=0` holds them for `skills approve`.
 - **Runtime data lives outside the checkout** (`brain/config/paths.py` `MOVABLE` → `~/.local/share/squidwings`, links left behind). New runtime folders join `MOVABLE` and `.gitignore`.
 - **Uploads and shared files are one path everywhere.** Web, terminal (`/upload`) and Telegram go through `brain/utils/intake.py` (ZIPs checked and scanned by `brain/security/file_scan.py`, skills installed by `skills/installer.py` into the user data folder). HTML the agent shares opens as a sandboxed app (`brain/utils/app_links.py`, `/a/<token>/`). Telegram's default chat is the harness flow, made once by `ensure_telegram_harness()`; the owner's on/off on the Tim agent page is final.
-- **Heavy work goes to the Go worker** (`brain/utils/go_worker.py`, `go/internal/worker`): file search and web page extraction today. Measure first; move a part only when Go wins, keep a test that compares its answer with the Python code, and keep the Python path for machines without Go. The worker is a child process over stdin/stdout, so the app stays one run.
+- **Heavy work goes to the Rust worker** (`brain/utils/rust_worker.py` on `brain/utils/native_worker.py`, `rust/`): Office documents, file search and web page extraction today; PDF reading is next. Machine learning (OCR, whisper, trading models) stays in Python. Measure first; move a part only when the native code wins, keep a test that compares its answer with the Python code, and keep the Python path for machines without the toolchain. The worker is a child process over stdin/stdout, so the app stays one run.
 - **Every render goes through `brain/utils/render_hub.py`**: threads and Chrome workers sized to the machine, low priority, the tested GPU encoder with a CPU fallback, and one heavy render at a time (`render_slot` / `slot_sync`). New render or encode code asks the hub instead of hard-coding libx264 or worker counts. The Studio's C engine (`sqengine.c`) draws frames; the hub decides how the machine is used.
 - **Cross-platform.** POSIX-only calls (`termios`, `pty`, `os.killpg`, `preexec_fn`, `os.nice`) go through `brain/utils/platform_compat.py`. Runtime files go through `brain/config/paths.py`, never the repo root.
 - **GitHub skills stay original.** Adjust one with `skills/adapters/<name>.md`, not by editing `skills/.sources/`.

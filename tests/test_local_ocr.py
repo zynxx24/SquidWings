@@ -147,3 +147,34 @@ def test_read_image_detail_reports_the_engine_and_passes(monkeypatch):
     result = local_ocr.read_image_detail(png(Image.new("RGB", (400, 100), "white")))
     assert result.text == "Halo dunia" and result.engine == "best" and result.passes == ["asli"]
     assert result.confidence == pytest.approx(0.99)
+
+
+def test_the_same_picture_twice_is_read_once(monkeypatch):
+    calls: list[bytes] = []
+    monkeypatch.setattr(local_ocr, "read_image", lambda data: calls.append(data) or f"teks {len(calls)}")
+    logo, other = b"logo", b"lain"
+    assert local_ocr.read_images([logo, other, logo, logo]) == ["teks 1", "teks 2", "teks 1", "teks 1"]
+    assert calls == [logo, other]
+
+
+def test_openvino_is_used_when_installed_unless_turned_off(monkeypatch):
+    monkeypatch.setattr(local_ocr.importlib.util, "find_spec", lambda name: object() if name == "openvino" else None)
+    monkeypatch.delenv("OCR_ENGINE", raising=False)
+    assert local_ocr._openvino_wanted()
+    monkeypatch.setenv("OCR_ENGINE", "onnxruntime")
+    assert not local_ocr._openvino_wanted()
+    monkeypatch.setattr(local_ocr.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setenv("OCR_ENGINE", "auto")
+    assert not local_ocr._openvino_wanted()
+
+
+def test_an_icon_is_not_retried_but_a_small_label_is():
+    icon = np.full((256, 256, 3), 90, dtype=np.uint8)
+    icon[100:150, 100:150] = 250
+    engine = Fake(lambda image, det, cls: [box(100, 100, 40, 40, "W", 0.6)])
+    _, passes = local_ocr._read(engine, icon, deadline=float("inf"))
+    assert passes == ["asli"] and len(engine.calls) == 1
+    label = np.full((90, 300, 3), 90, dtype=np.uint8)            # wide: a label, still worth a second look
+    engine = Fake(lambda image, det, cls: [box(10, 10, 100, 30, "Tot", 0.6)])
+    _, passes = local_ocr._read(engine, label, deadline=float("inf"))
+    assert "kontras" in passes

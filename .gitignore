@@ -151,3 +151,5 @@ addons/game/source/riso-range.html
 
 # Go gateway build output
 go/bin/
+rust/target/
+rust/bin/

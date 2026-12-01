@@ -425,6 +425,9 @@ async def _wait(term: Terminal, start: int, command: str, timeout: float) -> dic
         code = done.result()
     raw = term.output_since(start)
     term.last_read = term.total
+    if code is not None and (markers := list(_DONE_RE.finditer(raw))):
+        # What follows the marker is the next prompt; on a busy machine it is already in the buffer.
+        raw = raw[:markers[-1].start()]
     text = clean(_DONE_RE.sub(b"", raw))
     first, _, rest = text.partition("\n")
     if command and command.strip()[:40] in first:

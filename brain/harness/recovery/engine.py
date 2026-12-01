@@ -207,9 +207,9 @@ async def _apply(diag: Diagnosis, arguments: dict[str, Any], workspace: str, att
         parent.mkdir(parents=True, exist_ok=True)
         return True
     if action == "worker":
-        from brain.utils import go_worker
+        from brain.utils import rust_worker
 
-        go_worker.stop()   # the next call starts a fresh worker (rebuilt when stale)
+        rust_worker.stop()   # the next call starts a fresh worker (rebuilt when stale)
         return True
     return False
 

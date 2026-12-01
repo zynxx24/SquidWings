@@ -56,10 +56,10 @@ from brain.utils import (
     cache,
     daily_brief,
     file_history,
-    go_worker,
     local_ocr,
     preview,
     quick_actions,
+    rust_worker,
     shared_files,
     web_terminal,
 )
@@ -112,8 +112,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         get_orchestrator()
     except Exception as exc:  # pragma: no cover - defensive
         logger.warning(f"[web] eager orchestrator init failed: {exc}")
-    # The Go worker (file search, web pages) is built now if missing or older than the Go sources.
-    go_worker.warm()
+    # The Rust worker (Office documents, file search, web pages) is built now if missing or older
+    # than its sources.
+    rust_worker.warm()
     # The recovery catalog (600+ patterns) compiles off the loop, so the first failed tool call does not wait for it.
     from brain.harness import recovery
 
