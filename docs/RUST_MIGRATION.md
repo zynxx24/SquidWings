@@ -1,14 +1,14 @@
 # Pembagian bahasa: Rust, Python, Go
 
-Keputusan pemilik (2026-12-01, menggantikan rencana Go 2026-11-29):
+Keputusan pemilik (2026-12-01, bentuk akhir): **semua kerja berat di Rust**, termasuk inferensi model (OCR), bagian berat add-on, dan bagian berat harness, berapa pun lamanya.
 
-| Bahasa | Mengerjakan | Contoh |
-|---|---|---|
-| **Rust** | semua logika berat | baca Excel/Word/PowerPoint, cari teks di file, ekstrak halaman web; berikutnya PDF |
-| **Python** | logika machine learning | OCR (RapidOCR + OpenVINO), whisper, model candle trading (torch), router dan klien model AI, agent loop |
-| **Go** | web | gateway (`go/`): file halaman dengan gzip, rute, WebSocket, tunnel; rute web berikutnya pindah ke Go mengikuti `docs/GO_MIGRATION.md` |
+| Bahasa | Mengerjakan |
+|---|---|
+| **Rust** | semua kerja berat: dokumen, PDF, pencarian, halaman web, OCR (CPU, Intel lewat OpenVINO, NVIDIA lewat CUDA), suara ke teks, hitungan trading, peringkat dan pemadatan teks di harness |
+| **Python** | perekat: agent loop, orkestrasi, panggilan API model, dan cadangan saat Rust belum ada |
+| **Go** | web: gateway, rute, WebSocket, tunnel (`docs/GO_MIGRATION.md`) |
 
-Rust tidak memakai garbage collector dan hasilnya satu binary kecil (worker: 2 MB). Python menyalakan worker Rust sebagai proses anak (stdin/stdout, tanpa port), jadi aplikasi tetap satu kali jalan.
+Python menyalakan worker Rust sebagai proses anak (stdin/stdout, tanpa port), jadi aplikasi tetap satu kali jalan. Setiap bagian yang pindah punya tes yang membandingkan hasilnya dengan Python, dan jalur Python tetap jadi cadangan.
 
 ## Yang diukur dulu, supaya tenaga dipakai di tempat yang benar
 
@@ -20,11 +20,11 @@ Diukur 2026-12-01 di laptop ini (Intel Core 5 120U: 2 P-core + 8 E-core, 12 thre
 | Presentasi 80 slide, 20 gambar | 0,4 s baca, 31,6 s OCR | OCR: 97% di dalam ONNX Runtime (C++), 2% kode Python |
 | Dokumen Word 400 bab + tabel 200 baris | 1,1 s | mammoth, lalu markdownify |
 
-Kesimpulannya, tidak semua bagian menang kalau ditulis ulang:
+Yang dipelajari dari pengukuran ini:
 
 - **Pembaca dokumen** menang besar di Rust, karena waktunya habis di kode Python.
-- **OCR** tidak menang dengan menulis ulang ke Rust atau C: modelnya sudah jalan di C++. Yang menang adalah mesin inferensi yang lebih cocok dengan CPU Intel (OpenVINO), dengan file model yang sama.
-- **Mesin luar** (`ffmpeg`, `yt-dlp`, `faster-whisper`, Node untuk HyperFrames dan Remotion, mesin C Studio, model candle trading) tetap program luar yang dipanggil, seperti sekarang.
+- **OCR**: menulis ulang kode di sekitar model hanya menghemat sekitar 2%, karena modelnya sudah jalan di C++. Yang membuatnya cepat adalah mesin inferensi yang cocok dengan perangkatnya (OpenVINO di Intel, CUDA di NVIDIA). OCR tetap pindah ke Rust (fase 4) karena keputusan pemilik dan karena worker Rust bisa memuat mesin GPU sendiri, tanpa bentrok paket Python.
+- **Program luar** (`ffmpeg`, `yt-dlp`, Node untuk HyperFrames dan Remotion, mesin C Studio) tetap dipanggil apa adanya.
 
 ## Fase 1: dokumen dan OCR (selesai 2026-12-01)
 
@@ -76,19 +76,22 @@ pdfplumber membangun setiap halaman dari pdfminer, yang membaca isi halaman toke
 - Halaman yang mungkin diletakkan berbeda oleh keduanya tetap dibaca pdfminer: halaman berputar, kotak halaman yang tidak mulai dari nol atau dipotong, atau ukuran halaman yang tidak sama.
 - Membaca hurufnya sendiri kini 1,5 ms per halaman; sisa waktu ada di logika tata letak pdfplumber (fase 3b).
 
-## Fase berikutnya: logika berat yang masih di Python
+## Fase berikutnya: semua kerja berat yang masih di Python
 
-Diukur dulu, dipindah hanya kalau Rust menang, dengan tes pembanding dan jalur Python sebagai cadangan.
+Urutan menurut yang paling terasa bagi pengguna. Tiap fase: ukur dulu, hasil sama dengan Python (tes pembanding), cadangan Python tetap ada, satu commit per fase.
 
-| Fase | Isi | Ukuran sekarang |
-|---|---|---|
-| 3b | Tata letak PDF (menyusun baris, kata, tabel, urutan kolom) dari pdfplumber dan `reading_order.py` ke Rust | sisa 13 ms per halaman; perlu halaman uji sastra sebagai pagar karena akurasinya disetel di sana |
-| 4 | Peringkat skill/tool dan ingatan antar-chat (BM25 di `relevance.py`, `chat_recall`) | belum diukur |
-| 5 | Pemeriksaan ZIP upload (`file_scan.py`) dan rantai audit | belum diukur |
+| Fase | Isi | Asal (Python) | Cara di Rust |
+|---|---|---|---|
+| 4a | OCR di CPU: deteksi, arah, pengenalan huruf, dan semua putaran baca ulang | `local_ocr.py` + RapidOCR + OpenCV | crate `ort` memuat ONNX Runtime yang sudah terpasang; model PP-OCRv6 yang sama |
+| 4b | OCR di Intel/AMD lewat OpenVINO | `openvino` (Python) | crate `openvino` memuat library OpenVINO yang sudah terpasang |
+| 4c | OCR di NVIDIA lewat CUDA | belum ada | ONNX Runtime versi GPU dimuat worker sendiri, tanpa menukar paket Python |
+| 5 | Tata letak PDF: baris, kata, tabel, urutan kolom | pdfplumber, `reading_order.py` | port langsung, pagar: tes PDF + halaman uji sastra |
+| 6 | Harness: peringkat BM25 skill/tool, ingatan antar-chat, hitung token, pemadat Markdown, pemeriksa ZIP, hashing | `relevance.py`, `chat_recall.py`, tiktoken, `markdown_compact.py`, `file_scan.py` | diukur dulu per bagian |
+| 7 | Suara ke teks (voice note, caption Studio) | faster-whisper | whisper.cpp lewat `whisper-rs`, atau CTranslate2 |
+| 8 | Add-on Studio: bagian berat di luar mesin C dan ffmpeg | `addons/studio/` | diukur dulu |
+| 9 | Add-on trading: hitungan kuant (numpy) dan model candle (torch) | `addons/trading/quant/` | crate `candle` (ML Rust dari Hugging Face) dan hitungan langsung |
 
-Tetap di Python (machine learning): OCR, whisper, TTS, model trading, klien dan router model. Tetap program luar: `ffmpeg`, `yt-dlp`, Node (HyperFrames, Remotion), mesin C Studio.
-
-Yang masih bisa dipercepat di OCR: foto tanpa teks masih dibaca ulang 4 kali (sekitar 2 s per foto) karena aturan yang sama menyelamatkan scan buram; memisahkan foto dari scan perlu diuji dulu di halaman-halaman sulit. Lalu driver iGPU Intel (`intel-opencl-icd`, perlu sudo) supaya OpenVINO memakai GPU, dan membaca beberapa gambar sekaligus (mode throughput OpenVINO: 12 gambar 2,3 s, dibanding 3,2 s satu per satu).
+Yang tetap program luar: `ffmpeg`, `yt-dlp`, Node (HyperFrames, Remotion), mesin C Studio. Semuanya sudah bukan Python.
 
 ## Aturan selama pindah
 
