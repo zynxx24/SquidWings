@@ -125,6 +125,10 @@ Satu keputusan perangkat untuk semua mesin: `brain/utils/hardware.py`. NVIDIA te
 
 Laptop ini hanya punya GPU Intel, jadi yang terbukti baru jalur CPU, deteksi, pemilihan library, dan fallback. Jalur CUDA perlu dicoba di mesin NVIDIA: `python -m brain.utils.hardware --install`, lalu satu upload gambar.
 
+## Fase 9a: HMM trading (2026-12-02)
+
+Diukur dulu: fitur (`features.compute`) 19 ms untuk 2.400 bar dan 102 ms untuk 12.000 bar, jadi tetap di Python. Backtest 12.000 bar butuh 10,2 s, hampir semuanya di `hmm.py` (HMM Gaussian Baum-Welch dalam loop Python). Latihan dan filter HMM sekarang di Rust (`rust/src/hmm.rs`), dengan penjumlahan terkompensasi seperti `sum()` Python 3.12, sehingga parameter sama sampai 1e-16 dan hasil backtest (semua trade dan ringkasan) identik. Backtest 10,2 s jadi 1,0 s; proposal trading (`engine.propose`) memakai latihan yang sama.
+
 ## Fase 6: harness, diukur per bagian (2026-12-02)
 
 | Bagian | Python | Keputusan |

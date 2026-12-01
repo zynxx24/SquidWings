@@ -177,10 +177,25 @@ fn encoded(value: &impl serde::Serialize) -> Result<String, (String, bool)> {
 /// The result, or the error and whether Python should simply do this one itself.
 fn handle(request: &Request) -> Result<String, (String, bool)> {
     match request.op.as_str() {
-        "hello" => {
-            encoded(&json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf", "ocr", "markdown"]}))
-        }
+        "hello" => encoded(
+            &json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf", "ocr", "markdown", "hmm_fit", "hmm_filter"]}),
+        ),
         "ocr" => ocr_images(&request.args),
+        "hmm_fit" => {
+            let data: Vec<Vec<f64>> = serde_json::from_value(request.args.get("data").cloned().unwrap_or_default())
+                .map_err(|err| (format!("data HMM salah: {err}"), false))?;
+            let k = request.args.get("states").and_then(Value::as_u64).unwrap_or(3) as usize;
+            let iters = request.args.get("iters").and_then(Value::as_u64).unwrap_or(25) as usize;
+            encoded(&crate::hmm::Model::fit(&data, k, iters).map_err(|err| (err, false))?)
+        }
+        "hmm_filter" => {
+            let model: crate::hmm::Model =
+                serde_json::from_value(request.args.get("model").cloned().unwrap_or_default())
+                    .map_err(|err| (format!("model HMM salah: {err}"), false))?;
+            let data: Vec<Vec<f64>> = serde_json::from_value(request.args.get("data").cloned().unwrap_or_default())
+                .map_err(|err| (format!("data HMM salah: {err}"), false))?;
+            encoded(&json!({"posterior": model.filter(&data)}))
+        }
         "markdown" => {
             let text = request.args.get("text").and_then(Value::as_str).unwrap_or_default();
             encoded(&json!({"markdown": crate::mdcompact::render(text)}))

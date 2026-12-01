@@ -380,3 +380,21 @@ def test_the_pdfs_own_spaces_come_back_from_the_content_stream(monkeypatch: pyte
     monkeypatch.setenv("PDF_REAL_SPACES", "off")
     with pdfplumber.open(io.BytesIO(data)) as reader:
         assert pdf_native.attach(reader, data) == 0
+
+
+def test_the_trading_hmm_fits_and_filters_like_python(monkeypatch: pytest.MonkeyPatch) -> None:
+    import random
+
+    from addons.trading.quant import hmm
+
+    rng = random.Random(3)
+    data = [[rng.gauss((t // 100) % 3, 0.5), rng.gauss(0, 1), rng.gauss(20 + 10 * ((t // 100) % 3), 3)] for t in range(600)]
+    python = hmm.GaussianHMM(3)._fit_python(data, 25)
+    rust = hmm.GaussianHMM(3).fit(data, 25)
+    for ours, theirs in ((rust.mu, python.mu), (rust.var, python.var), (rust.A, python.A), ([rust.pi], [python.pi])):
+        for row_a, row_b in zip(ours, theirs, strict=True):
+            assert row_a == pytest.approx(row_b, rel=1e-9, abs=1e-12)
+    via_rust = python.filter(data)
+    monkeypatch.setenv("SQUIDWINGS_RUST_WORKER", "off")
+    for row_a, row_b in zip(via_rust, python.filter(data), strict=True):
+        assert row_a == pytest.approx(row_b, rel=1e-9, abs=1e-12)

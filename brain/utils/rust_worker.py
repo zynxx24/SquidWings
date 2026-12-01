@@ -15,6 +15,7 @@ What it does today, measured against the code it replaces (docs/RUST_MIGRATION.m
 * ``extract`` an HTML page to readable Markdown (web_reader.extract_page; Python 1.7 s for 600 KB);
 * ``pdf``     the characters, rectangles and lines of every PDF page, read by pdfium (the library
   pypdfium2 ships) for pdfplumber in place of pdfminer (brain/utils/pdf_native.py);
+* ``hmm_fit``/``hmm_filter`` the trading add-on's Gaussian HMM (addons/trading/quant/hmm.py);
 * ``markdown`` Markdown written back compactly (brain/utils/markdown_compact.py), parsed by
   pulldown-cmark in place of markdown-it;
 * ``ocr``     images read into text: brain/utils/local_ocr.py's whole reading (turns, clean-up passes,
@@ -121,6 +122,25 @@ def markdown(text: str) -> str | None:
         logger.debug(f"[rust] markdown lewat Python: {exc}")
         return None
     return found if isinstance(found, str) else None
+
+
+def hmm_fit(data: list[list[float]], states: int, iters: int) -> dict[str, Any] | None:
+    """addons/trading/quant/hmm.py's Baum-Welch training in Rust (pi, A, mu, var), or None: Python fits."""
+    try:
+        return _worker.call("hmm_fit", {"data": data, "states": states, "iters": iters}, timeout=600)
+    except WorkerError as exc:
+        logger.debug(f"[rust] hmm lewat Python: {exc}")
+        return None
+
+
+def hmm_filter(model: dict[str, Any], data: list[list[float]]) -> list[list[float]] | None:
+    """The causal forward filter of the same model in Rust, or None: Python filters."""
+    try:
+        found = _worker.call("hmm_filter", {"model": model, "data": data}, timeout=600).get("posterior")
+    except WorkerError as exc:
+        logger.debug(f"[rust] hmm lewat Python: {exc}")
+        return None
+    return found if isinstance(found, list) else None
 
 
 PDF_TIMEOUT_S = 120.0

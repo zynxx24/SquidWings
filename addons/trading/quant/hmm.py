@@ -9,8 +9,16 @@ from __future__ import annotations
 
 import math
 import statistics
+from typing import Any
 
 _MIN_VAR = 1e-6
+
+
+def _rust() -> Any:
+    """The Rust worker (brain/utils/rust_worker.py): the same training and filter, 50x faster."""
+    from brain.utils import rust_worker
+
+    return rust_worker
 
 
 class GaussianHMM:
@@ -32,6 +40,13 @@ class GaussianHMM:
 
     # ------------------------------------------------------------ training
     def fit(self, data: list[list[float]], iters: int = 25) -> GaussianHMM:
+        fitted = _rust().hmm_fit(data, self.k, iters) if data else None
+        if fitted is not None:
+            self.pi, self.A, self.mu, self.var = fitted["pi"], fitted["A"], fitted["mu"], fitted["var"]
+            return self
+        return self._fit_python(data, iters)
+
+    def _fit_python(self, data: list[list[float]], iters: int) -> GaussianHMM:
         T, D = len(data), len(data[0])
         self._init_from_quantiles(data)
         prev_ll = -math.inf
@@ -119,6 +134,11 @@ class GaussianHMM:
     # ------------------------------------------------------------ filtering
     def filter(self, data: list[list[float]]) -> list[list[float]]:
         """Causal posterior P(state_t | obs_0..t) for every t. Uses no future data."""
+        if data and self.mu:
+            found: list[list[float]] | None = _rust().hmm_filter(
+                {"pi": self.pi, "A": self.A, "mu": self.mu, "var": self.var}, data)
+            if found is not None:
+                return found
         logB = [[self._logpdf(x, j) for j in range(self.k)] for x in data]
         alpha, _ = self._forward(logB)
         return alpha
