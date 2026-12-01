@@ -11,6 +11,7 @@ mod mdcompact;
 mod ocr;
 mod office;
 mod pdf;
+mod pdfspaces;
 mod reading_order;
 mod webextract;
 mod worker;

@@ -361,3 +361,21 @@ def test_ocr_asked_for_cuda_without_a_gpu_build_reads_on_the_cpu() -> None:
         "images": [rust_worker._ocr_image(picture)]}, timeout=120)
     assert answer["backend"] != "cuda"
     assert "terbaca" in answer["results"][0]["text"]
+
+
+def test_the_pdfs_own_spaces_come_back_from_the_content_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pdfplumber
+
+    from brain.utils import pdf_native
+
+    words = [("Agen", 50.0), ("AI", 71.0), ("berbahasa", 83.0)]
+    body = "BT /F1 9 Tf " + " ".join(f"1 0 0 1 {x} 780 Tm ({w}) Tj" for w, x in words) + " ET"
+    data = _pdf_with([body])
+    native = rust_worker.pdf_pages(data)
+    assert native is not None and native[0]["real_spaces"]
+    assert "".join(c[0] for c in native[0]["chars"]) == "AgenAIberbahasa", "no space glyphs, none put back"
+    with pdfplumber.open(io.BytesIO(data)) as reader:
+        assert pdf_native.attach(reader, data) == 0, "off by default"
+    monkeypatch.setenv("PDF_REAL_SPACES", "on")
+    with pdfplumber.open(io.BytesIO(data)) as reader:
+        assert pdf_native.attach(reader, data) == 1

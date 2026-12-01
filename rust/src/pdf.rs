@@ -42,6 +42,40 @@ pub struct Page {
     pub shapes: Vec<Shape>,
     /// Spaces pdfium made up from gaps: the page's spaces cannot be trusted to be the PDF's own.
     pub guessed_spaces: usize,
+    /// The PDF's own spaces were put back from the content stream (crate::pdfspaces).
+    pub real_spaces: bool,
+}
+
+/// The page's letters with the PDF's own spaces put back where the content stream has them
+/// (crate::pdfspaces), or None when the glyph counts disagree and pdfminer should read the page.
+fn with_real_spaces(chars: &[Char], hint: &crate::pdfspaces::Hint) -> Option<Vec<Char>> {
+    let letters: Vec<&Char> = chars.iter().filter(|c| c.text != " ").collect();
+    if letters.len() != hint.glyphs {
+        return None;
+    }
+    let mut out = Vec::with_capacity(letters.len() + hint.spaces_after.len());
+    let mut spaces = hint.spaces_after.iter().peekable();
+    for (i, letter) in letters.iter().enumerate() {
+        while spaces.next_if(|&&at| at == i).is_some() {
+            if let Some(space) = out.last().map(|previous: &Char| space_after(previous, letter)) {
+                out.push(space);
+            }
+        }
+        out.push(Char { text: letter.text.clone(), fontname: letter.fontname.clone(), ..**letter });
+    }
+    if let Some(previous) = out.last() {
+        let trailing = spaces.count();
+        let space = space_after(previous, previous);
+        out.extend((0..trailing).map(|_| Char { text: space.text.clone(), fontname: space.fontname.clone(), ..space }));
+    }
+    Some(out)
+}
+
+/// A space glyph after `previous`: from its end to the next letter on the line, else a quarter em.
+fn space_after(previous: &Char, next: &Char) -> Char {
+    let same_line = (next.bottom - previous.bottom).abs() < 0.5 * previous.size.max(1.0);
+    let x1 = if same_line && next.x0 > previous.x1 { next.x0 } else { previous.x1 + 0.25 * previous.size };
+    Char { text: " ".to_string(), x0: previous.x1, x1, fontname: previous.fontname.clone(), ..*previous }
 }
 
 /// Nested forms deeper than this are not looked into (a real page has two or three levels).
@@ -61,8 +95,10 @@ fn pdfium(library: &Path) -> Result<&'static Mutex<Pdfium>, String> {
 pub fn pages(library: &Path, data: &[u8]) -> Result<Vec<Page>, String> {
     let engine = pdfium(library)?.lock().map_err(|_| "pdfium terkunci".to_string())?;
     let document = engine.load_pdf_from_byte_slice(data, None).map_err(|err| format!("PDF tidak terbaca: {err}"))?;
+    let mut hints = crate::pdfspaces::hints(data).into_iter();
     let mut out = Vec::new();
     for page in document.pages().iter() {
+        let hint = hints.next().flatten();
         let height = page.height().value;
         let width = page.width().value;
         let mut chars: Vec<Char> = Vec::new();
@@ -115,7 +151,12 @@ pub fn pages(library: &Path, data: &[u8]) -> Result<Vec<Page>, String> {
         for object in page.objects().iter() {
             collect_shapes(&object, &[], height, 0, &mut shapes);
         }
-        out.push(Page { width, height, chars, shapes, guessed_spaces });
+        let mut real_spaces = false;
+        if let Some(placed) = hint.and_then(|hint| with_real_spaces(&chars, &hint)) {
+            chars = placed;
+            real_spaces = true;
+        }
+        out.push(Page { width, height, chars, shapes, guessed_spaces, real_spaces });
     }
     Ok(out)
 }
@@ -217,6 +258,8 @@ pub struct CompactPage<'a> {
     pub chars: Vec<CompactChar<'a>>,
     pub shapes: &'a [Shape],
     pub guessed_spaces: usize,
+    /// The PDF's own spaces were put back from the content stream (crate::pdfspaces).
+    pub real_spaces: bool,
 }
 
 pub fn compact(page: &Page) -> CompactPage<'_> {
@@ -240,5 +283,6 @@ pub fn compact(page: &Page) -> CompactPage<'_> {
         chars,
         shapes: &page.shapes,
         guessed_spaces: page.guessed_spaces,
+        real_spaces: page.real_spaces,
     }
 }

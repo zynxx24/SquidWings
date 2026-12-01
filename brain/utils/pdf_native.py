@@ -16,6 +16,7 @@ exported from Canva and PowerPoint) is read here, shifted as pdfplumber shifts i
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from brain.utils import rust_worker
@@ -44,7 +45,11 @@ def _comparable(page: Any, native: dict[str, Any]) -> bool:
     box = tuple(float(v) for v in page.mediabox)
     # pdfium drops some real space glyphs and makes up spaces from gaps instead; on such a page the
     # words pdfplumber finds may run together or split, so pdfminer reads it.
-    if native.get("guessed_spaces", 1):
+    # PDF_REAL_SPACES=on (experimental) takes the page when the worker put the PDF's own spaces back
+    # from the content stream: 212 of 292 real pages, but 9 of 28 PDFs still differ from pdfminer where
+    # pdfium's glyph widths open gaps in letter-spaced text (docs/RUST_MIGRATION.md, phase 5).
+    trusted = native.get("real_spaces") and os.getenv("PDF_REAL_SPACES", "off").strip().lower() in {"1", "on", "true"}
+    if native.get("guessed_spaces", 1) and not trusted:
         return False
     return (page.rotation == 0 and tuple(page.cropbox) == tuple(page.mediabox)
             and abs(box[2] - box[0] - width) < SIZE_SLACK and abs(box[3] - box[1] - height) < SIZE_SLACK)

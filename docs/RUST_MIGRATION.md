@@ -82,6 +82,8 @@ Perbaikannya: worker menghitung spasi tebakan per halaman, dan halaman yang puny
 
 Supaya PDF kembali cepat dengan benar, huruf harus dibaca langsung dari content stream seperti pdfminer (operator teks, font, encoding, ToUnicode, lebar glyph), bukan dari API teks pdfium. Itu masuk fase 5.
 
+**Percobaan berikutnya (2026-12-02, mati bawaan: `PDF_REAL_SPACES=on`).** Worker membaca content stream dengan `lopdf` (`rust/src/pdfspaces.rs`): operator teks dan form, kode spasi tiap font (ToUnicode, Encoding dan Differences; Type0 hanya Identity-H/V; Type3 tidak). Bila jumlah glyph non-spasi sama dengan huruf dari pdfium, spasi asli disisipkan di posisinya; bila tidak, halaman ke pdfminer. Hasil pada 28 PDF: 212 dari 292 halaman bisa lewat Rust, waktu 17,0 s jadi 14,3 s, tapi baru 19 dari 28 PDF identik. Sisanya beda di teks berspasi lebar dan monospace ("1 4 T A HUN", "/ /"): lebar huruf dari pdfium adalah kotak glyph, bukan lebar langkah (advance) seperti pdfminer, jadi celah antarhuruf melewati toleransi 3 pt pdfplumber. Langkah berikutnya: lebar langkah dari font (Widths/W dan Tc/Tw/Tz) di pass content stream yang sama, lalu nyalakan bila 28/28 identik.
+
 ## Fase 4a dan 4b: OCR (selesai 2026-12-02)
 
 Seluruh cara baca `local_ocr.py` (putar gambar, baca ulang dari salinan yang dibersihkan, cari teks di celah antarbaris, baca ulang baris yang ragu, urutan kolom) kini dikerjakan worker Rust di atas model PP-OCRv6 yang sama, lewat OpenVINO (Intel dan AMD) atau library ONNX Runtime yang dipasang paket Python. Python tetap mendekode gambar (`_prepare`): dekoder JPEG Rust membulatkan warna sedikit berbeda dari libjpeg, dan itu cukup untuk mengubah bacaan foto yang sulit.
