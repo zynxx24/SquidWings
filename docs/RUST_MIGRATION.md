@@ -129,6 +129,12 @@ Laptop ini hanya punya GPU Intel, jadi yang terbukti baru jalur CPU, deteksi, pe
 
 Diukur dulu: fitur (`features.compute`) 19 ms untuk 2.400 bar dan 102 ms untuk 12.000 bar, jadi tetap di Python. Backtest 12.000 bar butuh 10,2 s, hampir semuanya di `hmm.py` (HMM Gaussian Baum-Welch dalam loop Python). Latihan dan filter HMM sekarang di Rust (`rust/src/hmm.rs`), dengan penjumlahan terkompensasi seperti `sum()` Python 3.12, sehingga parameter sama sampai 1e-16 dan hasil backtest (semua trade dan ringkasan) identik. Backtest 10,2 s jadi 1,0 s; proposal trading (`engine.propose`) memakai latihan yang sama.
 
+## Fase 7, 8, 9b: diperiksa, tetap di tempatnya (2026-12-02)
+
+- **Studio (fase 8):** kerja beratnya sudah bukan Python. Frame digambar mesin C `sqengine.c`, decode dan encode oleh ffmpeg (GPU bila ada, lewat `render_hub`). Python hanya menyusun file adegan dari `motion.json` dan menjalankan proses. Tidak ada yang perlu ditulis ulang.
+- **Whisper (fase 7):** faster-whisper menjalankan inferensi di CTranslate2 (C++, int8 di CPU, float16 di NVIDIA). Python hanya membungkus. Pindah ke Rust berarti ganti mesin (whisper.cpp) dan model GGML, dengan akurasi dan kecepatan yang harus dibandingkan dulu pada rekaman suara asli; belum dilakukan.
+- **Model candle trading (fase 9b):** latihan dan inferensi jalan di torch (C++). Menulis ulang dengan crate `candle` berarti port model dan bobotnya; belum dilakukan. Fitur (`features.compute`, 19 ms) dan versi numpy HMM (`regime.py`) sudah cukup cepat.
+
 ## Fase 6: harness, diukur per bagian (2026-12-02)
 
 | Bagian | Python | Keputusan |
@@ -148,9 +154,8 @@ Urutan menurut yang paling terasa bagi pengguna. Tiap fase: ukur dulu, hasil sam
 | Fase | Isi | Asal (Python) | Cara di Rust |
 |---|---|---|---|
 | 5 | Huruf PDF langsung dari content stream (pengganti pdfminer), lalu tata letak: baris, kata, tabel, urutan kolom | pdfminer, pdfplumber, `reading_order.py` | port langsung, pagar: 28 PDF asli + tes PDF + halaman uji sastra |
-| 7 | Suara ke teks (voice note, caption Studio) | faster-whisper | whisper.cpp lewat `whisper-rs`, atau CTranslate2 |
-| 8 | Add-on Studio: bagian berat di luar mesin C dan ffmpeg | `addons/studio/` | diukur dulu |
-| 9 | Add-on trading: hitungan kuant (numpy) dan model candle (torch) | `addons/trading/quant/` | crate `candle` (ML Rust dari Hugging Face) dan hitungan langsung |
+| 9b | Add-on trading: model candle (torch) | `addons/trading/quant/candle_lm.py` | crate `candle`, port model dan bobot |
+| 7 | Suara ke teks bila whisper.cpp terbukti setara | faster-whisper | `whisper-rs`, dibandingkan pada rekaman asli dulu |
 
 Yang tetap program luar: `ffmpeg`, `yt-dlp`, Node (HyperFrames, Remotion), mesin C Studio. Semuanya sudah bukan Python.
 
