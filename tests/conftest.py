@@ -16,6 +16,8 @@ os.environ["WEB_RATE_LIMIT_RPM"] = "100000"
 os.environ["SANDBOX_MODE"] = "off"
 # The local graphify and aislop programs must not run during ordinary tests.
 os.environ["GRAPHIFY_AUTO"] = "false"
+# OCR tests drive fake engines in Python; tests/test_rust_worker.py turns the Rust OCR on itself.
+os.environ["OCR_RUST"] = "off"
 os.environ["AISLOP_AUTO"] = "false"
 os.environ["MT4_RECORD_TICKS"] = "0"     # bridge tests must not write into addons/trading/data
 os.environ["TRADE_NEWS_AUTO"] = "0"      # proposals must not fetch the live economic calendar

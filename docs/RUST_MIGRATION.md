@@ -76,14 +76,40 @@ pdfplumber membangun setiap halaman dari pdfminer, yang membaca isi halaman toke
 - Halaman yang mungkin diletakkan berbeda oleh keduanya tetap dibaca pdfminer: halaman berputar, kotak halaman yang tidak mulai dari nol atau dipotong, atau ukuran halaman yang tidak sama.
 - Membaca hurufnya sendiri kini 1,5 ms per halaman; sisa waktu ada di logika tata letak pdfplumber (fase 3b).
 
+## Fase 4a dan 4b: OCR (selesai 2026-12-02)
+
+Seluruh cara baca `local_ocr.py` (putar gambar, baca ulang dari salinan yang dibersihkan, cari teks di celah antarbaris, baca ulang baris yang ragu, urutan kolom) kini dikerjakan worker Rust di atas model PP-OCRv6 yang sama, lewat OpenVINO (Intel dan AMD) atau library ONNX Runtime yang dipasang paket Python. Python tetap mendekode gambar (`_prepare`): dekoder JPEG Rust membulatkan warna sedikit berbeda dari libjpeg, dan itu cukup untuk mengubah bacaan foto yang sulit.
+
+Diukur pada 39 gambar asli di laptop ini (tangkapan layar, poster lowongan, foto, slide), tiap jalur di prosesnya sendiri:
+
+| | Python | Rust |
+|---|---|---|
+| Waktu total | 194,9 s | 159,7 s |
+| Kata yang sama | | rata-rata 98,1%, median 99,4%, 16 gambar identik |
+| Keyakinan rata-rata | 0,872 | 0,874 |
+
+Yang disamakan persis dengan kode asalnya dan diuji dengan fixture dari library aslinya (`scripts/ocr_geometry_fixture.py`, `rust/tests/data/ocr_geometry.json`):
+
+- `unclip` seperti `pyclipper` (Clipper 6.4.2, sudut bulat dengan titik busur yang dibulatkan): 300 dari 300 kotak sama.
+- `cv2.fillPoly` untuk skor kotak: 300 dari 300 mask sama.
+- Normalisasi input deteksi seperti numpy (float32 kali 1/255, lalu dikurangi dalam float64).
+
+Sisa selisih, sebabnya diketahui dan sengaja tidak dikejar:
+
+- `cv2.resize` di mesin ini memakai Intel IPP. Untuk perbesaran, baris pertama dan terakhir hasilnya berbeda satu tingkat warna dari rumus OpenCV biasa; di mesin tanpa IPP, Python pun akan berbeda dengan hasil di sini.
+- `cv2.minAreaRect` menghitung dalam float32, sehingga sudut kotak bisa jadi 285,99997, lalu dipotong ke 285. Rust menghitung 286. Pada peta deteksi yang sama, 183 dari 191 kotak identik; sisanya bergeser 1 piksel.
+- Akibatnya hanya terasa di gambar yang padat dan buram (kolase lowongan: 89% kata sama, teks yang berbeda memang sampah di kedua jalur).
+
+`OCR_RUST=off` mengembalikan OCR ke Python. `OCR_ENGINE=onnxruntime` memaksa ONNX Runtime.
+
+Ditemukan dan diperbaiki: setiap proses Python yang menyalakan worker membangun ulang Rust dari nol di folder sementara, jadi saat sumber berubah, web dan terminal masing-masing menjalankan build penuh bersamaan (tadi lima sekaligus, 2 GB folder sementara tertinggal). Sekarang hanya satu proses yang membangun (file kunci di sebelah binary), dan hasil `cargo build --release` milik developer langsung dipakai bila lebih baru dari sumber.
+
 ## Fase berikutnya: semua kerja berat yang masih di Python
 
 Urutan menurut yang paling terasa bagi pengguna. Tiap fase: ukur dulu, hasil sama dengan Python (tes pembanding), cadangan Python tetap ada, satu commit per fase.
 
 | Fase | Isi | Asal (Python) | Cara di Rust |
 |---|---|---|---|
-| 4a | OCR di CPU: deteksi, arah, pengenalan huruf, dan semua putaran baca ulang | `local_ocr.py` + RapidOCR + OpenCV | crate `ort` memuat ONNX Runtime yang sudah terpasang; model PP-OCRv6 yang sama |
-| 4b | OCR di Intel/AMD lewat OpenVINO | `openvino` (Python) | crate `openvino` memuat library OpenVINO yang sudah terpasang |
 | 4c | OCR di NVIDIA lewat CUDA | belum ada | ONNX Runtime versi GPU dimuat worker sendiri, tanpa menukar paket Python |
 | 5 | Tata letak PDF: baris, kata, tabel, urutan kolom | pdfplumber, `reading_order.py` | port langsung, pagar: tes PDF + halaman uji sastra |
 | 6 | Harness: peringkat BM25 skill/tool, ingatan antar-chat, hitung token, pemadat Markdown, pemeriksa ZIP, hashing | `relevance.py`, `chat_recall.py`, tiktoken, `markdown_compact.py`, `file_scan.py` | diukur dulu per bagian |

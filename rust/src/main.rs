@@ -1,12 +1,16 @@
 //! SquidWings in Rust (docs/RUST_MIGRATION.md).
 //!
 //! `squidwings worker` answers Python's heavy work over stdin and stdout (brain/utils/rust_worker.py):
-//! Office documents, file search and web pages.
+//! Office documents, file search, web pages, PDF pages and OCR.
 //! `squidwings office <file>` prints a document as Markdown, for a quick look or a benchmark.
+//! `squidwings ocr-read <onnxruntime library> <model folder> <image>` reads one image (OpenVINO when
+//! `OPENVINO_C_LIB` names its C library), for a quick look or a benchmark.
 
 mod fsearch;
+mod ocr;
 mod office;
 mod pdf;
+mod reading_order;
 mod webextract;
 mod worker;
 
@@ -35,6 +39,35 @@ fn main() -> ExitCode {
                 }
                 Err(err) => {
                     eprintln!("{}: {err}", path.display());
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("ocr-read") if args.len() == 4 => {
+            let models = std::path::Path::new(&args[2]);
+            let openvino = std::env::var_os("OPENVINO_C_LIB").map(std::path::PathBuf::from);
+            let result = ocr::engine(
+                std::path::Path::new(&args[1]),
+                openvino.as_deref(),
+                1,
+                &models.join("PP-OCRv6_det_small.onnx"),
+                &models.join("ch_ppocr_mobile_v2.0_cls_mobile.onnx"),
+                &models.join("PP-OCRv6_rec_small.onnx"),
+            )
+            .and_then(|engine| {
+                let data = std::fs::read(&args[3]).map_err(|e| e.to_string())?;
+                let started = std::time::Instant::now();
+                let found = ocr::read::read(&engine, &data, started + std::time::Duration::from_secs(60))?;
+                eprintln!("{} ms ({})", started.elapsed().as_millis(), engine.backend());
+                Ok(found)
+            });
+            match result {
+                Ok(found) => {
+                    println!("{}", serde_json::to_string(&found).unwrap_or_default());
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("{err}");
                     ExitCode::FAILURE
                 }
             }

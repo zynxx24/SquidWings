@@ -27,6 +27,9 @@ const MAX_REQUEST_BYTES: usize = 160 << 20;
 
 const WORKER_STACK_BYTES: usize = 256 << 20;
 
+/// Images read at once by the OCR when there are this many or more (OpenVINO only).
+const OCR_PARALLEL: usize = 3;
+
 #[derive(Deserialize)]
 struct Request {
     id: i64,
@@ -116,6 +119,55 @@ fn answer(line: &[u8]) -> String {
     }
 }
 
+/// Read images with the OCR engine named by its model files. Each image gets `image_s` seconds, all
+/// of them `total_s`; an image past the total, or one that fails, answers `null`.
+fn ocr_images(args: &Value) -> Result<String, (String, bool)> {
+    use rayon::prelude::*;
+
+    let path = |key: &str| std::path::PathBuf::from(args.get(key).and_then(Value::as_str).unwrap_or_default());
+    let openvino = args.get("openvino").and_then(Value::as_str).filter(|p| !p.is_empty()).map(std::path::PathBuf::from);
+    let images = args.get("images").and_then(Value::as_array).cloned().unwrap_or_default();
+    // Three images side by side when there are several and OpenVINO runs them: 1.6 times faster in all.
+    let side_by_side = if openvino.is_some() && images.len() >= OCR_PARALLEL { OCR_PARALLEL } else { 1 };
+    let engine = crate::ocr::engine(
+        &path("library"),
+        openvino.as_deref(),
+        side_by_side,
+        &path("det"),
+        &path("cls"),
+        &path("rec"),
+    )
+    .map_err(|e| (e, false))?;
+    let workers = if engine.parallel() { side_by_side } else { 1 };
+    let seconds = |key: &str, default: f64| args.get(key).and_then(Value::as_f64).unwrap_or(default).max(1.0);
+    let (per_image, total) = (seconds("image_s", 60.0), seconds("total_s", 300.0));
+    let until = std::time::Instant::now() + std::time::Duration::from_secs_f64(total);
+    // An image is a file (base64), or prepared pixels {"width", "height", "bgr": base64}.
+    let read_one = |image: &Value| {
+        let now = std::time::Instant::now();
+        if now >= until {
+            return None;
+        }
+        let deadline = (now + std::time::Duration::from_secs_f64(per_image)).min(until);
+        let decode = |s: &str| base64::engine::general_purpose::STANDARD.decode(s).ok();
+        if let Some(file) = image.as_str() {
+            return crate::ocr::read::read(&engine, &decode(file)?, deadline).ok();
+        }
+        let size = |key: &str| image.get(key).and_then(Value::as_u64).map(|v| v as usize);
+        let (width, height) = (size("width")?, size("height")?);
+        let data = decode(image.get("bgr")?.as_str()?)?;
+        if width == 0 || height == 0 || data.len() != width * height * 3 {
+            return None;
+        }
+        crate::ocr::read::read_prepared(&engine, crate::ocr::image::Bgr { width, height, data }, deadline).ok()
+    };
+    let results: Vec<_> = match rayon::ThreadPoolBuilder::new().num_threads(workers).build() {
+        Ok(pool) => pool.install(|| images.par_iter().map(read_one).collect()),
+        Err(_) => images.iter().map(read_one).collect(),
+    };
+    encoded(&json!({"results": results, "backend": engine.backend(), "side_by_side": workers}))
+}
+
 fn encoded(value: &impl serde::Serialize) -> Result<String, (String, bool)> {
     serde_json::to_string(value).map_err(|err| (err.to_string(), false))
 }
@@ -123,7 +175,8 @@ fn encoded(value: &impl serde::Serialize) -> Result<String, (String, bool)> {
 /// The result, or the error and whether Python should simply do this one itself.
 fn handle(request: &Request) -> Result<String, (String, bool)> {
     match request.op.as_str() {
-        "hello" => encoded(&json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf"]})),
+        "hello" => encoded(&json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf", "ocr"]})),
+        "ocr" => ocr_images(&request.args),
         "pdf" => {
             let library = request.args.get("library").and_then(Value::as_str).unwrap_or_default();
             let base64_data = request.args.get("data").and_then(Value::as_str).unwrap_or_default();

@@ -1,0 +1,521 @@
+//! Reading one image the way brain/utils/local_ocr.py does, so nearly every image with text gives its
+//! text: prepared (EXIF, transparency, size), read once, turned when it lies on its side or upside
+//! down, small text read twice the size, unsure readings read again from cleaned-up copies, gaps
+//! between lines searched again, unsure lines read again on their own, spaces the recogniser dropped
+//! put back, and the lines put in reading order (crate::reading_order).
+
+use std::io::Cursor;
+use std::time::Instant;
+
+use image::ImageDecoder;
+use serde::Serialize;
+
+use super::filters;
+use super::image::Bgr;
+use super::{Engine, Line};
+use crate::reading_order::{self, Span};
+
+const MIN_CONFIDENCE: f64 = 0.3;
+const GOOD_ENOUGH: f64 = 0.88;
+const ROW_TOLERANCE: f64 = 0.6;
+pub const MAX_SIDE: usize = 4000;
+const MIN_SIDE: usize = 48;
+const UPRIGHT_SHARE: f64 = 0.6;
+const FLIP_SHARE: f64 = 0.6;
+const PROBE_LINES: usize = 6;
+const SMALL_TEXT_PX: f64 = 14.0;
+const LINE_RETRY_BELOW: f64 = 0.8;
+const LINE_PAD: i64 = 4;
+const MAX_LINE_RETRIES: usize = 60;
+const GAP_LINES: f64 = 0.9;
+const GAP_INK_STD: f64 = 12.0;
+const MAX_GAPS: usize = 12;
+const BLANK_STD: f64 = 4.0;
+const MIN_WORD_PIECE: f64 = 3.0;
+const BOX_PAD: f64 = 0.3;
+const ICON_SIDE: usize = 320;
+const ICON_RATIO: f64 = 2.0;
+const ICON_CHARS: usize = 4;
+
+/// What one image gave: its text in reading order, how sure, and how it was found.
+#[derive(Serialize, Debug)]
+pub struct OcrResult {
+    pub text: String,
+    pub confidence: f64,
+    pub passes: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+struct TextBox {
+    corners: Vec<[f64; 2]>,
+    text: String,
+    score: f64,
+}
+
+#[derive(Clone, Default)]
+struct Reading {
+    boxes: Vec<TextBox>,
+}
+
+impl Reading {
+    fn chars(&self) -> usize {
+        self.boxes.iter().map(|b| b.text.trim().chars().count()).sum()
+    }
+
+    fn confidence(&self) -> f64 {
+        let n = self.chars();
+        if n == 0 {
+            return 0.0;
+        }
+        self.boxes.iter().map(|b| b.text.trim().chars().count() as f64 * b.score).sum::<f64>() / n as f64
+    }
+
+    fn weight(&self) -> f64 {
+        self.boxes.iter().map(|b| b.text.trim().chars().count() as f64 * b.score * b.score).sum()
+    }
+}
+
+/// The pixels the engines read well: upright per EXIF, transparency on white, a workable size.
+pub fn prepare(data: &[u8]) -> Result<Bgr, String> {
+    let reader = image::ImageReader::new(Cursor::new(data)).with_guessed_format().map_err(|e| e.to_string())?;
+    let mut decoder = reader.into_decoder().map_err(|e| format!("gambar tidak terbaca: {e}"))?;
+    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut picture = image::DynamicImage::from_decoder(decoder).map_err(|e| format!("gambar tidak terbaca: {e}"))?;
+    picture.apply_orientation(orientation);
+    let mut rgb = if picture.color().has_alpha() {
+        let rgba = picture.to_rgba8();
+        let mut flat = image::RgbImage::new(rgba.width(), rgba.height());
+        for (out, px) in flat.pixels_mut().zip(rgba.pixels()) {
+            let a = px[3] as u32;
+            for c in 0..3 {
+                out[c] = ((px[c] as u32 * a + 255 * (255 - a) + 127) / 255) as u8;
+            }
+        }
+        flat
+    } else {
+        picture.to_rgb8()
+    };
+    let (w, h) = (rgb.width() as usize, rgb.height() as usize);
+    if w.max(h) > MAX_SIDE {
+        let scale = MAX_SIDE as f64 / w.max(h) as f64;
+        rgb = image::imageops::resize(
+            &rgb,
+            ((w as f64 * scale) as u32).max(1),
+            ((h as f64 * scale) as u32).max(1),
+            image::imageops::FilterType::Lanczos3,
+        );
+    } else if w.min(h) < MIN_SIDE {
+        let scale = MIN_SIDE as f64 / w.min(h).max(1) as f64;
+        rgb = image::imageops::resize(
+            &rgb,
+            (w as f64 * scale) as u32,
+            (h as f64 * scale) as u32,
+            image::imageops::FilterType::Lanczos3,
+        );
+    }
+    let mut out = Bgr::new(rgb.width() as usize, rgb.height() as usize);
+    for (i, px) in rgb.pixels().enumerate() {
+        out.data[i * 3..i * 3 + 3].copy_from_slice(&[px[2], px[1], px[0]]);
+    }
+    Ok(out)
+}
+
+/// All the text in one image file, in reading order.
+pub fn read(engine: &Engine, data: &[u8], deadline: Instant) -> Result<OcrResult, String> {
+    read_prepared(engine, prepare(data)?, deadline)
+}
+
+/// All the text in pixels already prepared (upright, flattened, sized) by local_ocr.py `_prepare`:
+/// Python decodes the file, so a JPEG gives the same pixels as in the Python reading (libjpeg's
+/// rounding differs from the Rust decoder's by a level or two, enough to change a hard reading).
+pub fn read_prepared(engine: &Engine, image: Bgr, deadline: Instant) -> Result<OcrResult, String> {
+    let (reading, passes) = read_reading(engine, image, deadline)?;
+    Ok(OcrResult { text: text_of(&reading), confidence: (reading.confidence() * 1000.0).round() / 1000.0, passes })
+}
+
+fn run(engine: &Engine, img: &Bgr, det: bool, cls: bool) -> Result<Vec<TextBox>, String> {
+    Ok(engine.run(img, det, cls)?.into_iter().map(boxed).collect())
+}
+
+fn boxed(line: Line) -> TextBox {
+    TextBox {
+        corners: line.corners.iter().map(|p| [p[0] as f64, p[1] as f64]).collect(),
+        text: spaced(&line.text, &line.words.words),
+        score: line.score,
+    }
+}
+
+fn kept(boxes: Vec<TextBox>) -> Vec<TextBox> {
+    boxes.into_iter().filter(|b| b.score >= MIN_CONFIDENCE && !b.text.trim().is_empty()).collect()
+}
+
+fn icon_like(img: &Bgr) -> bool {
+    let (long, short) = (img.width.max(img.height), img.width.min(img.height));
+    long <= ICON_SIDE && long as f64 <= ICON_RATIO * short.max(1) as f64
+}
+
+fn upright_share(boxes: &[TextBox]) -> f64 {
+    let long: Vec<&TextBox> = boxes.iter().filter(|b| b.text.trim().chars().count() >= 3).collect();
+    if long.is_empty() {
+        return 0.0;
+    }
+    let upright = long
+        .iter()
+        .filter(|b| {
+            let (xs, ys) = extent(&b.corners);
+            ys.1 - ys.0 > 1.5 * (xs.1 - xs.0)
+        })
+        .count();
+    upright as f64 / long.len() as f64
+}
+
+fn extent(corners: &[[f64; 2]]) -> ((f64, f64), (f64, f64)) {
+    let xs = corners.iter().map(|p| p[0]).fold((f64::MAX, f64::MIN), |a, v| (a.0.min(v), a.1.max(v)));
+    let ys = corners.iter().map(|p| p[1]).fold((f64::MAX, f64::MIN), |a, v| (a.0.min(v), a.1.max(v)));
+    (xs, ys)
+}
+
+fn crop_box(img: &Bgr, corners: &[[f64; 2]], pad: i64) -> Bgr {
+    let ((x0, x1), (y0, y1)) = extent(corners);
+    let x0 = (x0 as i64 - pad).max(0) as usize;
+    let x1 = ((x1.ceil() as i64 + pad).min(img.width as i64)).max(0) as usize;
+    let y0 = (y0 as i64 - pad).max(0) as usize;
+    let y1 = ((y1.ceil() as i64 + pad).min(img.height as i64)).max(0) as usize;
+    filters::crop(img, x0.min(x1), y0.min(y1), x1, y1)
+}
+
+fn upside_down(engine: &Engine, img: &Bgr, boxes: &[TextBox]) -> Result<bool, String> {
+    let mut lines: Vec<&TextBox> = boxes.iter().filter(|b| b.text.trim().chars().count() >= 4).collect();
+    lines.sort_by_key(|b| std::cmp::Reverse(b.text.chars().count()));
+    lines.truncate(PROBE_LINES);
+    if lines.len() < 2 {
+        return Ok(false);
+    }
+    let mut flipped = 0;
+    for line in &lines {
+        let crop = crop_box(img, &line.corners, 0);
+        if crop.width.min(crop.height) < 4 {
+            continue;
+        }
+        let best = |found: Vec<TextBox>| found.iter().map(|b| b.score).fold(0.0, f64::max);
+        let s0 = best(run(engine, &crop, false, false)?);
+        let s1 = best(run(engine, &filters::rotate(&crop, 2), false, false)?);
+        if s1 > s0 + 0.05 {
+            flipped += 1;
+        }
+    }
+    Ok(flipped as f64 / lines.len() as f64 >= FLIP_SHARE)
+}
+
+fn variants(img: &Bgr) -> Vec<(&'static str, Bgr)> {
+    let grey = filters::grey(img);
+    let mut out = vec![("kontras", filters::clahe(&grey, 3.0, 8).to_bgr())];
+    if grey.mean() < 110.0 {
+        out.push(("dibalik", grey.invert().to_bgr()));
+    }
+    if img.width.max(img.height) * 2 <= MAX_SIDE {
+        out.push(("2x", filters::twice(img)));
+    }
+    out.push(("tajam", filters::sharpen(&grey).to_bgr()));
+    out
+}
+
+fn median_height(boxes: &[TextBox]) -> f64 {
+    let mut heights: Vec<f64> = boxes
+        .iter()
+        .filter(|b| b.corners.len() == 4)
+        .map(|b| {
+            let c = &b.corners;
+            let h = (c[3][1] - c[0][1]).abs().min((c[2][1] - c[1][1]).abs());
+            if h != 0.0 { h } else { extent(c).1.1 - extent(c).1.0 }
+        })
+        .collect();
+    heights.sort_by(f64::total_cmp);
+    heights.get(heights.len() / 2).copied().unwrap_or(0.0)
+}
+
+fn halved(mut boxes: Vec<TextBox>) -> Vec<TextBox> {
+    for b in &mut boxes {
+        for p in &mut b.corners {
+            p[0] /= 2.0;
+            p[1] /= 2.0;
+        }
+    }
+    boxes
+}
+
+fn line_variants(crop: &Bgr) -> Vec<Bgr> {
+    let big = if crop.height < 64 { filters::twice(crop) } else { crop.clone() };
+    let grey = filters::grey(&big);
+    let clahe = filters::clahe(&grey, 2.5, 4);
+    let mut otsu = filters::otsu(&clahe);
+    if otsu.mean() < 127.0 {
+        otsu = otsu.invert();
+    }
+    vec![big, clahe.to_bgr(), otsu.to_bgr()]
+}
+
+fn refine_lines(engine: &Engine, img: &Bgr, reading: &mut Reading, deadline: Instant) -> Result<usize, String> {
+    let mut unsure: Vec<usize> =
+        (0..reading.boxes.len()).filter(|&i| reading.boxes[i].score < LINE_RETRY_BELOW).collect();
+    unsure.sort_by(|&a, &b| reading.boxes[a].score.total_cmp(&reading.boxes[b].score));
+    let mut improved = 0;
+    for &i in unsure.iter().take(MAX_LINE_RETRIES) {
+        if Instant::now() > deadline {
+            break;
+        }
+        let crop = crop_box(img, &reading.boxes[i].corners, LINE_PAD);
+        if crop.width.min(crop.height) < 6 {
+            continue;
+        }
+        let (text, score) = (reading.boxes[i].text.clone(), reading.boxes[i].score);
+        let (mut best_text, mut best_score) = (text, score);
+        for variant in line_variants(&crop) {
+            for found in run(engine, &variant, false, false)? {
+                if !found.text.trim().is_empty() && found.score > best_score {
+                    best_text = found.text;
+                    best_score = found.score;
+                }
+            }
+        }
+        if best_score >= score + 0.05 && !best_text.trim().is_empty() {
+            reading.boxes[i].text = best_text;
+            reading.boxes[i].score = best_score;
+            improved += 1;
+        }
+    }
+    Ok(improved)
+}
+
+fn fill_gaps(engine: &Engine, img: &Bgr, reading: &mut Reading, deadline: Instant) -> Result<usize, String> {
+    let mut spans: Vec<(f64, f64, f64, f64)> = reading
+        .boxes
+        .iter()
+        .map(|b| {
+            let ((x0, x1), (y0, y1)) = extent(&b.corners);
+            (y0, y1, x0, x1)
+        })
+        .collect();
+    spans.sort_by(|a, b| {
+        a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.total_cmp(&b.2)).then(a.3.total_cmp(&b.3))
+    });
+    if spans.len() < 2 {
+        return Ok(0);
+    }
+    let height = Some(median_height(&reading.boxes)).filter(|h| *h != 0.0).unwrap_or(1.0);
+    let left = (spans.iter().map(|s| s.2).fold(f64::MAX, f64::min) as i64 - 8).max(0) as usize;
+    let right = ((spans.iter().map(|s| s.3).fold(f64::MIN, f64::max) as i64 + 8).min(img.width as i64)).max(0) as usize;
+    let mut added = Vec::new();
+    let mut gaps = 0;
+    let mut bottom = spans[0].1;
+    for &(top, low, _, _) in &spans[1..] {
+        if top - bottom >= GAP_LINES * height + 0.5 * height && gaps < MAX_GAPS && Instant::now() < deadline {
+            gaps += 1;
+            let y0 = (bottom as i64 + 1).max(0) as usize;
+            let y1 = ((top as i64 - 1).min(img.height as i64)).max(0) as usize;
+            if y1 > y0 && right > left {
+                let band = filters::crop(img, left, y0, right, y1);
+                let grey = filters::grey(&band);
+                if grey.std() >= GAP_INK_STD {
+                    let big = filters::twice(&filters::sharpen(&grey).to_bgr());
+                    let pad = filters::pad_replicate(&big, 16);
+                    for mut found in kept(run(engine, &pad, true, true)?) {
+                        for p in &mut found.corners {
+                            *p = [(p[0] - 16.0) / 2.0 + left as f64, (p[1] - 16.0) / 2.0 + y0 as f64];
+                        }
+                        added.push(found);
+                    }
+                }
+            }
+        }
+        bottom = bottom.max(low);
+    }
+    let count = added.len();
+    reading.boxes.extend(added);
+    Ok(count)
+}
+
+fn read_reading(engine: &Engine, mut img: Bgr, deadline: Instant) -> Result<(Reading, Vec<String>), String> {
+    let mut passes = vec!["asli".to_string()];
+    let mut best = Reading { boxes: kept(run(engine, &img, true, true)?) };
+    if icon_like(&img) && best.chars() < ICON_CHARS {
+        return Ok((best, passes));
+    }
+    if !best.boxes.is_empty() && upright_share(&best.boxes) >= UPRIGHT_SHARE {
+        for quarters in [1usize, 3] {
+            let turned_img = filters::rotate(&img, quarters);
+            let turned = Reading { boxes: kept(run(engine, &turned_img, true, true)?) };
+            passes.push(format!("putar {}", quarters * 90));
+            if turned.weight() > best.weight() {
+                best = turned;
+                img = turned_img;
+            }
+        }
+    } else if !best.boxes.is_empty() && Instant::now() < deadline && upside_down(engine, &img, &best.boxes)? {
+        img = filters::rotate(&img, 2);
+        let turned = Reading { boxes: kept(run(engine, &img, true, true)?) };
+        passes.push("putar 180".into());
+        if turned.chars() > 0 {
+            best = turned;
+        }
+    }
+    let blank = best.chars() == 0 && filters::std_of(&img.data) < BLANK_STD;
+    let mut tried_twice = false;
+    let small = median_height(&best.boxes);
+    if best.chars() > 0
+        && 0.0 < small
+        && small < SMALL_TEXT_PX
+        && img.width.max(img.height) * 2 <= MAX_SIDE
+        && Instant::now() < deadline
+    {
+        let trial = Reading { boxes: halved(kept(run(engine, &filters::twice(&img), true, true)?)) };
+        passes.push("2x (teks kecil)".into());
+        tried_twice = true;
+        if trial.weight() > best.weight() {
+            best = trial;
+        }
+    }
+    if (best.confidence() < GOOD_ENOUGH || best.chars() == 0) && !blank {
+        for (name, variant) in variants(&img) {
+            if name == "2x" && tried_twice {
+                continue;
+            }
+            if Instant::now() > deadline {
+                passes.push("waktu habis".into());
+                break;
+            }
+            let mut found = kept(run(engine, &variant, true, true)?);
+            passes.push(name.into());
+            if name == "2x" {
+                found = halved(found);
+            }
+            let trial = Reading { boxes: found };
+            if trial.weight() > best.weight() {
+                best = trial;
+            }
+            if best.confidence() >= GOOD_ENOUGH && best.chars() > 0 {
+                break;
+            }
+        }
+    }
+    if !best.boxes.is_empty() && Instant::now() < deadline {
+        let found = fill_gaps(engine, &img, &mut best, deadline)?;
+        if found > 0 {
+            passes.push(format!("celah ({found})"));
+        }
+    }
+    if !best.boxes.is_empty() && Instant::now() < deadline {
+        let fixed = refine_lines(engine, &img, &mut best, deadline)?;
+        if fixed > 0 {
+            passes.push(format!("baris ulang ({fixed})"));
+        }
+    }
+    Ok((best, passes))
+}
+
+fn cjk(c: char) -> bool {
+    ('\u{2e80}'..='\u{9fff}').contains(&c)
+        || ('\u{ac00}'..='\u{d7af}').contains(&c)
+        || ('\u{f900}'..='\u{faff}').contains(&c)
+        || ('\u{ff00}'..='\u{ffef}').contains(&c)
+}
+
+/// The line with the spaces the recogniser dropped put back, from its word pieces (`_spaced`).
+fn spaced(text: &str, pieces: &[String]) -> String {
+    let joined: String = text.split_whitespace().collect();
+    if pieces.len() < 2 || pieces.concat() != joined {
+        return text.to_string();
+    }
+    let average = pieces.iter().map(|p| p.chars().count()).sum::<usize>() as f64 / pieces.len() as f64;
+    if average < MIN_WORD_PIECE {
+        return text.to_string();
+    }
+    let mut out = pieces[0].clone();
+    let mut rest: String = text.trim_start().chars().skip(pieces[0].chars().count()).collect();
+    for piece in &pieces[1..] {
+        let had_space = rest.chars().next().is_some_and(char::is_whitespace);
+        rest = rest.trim_start().chars().skip(piece.chars().count()).collect();
+        let last = out.chars().last().unwrap_or(' ');
+        let first = piece.chars().next().unwrap_or(' ');
+        if had_space || (!cjk(last) && !cjk(first)) {
+            out.push(' ');
+        }
+        out.push_str(piece);
+    }
+    out
+}
+
+/// Boxes as rows (`_lines`): side by side, like table cells, they share a row.
+fn lines_text(mut boxes: Vec<(f64, f64, f64, String)>) -> String {
+    boxes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.total_cmp(&b.2)).then(a.3.cmp(&b.3)));
+    let mut rows: Vec<Vec<(f64, f64, f64, String)>> = Vec::new();
+    for b in boxes {
+        match rows.last_mut() {
+            Some(row) if (b.0 - row[0].0).abs() <= ROW_TOLERANCE * b.2 => row.push(b),
+            _ => rows.push(vec![b]),
+        }
+    }
+    rows.into_iter()
+        .map(|mut row| {
+            row.sort_by(|a, b| a.1.total_cmp(&b.1));
+            row.into_iter().map(|b| b.3).collect::<Vec<_>>().join("  ")
+        })
+        .collect::<Vec<_>>()
+        .join("  \n")
+}
+
+/// Lines in reading order, a column at a time (`_text`).
+fn text_of(reading: &Reading) -> String {
+    let spans: Vec<Span> = reading
+        .boxes
+        .iter()
+        .map(|b| {
+            let c = &b.corners;
+            let dist = |a: [f64; 2], b: [f64; 2]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+            let mut height = if c.len() == 4 { dist(c[0], c[3]).min(dist(c[1], c[2])) } else { 0.0 };
+            let ((x0, x1), (y0, y1)) = extent(c);
+            if c.len() != 4 || height <= 0.0 {
+                height = y1 - y0;
+            }
+            let middle = c.iter().map(|p| p[1]).sum::<f64>() / c.len().max(1) as f64;
+            let pad = (BOX_PAD * height).min((x1 - x0) / 4.0);
+            Span {
+                x0: x0 + pad,
+                top: middle - height / 2.0,
+                x1: x1 - pad,
+                bottom: middle + height / 2.0,
+                text: b.text.clone(),
+            }
+        })
+        .collect();
+    let (found, _) = reading_order::blocks(&reading_order::join_drop_caps(&spans));
+    let text = found
+        .iter()
+        .map(|block| lines_text(block.iter().map(|s| (s.top, s.x0, s.height(), s.text.clone())).collect()))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    reading_order::join_spaced_letters(&text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spaces_dropped_on_a_justified_line_come_back() {
+        let pieces = ["tahun".to_string(), "enampuluhan".to_string()];
+        assert_eq!(spaced("tahunenampuluhan", &pieces), "tahun enampuluhan");
+        let letters = ["P".to_string(), "R".to_string()];
+        assert_eq!(spaced("PR", &letters), "PR", "letter-spaced pieces are not words");
+    }
+
+    #[test]
+    fn cells_side_by_side_share_a_row() {
+        let text = lines_text(vec![
+            (10.0, 200.0, 12.0, "b".into()),
+            (11.0, 10.0, 12.0, "a".into()),
+            (40.0, 10.0, 12.0, "c".into()),
+        ]);
+        assert_eq!(text, "a  b  \nc");
+    }
+}

@@ -610,8 +610,50 @@ def _text(reading: Reading) -> str:
     return reading_order.join_spaced_letters(text)
 
 
+RUST_BATCH_BYTES = 48 * 1024 * 1024     # prepared pixels sent to the worker in one request
+
+
+def _for_rust(data: bytes) -> Any:
+    """The pixels the Python reading would see (decoded here, so a JPEG decodes the same), or the file
+    itself when it does not decode here."""
+    try:
+        return _prepare(data)
+    except Exception:  # noqa: BLE001 - the worker tries its own decoder, then Python reports the error
+        return data
+
+
+def _from_rust(images: list[bytes], image_s: float, total_s: float) -> list[OcrResult | None] | None:
+    """The same reading done by the Rust worker (brain/utils/rust_worker.py ``ocr``), or None: read here.
+    Images go in batches of at most RUST_BATCH_BYTES of pixels, all within ``total_s``."""
+    from brain.utils import rust_worker
+
+    level = tier()
+    deadline = time.monotonic() + total_s
+    found: list[dict[str, Any] | None] = []
+    batch: list[Any] = []
+    size = 0
+    for index, data in enumerate(images):
+        prepared = _for_rust(data)
+        batch.append(prepared)
+        size += prepared.nbytes if isinstance(prepared, np.ndarray) else len(prepared)
+        if size < RUST_BATCH_BYTES and index < len(images) - 1:
+            continue
+        left = deadline - time.monotonic()
+        answer = rust_worker.ocr_read(batch, level, image_s, left) if left > 0 else [None] * len(batch)
+        if answer is None:
+            return None
+        found.extend(answer)
+        batch, size = [], 0
+    return [OcrResult(str(item.get("text") or ""), float(item.get("confidence") or 0.0), level,
+                      [str(p) for p in item.get("passes") or []]) if isinstance(item, dict) else None for item in found]
+
+
 def read_image_detail(data: bytes, budget_s: float | None = None) -> OcrResult:
     """All the text in one image in reading order, with how sure the reading is and how it was found."""
+    budget = budget_s or OCR_IMAGE_S
+    via_rust = _from_rust([data], budget, budget)
+    if via_rust is not None and via_rust[0] is not None:
+        return via_rust[0]
     image = _prepare(data)
     with _lock:      # one page at a time: the engine already uses every core
         name, engine = _engine(tier())
@@ -626,6 +668,11 @@ def read_image(data: bytes) -> str:
 
 def read_images(images: list[bytes]) -> list[str | None]:
     """The text of each image, in order. None marks an image that was not read."""
+    unique = list({hashlib.blake2b(data, digest_size=16).digest(): data for data in images}.items())
+    via_rust = _from_rust([data for _, data in unique], OCR_IMAGE_S, OCR_TOTAL_S) if unique else None
+    if via_rust is not None:
+        texts = {key: (found.text if found is not None else None) for (key, _), found in zip(unique, via_rust, strict=True)}
+        return [texts[hashlib.blake2b(data, digest_size=16).digest()] for data in images]
     deadline = time.monotonic() + OCR_TOTAL_S
     results: list[str | None] = []
     seen: dict[bytes, str | None] = {}     # the same picture twice (a logo on every slide) is read once

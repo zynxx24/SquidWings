@@ -60,6 +60,9 @@ class Spec:
     # `binary`, then delete it: a user keeps a 5 MB program instead of a 200 MB build folder.
     scratch_env: str = ""
     built: str = ""
+    # A program a developer already built from these sources (``cargo build --release``): copied in
+    # place of a build of its own when it is newer than every source.
+    prebuilt: Path | None = None
 
 
 class NativeWorker:
@@ -86,17 +89,48 @@ class NativeWorker:
 
     def stale(self) -> bool:
         """True when the binary is missing or older than any of its sources."""
+        return not self._current(self.spec.binary)
+
+    def _current(self, binary: Path) -> bool:
         try:
-            built = self.spec.binary.stat().st_mtime
+            built = binary.stat().st_mtime
         except OSError:
-            return True
+            return False
         for path in self.spec.sources():
             try:
                 if path.stat().st_mtime > built:
-                    return True
+                    return False
             except OSError:
                 continue
+        return True
+
+    def _build_lock(self) -> Path:
+        return self.spec.binary.with_name(self.spec.binary.name + ".building")
+
+    def _claim_build(self) -> bool:
+        """One build at a time across processes (the web server and a terminal chat each have a worker):
+        a lock file, taken over when it is older than a build may take."""
+        lock = self._build_lock()
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        for _ in range(2):
+            try:
+                os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                return True
+            except FileExistsError:
+                try:
+                    if time.time() - lock.stat().st_mtime < BUILD_TIMEOUT_S:
+                        return False
+                    lock.unlink()
+                except OSError:
+                    return False
         return False
+
+    def _wait_for_other_build(self) -> bool:
+        """For a caller that asked to wait: the build already running (here or in another process) ends."""
+        until = time.monotonic() + BUILD_TIMEOUT_S
+        while time.monotonic() < until and (self._building or self._build_lock().exists()):
+            time.sleep(0.5)
+        return not self.stale()
 
     # ── why not, said once ─────────────────────────────────────────────
     def _note(self, reason: str) -> None:
@@ -113,10 +147,18 @@ class NativeWorker:
         if tool is None:
             self._note(f"binary belum ada dan {self.spec.toolchain} belum terpasang ({self.spec.install_hint})")
             return False
+        prebuilt = self.spec.prebuilt
+        if prebuilt is not None and prebuilt != self.spec.binary and self._current(prebuilt):
+            with self._lock:
+                self._install(prebuilt)
+            logger.info(f"[{self.tag}] worker {self.spec.label} memakai hasil build {prebuilt}")
+            return True
         with self._lock:
-            if self._building:
-                return False
-            self._building = True
+            busy = self._building or not self._claim_build()
+            if not busy:
+                self._building = True
+        if busy:
+            return self._wait_for_other_build() if wait else False
 
         def run() -> bool:
             started = time.monotonic()
@@ -140,6 +182,7 @@ class NativeWorker:
             finally:
                 if scratch is not None:
                     shutil.rmtree(scratch, ignore_errors=True)
+                self._build_lock().unlink(missing_ok=True)
                 with self._lock:
                     self._building = False
             if done.returncode != 0:
@@ -171,8 +214,7 @@ class NativeWorker:
             return self._proc
         if time.monotonic() < self._resting_until:
             return None
-        if self.stale():
-            self.build()
+        if self.stale() and not self.build():
             self._note("binary sedang dibangun atau belum ada")
             return None
         try:

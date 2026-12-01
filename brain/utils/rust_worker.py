@@ -14,13 +14,19 @@ What it does today, measured against the code it replaces (docs/RUST_MIGRATION.m
   1.3 s, Rust 0.7 s on 56,000 files);
 * ``extract`` an HTML page to readable Markdown (web_reader.extract_page; Python 1.7 s for 600 KB);
 * ``pdf``     the characters, rectangles and lines of every PDF page, read by pdfium (the library
-  pypdfium2 ships) for pdfplumber in place of pdfminer (brain/utils/pdf_native.py).
+  pypdfium2 ships) for pdfplumber in place of pdfminer (brain/utils/pdf_native.py);
+* ``ocr``     images read into text: brain/utils/local_ocr.py's whole reading (turns, clean-up passes,
+  line retries, reading order) on RapidOCR's PP-OCRv6 models, run by OpenVINO or the ONNX Runtime
+  library the Python packages installed. Python decodes each image; the pixels go to the worker.
+  On 39 real images: 98% of the words the same (16 images identical), 18% faster in all.
 """
 
 from __future__ import annotations
 
 import atexit
 import base64
+import importlib.util
+import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -51,6 +57,7 @@ _worker = NativeWorker(Spec(
     toolchain="cargo", build_args=("build", "--release", "--locked", "--quiet"),
     sources=_sources, install_hint="https://rustup.rs",
     scratch_env="CARGO_TARGET_DIR", built=executable(Path("release") / "squidwings").as_posix(),
+    prebuilt=executable(RUST_DIR / "target" / "release" / "squidwings"),
 ))
 atexit.register(_worker.stop)
 
@@ -129,6 +136,80 @@ def pdf_pages(data: bytes) -> list[dict[str, Any]] | None:
         return None
     pages = result.get("pages")
     return pages if isinstance(pages, list) else None
+
+
+# The model files RapidOCR downloads for each OCR tier (detection, recognition); the direction model
+# is the same for all. A tier whose files are not there yet is read by Python, which fetches them.
+OCR_MODELS = {"best": ("PP-OCRv6_det_small.onnx", "PP-OCRv6_rec_small.onnx"),
+              "max": ("PP-OCRv6_det_medium.onnx", "PP-OCRv6_rec_medium.onnx")}
+OCR_CLS_MODEL = "ch_ppocr_mobile_v2.0_cls_mobile.onnx"
+
+
+def onnxruntime_library() -> Path | None:
+    """The ONNX Runtime library the onnxruntime package installed, which the worker loads."""
+    spec = importlib.util.find_spec("onnxruntime")
+    if spec is None or spec.origin is None:
+        return None
+    folder = Path(spec.origin).parent / "capi"
+    if not folder.is_dir():
+        return None
+    return next((path for path in sorted(folder.iterdir()) if path.name.startswith(("libonnxruntime.so", "onnxruntime.dll"))
+                 or (path.name.startswith("libonnxruntime") and path.suffix == ".dylib")), None)
+
+
+def openvino_library() -> Path | None:
+    """OpenVINO's C library from the openvino package (Intel and AMD processors), unless OCR_ENGINE
+    asks for ONNX Runtime."""
+    if os.getenv("OCR_ENGINE", "auto").strip().lower() in {"onnxruntime", "cpu"}:
+        return None
+    spec = importlib.util.find_spec("openvino")
+    if spec is None or spec.origin is None:
+        return None
+    folder = Path(spec.origin).parent / "libs"
+    if not folder.is_dir():
+        folder = Path(spec.origin).parent
+    return next((path for path in sorted(folder.iterdir()) if path.name.startswith(("libopenvino_c.so", "openvino_c.dll"))
+                 or (path.name.startswith("libopenvino_c") and path.suffix == ".dylib")), None)
+
+
+def ocr_models(tier: str) -> dict[str, str] | None:
+    names = OCR_MODELS.get(tier)
+    spec = importlib.util.find_spec("rapidocr")
+    if names is None or spec is None or spec.origin is None:
+        return None
+    folder = Path(spec.origin).parent / "models"
+    paths = {"det": folder / names[0], "rec": folder / names[1], "cls": folder / OCR_CLS_MODEL}
+    return {key: str(path) for key, path in paths.items()} if all(p.is_file() for p in paths.values()) else None
+
+
+def ocr_read(images: list[Any], tier: str, image_s: float, total_s: float) -> list[dict[str, Any] | None] | None:
+    """Each image's text, confidence and passes (None for one not read), or None: Python should read.
+
+    An image is a file's bytes, or pixels already prepared by local_ocr (a BGR uint8 array of shape
+    (height, width, 3)), which the worker reads as they are."""
+    if os.getenv("OCR_RUST", "on").strip().lower() in {"0", "off", "false", "no"}:
+        return None
+    library, models = onnxruntime_library(), ocr_models(tier)
+    if library is None or models is None:
+        return None
+    openvino = openvino_library()
+    args = {"library": str(library), "openvino": str(openvino) if openvino else "", **models,
+            "image_s": image_s, "total_s": total_s,
+            "images": [_ocr_image(image) for image in images]}
+    try:
+        result = _worker.call("ocr", args, timeout=total_s + 60)
+    except WorkerError as exc:
+        logger.debug(f"[rust] ocr lewat Python: {exc}")
+        return None
+    found = result.get("results")
+    return found if isinstance(found, list) and len(found) == len(images) else None
+
+
+def _ocr_image(image: Any) -> Any:
+    if isinstance(image, bytes | bytearray):
+        return base64.b64encode(image).decode("ascii")
+    height, width = image.shape[:2]
+    return {"width": int(width), "height": int(height), "bgr": base64.b64encode(image.tobytes()).decode("ascii")}
 
 
 def stop() -> None:

@@ -269,3 +269,56 @@ def test_a_turned_page_is_left_to_pdfminer() -> None:
     with pdfplumber.open(io.BytesIO(data)) as reader:
         assert pdf_native.attach(reader, data) == 0
     assert "Miring." in extract.extract_pdf(data).markdown
+
+
+def _text_picture(lines: list[str], fmt: str) -> bytes:
+    from PIL import Image, ImageDraw, ImageFont
+
+    try:
+        font: Any = ImageFont.load_default(size=28)
+    except (TypeError, OSError):      # Pillow without FreeType: the small bitmap font
+        font = ImageFont.load_default()
+    picture = Image.new("RGB", (900, 70 + 48 * len(lines)), (250, 248, 240))
+    draw = ImageDraw.Draw(picture)
+    for row, line in enumerate(lines):
+        draw.text((40, 30 + 48 * row), line, fill=(20, 20, 30), font=font)
+    out = io.BytesIO()
+    picture.save(out, format=fmt, quality=90)
+    return out.getvalue()
+
+
+def test_ocr_reads_the_same_text_as_python(monkeypatch: pytest.MonkeyPatch) -> None:
+    from brain.utils import local_ocr
+
+    if rust_worker.onnxruntime_library() is None or rust_worker.ocr_models(local_ocr.tier()) is None:
+        pytest.skip("ONNX Runtime or the OCR models are not installed here")
+    pictures = [
+        _text_picture(["Laporan Penjualan Desember 2026", "Total transaksi: 1.248 pesanan"], "PNG"),
+        _text_picture(["Rapat tim dimulai pukul 09.30 WITA", "Ruang Kenari, lantai dua"], "JPEG"),
+    ]
+    def no_python_engine(level: str) -> Any:
+        raise AssertionError("the Python OCR engine read an image the worker should have read")
+
+    monkeypatch.setenv("OCR_RUST", "on")
+    with monkeypatch.context() as patch:
+        patch.setattr(local_ocr, "_engine", no_python_engine)
+        via_rust = [local_ocr.read_image_detail(data) for data in pictures]
+    monkeypatch.setenv("OCR_RUST", "off")
+    via_python = [local_ocr.read_image_detail(data) for data in pictures]
+    for rust, python in zip(via_rust, via_python, strict=True):
+        assert rust.text == python.text
+        assert abs(rust.confidence - python.confidence) < 0.01
+    assert "Penjualan" in via_rust[0].text and "Kenari" in via_rust[1].text
+
+
+def test_ocr_reads_a_batch_and_marks_a_broken_image(monkeypatch: pytest.MonkeyPatch) -> None:
+    from brain.utils import local_ocr
+
+    if rust_worker.onnxruntime_library() is None or rust_worker.ocr_models(local_ocr.tier()) is None:
+        pytest.skip("ONNX Runtime or the OCR models are not installed here")
+    monkeypatch.setenv("OCR_RUST", "on")
+    picture = _text_picture(["Logo yang sama di tiap slide"], "PNG")
+    found = rust_worker.ocr_read([local_ocr._prepare(picture), b"bukan gambar"], local_ocr.tier(), 30, 60)
+    assert found is not None and len(found) == 2
+    assert found[0] is not None and "slide" in found[0]["text"]
+    assert found[1] is None
