@@ -17,7 +17,7 @@ use base64::Engine as _;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{fsearch, office, webextract};
+use crate::{fsearch, office, pdf, webextract};
 
 /// Checked by Python at start: a stale binary after an update is not used.
 pub const PROTOCOL: u64 = 1;
@@ -123,7 +123,20 @@ fn encoded(value: &impl serde::Serialize) -> Result<String, (String, bool)> {
 /// The result, or the error and whether Python should simply do this one itself.
 fn handle(request: &Request) -> Result<String, (String, bool)> {
     match request.op.as_str() {
-        "hello" => encoded(&json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract"]})),
+        "hello" => encoded(&json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf"]})),
+        "pdf" => {
+            let library = request.args.get("library").and_then(Value::as_str).unwrap_or_default();
+            let base64_data = request.args.get("data").and_then(Value::as_str).unwrap_or_default();
+            let data = base64::engine::general_purpose::STANDARD
+                .decode(base64_data)
+                .map_err(|err| (format!("data bukan base64: {err}"), false))?;
+            let pages = pdf::pages(std::path::Path::new(library), &data).map_err(|err| (err, false))?;
+            #[derive(serde::Serialize)]
+            struct Answer<'a> {
+                pages: Vec<pdf::CompactPage<'a>>,
+            }
+            encoded(&Answer { pages: pages.iter().map(pdf::compact).collect() })
+        }
         "search" => {
             let args: fsearch::Request = serde_json::from_value(request.args.clone())
                 .map_err(|err| (format!("argumen search salah: {err}"), false))?;

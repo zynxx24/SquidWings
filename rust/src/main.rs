@@ -6,6 +6,7 @@
 
 mod fsearch;
 mod office;
+mod pdf;
 mod webextract;
 mod worker;
 
@@ -34,6 +35,23 @@ fn main() -> ExitCode {
                 }
                 Err(err) => {
                     eprintln!("{}: {err}", path.display());
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("pdf") if args.len() == 3 => {
+            let started = std::time::Instant::now();
+            let data = std::fs::read(&args[2]).unwrap_or_default();
+            match pdf::pages(std::path::Path::new(&args[1]), &data) {
+                Ok(pages) => {
+                    let chars: usize = pages.iter().map(|p| p.chars.len()).sum();
+                    let json = serde_json::to_string(&pages).unwrap_or_default();
+                    eprintln!("{} halaman, {chars} huruf, {} ms", pages.len(), started.elapsed().as_millis());
+                    println!("{json}");
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("{err}");
                     ExitCode::FAILURE
                 }
             }

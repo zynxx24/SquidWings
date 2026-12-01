@@ -63,13 +63,26 @@ Diukur di repo ini (56.104 file), median 5 kali, lewat jalur aplikasi (Python me
 - Byte UTF-8 rusak diganti seperti Python (`errors="replace"`), lebih dekat daripada versi Go.
 - Ditemukan dan diperbaiki: klien worker deadlock saat binary lebih tua dari kodenya (setelah update), sehingga upload dan pencarian hang. Bug ini sudah ada sejak worker Go.
 
+## Fase 3a: membaca PDF (selesai 2026-12-01)
+
+pdfplumber membangun setiap halaman dari pdfminer, yang membaca isi halaman token demi token dalam Python: 80% waktu baca PDF. Sekarang worker Rust membaca huruf, kotak, dan garis tiap halaman dengan pdfium (mesin PDF Chrome, C++, library yang sudah dibawa `pypdfium2`), lalu `brain/utils/pdf_native.py` memasukkannya ke cache objek halaman pdfplumber. Semua logika sesudahnya (baris, kata, tabel, potongan, urutan kolom) tetap kode yang sama, jadi akurasi yang sudah disetel tidak berubah.
+
+| PDF | pdfminer | Rust (pdfium) | Kesamaan hasil |
+|---|---|---|---|
+| Dokumen teks 102 halaman, 207.610 huruf | 4.014 ms | 1.351 ms | Markdown sama persis |
+| Presentasi TT Beach Club, 18 halaman, 40 gambar | 930 ms | 491 ms | Markdown sama persis |
+
+- Huruf diukur pada 186.000 huruf: urutan sama, posisi atas dan bawah sama persis (dihitung dari baseline + descent seperti pdfminer), posisi horizontal paling jauh 2,4 pt. Ligatur seperti `ﬁ` digabung jadi satu huruf seperti di pdfminer.
+- Halaman yang mungkin diletakkan berbeda oleh keduanya tetap dibaca pdfminer: halaman berputar, kotak halaman yang tidak mulai dari nol atau dipotong, atau ukuran halaman yang tidak sama.
+- Membaca hurufnya sendiri kini 1,5 ms per halaman; sisa waktu ada di logika tata letak pdfplumber (fase 3b).
+
 ## Fase berikutnya: logika berat yang masih di Python
 
 Diukur dulu, dipindah hanya kalau Rust menang, dengan tes pembanding dan jalur Python sebagai cadangan.
 
 | Fase | Isi | Ukuran sekarang |
 |---|---|---|
-| 3 | Baca PDF: teks per baris, tabel, urutan kolom (`extract_pdf`, `reading_order.py`), deteksi teks rusak | 35 ms per halaman (82 halaman: 2,8 s) dengan pdfplumber |
+| 3b | Tata letak PDF (menyusun baris, kata, tabel, urutan kolom) dari pdfplumber dan `reading_order.py` ke Rust | sisa 13 ms per halaman; perlu halaman uji sastra sebagai pagar karena akurasinya disetel di sana |
 | 4 | Peringkat skill/tool dan ingatan antar-chat (BM25 di `relevance.py`, `chat_recall`) | belum diukur |
 | 5 | Pemeriksaan ZIP upload (`file_scan.py`) dan rantai audit | belum diukur |
 

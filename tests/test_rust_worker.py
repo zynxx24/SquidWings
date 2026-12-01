@@ -209,3 +209,63 @@ def test_stop_after_a_search_leaves_no_process() -> None:
     proc = rust_worker._worker._proc
     rust_worker.stop()
     assert proc is not None and proc.poll() is not None
+
+
+# ── PDF pages read by pdfium for pdfplumber (brain/utils/pdf_native.py) ──────────
+def _pdf_with(contents: list[str], rotate: int = 0) -> bytes:
+    objects = ["<< /Type /Catalog /Pages 2 0 R >>", ""]
+    kids = []
+    for body in contents:
+        page = len(objects) + 1
+        kids.append(f"{page} 0 R")
+        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Rotate {rotate} /Contents {page + 1} 0 R "
+                       "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>")
+        objects.append(f"<< /Length {len(body)} >>\nstream\n{body}\nendstream")
+    objects[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>"
+    out = "%PDF-1.4\n"
+    offsets = []
+    for number, item in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n{item}\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n" + "".join(f"{o:010d} 00000 n \n" for o in offsets)
+    return (out + f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF").encode("latin-1")
+
+
+def _text_and_table() -> str:
+    text = "BT /F1 12 Tf 50 780 Td 16 TL (Laporan bulanan bengkel) Tj T* (Semua mesin dicek ulang minggu ini.) Tj ET "
+    grid = "0.8 w " + " ".join(f"50 {y} m 350 {y} l S" for y in (700, 680, 660, 640)) + " "
+    grid += " ".join(f"{x} 640 m {x} 700 l S" for x in (50, 150, 250, 350)) + " 400 640 100 60 re S "
+    cells = "BT /F1 10 Tf " + " ".join(
+        f"1 0 0 1 {x + 5} {y + 6} Tm ({t}) Tj" for x, y, t in [
+            (50, 680, "Mesin"), (150, 680, "Jam"), (250, 680, "Status"),
+            (50, 660, "Pompa"), (150, 660, "12"), (250, 660, "Baik"),
+            (50, 640, "Genset"), (150, 640, "30"), (250, 640, "Servis")]) + " ET "
+    return text + grid + cells + "BT /F1 12 Tf 50 600 Td (Catatan di bawah tabel.) Tj ET"
+
+
+def test_a_pdf_read_through_rust_gives_the_same_text_and_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pdfplumber
+
+    from brain.utils import pdf_native
+
+    data = _pdf_with([_text_and_table(), "BT /F1 12 Tf 50 780 Td (Halaman dua.) Tj ET"])
+    with pdfplumber.open(io.BytesIO(data)) as reader:
+        assert pdf_native.attach(reader, data) == 2
+        assert len(reader.pages[0].find_tables()) == 1
+    via_rust = extract.extract_pdf(data)
+    monkeypatch.setenv("SQUIDWINGS_RUST_WORKER", "off")
+    via_pdfminer = extract.extract_pdf(data)
+    assert via_rust.markdown == via_pdfminer.markdown
+    assert "|Mesin|Jam|Status|" in via_rust.markdown and "Catatan di bawah tabel." in via_rust.markdown
+
+
+def test_a_turned_page_is_left_to_pdfminer() -> None:
+    import pdfplumber
+
+    from brain.utils import pdf_native
+
+    data = _pdf_with(["BT /F1 12 Tf 50 780 Td (Miring.) Tj ET"], rotate=90)
+    with pdfplumber.open(io.BytesIO(data)) as reader:
+        assert pdf_native.attach(reader, data) == 0
+    assert "Miring." in extract.extract_pdf(data).markdown

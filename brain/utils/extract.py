@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from brain.utils import local_ocr, reading_order, rust_worker
+from brain.utils import local_ocr, pdf_native, reading_order, rust_worker
 from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -212,6 +212,7 @@ def extract_pdf(data: bytes, prefix: str = "") -> Extracted:
     pdf = pypdfium2.PdfDocument(data)
     try:
         with pdfplumber.open(io.BytesIO(data)) as reader:
+            pdf_native.attach(reader, data)     # pages from Rust (pdfium); pdfminer reads the rest
             total = len(reader.pages)
             for number, page in enumerate(reader.pages, 1):
                 blocks = _page_blocks(page)

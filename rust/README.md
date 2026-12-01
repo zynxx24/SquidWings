@@ -8,6 +8,7 @@ Kerja berat SquidWings dalam Rust. Python (machine learning) dan Go (web) ada di
 | `src/worker.rs` | Worker untuk Python lewat stdin/stdout (JSON per baris), dinyalakan `brain/utils/rust_worker.py` |
 | `src/fsearch.rs` | `file_search`: teks atau regex di file workspace, dibaca paralel |
 | `src/webextract.rs` | Halaman HTML jadi Markdown ringkas, aturan sama dengan `web_reader.extract_page` |
+| `src/pdf.rs` | Huruf, kotak, dan garis tiap halaman PDF lewat pdfium, untuk pdfplumber (`brain/utils/pdf_native.py`) |
 | `src/office/` | `.xlsx`, `.xlsm`, `.xls`, `.ods` (`sheet.rs`), `.docx` (`docx.rs`), `.pptx` (`pptx.rs`) jadi Markdown |
 
 ## Bangun dan tes
