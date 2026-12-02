@@ -7,6 +7,7 @@ license = "AGPL-3.0-or-later"
 publish = false
 
 [dependencies]
+unicode-properties = "0.1.5"
 base64 = "0.23.1"
 calamine = { version = "0.39.0", features = ["dates"] }
 chrono = { version = "0.4.45", default-features = false }
@@ -18,7 +19,6 @@ memchr = "2.8.3"
 openvino = { version = "0.11.2", default-features = false, features = ["runtime-linking"] }
 openvino-sys = { version = "0.11.2", default-features = false, features = ["runtime-linking"] }
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-22", "cuda"] }
-pdfium-render = { version = "0.9.6", default-features = false, features = ["pdfium_latest", "thread_safe"] }
 pulldown-cmark = { version = "0.13", default-features = false }
 rayon = "1.12.0"
 regex = "1.13.2"

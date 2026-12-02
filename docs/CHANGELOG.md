@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-12-02: PDF dibaca Rust dari awal sampai akhir
+
+- **PDF dibaca 5 kali lebih cepat** (1.253 halaman: 36,3 s jadi 6,6 s). Seluruh pembacaan teks PDF, dari isi file sampai baris, kata, tabel, kolom, dan Markdown per halaman, sekarang dikerjakan worker Rust. Hasilnya sama persis dengan cara Python (pdfminer dan pdfplumber) pada 1.260 dari 1.262 halaman uji; satu halaman lain dari PDF yang rusak justru terbaca, dan satu PDF terenkripsi tetap dibaca Python.
+- **Perbaikan PDF:** mesin pdfium yang dipakai sejak kemarin kadang memecah kata ("Ap p Cash" untuk "AppCash"), membuang emoji, dan menggabungkan baris tabel. Mesin itu sudah dicabut; 42 halaman uji yang terkena kini terbaca benar lagi.
+- Halaman yang belum bisa dibaca Rust persis sama (halaman diputar, font Cina/Jepang/Korea tanpa peta huruf sendiri) tetap dibaca Python. `PDF_RUST=off` mengembalikan semua PDF ke cara Python.
+
 ## 2026-12-02: OCR dikerjakan Rust, build worker tidak lagi berulang
 
 - **Upload dengan banyak gambar dibaca 2 sampai 3 kali lebih cepat.** Presentasi TT Beach Club (21 gambar): baca + OCR dari 20,9 s jadi 11,2 s di proses baru, dan OCR dari 19 s jadi 6,7 s di server yang sudah jalan. Tiga perubahan, semuanya diukur dulu di 104 gambar asli:

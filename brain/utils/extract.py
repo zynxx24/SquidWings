@@ -19,13 +19,14 @@ text goes right after each image's link. The models take text only, so this is h
 from __future__ import annotations
 
 import io
+import os
 import re
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from brain.utils import local_ocr, pdf_native, reading_order, rust_worker
+from brain.utils import local_ocr, reading_order, rust_worker
 from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -213,6 +214,25 @@ def _steady_sizes(page: Any) -> None:
         char["size"] = round(float(char.get("size") or 0.0), SIZE_DIGITS)
 
 
+def _rust_pdf_pages(data: bytes, count: int) -> list[list[str] | None] | None:
+    """Every page's blocks from the Rust worker (rust/src/pdfread: pdfminer, pdfplumber and the page logic
+    above, ported to the character), None for a page Rust left to Python, or None for the whole document.
+    ``PDF_RUST=off`` reads everything with pdfminer again."""
+    if os.getenv("PDF_RUST", "on").strip().lower() in {"0", "off", "false", "no"}:
+        return None
+    pages = rust_worker.pdf_text(data)
+    if pages is None or len(pages) != count:
+        return None
+    valid = all(page is None or (isinstance(page, list) and all(isinstance(block, str) for block in page)) for page in pages)
+    return pages if valid else None
+
+
+def _python_page_blocks(reader: Any, number: int) -> list[str]:
+    page = reader.pages[number - 1]
+    _steady_sizes(page)
+    return _page_blocks(page)
+
+
 def extract_pdf(data: bytes, prefix: str = "") -> Extracted:
     import pdfplumber
     import pypdfium2
@@ -221,29 +241,36 @@ def extract_pdf(data: bytes, prefix: str = "") -> Extracted:
     images: list[Image] = []
     image_only = 0
     pdf = pypdfium2.PdfDocument(data)
+    reader: Any = None
     try:
-        with pdfplumber.open(io.BytesIO(data)) as reader:
-            pdf_native.attach(reader, data)     # pages from Rust (pdfium); pdfminer reads the rest
-            total = len(reader.pages)
-            for number, page in enumerate(reader.pages, 1):
-                _steady_sizes(page)
-                blocks = _page_blocks(page)
-                found: list[Image] = []
-                room = MAX_IMAGES - len(images)
-                garbled = _garbled("\n".join(blocks))
-                if garbled:
-                    blocks = [GARBLED]
-                if room > 0 and (garbled or sum(len(block) for block in blocks) < MIN_CHARS_PER_PAGE):
-                    image_only += 1
-                    found = [_scanned_page(pdf[number - 1], number)]
-                elif room > 0:
-                    pictures = _page_pictures(pdf[number - 1], number, room)
-                    found = [_image(picture, f"p{number}-{index}") for index, picture in enumerate(pictures, 1)]
-                images += found
-                heading = [f"## Halaman {number}"] if total > 1 else []
-                pictures = [f"![halaman {number}]({prefix}{item.name})" for item in found]
-                parts.append("\n\n".join([*heading, *blocks, *pictures]))
+        native = _rust_pdf_pages(data, len(pdf))
+        if native is None:
+            reader = pdfplumber.open(io.BytesIO(data))
+        total = len(native) if native is not None else len(reader.pages)
+        for number in range(1, total + 1):
+            blocks = native[number - 1] if native is not None else None
+            if blocks is None:
+                if reader is None:     # a page Rust left to pdfminer: open it only when one is
+                    reader = pdfplumber.open(io.BytesIO(data))
+                blocks = _python_page_blocks(reader, number)
+            found: list[Image] = []
+            room = MAX_IMAGES - len(images)
+            garbled = _garbled("\n".join(blocks))
+            if garbled:
+                blocks = [GARBLED]
+            if room > 0 and (garbled or sum(len(block) for block in blocks) < MIN_CHARS_PER_PAGE):
+                image_only += 1
+                found = [_scanned_page(pdf[number - 1], number)]
+            elif room > 0:
+                pictures = _page_pictures(pdf[number - 1], number, room)
+                found = [_image(picture, f"p{number}-{index}") for index, picture in enumerate(pictures, 1)]
+            images += found
+            heading = [f"## Halaman {number}"] if total > 1 else []
+            pictures = [f"![halaman {number}]({prefix}{item.name})" for item in found]
+            parts.append("\n\n".join([*heading, *blocks, *pictures]))
     finally:
+        if reader is not None:
+            reader.close()
         pdf.close()
     return Extracted("\n\n".join(parts), total, images, scanned=total > 0 and image_only == total)
 

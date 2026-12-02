@@ -4,11 +4,12 @@ Kerja berat SquidWings dalam Rust. Python (machine learning) dan Go (web) ada di
 
 | File | Isi |
 |---|---|
-| `src/main.rs` | `squidwings worker` dan `squidwings office <file>` |
+| `src/main.rs` | `squidwings worker`, `squidwings office <file>`, `squidwings pdf <file>` |
 | `src/worker.rs` | Worker untuk Python lewat stdin/stdout (JSON per baris), dinyalakan `brain/utils/rust_worker.py` |
 | `src/fsearch.rs` | `file_search`: teks atau regex di file workspace, dibaca paralel |
 | `src/webextract.rs` | Halaman HTML jadi Markdown ringkas, aturan sama dengan `web_reader.extract_page` |
-| `src/pdf.rs` | Huruf, kotak, dan garis tiap halaman PDF lewat pdfium, untuk pdfplumber (`brain/utils/pdf_native.py`) |
+| `src/pdfread/` | PDF dari byte sampai blok Markdown per halaman, persis seperti pdfminer + pdfplumber + `extract.py`: `lex.rs` (tokenizer), `doc.rs` (objek dan halaman), `font.rs` (+ tabel `data/` dari `scripts/gen_pdf_tables.py`), `interp.rs` (operator isi halaman), `plumber.rs` (kata, teks, tabel, potongan), `page.rs` (blok halaman) |
+| `src/reading_order.rs`, `src/pytext.rs` | Urutan baca kolom (OCR dan PDF) dan aturan teks Python (`isalpha`, `split`, `round`, `sum`) supaya hasil port sama persis |
 | `src/office/` | `.xlsx`, `.xlsm`, `.xls`, `.ods` (`sheet.rs`), `.docx` (`docx.rs`), `.pptx` (`pptx.rs`) jadi Markdown |
 
 ## Bangun dan tes
@@ -19,6 +20,8 @@ cargo build --release --locked            # untuk pengembangan: target/release/s
 # Aplikasi membangunnya sendiri ke folder sementara lalu menyimpan rust/bin/squidwings (sekitar 5 MB).
 cargo test --release                      # tes Rust (juga dijalankan scripts/check_all.sh)
 ./target/release/squidwings office laporan.xlsx   # lihat hasil satu file
+./target/release/squidwings pdf laporan.pdf       # PDF sebagai Markdown per halaman
 ```
 
-Tes yang membandingkan hasilnya dengan MarkItDown: `.venv/bin/python -m pytest tests/test_rust_worker.py`.
+Tes yang membandingkan hasilnya dengan MarkItDown dan pdfplumber: `.venv/bin/python -m pytest tests/test_rust_worker.py`.
+Pembanding PDF pada folder PDF sungguhan: `.venv/bin/python scripts/pdf_compare.py <folder>` (keluar dengan kode 1 bila ada halaman yang beda).

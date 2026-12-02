@@ -2,7 +2,8 @@
 //!
 //! `squidwings worker` answers Python's heavy work over stdin and stdout (brain/utils/rust_worker.py):
 //! Office documents, file search, web pages, PDF pages and OCR.
-//! `squidwings office <file>` prints a document as Markdown, for a quick look or a benchmark.
+//! `squidwings office <file>` and `squidwings pdf <file>` print a document as Markdown, for a quick look
+//! or a benchmark.
 //! `squidwings ocr-read <onnxruntime library> <model folder> <image>` reads one image (OpenVINO when
 //! `OPENVINO_C_LIB` names its C library), for a quick look or a benchmark.
 
@@ -11,8 +12,8 @@ mod hmm;
 mod mdcompact;
 mod ocr;
 mod office;
-mod pdf;
-mod pdfspaces;
+mod pdfread;
+mod pytext;
 mod reading_order;
 mod webextract;
 mod worker;
@@ -76,25 +77,30 @@ fn main() -> ExitCode {
                 }
             }
         }
-        Some("pdf") if args.len() == 3 => {
+        Some("pdf") if args.len() == 2 => {
             let started = std::time::Instant::now();
-            let data = std::fs::read(&args[2]).unwrap_or_default();
-            match pdf::pages(std::path::Path::new(&args[1]), &data) {
+            let read = std::fs::read(&args[1]).map_err(|err| err.to_string()).and_then(|data| pdfread::pages(&data));
+            match read {
                 Ok(pages) => {
-                    let chars: usize = pages.iter().map(|p| p.chars.len()).sum();
-                    let json = serde_json::to_string(&pages).unwrap_or_default();
-                    eprintln!("{} halaman, {chars} huruf, {} ms", pages.len(), started.elapsed().as_millis());
-                    println!("{json}");
+                    for (number, blocks) in pages.iter().enumerate() {
+                        match blocks {
+                            Some(blocks) => println!("## Halaman {}\n\n{}\n", number + 1, blocks.join("\n\n")),
+                            None => println!("## Halaman {} (dibaca Python)\n", number + 1),
+                        }
+                    }
+                    eprintln!("{} halaman, {} ms", pages.len(), started.elapsed().as_millis());
                     ExitCode::SUCCESS
                 }
                 Err(err) => {
-                    eprintln!("{err}");
+                    eprintln!("{}: {err}", args[1]);
                     ExitCode::FAILURE
                 }
             }
         }
         _ => {
-            eprintln!("pakai: squidwings worker | squidwings office <file.xlsx|.xls|.ods|.docx|.pptx>");
+            eprintln!(
+                "pakai: squidwings worker | squidwings office <file.xlsx|.xls|.ods|.docx|.pptx> | squidwings pdf <file.pdf>"
+            );
             ExitCode::from(2)
         }
     }

@@ -211,15 +211,16 @@ def test_stop_after_a_search_leaves_no_process() -> None:
     assert proc is not None and proc.poll() is not None
 
 
-# ── PDF pages read by pdfium for pdfplumber (brain/utils/pdf_native.py) ──────────
-def _pdf_with(contents: list[str], rotate: int = 0, box: str = "0 0 595 842") -> bytes:
+# ── PDF pages read by Rust the way pdfminer and pdfplumber read them (rust/src/pdfread) ──────────
+def _pdf_with(contents: list[str], rotate: int = 0, box: str = "0 0 595 842", font: str = "") -> bytes:
+    font = font or "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
     objects = ["<< /Type /Catalog /Pages 2 0 R >>", ""]
     kids = []
     for body in contents:
         page = len(objects) + 1
         kids.append(f"{page} 0 R")
         objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [{box}] /Rotate {rotate} /Contents {page + 1} 0 R "
-                       "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>")
+                       f"/Resources << /Font << /F1 {font} >> >> >>")
         objects.append(f"<< /Length {len(body)} >>\nstream\n{body}\nendstream")
     objects[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>"
     out = "%PDF-1.4\n"
@@ -235,66 +236,103 @@ def _pdf_with(contents: list[str], rotate: int = 0, box: str = "0 0 595 842") ->
 _LINES = ("BT /F1 11 Tf 50 780 Td 15 TL (Laporan bulanan bengkel) Tj T* (Semua mesin dicek ulang minggu ini.) Tj "
           "T* (Pompa 12 jam, baik; genset 30 jam, servis.) Tj ET 0.8 w 50 700 m 350 700 l S")
 
+# A ruled 3 x 3 table: the lines pdfplumber finds tables with, and a value in each cell.
+_TABLE = (" ".join(f"{x} 600 m {x} 690 l S" for x in (50, 200, 350, 500))
+          + " " + " ".join(f"50 {y} m 500 {y} l S" for y in (600, 630, 660, 690))
+          + " BT /F1 10 Tf " + " ".join(f"1 0 0 1 {60 + 150 * c} {670 - 30 * r} Tm ({text}) Tj"
+                                        for r, row in enumerate([("Nama", "Nilai", "Ket"), ("Andi", "90", "Lulus"),
+                                                                 ("Budi", "75", "Remedial")])
+                                        for c, text in enumerate(row)) + " ET"
+          + " BT /F1 11 Tf 50 780 Td (Rekap nilai kelas XII) Tj ET BT /F1 11 Tf 50 560 Td (Catatan di bawah tabel.) Tj ET")
 
-def test_a_pdf_read_through_rust_gives_the_same_text(monkeypatch: pytest.MonkeyPatch) -> None:
+
+def _python_blocks(data: bytes) -> list[list[str]]:
     import pdfplumber
 
-    from brain.utils import pdf_native
-
-    data = _pdf_with([_LINES, "BT /F1 12 Tf 50 780 Td (Halaman dua.) Tj ET"])
     with pdfplumber.open(io.BytesIO(data)) as reader:
-        assert pdf_native.attach(reader, data) == 2
+        out = []
+        for page in reader.pages:
+            extract._steady_sizes(page)
+            out.append(extract._page_blocks(page))
+        return out
+
+
+@pytest.mark.parametrize("contents", [
+    [_LINES, "BT /F1 12 Tf 50 780 Td (Halaman dua.) Tj ET"],
+    [_TABLE],
+    # words set one by one 2 pt apart (one word for pdfplumber), a drop cap, letter-spaced capitals
+    ["BT /F1 9 Tf " + " ".join(f"1 0 0 1 {x} 780 Tm ({w}) Tj" for w, x in [("Agen", 50.0), ("AI", 71.0), ("berbahasa", 83.0)])
+     + " ET BT /F1 40 Tf 50 700 Td (H) Tj /F1 11 Tf 30 10 Td (ujan turun sore itu) Tj ET"
+     + " BT /F1 11 Tf 50 600 Td (P R O L O G) Tj ET"],
+])
+def test_pdf_pages_from_rust_match_pdfminer_and_pdfplumber(contents: list[str]) -> None:
+    data = _pdf_with(contents)
+    assert rust_worker.pdf_text(data) == _python_blocks(data)
+
+
+def test_a_page_box_that_does_not_start_at_zero_reads_the_same() -> None:
+    data = _pdf_with([_LINES, _TABLE], box="0 7.83 595.5 850.08")
+    assert rust_worker.pdf_text(data) == _python_blocks(data)
+    data = _pdf_with([_LINES], box="12.5 7.83 595.5 850.08")
+    assert rust_worker.pdf_text(data) == _python_blocks(data)
+
+
+def test_extract_pdf_reads_through_rust_and_gives_the_same_markdown(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = _pdf_with([_LINES, _TABLE])
     via_rust = extract.extract_pdf(data)
-    monkeypatch.setenv("SQUIDWINGS_RUST_WORKER", "off")
+    monkeypatch.setenv("PDF_RUST", "off")
     via_pdfminer = extract.extract_pdf(data)
     assert via_rust.markdown == via_pdfminer.markdown
-    assert "Semua mesin dicek ulang minggu ini." in via_rust.markdown
+    assert "|Nama|Nilai|Ket|" in via_rust.markdown and "Semua mesin dicek ulang minggu ini." in via_rust.markdown
 
 
-def test_a_page_box_that_does_not_start_at_zero_reads_the_same(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_extract_pdf_does_not_open_pdfplumber_when_rust_reads_every_page(monkeypatch: pytest.MonkeyPatch) -> None:
     import pdfplumber
 
-    from brain.utils import pdf_native
+    def no_pdfminer(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("pdfplumber opened a PDF Rust read in full")
 
-    data = _pdf_with([_LINES], box="0 7.83 595.5 850.08")
-    with pdfplumber.open(io.BytesIO(data)) as reader:
-        assert pdf_native.attach(reader, data) == 1
-        native = reader.pages[0].chars
-    monkeypatch.setenv("SQUIDWINGS_RUST_WORKER", "off")
-    with pdfplumber.open(io.BytesIO(data)) as reader:
-        mined = reader.pages[0].chars
-    assert [c["text"] for c in native] == [c["text"] for c in mined]
-    for a, b in zip(native, mined, strict=True):
-        assert abs(a["top"] - b["top"]) < 0.5 and abs(a["x0"] - b["x0"]) < 2.5 and abs(a["y0"] - b["y0"]) < 0.5
-
-
-def test_spaces_pdfium_makes_up_leave_the_page_to_pdfminer(monkeypatch: pytest.MonkeyPatch) -> None:
-    import pdfplumber
-
-    from brain.utils import pdf_native
-
-    # Words set one by one, 2 pt apart: pdfium fills the gaps with spaces of its own, while pdfminer has
-    # none and pdfplumber (3 pt tolerance) reads one word. pdfium also drops real space glyphs in some
-    # PDFs (Chrome, Canva). Without the content stream's own spaces the page is pdfminer's.
-    monkeypatch.setenv("PDF_REAL_SPACES", "off")
-    words = [("Agen", 50.0), ("AI", 71.0), ("berbahasa", 83.0)]
-    body = "BT /F1 9 Tf " + " ".join(f"1 0 0 1 {x} 780 Tm ({w}) Tj" for w, x in words) + " ET"
-    data = _pdf_with([body])
-    with pdfplumber.open(io.BytesIO(data)) as reader:
-        assert pdf_native.attach(reader, data) == 0
-    text = extract.extract_pdf(data).markdown
-    assert "Agen" in text and "berbahasa" in text
+    data = _pdf_with([_LINES])
+    monkeypatch.setattr(pdfplumber, "open", no_pdfminer)
+    assert "Laporan bulanan bengkel" in extract.extract_pdf(data).markdown
 
 
 def test_a_turned_page_is_left_to_pdfminer() -> None:
-    import pdfplumber
-
-    from brain.utils import pdf_native
-
-    data = _pdf_with(["BT /F1 12 Tf 50 780 Td (Miring.) Tj ET"], rotate=90)
-    with pdfplumber.open(io.BytesIO(data)) as reader:
-        assert pdf_native.attach(reader, data) == 0
+    data = _pdf_with([_LINES, "BT /F1 12 Tf 50 780 Td (Miring.) Tj ET"], rotate=90)
+    assert rust_worker.pdf_text(data) == [None, None]
     assert "Miring." in extract.extract_pdf(data).markdown
+
+
+def test_a_cjk_font_without_its_own_map_is_left_to_pdfminer() -> None:
+    font = ("<< /Type /Font /Subtype /Type0 /BaseFont /HeiseiMin-W3 /Encoding /UniJIS-UCS2-H /DescendantFonts "
+            "[<< /Type /Font /Subtype /CIDFontType0 /BaseFont /HeiseiMin-W3 /CIDSystemInfo "
+            "<< /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> >>] >>")
+    data = _pdf_with(["BT /F1 12 Tf 50 780 Td <65E5672C> Tj ET"], font=font)
+    assert rust_worker.pdf_text(data) == [None]
+    extract.extract_pdf(data)      # pdfminer reads it, with its own CMap files
+
+
+def test_a_broken_content_stream_costs_one_page_not_the_document() -> None:
+    # An octal escape above 255 is an error in pdfminer's tokenizer, so that page is pdfminer's to judge.
+    data = _pdf_with(["BT /F1 12 Tf 50 780 Td (rusak \\777) Tj ET", "BT /F1 12 Tf 50 780 Td (Utuh.) Tj ET"])
+    pages = rust_worker.pdf_text(data)
+    assert pages is not None and pages[0] is None and pages[1] == ["Utuh."]
+
+
+def test_hostile_pdfs_cost_a_page_not_the_worker() -> None:
+    nested = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+    for _ in range(40):    # a Type0 font whose descendant is a Type0 font, 40 deep
+        nested = f"<< /Type /Font /Subtype /Type0 /DescendantFonts [ {nested} ] >>"
+    pages = rust_worker.pdf_text(_pdf_with(["BT /F1 12 Tf 50 780 Td (Halo) Tj ET"], font=nested))
+    assert pages == [None]
+    deep = "[" * 10_000 + "]" * 10_000 + " BT /F1 12 Tf 50 780 Td (x) Tj ET"
+    pages = rust_worker.pdf_text(_pdf_with(["BT /F1 12 Tf 50 780 Td (Halo) Tj ET", deep]))
+    assert pages == [["Halo"], None]
+    assert rust_worker.pdf_text(_pdf_with(["BT /F1 12 Tf 50 780 Td (Masih hidup.) Tj ET"])) == [["Masih hidup."]]
+
+
+def test_an_encrypted_or_broken_pdf_is_left_to_python() -> None:
+    assert rust_worker.pdf_text(b"%PDF-1.4 bukan pdf") is None
 
 
 def _text_picture(lines: list[str], fmt: str) -> bytes:
@@ -362,24 +400,6 @@ def test_ocr_asked_for_cuda_without_a_gpu_build_reads_on_the_cpu() -> None:
         "images": [rust_worker._ocr_image(picture)]}, timeout=120)
     assert answer["backend"] != "cuda"
     assert "terbaca" in answer["results"][0]["text"]
-
-
-def test_the_pdfs_own_spaces_come_back_from_the_content_stream(monkeypatch: pytest.MonkeyPatch) -> None:
-    import pdfplumber
-
-    from brain.utils import pdf_native
-
-    words = [("Agen", 50.0), ("AI", 71.0), ("berbahasa", 83.0)]
-    body = "BT /F1 9 Tf " + " ".join(f"1 0 0 1 {x} 780 Tm ({w}) Tj" for w, x in words) + " ET"
-    data = _pdf_with([body])
-    native = rust_worker.pdf_pages(data)
-    assert native is not None and native[0]["real_spaces"]
-    assert "".join(c[0] for c in native[0]["chars"]) == "AgenAIberbahasa", "no space glyphs, none put back"
-    with pdfplumber.open(io.BytesIO(data)) as reader:
-        assert pdf_native.attach(reader, data) == 1
-    monkeypatch.setenv("PDF_REAL_SPACES", "off")
-    with pdfplumber.open(io.BytesIO(data)) as reader:
-        assert pdf_native.attach(reader, data) == 0
 
 
 def test_the_trading_hmm_fits_and_filters_like_python(monkeypatch: pytest.MonkeyPatch) -> None:

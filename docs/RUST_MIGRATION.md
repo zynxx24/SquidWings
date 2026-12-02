@@ -164,9 +164,56 @@ Urutan menurut yang paling terasa bagi pengguna. Tiap fase: ukur dulu, hasil sam
 
 | Fase | Isi | Asal (Python) | Cara di Rust |
 |---|---|---|---|
-| 5b | Tata letak PDF: baris, kata, tabel, urutan kolom (huruf dan spasi sudah dari Rust) | pdfplumber, `reading_order.py` | port langsung, pagar: korpus 27 PDF asli + tes PDF + halaman uji sastra |
 | 4c | Uji OCR CUDA di mesin NVIDIA sungguhan | kode sudah ada | `python -m brain.utils.hardware --install`, satu upload gambar |
 | 10 | Mesin Studio `sqengine.c` (2.912 baris C, keputusan pemilik 2026-12-02: semua C ke Rust) | `addons/studio/engine/sqengine.c`, `stb_image`, `stb_image_write`, `stb_truetype` | lihat peta di bawah |
+
+### Fase 5: PDF dari A sampai Z (selesai 2026-12-02)
+
+**Hasil.** Teks PDF sekarang dibaca seluruhnya oleh Rust (`rust/src/pdfread/`, op worker `pdf_text`), dari byte file sampai blok Markdown per halaman. Python menambahkan gambar halaman (pypdfium2), menandai teks rusak (`_garbled`), dan membaca halaman yang Rust serahkan. Jalur pdfium fase 3a (`pdf_native.py`, `pdf.rs`, `pdfspaces.rs`, crate `pdfium-render`) dicabut.
+
+| Korpus | Halaman | Sama persis dengan pdfminer + pdfplumber | Beda | Ke Python |
+|---|---|---|---|---|
+| PDF asli 1 (Music, Downloads, workspace) | 683 | 682 | 1 | 0 |
+| PDF asli 2 (sisa PDF di mesin ini) | 570 | 569 | 0 | 1 (PDF terenkripsi) |
+| PDF buatan (Chrome: kolom, tabel, drop cap, Arab/Thai/CJK; LibreOffice: Word lanskap, Excel, PowerPoint; cairo) | 9 | 9 | 0 | 0 |
+
+Satu halaman yang beda adalah PDF buatan tangan dengan `startxref` rusak: pdfminer gagal menemukan isinya dan membaca 0 huruf, sedangkan Rust membacanya; hasil Rust sama persis dengan keluaran produksi sebelumnya (jalur pdfium).
+
+| Jalur teks, 1.253 halaman | Waktu |
+|---|---|
+| pdfminer + pdfplumber (Python murni) | 47,5 s |
+| Produksi lama (huruf dari pdfium, lalu pdfplumber) | 36,3 s |
+| Rust `pdf_text` | 6,6 s |
+
+Dibanding produksi lama, 42 dari 1.252 halaman berubah, dan semuanya kembali sama dengan pdfminer: pdfium memecah kata ("Ap p Cash •Kelo m pok 6" jadi "AppCash • Kelompok 6"), membuang emoji, dan menggabungkan baris tabel berkolom.
+
+Yang sengaja diserahkan ke Python (halaman `null`, atau seluruh dokumen): halaman berputar (`Rotate`), MediaBox terbalik, PDF terenkripsi, font CJK yang butuh file CMap bawaan pdfminer, filter stream yang tidak dibuka lopdf, dan semua keadaan yang membuat pdfminer atau pdfplumber melempar error (oktal di atas 255, kamus ganjil, potongan di luar halaman). Panic di satu halaman hanya mengorbankan halaman itu. `PDF_RUST=off` kembali ke jalur Python penuh.
+
+### Rencana fase 5 (ditulis sebelum dikerjakan, 2026-12-02)
+
+**Tujuan:** teks PDF dibaca seluruhnya oleh Rust, dari byte file sampai blok Markdown per halaman. Python hanya menambahkan gambar halaman (pypdfium2) dan menjadi cadangan.
+
+**Selesai bila:** korpus PDF asli di mesin ini (Downloads, Documents, workspace, Music, unggahan; duplikat dibuang) memberi Markdown yang sama persis dengan jalur Python, halaman yang tidak bisa dibaca persis diserahkan ke Python, dan semua cek `scripts/check_all.sh` lulus.
+
+**Pengguna dan alurnya:** siapa pun yang mengunggah PDF di web, terminal, atau Telegram (`brain/utils/intake.py` → `extract.extract`). Yang terasa: PDF terbaca lebih cepat, isi tidak berubah.
+
+**Yang berubah:**
+
+| Bagian | Asal Python | Rust (`rust/src/pdfread/`) |
+|---|---|---|
+| Tokenizer PostScript (content stream, CMap, header Type1) | `pdfminer/psparser.py`, `PDFContentParser` | `lex.rs` |
+| Font: encoding, Differences, ToUnicode, lebar, descent, 26 font standar, cmap TrueType di font CID | `pdffont.py`, `cmapdb.py`, `encodingdb.py`, `glyphlist.py`, `latin_enc.py`, `fontmetrics.py` | `font.rs` + tabel di `data/` (dibuat dari pdfminer oleh `scripts/gen_pdf_tables.py`) |
+| Interpreter: operator teks, path, form XObject, gambar inline dilewati | `pdfinterp.py`, `pdfdevice.py`, `converter.py`, `layout.py` | `interp.rs` |
+| Kata, teks, potong halaman, tabel | `pdfplumber/page.py`, `utils/text.py`, `utils/geometry.py`, `utils/clustering.py`, `table.py` | `plumber.rs` |
+| Blok per halaman: tabel di tempatnya, kolom, drop cap, teks rusak | `extract.py` (`_page_blocks` dan kawan-kawan), `reading_order.py` | `page.rs` + `reading_order.rs` yang sudah ada |
+
+`extract_pdf` meminta blok semua halaman dari worker; halaman yang dijawab `null` (fitur yang belum ditiru persis, misalnya CMap CJK bawaan pdfminer, halaman berputar) dibaca pdfplumber seperti sekarang. `pdf_native.py`, `pdf.rs`, dan `pdfspaces.rs` (huruf dari pdfium) dicabut setelah pagar lulus.
+
+**Enam aspek dan buktinya:** keamanan (PDF berbahaya: rekursi form dibatasi seperti pdfminer, batas kedalaman dan ukuran, panic per permintaan ditangkap worker; tes dengan PDF rusak), kualitas kode (fmt, clippy `-D warnings`, ruff, mypy), keandalan (tes pembanding Python lawan Rust per bagian, cadangan per halaman), performa (waktu korpus sebelum dan sesudah), maintainability (tiap file Rust menyebut file asal Python, README `rust/`), usability (isi Markdown sama, jadi tampilan tidak berubah).
+
+**Risiko dan penangkal:** angka float harus sama sampai bit terakhir karena pdfplumber membandingkan posisi dengan `==` dan mengelompokkan dengan toleransi: rumus disalin dengan urutan operasi yang sama, `sum()` Python 3.12 (terkompensasi) ditiru, `round()` Python ditiru. Urutan stabil sort Python ditiru (sort stabil Rust). Perbedaan yang tidak bisa dihindari membuat halaman diserahkan ke Python, bukan ditebak.
+
+**Urutan:** tabel data → tokenizer → font → interpreter (pagar: huruf dan garis sama dengan pdfminer pada korpus) → pdfplumber (pagar: kata, teks, tabel sama) → blok halaman (pagar: Markdown sama) → sambung ke `extract.py` → ukur → cabut jalur pdfium. **Mundur:** `PDF_RUST=off` kembali ke jalur Python penuh.
 
 ### Peta port fase 10 (mesin Studio)
 

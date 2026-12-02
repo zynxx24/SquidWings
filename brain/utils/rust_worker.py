@@ -13,8 +13,10 @@ What it does today, measured against the code it replaces (docs/RUST_MIGRATION.m
 * ``search``  file_search over a workspace, files read in parallel (the Go worker it replaced:
   1.3 s, Rust 0.7 s on 56,000 files);
 * ``extract`` an HTML page to readable Markdown (web_reader.extract_page; Python 1.7 s for 600 KB);
-* ``pdf``     the characters, rectangles and lines of every PDF page, read by pdfium (the library
-  pypdfium2 ships) for pdfplumber in place of pdfminer (brain/utils/pdf_native.py);
+* ``pdf_text`` every PDF page as Markdown blocks: pdfminer's reading of the content streams, pdfplumber's
+  words, lines and tables, and brain/utils/extract.py's page logic, ported to the character
+  (rust/src/pdfread); a page it cannot promise that for is left to pdfminer (683 pages: Python 24.9 s,
+  Rust 5.7 s, every page the same);
 * ``hmm_fit``/``hmm_filter`` the trading add-on's Gaussian HMM (addons/trading/quant/hmm.py);
 * ``markdown`` Markdown written back compactly (brain/utils/markdown_compact.py), parsed by
   pulldown-cmark in place of markdown-it;
@@ -146,27 +148,13 @@ def hmm_filter(model: dict[str, Any], data: list[list[float]]) -> list[list[floa
 PDF_TIMEOUT_S = 120.0
 
 
-def pdfium_library() -> Path | None:
-    """The pdfium library pypdfium2 installed, which the worker loads to read PDFs."""
+def pdf_text(data: bytes) -> list[list[str] | None] | None:
+    """Every page's Markdown blocks read by Rust the way pdfminer and pdfplumber read them; None for a
+    page (or the whole document) Python should read."""
     try:
-        import pypdfium2_raw
-    except ImportError:
-        return None
-    folder = Path(pypdfium2_raw.__file__).parent
-    return next((path for path in sorted(folder.iterdir()) if path.stem.lstrip("lib").startswith("pdfium")
-                 and path.suffix in {".so", ".dll", ".dylib"}), None)
-
-
-def pdf_pages(data: bytes) -> list[dict[str, Any]] | None:
-    """Every page's characters and shapes, or None: pdfminer should read the PDF."""
-    library = pdfium_library()
-    if library is None:
-        return None
-    try:
-        result = _worker.call("pdf", {"data": base64.b64encode(data).decode("ascii"), "library": str(library)},
-                              timeout=PDF_TIMEOUT_S)
+        result = _worker.call("pdf_text", {"data": base64.b64encode(data).decode("ascii")}, timeout=PDF_TIMEOUT_S)
     except WorkerError as exc:
-        logger.debug(f"[rust] pdf lewat pdfminer: {exc}")
+        logger.debug(f"[rust] pdf_text lewat pdfminer: {exc}")
         return None
     pages = result.get("pages")
     return pages if isinstance(pages, list) else None

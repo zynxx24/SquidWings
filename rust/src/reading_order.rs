@@ -4,6 +4,8 @@
 //! and running text on both sides), so a table or a form is never read cell column by cell column.
 //! Drop caps (`H ujan`) and letter-spaced headings (`P R O L O G`) are joined back into words.
 
+use crate::pytext;
+
 const GUTTER_LINES: f64 = 0.6;
 const EDGE_SHARE: f64 = 0.15;
 const MIN_COLUMN_LINES: usize = 3;
@@ -119,7 +121,7 @@ fn running_text(spans: &[Span]) -> bool {
     if spans.len() < MIN_COLUMN_LINES {
         return false;
     }
-    spans.iter().map(|s| s.text.split_whitespace().count()).sum::<usize>() as f64 / spans.len() as f64
+    spans.iter().map(|s| pytext::split(&s.text).count()).sum::<usize>() as f64 / spans.len() as f64
         >= MIN_WORDS_PER_LINE
 }
 
@@ -208,7 +210,6 @@ pub fn blocks(spans: &[Span]) -> (Vec<Vec<Span>>, bool) {
     if did_split { (found, true) } else { (vec![by_rows(spans)], false) }
 }
 
-#[allow(dead_code)] // used by the PDF layout (phase 5) and the tests
 /// A block's text, one line per row.
 pub fn lines(block: &[Span]) -> Vec<String> {
     let line = Some(median(block.iter().map(Span::height))).filter(|v| *v != 0.0).unwrap_or(1.0);
@@ -216,61 +217,59 @@ pub fn lines(block: &[Span]) -> Vec<String> {
 }
 
 /// A drop cap is its own tall box beside the first line of a chapter: joined to that line's first word.
+/// Spans are told apart by identity, as Python's `is` does, so two equal boxes stay two.
 pub fn join_drop_caps(spans: &[Span]) -> Vec<Span> {
     let line = median(spans.iter().map(Span::height));
     if line == 0.0 {
         return spans.to_vec();
     }
-    let mut out = spans.to_vec();
-    for cap in spans {
-        let letter = cap.text.trim();
+    // (identity, span): the originals keep their index, a joined span gets a new one
+    let mut out: Vec<(usize, Span)> = spans.iter().cloned().enumerate().collect();
+    let mut next_id = spans.len();
+    for (cap_id, cap) in spans.iter().enumerate() {
+        let letter = pytext::strip(&cap.text);
         let mut chars = letter.chars();
-        let (Some(only), None) = (chars.next(), chars.next()) else { continue };
-        if !only.is_uppercase() || cap.height() < DROP_CAP_LINES * line {
+        let (Some(_), None) = (chars.next(), chars.next()) else { continue };
+        if !pytext::is_upper(letter) || cap.height() < DROP_CAP_LINES * line {
             continue;
         }
-        let Some(cap_at) = out.iter().position(|s| s == cap) else { continue };
         let first = out
             .iter()
             .enumerate()
-            .filter(|(i, s)| {
-                *i != cap_at
+            .filter(|(_, (id, s))| {
+                *id != cap_id
                     && s.x0 >= cap.x1 - line * 0.2
                     && s.x0 - cap.x1 < 2.0 * line
                     && cap.top - line * 0.5 <= s.top
                     && s.top <= cap.top + line * 0.8
             })
-            .min_by(|a, b| a.1.top.total_cmp(&b.1.top).then(a.1.x0.total_cmp(&b.1.x0)))
+            .min_by(|a, b| a.1.1.top.total_cmp(&b.1.1.top).then(a.1.1.x0.total_cmp(&b.1.1.x0)))
             .map(|(i, _)| i);
         let Some(first) = first else { continue };
-        if !out[first].text.chars().next().is_some_and(char::is_lowercase) {
+        let target = &out[first].1;
+        if !target.text.chars().next().is_some_and(|c| pytext::is_lower(&c.to_string())) {
             continue;
         }
-        let glue = if STANDALONE_LETTERS.contains(&only) { " " } else { "" };
-        let target = &out[first];
+        let glue = if letter.chars().all(|c| STANDALONE_LETTERS.contains(&c)) { " " } else { "" };
         let joined = Span {
             x0: cap.x0,
             top: target.top,
             x1: target.x1,
             bottom: target.bottom,
-            text: format!("{only}{glue}{}", target.text),
+            text: format!("{letter}{glue}{}", target.text),
         };
-        out[first] = joined;
-        out.remove(cap_at);
+        out[first] = (next_id, joined);
+        next_id += 1;
+        out.retain(|(id, _)| *id != cap_id);
     }
-    out
+    out.into_iter().map(|(_, s)| s).collect()
 }
 
-fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-fn is_letter(c: char) -> bool {
-    c.is_alphabetic()
-}
-
-/// `P R O L O G` -> `PROLOG`: four or more single letters one space apart, standing alone.
+/// `P R O L O G` -> `PROLOG`: four or more single letters one space apart, standing alone
+/// (`(?<![\w.])(?:[^\W\d_] ){3,}[^\W\d_](?![\w.])` with Python's Unicode classes).
 pub fn join_spaced_letters(text: &str) -> String {
+    let is_word_char = pytext::is_word;
+    let is_letter = pytext::is_word_letter;
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
