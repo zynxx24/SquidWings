@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-12-03: ekspor Studio sampai 5 kali lebih cepat dan jauh lebih hemat memori
+
+- **Mesin render Studio sekarang Rust.** Hasil videonya sama persis dengan mesin lama (dicek per frame di 4 proyek asli, 2.505 frame). Ekspor penuh: Demo efek gerak 82 s jadi 15 s, Jedag-jedug 53 s jadi 10 s, Absensi 22 s jadi 10 s, Letusan Toba 156 s jadi 79 s. CPU yang terpakai turun sampai 7 kali, jadi laptop tetap lancar selama ekspor.
+- **Video dengan banyak klip tidak lagi makan memori besar.** Letusan Toba (16 klip) dari 5,3 GB jadi 0,9 GB, karena klip yang sudah lewat langsung ditutup.
+- **Pratinjau editor lebih ringan saat diputar:** di layar HP yang tajam, pratinjau digambar dengan seperempat piksel selama diputar, lalu kembali tajam saat dijeda.
+- Mesin lama (C) tetap dipakai otomatis kalau mesin Rust belum terbangun; `STUDIO_ENGINE=c` memaksanya.
+
 ## 2026-12-02: PDF dibaca Rust dari awal sampai akhir
 
 - **PDF dibaca 5 kali lebih cepat** (1.253 halaman: 36,3 s jadi 6,6 s). Seluruh pembacaan teks PDF, dari isi file sampai baris, kata, tabel, kolom, dan Markdown per halaman, sekarang dikerjakan worker Rust. Hasilnya sama persis dengan cara Python (pdfminer dan pdfplumber) pada 1.260 dari 1.262 halaman uji; satu halaman lain dari PDF yang rusak justru terbaca, dan satu PDF terenkripsi tetap dibaca Python.

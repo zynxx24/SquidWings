@@ -7,7 +7,10 @@ encode, on the GPU when there is one), and an export keeps going whoever is watc
 
 Pieces:
 
-* ``build()``: compiles the engine once (and again when the source changes) with the first C compiler
+* ``engine()``: the engine command. The Rust port (``squidwings studio``, ``rust/src/studio``) when its
+  binary is built and current: same scene file and pixels, lighter on CPU and memory. Otherwise, or with
+  ``STUDIO_ENGINE=c``, the C engine.
+* ``build()``: compiles the C engine once (and again when the source changes) with the first C compiler
   it finds: ``$CC``, cc, gcc, clang, MSVC ``cl``, or ``python -m ziglang cc`` (a compiler from pip,
   installed with the add-on, so Windows needs no Visual Studio).
 * ``scene()``: motion.json -> the engine's scene file (fonts, pictures, video decoders, layers, keys).
@@ -139,9 +142,25 @@ def build(force: bool = False) -> Path:
         raise RenderError("Engine Studio belum bisa dikompilasi. " + hint + ("\n" + "\n".join(errors) if errors else ""))
 
 
+def _rust_engine() -> list[str] | None:
+    """``squidwings studio`` when the Rust binary is built from the current sources; None otherwise."""
+    if os.getenv("STUDIO_ENGINE", "auto").strip().lower() == "c":
+        return None
+    from brain.utils import rust_worker
+
+    if rust_worker.enabled() and rust_worker.build(wait=False):
+        return [str(rust_worker.binary_path()), "studio"]
+    return None
+
+
+def engine() -> list[str]:
+    """The engine command to put the mode and arguments after: Rust when it is ready, else C."""
+    return _rust_engine() or [str(build())]
+
+
 def available() -> bool:
     try:
-        return build().exists()
+        return bool(engine())
     except RenderError:
         return False
 
@@ -487,16 +506,16 @@ def export(workspace: Path, name: str, *, scale: float = 1.0, quality: str = "hi
         if progress:
             progress(fraction, text)
 
-    engine = build()
+    engine_cmd = engine()
     say(0.0, "Menunggu giliran render")
     try:
         with render_hub.slot_sync(f"studio {name}", job.cancel if job else None):
-            return _export(engine, workspace, name, scale=scale, quality=quality, gpu=gpu, job=job, say=say)
+            return _export(engine_cmd, workspace, name, scale=scale, quality=quality, gpu=gpu, job=job, say=say)
     except render_hub.RenderHubError as exc:
         raise RenderError(str(exc)) from None
 
 
-def _export(engine: Path, workspace: Path, name: str, *, scale: float, quality: str, gpu: str, job: Job | None,
+def _export(engine: list[str], workspace: Path, name: str, *, scale: float, quality: str, gpu: str, job: Job | None,
             say: Progress) -> Path:
     doc, _ = studio_doc.load(workspace, name)
     project = studio_doc.folder(workspace, name)
@@ -519,7 +538,7 @@ def _export(engine: Path, workspace: Path, name: str, *, scale: float, quality: 
             say(0.02, "Mencampur audio")
             audio_file = work / "audio.txt"
             audio_file.write_text(audio, encoding="utf-8")
-            _run([str(engine), "audio", str(audio_file)], job)
+            _run([*engine, "audio", str(audio_file)], job)
         target = out_dir / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.mp4"
         try:
             _encode(engine, scene_file, wav if audio else None, target, width_px, height_px, fps, video_scene.duration, enc, job, say)
@@ -545,12 +564,12 @@ def _run(argv: list[str], job: Job | None) -> None:
     if proc.returncode != 0:
         if job and job.cancel.is_set():
             raise RenderError("Dibatalkan")
-        raise RenderError((err or b"").decode("utf-8", "replace").strip()[-600:] or f"{argv[1]} gagal")
+        raise RenderError((err or b"").decode("utf-8", "replace").strip()[-600:] or f"{argv[-2]} gagal")
 
 
-def _encode(engine: Path, scene_file: Path, wav: Path | None, target: Path, width_px: int, height_px: int, fps: float, duration: float,
+def _encode(engine: list[str], scene_file: Path, wav: Path | None, target: Path, width_px: int, height_px: int, fps: float, duration: float,
             enc: Encoder, job: Job | None, say: Progress) -> None:
-    render = [str(engine), "video", str(scene_file), "--threads", str(threads()), "--mem", str(mem_mb())]
+    render = [*engine, "video", str(scene_file), "--threads", str(threads()), "--mem", str(mem_mb())]
     encode = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *enc.pre,
               "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{width_px}x{height_px}", "-r", f"{fps}", "-i", "-",
               *(["-i", str(wav)] if wav else []), "-map", "0:v:0", *(["-map", "1:a:0"] if wav else []),
@@ -600,7 +619,7 @@ def cancel(job: Job) -> None:
 
 def still(workspace: Path, name: str, times: list[float], *, scale: float = 0.5, cols: int = 0, out: Path | None = None) -> Path:
     """One PNG with the frames at ``times`` side by side (what the agent looks at)."""
-    engine = build()
+    engine_cmd = engine()
     doc, _ = studio_doc.load(workspace, name)
     project = studio_doc.folder(workspace, name)
     times = sorted(max(0.0, min(float(t), float(doc.get("duration") or 1) - 1e-3)) for t in (times or [0.0]))
@@ -610,7 +629,7 @@ def still(workspace: Path, name: str, times: list[float], *, scale: float = 0.5,
     target = out or (project / "out" / f"still-{time.strftime('%H%M%S')}-{uuid.uuid4().hex[:4]}.png")
     try:
         (work / "scene.txt").write_text(sc.text, encoding="utf-8")
-        argv = [str(engine), "still", str(work / "scene.txt"), str(target), "--times", ",".join(f"{t:.4f}" for t in times),
+        argv = [*engine_cmd, "still", str(work / "scene.txt"), str(target), "--times", ",".join(f"{t:.4f}" for t in times),
                 "--scale", f"{scale}", "--threads", str(threads()), "--mem", str(mem_mb())]
         if cols:
             argv += ["--cols", str(cols)]
@@ -695,7 +714,9 @@ def status() -> dict[str, Any]:
     info: dict[str, Any] = {"engine": False, "threads": threads(), "mem_mb": mem_mb(),
                             "gpu_setting": os.getenv("STUDIO_GPU", "auto"), "gpus": [], "error": ""}
     try:
-        info["engine"] = build().exists()
+        cmd = engine()
+        info["engine"] = True
+        info["engine_kind"] = "rust" if len(cmd) > 1 else "c"
     except RenderError as exc:
         info["error"] = str(exc)
     try:

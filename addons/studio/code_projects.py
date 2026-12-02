@@ -1,6 +1,6 @@
 """Video projects written as code (HyperFrames HTML, Remotion React, plain HTML), edited as blocks without coding.
 
-``find(workspace)`` lists the folders in a chat that hold one. ``blocks`` asks the C engine (``sqengine blocks``)
+``find(workspace)`` lists the folders in a chat that hold one. ``blocks`` asks the engine (``squidwings studio blocks``, or the C ``sqengine blocks``)
 for the pieces of one file a person may change: texts, colours, timings, media paths. ``save`` hands changes to
 ``sqengine patch``, which checks every span still holds what the page saw and replaces the file in one rename.
 
@@ -164,7 +164,7 @@ def stamp(path: Path) -> str:
 # ── the engine ───────────────────────────────────────────────────────────────────
 def _engine(*args: str) -> str:
     try:
-        done = subprocess.run([str(renderer.build()), *args], capture_output=True, text=True, encoding="utf-8",
+        done = subprocess.run([*renderer.engine(), *args], capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=ENGINE_SECONDS, check=False)
     except subprocess.TimeoutExpired as exc:
         raise CodeProjectError("Engine terlalu lama membaca file ini.") from exc

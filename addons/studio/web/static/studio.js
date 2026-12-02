@@ -921,7 +921,9 @@
     const availW = Math.max(50, wrap.clientWidth - pad), availH = Math.max(50, wrap.clientHeight - pad);
     const k = Math.min(availW / S.doc.width, availH / S.doc.height);
     const cssW = Math.round(S.doc.width * k), cssH = Math.round(S.doc.height * k);
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    // While playing, the preview draws at one canvas pixel per CSS pixel (a quarter of the work on a 2x
+    // phone screen); paused, it is sharp again.
+    const dpr = S.playing ? 1 : Math.min(2, window.devicePixelRatio || 1);
     for (const c of [$('view'), $('overlay')]) {
       c.style.width = cssW + 'px'; c.style.height = cssH + 'px';
       c.width = Math.round(cssW * dpr); c.height = Math.round(cssH * dpr);
@@ -2444,12 +2446,14 @@
     if (S.t >= S.doc.duration - 1e-3) S.t = 0;
     S.playing = true; $('play').classList.add('is-playing'); $('play').setAttribute('aria-label', 'Jeda');
     S.playStart = performance.now(); S.playFrom = S.t;
+    fitCanvas();
     restartAudio();
     requestAnimationFrame(tick);
   }
   function pause() {
     S.playing = false; $('play').classList.remove('is-playing'); $('play').setAttribute('aria-label', 'Putar');
     if (S.stopAudio) { S.stopAudio(); S.stopAudio = null; }
+    fitCanvas();
     S.t = snap(S.t); renderView(); renderInspector();
     settlePending();
   }

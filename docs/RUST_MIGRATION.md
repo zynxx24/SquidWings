@@ -24,7 +24,7 @@ Yang dipelajari dari pengukuran ini:
 
 - **Pembaca dokumen** menang besar di Rust, karena waktunya habis di kode Python.
 - **OCR**: menulis ulang kode di sekitar model hanya menghemat sekitar 2%, karena modelnya sudah jalan di C++. Yang membuatnya cepat adalah mesin inferensi yang cocok dengan perangkatnya (OpenVINO di Intel, CUDA di NVIDIA). OCR tetap pindah ke Rust (fase 4) karena keputusan pemilik dan karena worker Rust bisa memuat mesin GPU sendiri, tanpa bentrok paket Python.
-- **Program luar** (`ffmpeg`, `yt-dlp`, Node untuk HyperFrames dan Remotion, mesin C Studio) tetap dipanggil apa adanya.
+- **Program luar** (`ffmpeg`, `yt-dlp`, Node untuk HyperFrames dan Remotion) tetap dipanggil apa adanya. Mesin C Studio sudah di-port (fase 10).
 
 ## Fase 1: dokumen dan OCR (selesai 2026-12-01)
 
@@ -165,7 +165,32 @@ Urutan menurut yang paling terasa bagi pengguna. Tiap fase: ukur dulu, hasil sam
 | Fase | Isi | Asal (Python) | Cara di Rust |
 |---|---|---|---|
 | 4c | Uji OCR CUDA di mesin NVIDIA sungguhan | kode sudah ada | `python -m brain.utils.hardware --install`, satu upload gambar |
-| 10 | Mesin Studio `sqengine.c` (2.912 baris C, keputusan pemilik 2026-12-02: semua C ke Rust) | `addons/studio/engine/sqengine.c`, `stb_image`, `stb_image_write`, `stb_truetype` | lihat peta di bawah |
+
+### Fase 10: mesin Studio (selesai 2026-12-03)
+
+**Hasil.** Ekspor, still, mix audio, dan blok video kode dikerjakan `squidwings studio ...` (`rust/src/studio/`), port `sqengine.c` dengan file adegan, opsi, pesan, dan kode keluar yang sama. `renderer.py` memakai Rust bila binary-nya sudah dibangun dari sumber terbaru, selain itu mesin C (`STUDIO_ENGINE=c` memaksa C). `sqengine.c` tetap ada sebagai cadangan sampai pagar di Windows juga lulus.
+
+**Pagar piksel.** Empat proyek asli (Absensi, Demo efek gerak, Jedag-jedug, Letusan Toba): 12 lembar still (4 waktu masing-masing) dan seluruh 2.505 frame video sama byte demi byte dengan C. `tests/test_studio_rust_engine.py` mengulanginya pada adegan buatan yang memakai semua efek (3D, mask, LUT, chroma key, motion blur, bayangan, wiggle, transisi wipe dan iris, teks dengan stroke, gambar, grade) dengan 1 dan 3 thread, plus frame video mentah, batas memori, serta `blocks` dan `patch`.
+
+| Ekspor (1080p, 11 thread, laptop Core 5 120U) | C: waktu / CPU / memori puncak | Rust: waktu / CPU / memori puncak |
+|---|---|---|
+| Absensi (28 s, 840 frame), mesin saja | 13,4 s / 25,8 s / 32 MB | 4,4 s / 18,9 s / 46 MB |
+| Demo efek gerak (180 frame), mesin saja | 76,5 s / 708,6 s / 144 MB | 13,7 s / 95,9 s / 96 MB |
+| Jedag-jedug (360 frame), mesin saja | 47,6 s / 355,1 s / 176 MB | 6,7 s / 49,1 s / 85 MB |
+| Letusan Toba (1.125 frame, 16 klip video), mesin + decoder | 133,9 s / 779,3 s / 5.208 MB | 79,9 s / 710,1 s / 830 MB |
+| Absensi, ekspor penuh (VAAPI) | 22,3 s / 49,1 s / 118 MB | 9,9 s / 48,9 s / 137 MB |
+| Demo efek gerak, ekspor penuh | 81,8 s / 746,6 s / 242 MB | 15,0 s / 108,2 s / 194 MB |
+| Jedag-jedug, ekspor penuh | 52,8 s / 383,8 s / 273 MB | 10,3 s / 75,6 s / 213 MB |
+| Letusan Toba, ekspor penuh | 155,7 s / 879,6 s / 5.329 MB | 79,4 s / 705,9 s / 897 MB |
+
+Memori puncak dihitung untuk seluruh pohon proses (mesin, decoder ffmpeg, encoder). Dari mana selisihnya:
+
+- **Kerja per lapisan hanya di kotaknya.** Mesin C membersihkan, mem-blur, membayangi, merata-rata motion blur, memproyeksikan 3D, dan menimpa setiap lapisan ke seluruh frame. Rust melakukannya di kotak yang bisa dijangkau lapisan itu (blur menambah jangkauannya). Hasilnya sama karena di luar kotak itu pikselnya nol. Inilah yang memotong CPU Demo efek gerak dan Jedag-jedug 7 kali.
+- **Frame yang sama tidak digambar ulang.** Bila keadaan semua lapisan (angka, warna, transisi, frame video yang diminta) sama dengan frame sebelumnya, byte frame sebelumnya dikirim lagi.
+- **Decoder video.** Tiap klip dibaca di thread sendiri satu frame lebih dulu, dan ditutup begitu lapisannya selesai. Mesin C membiarkan 16 decoder Toba hidup sampai akhir ekspor (5,2 GB). Waktu Toba sekarang dibatasi decode ffmpeg, bukan menggambar.
+- **Menulis sambil menggambar.** Konversi ke RGBA paralel, dan frame ditulis ke ffmpeg oleh thread lain sementara frame berikutnya digambar.
+
+**Yang tidak dikerjakan, dan alasannya.** ffmpeg tidak ditulis ulang: codec H.264/HEVC, kode assembly-nya, dan encoder GPU (VAAPI, NVENC, Quick Sync, VideoToolbox, AMF) tidak punya pengganti Rust murni yang secepat itu; menulis ulang berarti lebih lambat dan tidak jalan di semua perangkat. Konversi RGBA ke YUV di Rust (supaya pipa ke ffmpeg 2,7 kali lebih kecil) juga belum: encode menambah 3 sampai 5 detik pada ekspor di atas, dan hasilnya harus dicocokkan dulu dengan swscale. Absensi memakai memori sedikit lebih banyak (46 MB lawan 32 MB) karena frame kedua untuk thread penulis.
 
 ### Fase 5: PDF dari A sampai Z (selesai 2026-12-02)
 
@@ -226,7 +251,7 @@ Urutan modul, masing-masing dengan pagar sebelum lanjut:
 5. **Mode:** `info`, `blocks`, `patch` (`code_projects.py`), `still`, `frames`, `video` (pipa ffmpeg, video decoder, thread pool lewat rayon, batas memori). Pagar: video template sama frame demi frame dengan C, dan `render.js` tetap jadi rujukan matematika.
 6. **Pindah:** `renderer.py` menjalankan binary Rust (sub-perintah `squidwings studio ...`), C tetap cadangan sampai semua pagar lulus di Linux dan Windows; setelah itu `sqengine.c`, `stb_*` dan pencarian compiler C (`ziglang`) dicabut.
 
-Yang tetap program luar: `ffmpeg`, `yt-dlp`, Node (HyperFrames, Remotion), mesin C Studio. Semuanya sudah bukan Python.
+Yang tetap program luar: `ffmpeg`, `yt-dlp`, Node (HyperFrames, Remotion). Semuanya sudah bukan Python. Mesin C Studio tinggal cadangan (lihat fase 10).
 
 ## Aturan selama pindah
 

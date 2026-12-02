@@ -286,7 +286,7 @@ def slot_sync(label: str = "render", cancel: Any = None, poll_s: float = 2.0) ->
 
 
 _RENDER_COMMAND = re.compile(
-    r"(^|[\s;&|(/])(ffmpeg|sqengine\s+(video|still)|blender\b[^;&|]*\s-b\b)\b"
+    r"(^|[\s;&|(/])(ffmpeg|sqengine\s+(video|still)|squidwings(\.exe)?\s+studio\s+(video|still)|blender\b[^;&|]*\s-b\b)\b"
     r"|\b(hyperframes|remotion)\s+render\b|\bexport\.mjs\b|\bmotlab\b[^;&|]*\brender\b|\bcompose_into_clip\.py\b",
     re.IGNORECASE)
 

@@ -1,6 +1,6 @@
 # Add-on Studio video
 
-Editor video motion di web (klip, keyframe ala After Effects dengan editor kurva, transisi, koreksi warna, chroma key, LUT, mask, track, potong di playhead, catatan di frame, chat revisi) dengan **render engine C di server**. Mati bawaan.
+Editor video motion di web (klip, keyframe ala After Effects dengan editor kurva, transisi, koreksi warna, chroma key, LUT, mask, track, potong di playhead, catatan di frame, chat revisi) dengan **render engine di server** (Rust, dengan mesin C sebagai cadangan). Mati bawaan.
 
 ## Pasang
 
@@ -10,13 +10,16 @@ python main.py addon install studio
 
 Perintah ini memasang `ziglang` (compiler C dari pip, juga untuk Windows tanpa Visual Studio), mengompilasi engine `engine/sqengine.c`, mengecek ffmpeg, lalu menyalakan add-on. Restart `python main.py web` sesudahnya.
 
-## Engine render (C)
+## Engine render (Rust, C sebagai cadangan)
+
+Ekspor, still, mix audio, dan blok video kode dikerjakan `squidwings studio ...` (`rust/src/studio/`), port dari `engine/sqengine.c` dengan file adegan, opsi, dan piksel yang sama (`tests/test_studio_rust_engine.py` membandingkan keduanya). Bedanya, mesin Rust lebih ringan: kerja per lapisan (blur, bayangan, motion blur, 3D, menimpa ke frame) hanya di kotak yang dijangkau lapisan itu, frame yang sama persis dengan sebelumnya tidak digambar ulang, klip video di-decode lebih dulu di thread sendiri dan ditutup begitu lapisannya selesai, dan frame dikirim ke ffmpeg sambil frame berikutnya digambar. Mesin C dipakai kalau binary Rust belum ada atau belum dibangun ulang dari sumber terbaru, atau kalau `STUDIO_ENGINE=c`.
 
 | Bagian | Isi |
 |---|---|
+| `rust/src/studio/` | Mesin utama (lihat `rust/README.md`) |
 | `engine/sqengine.c` | Rasterizer anti-alias sendiri, teks (stb_truetype), path SVG, stroke, blur, gambar, klip video, transisi, warna, chroma key, LUT .cube, mask, easing cubic-bezier, mixer audio, pool thread lintas OS |
 | `engine/vendor/` | stb_truetype, stb_image, stb_image_write (public domain / MIT) |
-| `renderer.py` | Kompilasi engine, motion.json ke scene, pilih encoder GPU, ekspor dan still |
+| `renderer.py` | Pilih mesin (`engine()`), kompilasi mesin C, motion.json ke scene, pilih encoder GPU, ekspor dan still |
 | `fonts.py` | TTF Google Fonts yang sama dengan editor (cache bersama), font sistem kalau offline |
 | `captions.py` | Caption dari suara (Whisper, waktu per kata) |
 
@@ -28,6 +31,7 @@ Ekspor jalan di mesin server, bukan di browser: HP boleh tidur, render tetap jal
 | `STUDIO_THREADS` | Thread render (bawaan: semua core kecuali satu) |
 | `STUDIO_MEM_MB` | Batas memori engine (bawaan 2048); thread dikurangi supaya muat |
 | `STUDIO_NICE` | `1` (bawaan): render berprioritas rendah supaya mesin tetap lancar |
+| `STUDIO_ENGINE` | `auto` (bawaan: Rust bila siap, selain itu C) atau `c` |
 
 Status: `GET /api/studio/engine` (engine siap, GPU yang terdeteksi, thread, batas memori).
 
@@ -81,7 +85,7 @@ Pratinjau proyek HyperFrames punya pemutar (Putar/Jeda dan penggeser waktu). Sal
 
 Proyek yang teksnya berasal dari naskah atau perlu disiapkan dulu boleh menulis `scripts.prerender` di `package.json`. Render menjalankan `npm run prerender` lebih dulu (dengan `SQ_PYTHON` menunjuk Python aplikasi ini), lalu berhenti dengan log-nya kalau gagal. Contohnya video tipografi 3D yang menyalin editan halaman ke `naskah.md` dan membuat ulang suaranya. Langkah ini menjalankan kode proyek, sama seperti render Remotion.
 
-Pembacaan dan penulisan file dikerjakan engine C, bukan backend Python:
+Pembacaan dan penulisan file dikerjakan engine (Rust `squidwings studio blocks|patch`, atau `sqengine` C), bukan backend Python:
 
 ```bash
 sqengine blocks FILE        # satu objek JSON per baris: kind, key, value, start, len (quote untuk string JS)
