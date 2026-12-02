@@ -11,3 +11,8 @@
 - **Jeda antar-kalimat terasa kosong tanpa backsound.** Video bernarasi direncanakan dengan musik yang mengecil (ducking) saat narasi bicara.
 - **Pekerjaan panjang (render, batch TTS) dijalankan di background.** Jangan memblokir sesi dengan loop menunggu.
 - **Konten hukum:** kutip pasal dari teks resmi (JDIH, peraturan.go.id), tulis apa adanya, dan beri tanda `[...]` untuk bagian yang dipotong.
+
+## Video "Sejarah Selat Bali" (2026-12-03)
+
+- **Arahan gaya berbahasa Indonesia ikut dibacakan Gemini TTS**, walaupun sudah di bagian `## Director's notes`. Tulis arahan dalam bahasa Inggris dan singkat; transkripnya tetap bahasa Indonesia. Cek whisper per baris yang menangkapnya (hasilnya 4 sampai 5 kali lebih panjang dari naskah).
+- **Data elevasi Mapzen (terrarium) tidak punya dasar laut di perairan Indonesia** (laut = 0 m). Kedalaman diambil dari GEBCO 2020 lewat Open Topo Data (100 titik per permintaan, satu per detik), lalu digabung dengan daratan SRTM.
