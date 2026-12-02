@@ -155,6 +155,18 @@ Urutan menurut yang paling terasa bagi pengguna. Tiap fase: ukur dulu, hasil sam
 |---|---|---|---|
 | 5b | Tata letak PDF: baris, kata, tabel, urutan kolom (huruf dan spasi sudah dari Rust) | pdfplumber, `reading_order.py` | port langsung, pagar: korpus 27 PDF asli + tes PDF + halaman uji sastra |
 | 4c | Uji OCR CUDA di mesin NVIDIA sungguhan | kode sudah ada | `python -m brain.utils.hardware --install`, satu upload gambar |
+| 10 | Mesin Studio `sqengine.c` (2.912 baris C, keputusan pemilik 2026-12-02: semua C ke Rust) | `addons/studio/engine/sqengine.c`, `stb_image`, `stb_image_write`, `stb_truetype` | lihat peta di bawah |
+
+### Peta port fase 10 (mesin Studio)
+
+Urutan modul, masing-masing dengan pagar sebelum lanjut:
+
+1. **Dasar:** parse scene TSV (`load_scene`, `pct_decode`, `split_tabs`), ease dan bezier, track angka dan warna, matriks. Pagar: nilai track di 1.000 titik waktu sama dengan C.
+2. **Geometri:** flatten quad/cubic/arc, parser path SVG, panjang dan trim poly, stroke, lingkaran, `sd_round_rect`. Pagar: titik poly sama (toleransi 1e-4).
+3. **Rasterisasi:** `acc_line`/`acc_seg`/`fill_segs` (coverage anti-alias milik sendiri), mipmap dan `sample_level`, LUT `.cube`, `effect_pixel`, `color_ops`, transisi, wiggle. Pagar: still PNG tiap template (`addons/studio/templates`) sama per piksel dengan C, toleransi 1 tingkat.
+4. **Teks:** outline glyph dari `ttf-parser` (pengganti `stb_truetype`, outline sama, rasterisasi tetap kode sendiri), `text_width`, `text_lines`, `text_shape`. Pagar: still berteks sama per piksel.
+5. **Mode:** `info`, `blocks`, `patch` (`code_projects.py`), `still`, `frames`, `video` (pipa ffmpeg, video decoder, thread pool lewat rayon, batas memori). Pagar: video template sama frame demi frame dengan C, dan `render.js` tetap jadi rujukan matematika.
+6. **Pindah:** `renderer.py` menjalankan binary Rust (sub-perintah `squidwings studio ...`), C tetap cadangan sampai semua pagar lulus di Linux dan Windows; setelah itu `sqengine.c`, `stb_*` dan pencarian compiler C (`ziglang`) dicabut.
 
 Yang tetap program luar: `ffmpeg`, `yt-dlp`, Node (HyperFrames, Remotion), mesin C Studio. Semuanya sudah bukan Python.
 
