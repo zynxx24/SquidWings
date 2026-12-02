@@ -29,6 +29,8 @@ const WORKER_STACK_BYTES: usize = 256 << 20;
 
 /// Images read at once by the OCR when there are this many or more (OpenVINO only).
 const OCR_PARALLEL: usize = 3;
+/// Prepared pixels from which an image is read alone on every core instead of side by side.
+const OCR_ALONE_PX: usize = 1_000_000;
 
 #[derive(Deserialize)]
 struct Request {
@@ -127,25 +129,33 @@ fn ocr_images(args: &Value) -> Result<String, (String, bool)> {
     let path = |key: &str| std::path::PathBuf::from(args.get(key).and_then(Value::as_str).unwrap_or_default());
     let openvino = args.get("openvino").and_then(Value::as_str).filter(|p| !p.is_empty()).map(std::path::PathBuf::from);
     let images = args.get("images").and_then(Value::as_array).cloned().unwrap_or_default();
-    // Three images side by side when there are several and OpenVINO runs them: 1.6 times faster in all.
-    let side_by_side = if openvino.is_some() && images.len() >= OCR_PARALLEL { OCR_PARALLEL } else { 1 };
     let cuda = args.get("cuda").and_then(Value::as_bool).unwrap_or(false);
-    let engine = crate::ocr::engine(
-        &path("library"),
-        openvino.as_deref(),
-        cuda,
-        side_by_side,
-        &path("det"),
-        &path("cls"),
-        &path("rec"),
-    )
-    .map_err(|e| (e, false))?;
-    let workers = if engine.parallel() { side_by_side } else { 1 };
+    let engine = |streams: usize| {
+        crate::ocr::engine(
+            &path("library"),
+            openvino.as_deref(),
+            cuda,
+            streams,
+            &path("det"),
+            &path("cls"),
+            &path("rec"),
+        )
+        .map_err(|e| (e, false))
+    };
+    // A big picture is read alone on every core: side by side it gets a third of them and holds the
+    // whole batch up (a 1600x1600 slide photo: 8.2 s alone, 13.8 s next to two icons, 2026-12-02).
+    // The rest go three at a time when OpenVINO runs them: 1.6 times faster in all.
+    let heavy: Vec<usize> = (0..images.len()).filter(|&i| pixels(&images[i]) >= OCR_ALONE_PX).collect();
+    let light: Vec<usize> = (0..images.len()).filter(|i| !heavy.contains(i)).collect();
+    let side_by_side = if openvino.is_some() && light.len() >= OCR_PARALLEL { OCR_PARALLEL } else { 1 };
+    let alone = engine(1)?;
+    let together = if side_by_side > 1 { engine(side_by_side)? } else { alone.clone() };
+    let workers = if together.parallel() { side_by_side } else { 1 };
     let seconds = |key: &str, default: f64| args.get(key).and_then(Value::as_f64).unwrap_or(default).max(1.0);
     let (per_image, total) = (seconds("image_s", 60.0), seconds("total_s", 300.0));
     let until = std::time::Instant::now() + std::time::Duration::from_secs_f64(total);
     // An image is a file (base64), or prepared pixels {"width", "height", "bgr": base64}.
-    let read_one = |image: &Value| {
+    let read_one = |engine: &crate::ocr::Engine, image: &Value| {
         let now = std::time::Instant::now();
         if now >= until {
             return None;
@@ -153,7 +163,7 @@ fn ocr_images(args: &Value) -> Result<String, (String, bool)> {
         let deadline = (now + std::time::Duration::from_secs_f64(per_image)).min(until);
         let decode = |s: &str| base64::engine::general_purpose::STANDARD.decode(s).ok();
         if let Some(file) = image.as_str() {
-            return crate::ocr::read::read(&engine, &decode(file)?, deadline).ok();
+            return crate::ocr::read::read(engine, &decode(file)?, deadline).ok();
         }
         let size = |key: &str| image.get(key).and_then(Value::as_u64).map(|v| v as usize);
         let (width, height) = (size("width")?, size("height")?);
@@ -161,13 +171,27 @@ fn ocr_images(args: &Value) -> Result<String, (String, bool)> {
         if width == 0 || height == 0 || data.len() != width * height * 3 {
             return None;
         }
-        crate::ocr::read::read_prepared(&engine, crate::ocr::image::Bgr { width, height, data }, deadline).ok()
+        crate::ocr::read::read_prepared(engine, crate::ocr::image::Bgr { width, height, data }, deadline).ok()
     };
-    let results: Vec<_> = match rayon::ThreadPoolBuilder::new().num_threads(workers).build() {
-        Ok(pool) => pool.install(|| images.par_iter().map(read_one).collect()),
-        Err(_) => images.iter().map(read_one).collect(),
+    let mut results: Vec<Option<crate::ocr::read::OcrResult>> = (0..images.len()).map(|_| None).collect();
+    let found: Vec<_> = match rayon::ThreadPoolBuilder::new().num_threads(workers).build() {
+        Ok(pool) => pool.install(|| light.par_iter().map(|&i| read_one(&together, &images[i])).collect()),
+        Err(_) => light.iter().map(|&i| read_one(&together, &images[i])).collect(),
     };
+    for (&i, result) in light.iter().zip(found) {
+        results[i] = result;
+    }
+    for &i in &heavy {
+        results[i] = read_one(&alone, &images[i]);
+    }
+    let engine = together;
     encoded(&json!({"results": results, "backend": engine.backend(), "side_by_side": workers}))
+}
+
+/// Width times height of prepared pixels; 0 for a file, which is only sized once decoded.
+fn pixels(image: &Value) -> usize {
+    let size = |key: &str| image.get(key).and_then(Value::as_u64).unwrap_or(0) as usize;
+    size("width") * size("height")
 }
 
 fn encoded(value: &impl serde::Serialize) -> Result<String, (String, bool)> {

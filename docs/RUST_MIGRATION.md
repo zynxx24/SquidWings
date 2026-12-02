@@ -114,6 +114,17 @@ Sisa selisih, sebabnya diketahui dan sengaja tidak dikejar:
 
 Ditemukan dan diperbaiki: setiap proses Python yang menyalakan worker membangun ulang Rust dari nol di folder sementara, jadi saat sumber berubah, web dan terminal masing-masing menjalankan build penuh bersamaan (tadi lima sekaligus, 2 GB folder sementara tertinggal). Sekarang hanya satu proses yang membangun (file kunci di sebelah binary), dan hasil `cargo build --release` milik developer langsung dipakai bila lebih baru dari sumber.
 
+
+Setelah itu, 2026-12-02: deck TT Beach Club masih 19 s OCR. Penyebabnya tiga, diukur pada 104 gambar asli (workspace, Pictures, Downloads):
+
+| Bagian | Biaya | Hasil | Sekarang |
+|---|---|---|---|
+| Baca ulang (kontras, 2x, tajam) pada foto berwarna yang bacaan pertamanya kosong | 2 sampai 6 s per foto | 0 teks asli di sekitar 20 foto, hanya 1 huruf sampah | dilewati bila colourfulness > 15 (`PHOTO_COLOURFUL`) |
+| Cari baris di celah (`fill_gaps`) pada gambar berwarna | 225 s total | teks asli di 3 gambar, sampah di 10 | hanya untuk halaman abu-abu |
+| Gambar 1600x1600 dalam batch 3 stream | 13,8 s (sendiri 8,2 s) | | gambar dari 1 juta piksel dibaca sendiri dengan semua core (`OCR_ALONE_PX`) |
+
+Hasil deck itu: OCR 19,1 s jadi 6,7 s (engine hangat), baca file 20,9 s jadi 11,2 s (proses baru). Teks penting tetap ada ("Fire Alarm Control Panel", "12V3.2Ah"); hilang hanya huruf sampah dari ikon dan foto.
+
 ## Fase 4c: NVIDIA bila ada, CPU bila tidak (2026-12-02, belum dicoba di GPU sungguhan)
 
 Satu keputusan perangkat untuk semua mesin: `brain/utils/hardware.py`. NVIDIA terdeteksi lewat driver (`/proc/driver/nvidia`, `/dev/nvidia0`, atau `nvidia-smi -L`; macOS tidak pernah). `SQUIDWINGS_DEVICE=auto|cpu|cuda` menimpanya.

@@ -33,7 +33,8 @@ down is used, ending at ``fast``.
 
 How an image is read, so that nearly every image with text gives its text
 ----------------------------------------------------------------------------
-0. An icon (small, about square, fewer than ``ICON_CHARS`` read the first time) is read once only.
+0. An icon (small, about square, fewer than ``ICON_CHARS`` read the first time) is read once only,
+   and the stray glyph or two it gave is dropped.
 1. Prepared: the camera's orientation (EXIF) applied, transparency flattened onto white, a huge
    scan scaled down to ``MAX_SIDE`` and a tiny one scaled up.
 2. Read once. When most text boxes stand upright, the page lies on its side: it is read turned 90
@@ -46,10 +47,11 @@ How an image is read, so that nearly every image with text gives its text
    glyphs are often read wrong with confidence.
 5. Unsure (average confidence below ``GOOD_ENOUGH``) or nothing found: read again from cleaned-up
    copies (contrast-equalised grey, twice the size, inverted when the page is dark, sharpened),
-   and the reading with the most confident text wins.
-6. Missed lines: where the gap between two lines is about one line tall or more and that band
-   holds ink, the band is detected again from a sharpened, enlarged copy, so a blurred line the
-   detector skipped is still read.
+   and the reading with the most confident text wins. A colour photo where nothing was found
+   (colourfulness above ``PHOTO_COLOURFUL``) is not retried: it holds no text.
+6. Missed lines (grey pages only, not colour photos or screenshots): where the gap between two
+   lines is about one line tall or more and that band holds ink, the band is detected again from a
+   sharpened, enlarged copy, so a blurred line the detector skipped is still read.
 7. Line by line: each line still read with less than ``LINE_RETRY_BELOW`` confidence is cut out
    with a margin and read again on its own, enlarged, contrast-equalised and as black on white,
    and the surest of those readings replaces it. One smudged line no longer costs the page.
@@ -106,9 +108,16 @@ GAP_LINES = 0.9           # a gap this many line heights tall between two lines 
 GAP_INK_STD = 12.0        # a band with less pixel spread than this is empty paper
 MAX_GAPS = 12
 BLANK_STD = 4.0           # pixel spread below this with no text found: a blank page, not retried
+PHOTO_COLOURFUL = 15.0    # colourfulness (Hasler and Suesstrunk) above which an image with no text found
+                          # the first time is a photo: clean-up passes found no real text on 20 such
+                          # photos (only a stray glyph) and took 2 to 6 s each (2026-12-02); grey scans
+                          # sit below it and are still retried. Missed lines are looked for only below
+                          # it too: on 104 colour images the search took 225 s and added real text to 3
+                          # (stray glyphs to 10), it is meant for blurred lines of grey scans
 ICON_SIDE = 320           # an image this small and about square, with fewer than ICON_CHARS read,
 ICON_RATIO = 2.0          # is an icon or a logo: clean-up passes found no text on 17 slide icons
-ICON_CHARS = 4            # (0.6 to 1.1 s each, 2026-12-01), so it is not retried
+ICON_CHARS = 4            # (0.6 to 1.1 s each, 2026-12-01), so it is not retried, and what little was
+                          # read (one stray glyph: 方, U, 9 on 17 slide icons, 2026-12-02) is dropped
 TIERS = ("max", "best", "latin", "fast")
 MIN_WORD_PIECE = 3        # word boxes shorter than this on average are letters of letter-spaced text
 BOX_PAD = 0.3             # share of a line box's height the detector adds on each side of its text
@@ -427,6 +436,14 @@ def _variants(image: np.ndarray) -> list[tuple[str, np.ndarray]]:
     return out
 
 
+def _colourful(image: np.ndarray) -> float:
+    """How colourful an image is (Hasler and Suesstrunk 2003), from every fourth pixel each way."""
+    pixels = image[::4, ::4].astype(np.float64)
+    b, g, r = pixels[..., 0], pixels[..., 1], pixels[..., 2]
+    rg, yb = r - g, 0.5 * (r + g) - b
+    return float(np.hypot(rg.std(), yb.std()) + 0.3 * np.hypot(rg.mean(), yb.mean()))
+
+
 def _icon_like(image: np.ndarray) -> bool:
     """Small and about square: an icon or a logo, not a label (wide) or a page (big)."""
     h, w = image.shape[:2]
@@ -529,7 +546,7 @@ def _read(engine: Any, image: np.ndarray, deadline: float) -> tuple[Reading, lis
     passes = ["asli"]
     best = Reading(_kept(engine.run(image)), "asli")
     if _icon_like(image) and best.chars < ICON_CHARS:
-        return best, passes                                            # an icon: no text to dig out
+        return Reading([], "asli"), passes                             # an icon: no text, only stray glyphs
 
     if best.boxes and _upright_share(best.boxes) >= UPRIGHT_SHARE:
         for degrees in (90, 270):
@@ -544,7 +561,8 @@ def _read(engine: Any, image: np.ndarray, deadline: float) -> tuple[Reading, lis
         if turned.chars:
             best = turned
 
-    blank = not best.chars and float(image.std()) < BLANK_STD          # an empty page: nothing to clean up
+    photo = _colourful(image) > PHOTO_COLOURFUL
+    blank = not best.chars and (float(image.std()) < BLANK_STD or photo)   # an empty page or a photo without text
     tried_twice = False
     if (best.chars and 0 < _median_height(best.boxes) < SMALL_TEXT_PX and max(image.shape[:2]) * 2 <= MAX_SIDE
             and time.monotonic() < deadline):
@@ -568,7 +586,7 @@ def _read(engine: Any, image: np.ndarray, deadline: float) -> tuple[Reading, lis
                 best = trial
             if best.confidence >= GOOD_ENOUGH and best.chars:
                 break
-    if best.boxes and time.monotonic() < deadline:
+    if best.boxes and not photo and time.monotonic() < deadline:
         found = _fill_gaps(engine, image, best, deadline)
         if found:
             passes.append(f"celah ({found})")

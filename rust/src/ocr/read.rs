@@ -33,6 +33,9 @@ const MAX_GAPS: usize = 12;
 const BLANK_STD: f64 = 4.0;
 const MIN_WORD_PIECE: f64 = 3.0;
 const BOX_PAD: f64 = 0.3;
+/// local_ocr.py `PHOTO_COLOURFUL`: a colour photo with no text found the first time is not retried,
+/// and missed lines are looked for only on grey pages.
+const PHOTO_COLOURFUL: f64 = 15.0;
 const ICON_SIDE: usize = 320;
 const ICON_RATIO: f64 = 2.0;
 const ICON_CHARS: usize = 4;
@@ -147,6 +150,26 @@ fn boxed(line: Line) -> TextBox {
 
 fn kept(boxes: Vec<TextBox>) -> Vec<TextBox> {
     boxes.into_iter().filter(|b| b.score >= MIN_CONFIDENCE && !b.text.trim().is_empty()).collect()
+}
+
+/// local_ocr.py `_colourful`: Hasler and Suesstrunk's colourfulness from every fourth pixel each way.
+fn colourful(img: &Bgr) -> f64 {
+    let (mut rg, mut yb) = (Vec::new(), Vec::new());
+    for y in (0..img.height).step_by(4) {
+        for x in (0..img.width).step_by(4) {
+            let i = (y * img.width + x) * 3;
+            let (b, g, r) = (img.data[i] as f64, img.data[i + 1] as f64, img.data[i + 2] as f64);
+            rg.push(r - g);
+            yb.push(0.5 * (r + g) - b);
+        }
+    }
+    let stats = |v: &[f64]| {
+        let n = v.len().max(1) as f64;
+        let mean = v.iter().sum::<f64>() / n;
+        (mean, (v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n).sqrt())
+    };
+    let ((m1, s1), (m2, s2)) = (stats(&rg), stats(&yb));
+    s1.hypot(s2) + 0.3 * m1.hypot(m2)
 }
 
 fn icon_like(img: &Bgr) -> bool {
@@ -339,7 +362,7 @@ fn read_reading(engine: &Engine, mut img: Bgr, deadline: Instant) -> Result<(Rea
     let mut passes = vec!["asli".to_string()];
     let mut best = Reading { boxes: kept(run(engine, &img, true, true)?) };
     if icon_like(&img) && best.chars() < ICON_CHARS {
-        return Ok((best, passes));
+        return Ok((Reading::default(), passes)); // an icon: no text, only a stray glyph or two
     }
     if !best.boxes.is_empty() && upright_share(&best.boxes) >= UPRIGHT_SHARE {
         for quarters in [1usize, 3] {
@@ -359,7 +382,8 @@ fn read_reading(engine: &Engine, mut img: Bgr, deadline: Instant) -> Result<(Rea
             best = turned;
         }
     }
-    let blank = best.chars() == 0 && filters::std_of(&img.data) < BLANK_STD;
+    let photo = colourful(&img) > PHOTO_COLOURFUL;
+    let blank = best.chars() == 0 && (filters::std_of(&img.data) < BLANK_STD || photo);
     let mut tried_twice = false;
     let small = median_height(&best.boxes);
     if best.chars() > 0
@@ -398,7 +422,7 @@ fn read_reading(engine: &Engine, mut img: Bgr, deadline: Instant) -> Result<(Rea
             }
         }
     }
-    if !best.boxes.is_empty() && Instant::now() < deadline {
+    if !best.boxes.is_empty() && !photo && Instant::now() < deadline {
         let found = fill_gaps(engine, &img, &mut best, deadline)?;
         if found > 0 {
             passes.push(format!("celah ({found})"));
@@ -500,6 +524,19 @@ fn text_of(reading: &Reading) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colourfulness_matches_local_ocr() {
+        let mut data = Vec::new();
+        for _ in 0..16 {
+            for x in 0..16 {
+                data.extend_from_slice(if x < 8 { &[0, 0, 255] } else { &[255, 0, 0] });
+            }
+        }
+        let image = Bgr { width: 16, height: 16, data };
+        assert!((colourful(&image) - 272.61869388051275).abs() < 1e-9); // tests/test_local_ocr.py
+        assert_eq!(colourful(&Bgr { width: 16, height: 16, data: vec![120; 16 * 16 * 3] }), 0.0);
+    }
 
     #[test]
     fn spaces_dropped_on_a_justified_line_come_back() {

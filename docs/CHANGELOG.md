@@ -2,6 +2,12 @@
 
 ## 2026-12-02: OCR dikerjakan Rust, build worker tidak lagi berulang
 
+- **Upload dengan banyak gambar dibaca 2 sampai 3 kali lebih cepat.** Presentasi TT Beach Club (21 gambar): baca + OCR dari 20,9 s jadi 11,2 s di proses baru, dan OCR dari 19 s jadi 6,7 s di server yang sudah jalan. Tiga perubahan, semuanya diukur dulu di 104 gambar asli:
+  - Foto berwarna yang pada bacaan pertama tidak berisi teks tidak lagi dibaca ulang 3 kali (kontras, 2x, tajam). Bacaan ulang itu tidak pernah menemukan teks asli di foto, tetapi makan 2 sampai 6 detik per foto. Scan abu-abu tetap dibaca ulang.
+  - Pencarian baris yang terlewat sekarang hanya untuk halaman abu-abu. Di 104 gambar berwarna, pencarian ini makan 225 detik dan hanya menambah teks asli di 3 gambar.
+  - Gambar besar dibaca sendiri dengan semua core, gambar kecil tetap bertiga sekaligus. Satu foto 1600 px tidak lagi menahan seluruh batch.
+- **Ikon tidak lagi menghasilkan huruf sampah** di teks dokumen (方, U, 9, 恭 dari ikon slide).
+
 - **OCR gambar** (slide, scan, foto, tangkapan layar) sekarang dibaca worker Rust dengan model yang sama. Diukur pada 39 gambar asli: 18% lebih cepat, 98% kata sama dengan cara lama, keyakinan rata-rata setara. `OCR_RUST=off` kembali ke OCR Python.
 - **GPU NVIDIA dipakai otomatis bila ada, selain itu CPU** untuk OCR dan suara ke teks. Setup memasang library GPU hanya di komputer ber-NVIDIA (ke folder data, bukan ke venv). Paksa dengan `SQUIDWINGS_DEVICE=cpu` atau `cuda`. Kalau GPU gagal dipakai, otomatis kembali ke CPU.
 - **Dokumen dan halaman web dipadatkan 5 kali lebih cepat** (Rust): dokumen 600 KB dari 106 ms jadi 19 ms sebelum dikirim ke AI. Hasilnya sama persis dengan cara lama, diuji pada 1.947 file Markdown.

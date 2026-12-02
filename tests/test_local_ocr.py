@@ -202,9 +202,46 @@ def test_an_icon_is_not_retried_but_a_small_label_is():
     icon = np.full((256, 256, 3), 90, dtype=np.uint8)
     icon[100:150, 100:150] = 250
     engine = Fake(lambda image, det, cls: [box(100, 100, 40, 40, "W", 0.6)])
-    _, passes = local_ocr._read(engine, icon, deadline=float("inf"))
-    assert passes == ["asli"] and len(engine.calls) == 1
+    reading, passes = local_ocr._read(engine, icon, deadline=float("inf"))
+    assert passes == ["asli"] and len(engine.calls) == 1 and reading.chars == 0     # the stray "W" is dropped
     label = np.full((90, 300, 3), 90, dtype=np.uint8)            # wide: a label, still worth a second look
     engine = Fake(lambda image, det, cls: [box(10, 10, 100, 30, "Tot", 0.6)])
     _, passes = local_ocr._read(engine, label, deadline=float("inf"))
     assert "kontras" in passes
+
+
+def test_a_colour_photo_without_text_is_not_retried_but_a_grey_scan_is():
+    rng = np.random.default_rng(0)
+    photo = rng.integers(0, 256, (400, 600, 3), dtype=np.uint8)       # noisy colour: a photo
+    engine = Fake(lambda image, det, cls: [])
+    reading, passes = local_ocr._read(engine, photo, deadline=float("inf"))
+    assert passes == ["asli"] and len(engine.calls) == 1 and reading.chars == 0
+    scan = np.repeat(rng.integers(150, 256, (400, 600, 1), dtype=np.uint8), 3, axis=2)   # faint grey page
+    engine = Fake(lambda image, det, cls: [])
+    _, passes = local_ocr._read(engine, scan, deadline=float("inf"))
+    assert "kontras" in passes and "tajam" in passes
+
+
+def test_colourfulness_matches_the_rust_worker():
+    image = np.zeros((16, 16, 3), dtype=np.uint8)
+    image[:, :8] = (0, 0, 255)
+    image[:, 8:] = (255, 0, 0)
+    assert local_ocr._colourful(image) == pytest.approx(272.61869388051275)     # rust/src/ocr/read.rs test
+    assert local_ocr._colourful(np.full((16, 16, 3), 120, dtype=np.uint8)) == 0.0
+
+
+def test_missed_lines_are_looked_for_on_grey_pages_only():
+    rng = np.random.default_rng(1)
+    lines = [box(20, 20, 300, 20, "Baris pertama yang jelas", 0.99), box(20, 160, 300, 20, "Baris terakhir yang jelas", 0.99)]
+
+    def read(image, det, cls):
+        return lines if image.shape[:2] == (400, 600) else []
+
+    grey = np.repeat(rng.integers(0, 256, (400, 600, 1), dtype=np.uint8), 3, axis=2)
+    engine = Fake(read)
+    local_ocr._read(engine, grey, deadline=float("inf"))
+    assert any(shape != (400, 600) and det for shape, det, _ in engine.calls)       # the gap was searched
+    photo = rng.integers(0, 256, (400, 600, 3), dtype=np.uint8)
+    engine = Fake(read)
+    local_ocr._read(engine, photo, deadline=float("inf"))
+    assert all(shape == (400, 600) or not det for shape, det, _ in engine.calls)   # not on a colour photo
