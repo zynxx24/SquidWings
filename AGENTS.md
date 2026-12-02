@@ -70,7 +70,9 @@ Skill `video-script` berisi format naskahnya. Pelajaran dari proyek sebelumnya a
 
 ## Video "Sejarah Selat Bali" (2026-12-03)
 
-- **Arahan gaya berbahasa Indonesia ikut dibacakan Gemini TTS**, walaupun sudah di bagian `## Director's notes`. Tulis arahan dalam bahasa Inggris dan singkat; transkripnya tetap bahasa Indonesia. Cek whisper per baris yang menangkapnya (hasilnya 4 sampai 5 kali lebih panjang dari naskah).
+- **Arahan gaya tetap bisa ikut dibacakan Gemini TTS**, walaupun sudah di bagian `## Director's notes`: sekitar sepertiga percobaan, baik arahan berbahasa Indonesia maupun Inggris. Untuk narasi per baris, kirim tanpa arahan dan pilih gaya lewat suara. Cek whisper per baris wajib: arahan yang terbaca membuat hasilnya 3 sampai 5 kali lebih panjang dari naskah.
+- **Bandingkan hasil whisper per huruf, bukan per kata.** Whisper memecah kata ("prasejarah" jadi "perah sejarah"), jadi pembanding per kata menolak baris yang sebenarnya benar.
+- **Narasi Gemini lebih lambat dari 2,5 kata per detik** untuk kalimat berangka dan nama tempat (sekitar 1,6 sampai 2,2). Ukur klip yang jadi, lalu lebarkan rentang adegan di naskah.
 - **Data elevasi Mapzen (terrarium) tidak punya dasar laut di perairan Indonesia** (laut = 0 m). Kedalaman diambil dari GEBCO 2020 lewat Open Topo Data (100 titik per permintaan, satu per detik), lalu digabung dengan daratan SRTM.
 
 ## Agent settings: `.claude/` and `.codex/`
