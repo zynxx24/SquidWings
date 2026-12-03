@@ -456,7 +456,8 @@ def _build(path: Path, source: Source, header: dict[str, Any] | None) -> Any:
     An active skill with an adapter in skills/adapters/ carries our adjustment in front of (or
     instead of) the upstream text; the upstream file itself is never changed.
     """
-    from skills import Skill, _guides, adapters
+    from brain.utils import rust_core
+    from skills import _guides, adapters
 
     fields, body = _frontmatter(path.read_text(encoding="utf-8"))
     name = (header or {}).get("name") or fields.get("name") or path.parent.name
@@ -472,7 +473,7 @@ def _build(path: Path, source: Source, header: dict[str, Any] | None) -> Any:
         from skills import _has_code
 
         tools = _DEFAULT_TOOLS + (("execute_command",) if _has_code(root) else ())
-    return Skill(
+    return rust_core.core().Skill(
         name=str(name).strip(),
         description=str((header or {}).get("description") or fields.get("description", "")).strip(),
         triggers=split("triggers"),
@@ -495,7 +496,8 @@ def _build(path: Path, source: Source, header: dict[str, Any] | None) -> Any:
 
 def _fallback(header: dict[str, Any], source: Source) -> Any:
     """The adapter alone standing in for an active skill whose upstream is not cloned yet (or offline)."""
-    from skills import Skill, adapters
+    from brain.utils import rust_core
+    from skills import adapters
 
     name = str(header.get("name", "")).strip()
     adapter = adapters.get(name)
@@ -505,7 +507,7 @@ def _fallback(header: dict[str, Any], source: Source) -> Any:
         part.strip().lower() if key in {"triggers", "context", "tasks", "wants"} else part.strip()
         for part in str(header.get(key, "")).split(",") if part.strip()
     )
-    return Skill(
+    return rust_core.core().Skill(
         name=name, description=str(header.get("description", "")).strip(), triggers=split("triggers"),
         body=adapter.body, requires=split("requires"), scope=str(header.get("scope", "core")).lower(),
         context=split("context"), tasks=split("tasks"), tools=split("tools") or _DEFAULT_TOOLS,

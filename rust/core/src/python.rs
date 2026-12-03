@@ -4,12 +4,12 @@
 
 use crate::input::{Block, Content, Message, budget, cache, optimizer, ranker, think, tokens};
 use crate::relevance;
-use crate::skills::sections;
+use crate::skills::{sections, skill};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyString};
+use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 use std::path::PathBuf;
 
-const PROTOCOL: u32 = 4;
+const PROTOCOL: u32 = 5;
 
 /// Text as Rust holds it. A lone surrogate (never valid text) becomes U+FFFD instead of an error.
 fn text(value: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -575,6 +575,168 @@ fn section_of(body: &Bound<'_, PyAny>, wanted: &Bound<'_, PyAny>) -> PyResult<Op
     Ok(sections::section(&text(body)?, &text(wanted)?))
 }
 
+/// skills/loader.py `Skill`: one guide, read-only.
+#[pyclass(name = "Skill", module = "squidwings_core", frozen)]
+struct Skill(skill::Skill);
+
+fn tuple<'py>(py: Python<'py>, items: &[String]) -> PyResult<Bound<'py, PyTuple>> {
+    PyTuple::new(py, items)
+}
+
+#[pymethods]
+impl Skill {
+    #[new]
+    #[pyo3(signature = (*, name, description, triggers, body, requires = Vec::new(), scope = "core".to_string(),
+        context = Vec::new(), tasks = Vec::new(), tools = Vec::new(), companion = Vec::new(), pool = String::new(),
+        wants = Vec::new(), root = None, guides = Vec::new(), origin = String::new(), upstream_file = None,
+        adapted = false))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        name: String,
+        description: String,
+        triggers: Vec<String>,
+        body: String,
+        requires: Vec<String>,
+        scope: String,
+        context: Vec<String>,
+        tasks: Vec<String>,
+        tools: Vec<String>,
+        companion: Vec<String>,
+        pool: String,
+        wants: Vec<String>,
+        root: Option<PathBuf>,
+        guides: Vec<String>,
+        origin: String,
+        upstream_file: Option<PathBuf>,
+        adapted: bool,
+    ) -> Self {
+        Skill(skill::Skill {
+            name,
+            description,
+            triggers,
+            body,
+            requires,
+            scope,
+            context,
+            tasks,
+            tools,
+            companion,
+            pool,
+            wants,
+            root,
+            guides,
+            origin,
+            upstream_file,
+            adapted,
+        })
+    }
+
+    #[getter]
+    fn name(&self) -> &str {
+        &self.0.name
+    }
+    #[getter]
+    fn description(&self) -> &str {
+        &self.0.description
+    }
+    #[getter]
+    fn body(&self) -> &str {
+        &self.0.body
+    }
+    #[getter]
+    fn scope(&self) -> &str {
+        &self.0.scope
+    }
+    #[getter]
+    fn pool(&self) -> &str {
+        &self.0.pool
+    }
+    #[getter]
+    fn origin(&self) -> &str {
+        &self.0.origin
+    }
+    #[getter]
+    fn adapted(&self) -> bool {
+        self.0.adapted
+    }
+    #[getter]
+    fn root(&self) -> Option<PathBuf> {
+        self.0.root.clone()
+    }
+    #[getter]
+    fn upstream_file(&self) -> Option<PathBuf> {
+        self.0.upstream_file.clone()
+    }
+    #[getter]
+    fn triggers<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        tuple(py, &self.0.triggers)
+    }
+    #[getter]
+    fn requires<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        tuple(py, &self.0.requires)
+    }
+    #[getter]
+    fn context<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        tuple(py, &self.0.context)
+    }
+    #[getter]
+    fn tasks<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        tuple(py, &self.0.tasks)
+    }
+    #[getter]
+    fn tools<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        tuple(py, &self.0.tools)
+    }
+    #[getter]
+    fn companion<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        tuple(py, &self.0.companion)
+    }
+    #[getter]
+    fn wants<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        tuple(py, &self.0.wants)
+    }
+    #[getter]
+    fn guides<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        tuple(py, &self.0.guides)
+    }
+
+    /// Programs the skill needs that are not on PATH.
+    fn missing(&self) -> Vec<String> {
+        self.0.missing()
+    }
+
+    /// A companion guide by its listed name, or None.
+    fn guide(&self, name: &str) -> PyResult<Option<String>> {
+        Ok(self.0.guide(name)?)
+    }
+
+    /// The same skill with another scope.
+    fn with_scope(&self, scope: String) -> Skill {
+        Skill(skill::Skill { scope, ..self.0.clone() })
+    }
+
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other.cast::<Skill>().is_ok_and(|o| o.get().0 == self.0)
+    }
+
+    fn __repr__(&self) -> String {
+        format!("Skill(name={:?}, scope={:?}, origin={:?})", self.0.name, self.0.scope, self.0.origin)
+    }
+}
+
+/// skills/loader.py `_parse`: the skill in a SKILL.md or *.md file, or None. OSError when the file cannot
+/// be read as UTF-8 text.
+#[pyfunction]
+fn parse_skill(path: PathBuf, trading_enabled: bool) -> PyResult<Option<Skill>> {
+    Ok(skill::Skill::from_file(&path, trading_enabled)?.map(Skill))
+}
+
+/// skills/loader.py `_guides`: the companion guides below a folder skill's root.
+#[pyfunction]
+fn skill_guides<'py>(py: Python<'py>, root: PathBuf) -> PyResult<Bound<'py, PyTuple>> {
+    tuple(py, &skill::guides(&root))
+}
+
 #[pymodule]
 fn squidwings_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PROTOCOL", PROTOCOL)?;
@@ -588,6 +750,9 @@ fn squidwings_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ContextRanker>()?;
     m.add_class::<ThinkPromptManager>()?;
     m.add_function(wrap_pyfunction!(apply_cache_control, m)?)?;
+    m.add_class::<Skill>()?;
+    m.add_function(wrap_pyfunction!(parse_skill, m)?)?;
+    m.add_function(wrap_pyfunction!(skill_guides, m)?)?;
     m.add_function(wrap_pyfunction!(section_headings, m)?)?;
     m.add_function(wrap_pyfunction!(section_outline, m)?)?;
     m.add_function(wrap_pyfunction!(section_of, m)?)?;

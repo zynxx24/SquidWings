@@ -1,4 +1,4 @@
-"""Reading skills: the Skill record, parsing a SKILL.md or *.md header, and ``load_all``.
+"""Reading skills: ``load_all`` over the Skill records the Rust core reads from SKILL.md and *.md files.
 
 ``load_all`` merges our own skills (``builtin/``), the add-ons' skills (only when an add-on is on),
 ``SKILLS_DIR``, and the active GitHub skills (``sources.py``). It is cached and rebuilt by itself
@@ -8,104 +8,34 @@ when any of those files change (``FileWatch``), so an edited skill applies witho
 from __future__ import annotations
 
 import os
-import re
-import shutil
-from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
+from brain.utils import rust_core
 from brain.utils.cache import FileWatch
 from brain.utils.logger import get_logger
+from brain.utils.rust_core import Skill  # the record itself is built in Rust
 
 logger = get_logger(__name__)
 
 _BUILTIN_DIR = Path(__file__).resolve().parent / "builtin"
 _ADDONS_DIR = Path(__file__).resolve().parents[1] / "addons"
 ALWAYS_MAX_CHARS = 40_000
-_SCOPES = ("core", "contextual", "always")
-
-
-@dataclass(frozen=True)
-class Skill:
-    name: str
-    description: str
-    triggers: tuple[str, ...]
-    body: str
-    requires: tuple[str, ...] = ()
-    scope: str = "core"
-    context: tuple[str, ...] = ()
-    # Task types this guide is for. Empty means all. "bingung" in a coding request is not a heart-to-heart.
-    tasks: tuple[str, ...] = ()
-    tools: tuple[str, ...] = ()
-    # Skills this one always comes with (it is built in to those works); see the module notes.
-    companion: tuple[str, ...] = ()
-    # Rotation pool this skill belongs to ("design"), and pools whose partner this work wants.
-    pool: str = ""
-    wants: tuple[str, ...] = ()
-    # Set for folder skills: where the companion files live, and which guides there are.
-    root: Path | None = None
-    guides: tuple[str, ...] = field(default=())
-    # "owner/repo" for skills cloned from GitHub (sources.py); empty for our own.
-    origin: str = ""
-    # A GitHub skill with an adapter (skills/adapters/) keeps its upstream file here, unchanged,
-    # so guide("SKILL.md") opens it even when the adapter alone is the body.
-    upstream_file: Path | None = None
-    adapted: bool = False
-
-    def missing(self) -> list[str]:
-        """Programs the skill needs that are not on PATH."""
-        return [program for program in self.requires if shutil.which(program) is None]
-
-    def guide(self, name: str) -> str | None:
-        """A companion guide by its listed name. Only listed names, so no path escapes the folder."""
-        if self.upstream_file is not None and name == "SKILL.md":
-            return self.upstream_file.read_text(encoding="utf-8")
-        if self.root is None or name not in self.guides:
-            return None
-        return (self.root / name).read_text(encoding="utf-8")
 
 
 def _guides(root: Path) -> tuple[str, ...]:
-    return tuple(sorted(
-        path.relative_to(root).as_posix() for path in root.rglob("*.md")
-        if path.name != "SKILL.md" and not any(part.startswith(".") for part in path.relative_to(root).parts)
-    ))
+    """Companion guides of a folder skill (every *.md but SKILL.md, none under a dot folder)."""
+    return rust_core.core().skill_guides(root)
 
 
 def _parse(path: Path) -> Skill | None:
-    text = path.read_text(encoding="utf-8")
-    match = re.match(r"^---\n(.*?)\n---\n(.*)$", text, re.DOTALL)
-    if not match:
-        logger.warning(f"[skills] {path.name} has no header; skipped")
-        return None
-    fields = dict(
-        (key.strip(), value.strip())
-        for key, _, value in (line.partition(":") for line in match.group(1).splitlines())
-    )
-    if not fields.get("name"):
-        return None
-    if fields.get("edition", "").lower() == "enterprise":
-        from brain.config.edition import trading_enabled
+    """The skill in a SKILL.md or *.md file (rust/core/src/skills/skill.rs), or None."""
+    from brain.config.edition import trading_enabled
 
-        if not trading_enabled():
-            return None   # a trading skill whose module is not installed
-    folder = path.name == "SKILL.md"
-    return Skill(
-        name=fields["name"],
-        description=fields.get("description", ""),
-        triggers=tuple(t.strip().lower() for t in fields.get("triggers", "").split(",") if t.strip()),
-        body=match.group(2).strip(),
-        requires=tuple(r.strip() for r in fields.get("requires", "").split(",") if r.strip()),
-        scope=scope if (scope := fields.get("scope", "").lower()) in _SCOPES else "core",
-        context=tuple(c.strip().lower() for c in fields.get("context", "").split(",") if c.strip()),
-        tasks=tuple(t.strip().lower() for t in fields.get("tasks", "").split(",") if t.strip()),
-        tools=tuple(t.strip() for t in fields.get("tools", "").split(",") if t.strip()),
-        companion=tuple(c.strip() for c in fields.get("companion", "").split(",") if c.strip()),
-        pool=fields.get("pool", "").strip().lower(),
-        wants=tuple(w.strip().lower() for w in fields.get("wants", "").split(",") if w.strip()),
-        root=path.parent if folder else None,
-        guides=_guides(path.parent) if folder else (),
-    )
+    skill = rust_core.core().parse_skill(path, trading_enabled())
+    if skill is None and not path.read_text(encoding="utf-8").startswith("---\n"):
+        logger.warning(f"[skills] {path.name} has no header; skipped")
+    return skill
 
 
 def _user_dir() -> Path:
@@ -182,7 +112,7 @@ def _load_all_cached() -> dict[str, Skill]:
             if skill and skill.name.lower() not in disabled:
                 if skill.scope == "always" and len(skill.body) > ALWAYS_MAX_CHARS:
                     logger.warning(f"[skills] {skill.name} is scope: always but {len(skill.body)} chars; kept as core")
-                    skill = replace(skill, scope="core")
+                    skill = skill.with_scope("core")
                 skills[skill.name] = skill
     # Active skills cloned from GitHub. Built-ins and SKILLS_DIR win on a name clash.
     # Loading skills from any entry point (chat, web, ask, a team run) starts the downloader.

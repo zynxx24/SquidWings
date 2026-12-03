@@ -4,6 +4,7 @@
 
 - **Kode `brain/` dipindah ke Rust satu modul demi satu modul** (crate `rust/core`, dimuat langsung di proses Python, tanpa worker). Modul pertama: pencarian skill dan tool. Mencocokkan trigger skill dengan pesan kini sekitar 0,2 ms, sebelumnya 30 ms; pencarian 8 kali lebih cepat. Hasilnya sama persis dengan versi Python, dan file Python-nya dihapus. Rencana dan urutannya ada di `docs/RUST_MIGRATION.md` (fase 11).
 - **Folder `input/` pindah ke Rust**: hitung token, anggaran input/output, batas token jawaban, ranking riwayat, pemangkas pesan, penanda cache prompt, dan pemuat think prompt. Hasilnya sama persis dengan versi Python. Pemangkas riwayat panjang 40 kali lebih cepat (12,6 ms jadi 0,3 ms untuk 300 pesan).
+- **Skill dibaca oleh Rust.** Header `SKILL.md` dan `*.md` diurai oleh inti Rust, hasilnya sama dengan pembaca Python sebelumnya pada 96 file uji.
 - **Garis besar panduan skill yang panjang** (`load_skill(..., section=...)`) dibuat oleh Rust. Hasilnya sama persis dengan versi Python pada 20 ribu teks uji.
 - **Rust sekarang wajib** (`cargo` dari https://rustup.rs). Intinya dibangun otomatis saat pertama jalan (sekitar setengah menit).
 - Tiga file yang tidak dipakai aplikasi dihapus: `brain/utils/retry.py`, `brain/security/integrity.py`, `brain/security/secrets_vault.py`.

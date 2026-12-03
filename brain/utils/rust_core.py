@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 4
+PROTOCOL = 5
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -132,6 +132,44 @@ class ThinkPromptManager(Protocol):
 _MaxTokenConfig = MaxTokenConfig     # Core's method of the same name hides the class inside Core
 
 
+class Skill(Protocol):
+    """One skill guide (rust/core/src/skills/skill.rs), read-only."""
+
+    name: str
+    description: str
+    triggers: tuple[str, ...]
+    body: str
+    requires: tuple[str, ...]
+    scope: str
+    context: tuple[str, ...]
+    tasks: tuple[str, ...]
+    tools: tuple[str, ...]
+    companion: tuple[str, ...]
+    pool: str
+    wants: tuple[str, ...]
+    root: Path | None
+    guides: tuple[str, ...]
+    origin: str
+    upstream_file: Path | None
+    adapted: bool
+
+    def missing(self) -> list[str]: ...
+    def guide(self, name: str) -> str | None: ...
+    def with_scope(self, scope: str) -> Skill: ...
+
+
+class SkillType(Protocol):
+    def __call__(self, *, name: str, description: str, triggers: Sequence[str], body: str,
+                 requires: Sequence[str] = ..., scope: str = ..., context: Sequence[str] = ...,
+                 tasks: Sequence[str] = ..., tools: Sequence[str] = ..., companion: Sequence[str] = ...,
+                 pool: str = ..., wants: Sequence[str] = ..., root: Path | None = ...,
+                 guides: Sequence[str] = ..., origin: str = ..., upstream_file: Path | None = ...,
+                 adapted: bool = ...) -> Skill: ...
+
+
+_Skill = Skill  # Core.Skill (the constructor) shadows the name inside Core
+
+
 class Core(Protocol):
     """What ``squidwings_core`` offers; grows with every ported module."""
 
@@ -151,6 +189,9 @@ class Core(Protocol):
     def section_headings(self, body: str) -> list[str]: ...
     def section_outline(self, name: str, body: str) -> str: ...
     def section_of(self, body: str, wanted: str) -> str | None: ...
+    Skill: SkillType
+    def parse_skill(self, path: Path, trading_enabled: bool) -> _Skill | None: ...
+    def skill_guides(self, root: Path) -> tuple[str, ...]: ...
 
     def Index(self, docs: Mapping[str, Sequence[tuple[str | None, float]]]) -> Index: ...  # noqa: N802
     def TriggerWeights(self, triggers: Mapping[str, Sequence[str]]) -> TriggerWeights: ...  # noqa: N802

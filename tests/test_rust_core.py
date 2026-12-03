@@ -161,3 +161,28 @@ def test_sections_match_python(core: Any, monkeypatch: pytest.MonkeyPatch) -> No
         for limit, outline in row["outline"].items():
             monkeypatch.setenv("SKILL_SECTION_CHARS", limit)
             assert core.section_outline("n", body) == outline
+
+
+def test_skill_parse_matches_python(core: Any, tmp_path: Path) -> None:
+    with gzip.open(GOLDEN / "skill_parse_golden.json.gz", "rt", encoding="utf-8") as handle:
+        golden = json.load(handle)
+    for i, row in enumerate(golden["rows"]):
+        path = tmp_path / str(i) / row["name"]
+        path.parent.mkdir()
+        path.write_bytes(row["text"].encode("utf-8"))
+        skill = core.parse_skill(path, row["trading"])
+        if row["skill"] is None:
+            assert skill is None, row["text"][:80]
+            continue
+        got = {key: list(value) if isinstance(value, tuple) else value
+               for key in row["skill"] for value in [getattr(skill, key)]}
+        assert got == row["skill"], row["text"][:80]
+        assert skill.root == (path.parent if row["name"] == "SKILL.md" else None)
+    folder = GOLDEN / "skill_files" / "folder"
+    assert list(core.skill_guides(folder)) == golden["folder_guides"]
+    skill = core.parse_skill(folder / "SKILL.md", False)
+    assert skill.guide("refs/a.md") == "a" and skill.guide("../crlf.md") is None
+    assert skill.missing() == ["not-a-program-xyz"]
+    assert skill.with_scope("always").scope == "always" and skill.scope == "core"
+    with pytest.raises(OSError):
+        core.parse_skill(tmp_path / "nope.md", False)
