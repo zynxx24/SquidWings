@@ -17,6 +17,7 @@
   // Card data can come from an imported scrape: only web links reach an href, only Google's map page the frame.
   const safeUrl = url => (/^https?:\/\//i.test(String(url || '')) ? String(url) : '');
   const EMBED = /^https:\/\/www\.google\.com\/maps\/embed\?/;
+  const safeEmbed = url => (EMBED.test(String(url || '')) ? String(url) : '');
 
   /* ── Leaflet, loaded the first time a map is drawn ─────────────────────── */
   let leaflet = null;
@@ -277,7 +278,7 @@
     const steps = data.steps || [];
     const uid = `wg${Math.random().toString(36).slice(2, 8)}`;
     const views = [
-      EMBED.test(data.embed || '') && ['gmaps', 'Google Maps'],
+      safeEmbed(data.embed) && ['gmaps', 'Google Maps'],
       hasLine && ['map', 'Peta'],
       steps.length && ['steps', `Langkah (${steps.length})`],
     ].filter(Boolean);
@@ -297,7 +298,11 @@
     const drawn = {};
     const draw = {
       gmaps: box => {
-        box.innerHTML = `<iframe class="wg-frame" src="${esc(data.embed)}" title="Rute di Google Maps ke ${esc(data.to_name || 'tujuan')}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>`;
+        // Only Google's own keyless embed page may be framed, re-checked at the sink (not just when the tab was built).
+        const src = safeEmbed(data.embed);
+        box.innerHTML = src
+          ? `<iframe class="wg-frame" src="${esc(src)}" title="Rute di Google Maps ke ${esc(data.to_name || 'tujuan')}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>`
+          : '<p class="wg-note">Peta rute tidak tersedia.</p>';
       },
       map: box => {
         box.innerHTML = '<div class="wg-map tall" aria-hidden="true"></div>';
