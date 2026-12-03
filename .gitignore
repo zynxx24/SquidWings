@@ -128,6 +128,8 @@ addons/trading/data/
 addons/enabled.json
 # The Studio's compiled render engine (built on each machine from addons/studio/engine/sqengine.c)
 addons/studio/engine/bin/
+addons/wifi/bin/
+addons/wifi/rust/target/
 
 # Per-port tunnel logs (tunnel.sh, main.py trading --tunnel)
 tunnel-*.log

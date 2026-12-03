@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-12-03: add-on Wi-Fi rumah
+
+- **Halaman Wi-Fi rumah (`/wifi`) untuk memantau dan mengatur router, juga dari luar rumah lewat tunnel.** Isinya: perangkat yang tersambung dan apakah sedang dipakai atau tidur (dengan garis waktu 24 jam), kecepatan unduh dan unggah langsung, pemakaian harian dan 30 hari, sinyal fiber, blokir sementara atau tetap, ganti nama perangkat, nama dan password Wi-Fi, keamanan, channel, lebar kanal, daya pancar, nyala/mati per band, pindai Wi-Fi tetangga dengan saran channel, restart router, dan kabar penting ke Telegram. Setiap perubahan dibaca ulang dari router sebelum dibilang berhasil.
+- Pemantauannya dikerjakan **wifid**, layanan kecil dalam Rust yang terus membaca router (status internet setiap 3 detik).
+- **Baru mendukung ONT Huawei dengan halaman web `.asp`, diuji di EG8145V5.** Merek lain belum didukung. Isi `WIFI_ROUTER_HOST`, `WIFI_ROUTER_USER`, dan `WIFI_ROUTER_PASSWORD` di `.env`, lalu `python main.py addon install wifi`. Panduan di `addons/wifi/README.md`.
+
 ## 2026-12-03: add-on bisa punya halaman sendiri di menu
 
 - **Bagian `page` di `addon.json` memberi add-on halaman sendiri**: tombol di menu kiri, entri di palet perintah, rute seperti `/contoh`, file statis di `/static/<nama>/`, API, dan fungsi yang jalan sekali saat server menyala. Halaman dibuka di dalam halaman chat seperti halaman bawaan. Isiannya diperiksa dulu (rute yang sudah dipakai ditolak, file harus di folder add-on itu), dan halaman hanya muncul saat add-on aktif. Cara pakainya ada di `addons/README.md`.

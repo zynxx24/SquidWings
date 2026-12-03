@@ -13,7 +13,7 @@
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Stars](https://img.shields.io/github/stars/zynxx24/SquidWings?style=flat&logo=github)
 
-[Mulai cepat](#-mulai-cepat) · [Fitur](#-fitur) · [Add-on](#-add-on-trading-dan-studio) · [Struktur file](#-struktur-file) · [Pengaturan](#%EF%B8%8F-pengaturan) · [Pengembangan](#-pengembangan) · [Lisensi](#-lisensi) · [English](#-in-english)
+[Mulai cepat](#-mulai-cepat) · [Fitur](#-fitur) · [Add-on](#-add-on-trading-studio-dan-wi-fi-rumah) · [Struktur file](#-struktur-file) · [Pengaturan](#%EF%B8%8F-pengaturan) · [Pengembangan](#-pengembangan) · [Lisensi](#-lisensi) · [English](#-in-english)
 
 </div>
 
@@ -58,7 +58,7 @@ Buka http://127.0.0.1:8080. Provider dan API key bisa diatur di halaman **Router
 | Sandbox perintah agent | Linux: `sudo apt install bubblewrap`. macOS dan Windows: Docker Desktop, atau `SANDBOX_MODE=off` |
 | Cek sandbox benar-benar mengisolasi | `python main.py doctor` |
 | Program media (ffmpeg, Node.js, ...) | `python main.py tools`, lalu `python main.py tools install` |
-| Add-on trading atau Studio | `python main.py addon install trading` (lihat [Add-on](#-add-on-trading-dan-studio)) |
+| Add-on trading, Studio, atau Wi-Fi rumah | `python main.py addon install trading` (lihat [Add-on](#-add-on-trading-studio-dan-wi-fi-rumah)) |
 
 Di Windows, panel Terminal memakai PowerShell lewat `pywinpty`, dan perintah agent memakai Git Bash kalau ada (kalau tidak, PowerShell). Diuji di Python 3.14 (direkomendasikan) dan 3.12.
 
@@ -92,6 +92,7 @@ Tidak perlu mengunduh ulang. Setiap kali dijalankan, SquidWings mengambil versi 
 | 🎬 Video dan audio | Unduh video, audio, atau subtitle dari YouTube dan ±1800 situs (yt-dlp), transkripsi lokal (faster-whisper), dan video dari kode yang dirender ke MP4 (HyperFrames atau Remotion) |
 | 🎞️ Studio video | Editor motion di browser: klip, keyframe, catatan, dan chat AI untuk revisi |
 | 📈 Trading | Panel MT4/MT5, model kuant dan neural, LLM analyst, simulasi, dan auto trade dengan stop loss |
+| 📶 Wi-Fi rumah | Pantau dan atur router dari jauh: perangkat yang sedang dipakai atau tidur, kecepatan, blokir, password, channel. Baru ONT Huawei (diuji di EG8145V5) |
 | 📑 Buat dokumen | Word, PowerPoint, Excel, CSV, dan PDF yang rapi, langsung muncul di chat untuk diunduh |
 | 🗺️ Google Maps | Impor hasil scrape, saring dan rangking tempat, jarak, dan ekspor ke Excel atau GeoJSON |
 | 👥 Tim agent | Kanvas alur seperti n8n: delay, gate OR, jadwal, bot Telegram, dan database |
@@ -114,14 +115,15 @@ Tidak perlu mengunduh ulang. Setiap kali dijalankan, SquidWings mengambil versi 
 
 Supaya tetap pintar dan hemat saat skill dan tool makin banyak: indeks skill diurutkan dari yang paling relevan (tanpa batas buatan; konteks sampai 1 juta token), trigger dibobot menurut kelangkaannya, tool toolbox baru dikirim saat diminta, dan semua cache (klasifikasi, halaman web, indeks) dikelola di satu tempat dengan statistik di `/api/cache`. Detail di [brain/harness/README.md](brain/harness/README.md).
 
-## 🧩 Add-on: trading dan Studio
+## 🧩 Add-on: trading, Studio, dan Wi-Fi rumah
 
-Keduanya ada di repo ini (folder `addons/`), gratis, dan **mati bawaan**. Nyalakan dengan setup manual:
+Semuanya ada di repo ini (folder `addons/`), gratis, dan **mati bawaan**. Nyalakan dengan setup manual:
 
 ```bash
 python main.py addon list              # apa saja, aktif atau mati, program yang belum ada
 python main.py addon install trading   # pasang paket (torch, MetaTrader5 di Windows), nyalakan, tampilkan langkah manual OS ini
 python main.py addon install studio    # cek dan pasang ffmpeg, nyalakan
+python main.py addon install wifi      # build wifid (Rust), pasang layanan, nyalakan halaman Wi-Fi rumah
 python main.py addon remove trading    # matikan lagi; file dan data tetap
 ```
 
@@ -129,6 +131,7 @@ Tiap add-on punya `addon.json` (file yang dibutuhkan, paket, program, langkah ma
 
 - **Trading:** panel `/trading` dengan chart dan tiket order, jembatan EA MT4 dan adapter MT5, model kuant, otak neural, LLM analyst, simulasi live, auto trade dengan stop loss dan trailing stop, tool `trading_snapshot`, dan skill `analis-trading`. Pengaturannya ada di `addons/trading/env.enterprise.example`, dan panduannya di [docs/trading.md](docs/trading.md).
 - **Studio video:** editor motion dengan keyframe, catatan, dan chat revisi.
+- **Wi-Fi rumah:** halaman `/wifi` untuk memantau dan mengatur router, juga dari luar rumah lewat tunnel: perangkat tersambung dan apakah sedang dipakai, kecepatan langsung, pemakaian harian, blokir sementara, nama dan password Wi-Fi, channel dan lebar kanal, pindai Wi-Fi tetangga, restart, kabar ke Telegram. Isi `WIFI_ROUTER_HOST`, `WIFI_ROUTER_USER`, `WIFI_ROUTER_PASSWORD` di `.env`. **Baru mendukung ONT Huawei dengan halaman `.asp` (diuji di EG8145V5)**; merek lain belum. Panduan dan daftar yang sudah diuji di [addons/wifi/README.md](addons/wifi/README.md).
 
 Saklarnya disimpan di `addons/enabled.json` (tidak ikut Git). `ADDON_TRADING=1` atau `ADDON_STUDIO=0` di `.env` mengalahkan saklar itu. Add-on yang mati atau filenya tidak lengkap disembunyikan, dan bagian lain tetap berjalan. Data trading (`addons/trading/data/`: jurnal, histori candle, bobot model) tidak ikut di repo.
 
@@ -149,7 +152,7 @@ SquidWings/
 ├── skills/          panduan kerja: builtin/, skill GitHub (sources.json), adapters/
 ├── tools/           semua tool AI, satu folder per segmen, plus toolbox tersembunyi
 ├── web/             server FastAPI dan halaman chat
-├── addons/          fitur tambahan, mati bawaan: trading/, studio/
+├── addons/          fitur tambahan, mati bawaan: trading/, studio/, ide/, game/, wifi/
 ├── scripts/         setup.py, check_all.sh, tunnel.sh, upgrade_python.sh
 ├── tests/           test suite offline
 └── docs/            panduan lengkap
@@ -212,7 +215,8 @@ Pengaturan ada di tiga tempat. Yang di web langsung berlaku tanpa restart.
 | Upload | `MAX_UPLOAD_MB`, `MAX_UPLOAD_CHARS`, `UPLOAD_INLINE_CHARS`, `DOCUMENT_OCR`, `OCR_MAX_IMAGES`, `OCR_TIER`, `OCR_IMAGE_S`, `OCR_TOTAL_S`, `SEND_IMAGES` |
 | Alat lokal | `GRAPHIFY_AUTO`, `AISLOP_AUTO`, `TOOLS_AUTO_UPDATE` |
 | Suara dan brief | `VOICE_LANG`, `VOICE_STT_MODEL`, `ELEVENLABS_API_KEY`, `DAILY_BRIEF`, `BRIEF_TIME` |
-| Add-on | `ADDON_TRADING`, `ADDON_STUDIO` (`1` nyala, `0` mati; mengalahkan `python main.py addon …`). `ENTERPRISE_*=0` lama tetap mematikan |
+| Add-on | `ADDON_TRADING`, `ADDON_STUDIO`, `ADDON_WIFI` (`1` nyala, `0` mati; mengalahkan `python main.py addon …`). `ENTERPRISE_*=0` lama tetap mematikan |
+| Wi-Fi rumah | `WIFI_ROUTER_TYPE`, `WIFI_ROUTER_HOST`, `WIFI_ROUTER_USER`, `WIFI_ROUTER_PASSWORD`, `WIFI_TELEGRAM` (contoh di `addons/wifi/env.example`) |
 
 </details>
 
@@ -282,7 +286,7 @@ python main.py tools                    # program media yang terpasang (ffmpeg, 
 python main.py tools install            # pasang yang belum ada, tanpa sudo
 python main.py update                   # ambil versi terbaru dari GitHub sekarang
 python main.py skills                   # skill dari GitHub: status (sync, update, link, search)
-python main.py addon list               # add-on trading dan Studio: status, install, enable, remove
+python main.py addon list               # add-on (trading, Studio, Wi-Fi, ...): status, install, enable, remove
 python main.py trading                  # server trading port 80 untuk EA MT4 (add-on trading)
 ```
 
@@ -405,9 +409,10 @@ Kalau SquidWings berguna, beri **bintang** di GitHub supaya lebih mudah ditemuka
 - **Research and documents:** web search with sources, PDF and Office reading with local OCR, Word, Excel, PowerPoint, and PDF output.
 - **Media:** YouTube and yt-dlp downloads, local Whisper transcription, video from code (HyperFrames, Remotion), and a browser motion editor.
 - **Trading:** MT4/MT5 bridge, quant and neural models, LLM analyst, paper trading, and auto trade with stop loss.
+- **Home Wi-Fi:** monitor and manage your router remotely (connected devices and whether they are in use, live speed, blocking, Wi-Fi password and channel). Huawei ONTs with the `.asp` web UI only for now (tested on EG8145V5).
 - **Security:** sandboxed commands, policy engine, path jail, audit log, prompt-injection shield, and secret masking.
 
-Runs on Windows, macOS, and Linux (`python scripts/setup.py`). Trading and the video Studio are optional add-ons, off until `python main.py addon install <name>`. Every top-level folder has its own README. The interface and docs are in Indonesian. Quick start: see the commands [above](#-mulai-cepat).
+Runs on Windows, macOS, and Linux (`python scripts/setup.py`). Trading, the video Studio and home Wi-Fi are optional add-ons, off until `python main.py addon install <name>`. Every top-level folder has its own README. The interface and docs are in Indonesian. Quick start: see the commands [above](#-mulai-cepat).
 
 ---
 

@@ -1,0 +1,44 @@
+{
+  "name": "wifi",
+  "title": "Wi-Fi rumah",
+  "description": "Pantau dan atur router rumah dari SquidWings, juga dari jauh lewat tunnel: perangkat yang tersambung dan apakah sedang dipakai atau tidur, kecepatan dan pemakaian internet, sinyal fiber, blokir perangkat (sementara atau tetap), nama dan password Wi-Fi, channel, lebar kanal, daya pancar, pindai Wi-Fi sekitar, restart router. Inti pemantauannya wifid (Rust). Router yang didukung: Huawei ONT dengan halaman web .asp (diuji di EG8145V5); lihat addons/wifi/README.md.",
+  "files": [
+    "addons/wifi/service.py",
+    "addons/wifi/web/wifi_api.py",
+    "addons/wifi/web/static/index.html",
+    "addons/wifi/web/static/wifi.js",
+    "addons/wifi/web/static/wifi.css",
+    "addons/wifi/rust/Cargo.toml",
+    "addons/wifi/rust/src/main.rs",
+    "addons/wifi/rust/src/settings.rs",
+    "addons/wifi/README.md",
+    "addons/wifi/env.example"
+  ],
+  "programs": [],
+  "manual": {
+    "windows": [
+      "Pasang Rust dari https://rustup.rs.",
+      "Salin addons/wifi/env.example ke .env, isi WIFI_ROUTER_HOST, WIFI_ROUTER_USER, WIFI_ROUTER_PASSWORD (login admin router)."
+    ],
+    "linux": [
+      "Pasang Rust (cargo) dari https://rustup.rs.",
+      "Salin addons/wifi/env.example ke .env, isi WIFI_ROUTER_HOST, WIFI_ROUTER_USER, WIFI_ROUTER_PASSWORD (login admin router)."
+    ],
+    "macos": [
+      "Pasang Rust (cargo) dari https://rustup.rs.",
+      "Salin addons/wifi/env.example ke .env, isi WIFI_ROUTER_HOST, WIFI_ROUTER_USER, WIFI_ROUTER_PASSWORD (login admin router)."
+    ]
+  },
+  "start": "python main.py web, lalu buka menu Wi-Fi rumah",
+  "post_install": "addons.wifi.service:install",
+  "page": {
+    "path": "/wifi",
+    "title": "Wi-Fi rumah",
+    "icon": "wifi",
+    "hint": "pantau dan atur router",
+    "index": "addons/wifi/web/static/index.html",
+    "static": "addons/wifi/web/static",
+    "api": "addons.wifi.web.wifi_api:router",
+    "start": "addons.wifi.web.wifi_api:start"
+  }
+}

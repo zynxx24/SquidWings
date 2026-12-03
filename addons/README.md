@@ -8,6 +8,7 @@ Fitur tambahan yang **mati bawaan** dan butuh setup manual. Bagian lain harness 
 | `studio/` | Editor video motion dengan chat revisi dan render MP4 | [studio/README.md](studio/README.md) |
 | `ide/` | IDE untuk file dan proyek buatan AI: editor, diff perubahan AI per giliran, kembalikan, pratinjau | [ide/README.md](ide/README.md) |
 | `game/` | Game tembak 3D Riso Range: Battle Royale, Tarung Kill 100 kill, leaderboard, rompi dan helm; jalan di HP dan laptop | [game/README.md](game/README.md) |
+| `wifi/` | Halaman Wi-Fi rumah: pantau dan atur router dari jauh (perangkat dipakai atau tidur, kecepatan, blokir, password, channel); baru ONT Huawei, diuji di EG8145V5 | [wifi/README.md](wifi/README.md) |
 
 ```bash
 python main.py addon list              # status semua add-on

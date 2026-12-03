@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wi-Fi rumah · SquidWings</title>
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/page.css">
+<link rel="stylesheet" href="/static/wifi/wifi.css">
+<script src="/static/js/page.js"></script>
+</head>
+<body>
+<div class="w-app">
+  <header class="w-head">
+    <div class="w-title">
+      <h1>Wi-Fi rumah</h1>
+      <p id="w-router" class="w-sub">Menghubungi router…</p>
+    </div>
+    <div class="w-live" id="w-live" role="status" aria-live="polite">
+      <span class="w-dot" aria-hidden="true"></span><span id="w-live-text">Memuat</span>
+    </div>
+  </header>
+
+  <div id="w-alert" class="w-alert hidden" role="alert"></div>
+
+  <nav class="w-tabs" role="tablist" aria-label="Bagian halaman Wi-Fi">
+    <button role="tab" id="tab-home" aria-controls="sec-home" aria-selected="true" data-tab="home">Ringkasan</button>
+    <button role="tab" id="tab-devices" aria-controls="sec-devices" aria-selected="false" data-tab="devices" tabindex="-1">Perangkat <span class="w-count" id="n-devices"></span></button>
+    <button role="tab" id="tab-wifi" aria-controls="sec-wifi" aria-selected="false" data-tab="wifi" tabindex="-1">Wi-Fi</button>
+    <button role="tab" id="tab-blocked" aria-controls="sec-blocked" aria-selected="false" data-tab="blocked" tabindex="-1">Diblokir <span class="w-count" id="n-blocked"></span></button>
+    <button role="tab" id="tab-log" aria-controls="sec-log" aria-selected="false" data-tab="log" tabindex="-1">Aktivitas</button>
+    <button role="tab" id="tab-tools" aria-controls="sec-tools" aria-selected="false" data-tab="tools" tabindex="-1">Alat</button>
+  </nav>
+
+  <main>
+    <!-- Ringkasan -->
+    <section id="sec-home" role="tabpanel" aria-labelledby="tab-home" class="w-sec">
+      <ol class="w-path" id="w-path" aria-label="Jalur internet dari ISP sampai perangkat"></ol>
+
+      <div class="w-grid-home">
+        <article class="w-panel w-speed">
+          <div class="w-panel-head">
+            <h2>Kecepatan sekarang</h2>
+            <div class="w-seg" role="group" aria-label="Rentang grafik">
+              <button data-range="600" aria-pressed="true">10 menit</button>
+              <button data-range="3600" aria-pressed="false">1 jam</button>
+              <button data-range="86400" aria-pressed="false">24 jam</button>
+            </div>
+          </div>
+          <div class="w-speed-nums">
+            <div><span class="w-label">Unduh</span><strong id="sp-down" class="w-big">–</strong></div>
+            <div><span class="w-label">Unggah</span><strong id="sp-up" class="w-big w-up">–</strong></div>
+            <div><span class="w-label">Terpakai hari ini</span><strong id="sp-today" class="w-mid">–</strong></div>
+          </div>
+          <canvas id="w-chart" class="w-chart" height="180" role="img" aria-label="Grafik kecepatan unduh dan unggah"></canvas>
+          <p class="w-legend"><span class="w-key w-key-down"></span>Unduh <span class="w-key w-key-up"></span>Unggah <span id="w-peak" class="w-muted"></span></p>
+        </article>
+
+        <article class="w-panel">
+          <div class="w-panel-head"><h2>Perlu dilihat</h2></div>
+          <ul class="w-notes" id="w-notes"></ul>
+        </article>
+
+        <article class="w-panel">
+          <div class="w-panel-head"><h2>Aktivitas terakhir</h2><button class="w-link" data-go="log">Semua</button></div>
+          <ul class="w-feed" id="w-feed-home"></ul>
+        </article>
+      </div>
+    </section>
+
+    <!-- Perangkat -->
+    <section id="sec-devices" role="tabpanel" aria-labelledby="tab-devices" class="w-sec hidden">
+      <div class="w-toolbar">
+        <label class="w-search"><span class="sr-only">Cari perangkat</span>
+          <input id="dev-q" type="search" placeholder="Cari nama, IP, atau MAC" autocomplete="off">
+        </label>
+        <div class="w-chips" role="group" aria-label="Saring perangkat" id="dev-filter">
+          <button data-f="online" aria-pressed="true">Tersambung</button>
+          <button data-f="active" aria-pressed="false">Sedang dipakai</button>
+          <button data-f="asleep" aria-pressed="false">Tidur</button>
+          <button data-f="all" aria-pressed="false">Semua</button>
+          <button data-f="5g" aria-pressed="false">5 GHz</button>
+          <button data-f="2g" aria-pressed="false">2,4 GHz</button>
+          <button data-f="lan" aria-pressed="false">Kabel</button>
+          <button data-f="new" aria-pressed="false">Baru</button>
+          <button data-f="weak" aria-pressed="false">Sinyal lemah</button>
+        </div>
+      </div>
+      <div class="w-devs" id="dev-list" aria-live="polite"></div>
+    </section>
+
+    <!-- Wi-Fi -->
+    <section id="sec-wifi" role="tabpanel" aria-labelledby="tab-wifi" class="w-sec hidden">
+      <div class="w-bands" id="w-bands"></div>
+    </section>
+
+    <!-- Diblokir -->
+    <section id="sec-blocked" role="tabpanel" aria-labelledby="tab-blocked" class="w-sec hidden">
+      <article class="w-panel">
+        <div class="w-panel-head"><h2>Perangkat yang diblokir</h2></div>
+        <p class="w-help">Perangkat di sini tidak bisa tersambung ke Wi-Fi (2,4 GHz dan 5 GHz). Blokir sementara terbuka sendiri saat waktunya habis.</p>
+        <div id="blk-list"></div>
+      </article>
+      <article class="w-panel">
+        <div class="w-panel-head"><h2>Blokir lewat alamat MAC</h2></div>
+        <form id="blk-form" class="w-form-row" novalidate>
+          <label>Alamat MAC <input id="blk-mac" name="mac" placeholder="AA:BB:CC:DD:EE:FF" autocomplete="off" spellcheck="false" required></label>
+          <label>Lama <select id="blk-min"><option value="0">Sampai diizinkan</option><option value="60">1 jam</option><option value="1440">1 hari</option></select></label>
+          <button class="w-btn w-btn-danger" type="submit">Blokir</button>
+        </form>
+        <p class="w-err hidden" id="blk-err"></p>
+      </article>
+    </section>
+
+    <!-- Aktivitas -->
+    <section id="sec-log" role="tabpanel" aria-labelledby="tab-log" class="w-sec hidden">
+      <div class="w-toolbar">
+        <div class="w-chips" role="group" aria-label="Saring aktivitas" id="log-filter">
+          <button data-k="all" aria-pressed="true">Semua</button>
+          <button data-k="device" aria-pressed="false">Perangkat</button>
+          <button data-k="internet" aria-pressed="false">Internet</button>
+          <button data-k="action" aria-pressed="false">Perubahan</button>
+        </div>
+      </div>
+      <div id="log-list" class="w-log"></div>
+    </section>
+
+    <!-- Alat -->
+    <section id="sec-tools" role="tabpanel" aria-labelledby="tab-tools" class="w-sec hidden">
+      <div class="w-grid-tools">
+        <article class="w-panel w-wide">
+          <div class="w-panel-head"><h2>Wi-Fi tetangga dan channel</h2><button class="w-btn" id="scan-btn">Pindai sekarang</button></div>
+          <p class="w-help">Router mendengarkan semua Wi-Fi di sekitar rumah (sekitar 5 detik): nama, channel, sinyal, keamanan, dan kecepatan maksimalnya. Channel yang ramai bikin Wi-Fi lambat; yang paling sepi bisa langsung dipakai dengan satu klik.</p>
+          <div id="scan-out"><p class="w-empty">Belum dipindai.</p></div>
+        </article>
+
+        <article class="w-panel w-wide">
+          <div class="w-panel-head"><h2>Pemakaian 30 hari</h2></div>
+          <canvas id="w-usage" class="w-chart" height="160" role="img" aria-label="Pemakaian internet per hari"></canvas>
+          <p class="w-legend" id="usage-sum"></p>
+        </article>
+
+        <article class="w-panel">
+          <div class="w-panel-head"><h2>Pemantau</h2><button class="w-btn" id="relogin-btn">Coba login lagi</button></div>
+          <dl class="w-dl" id="w-health"></dl>
+        </article>
+
+        <article class="w-panel w-danger-zone">
+          <div class="w-panel-head"><h2>Restart router</h2></div>
+          <p class="w-help">Internet dan Wi-Fi mati sekitar 2 sampai 3 menit. Semua perangkat tersambung lagi sendiri. Kalau halaman ini dibuka lewat tunnel dari luar rumah, tunggu sampai laptop tersambung lagi.</p>
+          <form id="reboot-form" class="w-form-row" novalidate>
+            <label>Ketik <b>RESTART</b> <input id="reboot-word" autocomplete="off" spellcheck="false" aria-describedby="reboot-hint"></label>
+            <button class="w-btn w-btn-danger" type="submit" id="reboot-btn" disabled>Restart router</button>
+          </form>
+          <p class="w-muted" id="reboot-hint">Tombol aktif setelah kata RESTART diketik.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="w-dialog" class="w-dialog" aria-labelledby="dlg-title">
+  <form method="dialog" id="dlg-form">
+    <h2 id="dlg-title"></h2>
+    <div id="dlg-body"></div>
+    <p class="w-err hidden" id="dlg-err" role="alert"></p>
+    <div class="w-dlg-actions">
+      <button value="cancel" class="w-btn" id="dlg-cancel" formnovalidate>Batal</button>
+      <button value="ok" class="w-btn w-btn-primary" id="dlg-ok">Simpan</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="w-toast" class="w-toast hidden" role="status" aria-live="polite"></div>
+<script src="/static/wifi/wifi.js"></script>
+</body>
+</html>
