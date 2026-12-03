@@ -394,25 +394,11 @@ async def access_link(token: str, request: Request) -> Any:
     return response
 
 
-def send_access_link(public_url: str) -> None:
+def send_access_link(public_url: str) -> bool:
     """Send the tunnel address with a one-tap login link to the owner's Telegram (TELEGRAM_ACCESS_LINK=0 stops it)."""
-    if os.getenv("TELEGRAM_ACCESS_LINK", "1").strip().lower() in {"0", "false", "no", "off"}:
-        return
-    from brain.agent.team_outputs import OutputError, send_rich
+    from brain.utils.tunnel import announce
 
-    if access_gate.required():
-        link = f"{public_url.rstrip('/')}/access/link/{access_gate.link_token()}"
-        minutes = access_gate.LINK_TTL_S // 60
-        text = (f"<b>SquidWings sudah jalan</b>\n\nKetuk tombol di bawah untuk masuk tanpa PIN. Link ini berlaku "
-                f"{minutes} menit, setelah itu browser tetap masuk selama 30 hari.\n\nAlamat: {public_url}")
-    else:
-        link = public_url
-        text = f"<b>SquidWings sudah jalan</b>\n\nPIN mati, langsung buka saja.\n\nAlamat: {public_url}"
-    try:
-        asyncio.run(send_rich([text], buttons=[{"label": "Buka SquidWings", "url": link}]))
-        logger.info("[web] Login link sent to Telegram")
-    except (OutputError, httpx.HTTPError, RuntimeError) as exc:
-        logger.warning(f"[web] Could not send the login link to Telegram: {exc}")
+    return announce(public_url)
 
 
 @app.post("/api/access/logout")
@@ -1088,7 +1074,6 @@ TRADING_SERVER_URL = "http://127.0.0.1"   # where `python main.py trading` liste
 
 async def trading_server_running() -> bool:
     """True when the standalone trading server (the one holding the EA's data) answers on port 80."""
-    import httpx
 
     try:
         async with httpx.AsyncClient(timeout=0.8) as client:
@@ -1156,14 +1141,9 @@ async def update_status() -> dict[str, Any]:
 @app.get("/api/tunnel")
 async def tunnel_status() -> dict[str, Any]:
     """Get Cloudflare Tunnel status and public URL."""
-    from brain.utils.tunnel import get_current_tunnel, get_public_url
-    url = get_public_url()
-    tunnel = get_current_tunnel()
-    active = bool(tunnel and tunnel.process and tunnel.process.poll() is None and url)
-    return {
-        "active": active,
-        "public_url": url,
-    }
+    from brain.utils.tunnel import get_public_url, link_active
+
+    return {"active": link_active(), "public_url": get_public_url()}
 
 
 @app.get("/api/session/{session_id}/stats")

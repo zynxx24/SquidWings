@@ -69,3 +69,89 @@ def test_tunnel_start_and_stop_mocked(tmp_path, monkeypatch):
         mock_proc.terminate.assert_called_once()
         assert get_current_tunnel() is None
         assert get_public_url() is None
+
+
+class _FakeProcess:
+    """A cloudflared that runs for ``polls`` checks, then stops."""
+
+    def __init__(self, pid: int, polls: int) -> None:
+        self.pid = pid
+        self.polls = polls
+        self.returncode = None
+
+    def poll(self):
+        self.polls -= 1
+        return None if self.polls >= 0 else 1
+
+    def terminate(self) -> None: ...
+    def wait(self, timeout=None) -> int:
+        return 0
+    def kill(self) -> None: ...
+
+
+def test_kept_link_is_announced_once_and_adopted_by_the_app(tmp_path, monkeypatch):
+    """The keeper writes its address; a restarted app adopts it instead of opening a new tunnel."""
+    import os
+
+    from brain.utils import tunnel as tunnels
+
+    monkeypatch.setattr(tunnels, "link_file", lambda: tmp_path / "link.json")
+    urls = iter(["https://satu.trycloudflare.com", "https://dua.trycloudflare.com"])
+    pids = iter([os.getpid(), os.getpid()])
+
+    def fake_start(self, timeout=20.0):
+        self.public_url = next(urls)
+        self.process = _FakeProcess(next(pids), polls=3)
+        return self.public_url
+
+    monkeypatch.setattr(tunnels.CloudflareTunnel, "start", fake_start)
+    monkeypatch.setattr(tunnels, "ANNOUNCE_RETRY_S", 0.0)
+    sent: list[str] = []
+    answers = iter([False, True, True])     # Telegram down once: the address is sent again later
+
+    def announce(url: str) -> bool:
+        sent.append(url)
+        return next(answers)
+
+    seen: list[str | None] = []
+    tunnels.keep(8080, announce, sleep=lambda _s: seen.append(tunnels.kept_link(8080, wait=0)), rounds=2)
+    assert sent == ["https://satu.trycloudflare.com", "https://satu.trycloudflare.com", "https://dua.trycloudflare.com"]
+    assert "https://satu.trycloudflare.com" in seen and "https://dua.trycloudflare.com" in seen
+    assert tunnels.kept_link(8080, wait=0) is None          # the keeper stopped: nothing to adopt
+    state = tunnels._read_state()
+    assert state["announced"] == "https://dua.trycloudflare.com" and state["keeper_pid"] is None
+
+
+def test_app_adopts_a_running_keeper(tmp_path, monkeypatch):
+    import os
+
+    from brain.utils import tunnel as tunnels
+
+    monkeypatch.setattr(tunnels, "link_file", lambda: tmp_path / "link.json")
+    monkeypatch.setattr(tunnels, "_ADOPTED_PORT", None)      # restored to None after the test
+    tunnels._write_state({"port": 8080, "keeper_pid": os.getpid(), "cloudflared_pid": os.getpid(),
+                          "url": "https://tetap.trycloudflare.com", "announced": "https://tetap.trycloudflare.com"})
+    assert tunnels.adopt(9999, wait=0) is None               # another port: not ours
+    assert tunnels.adopt(8080, wait=0) == "https://tetap.trycloudflare.com"
+    assert tunnels.get_public_url() == "https://tetap.trycloudflare.com" and tunnels.link_active()
+    tunnels._write_state({"port": 8080, "keeper_pid": 2 ** 22 + 12345, "url": "https://lama.trycloudflare.com"})
+    assert tunnels.get_public_url() is None and not tunnels.link_active()   # a dead keeper's address is not used
+
+
+def test_keeper_adopts_a_running_cloudflared_without_a_new_message(tmp_path, monkeypatch):
+    """A cloudflared left running (handed over from the app) is kept: same address, nothing sent again."""
+    import os
+
+    from brain.utils import tunnel as tunnels
+
+    monkeypatch.setattr(tunnels, "link_file", lambda: tmp_path / "link.json")
+    old = "https://lama.trycloudflare.com"
+    tunnels._write_state({"port": 8080, "url": old, "cloudflared_pid": os.getpid(), "announced": old})
+    alive = iter([True, True, False])
+    monkeypatch.setattr(tunnels, "_alive", lambda pid: pid == os.getpid() and next(alive, False))
+    started: list[int] = []
+    monkeypatch.setattr(tunnels.CloudflareTunnel, "start", lambda self, timeout=20.0: started.append(1))
+    seen: list[str | None] = []
+    tunnels.keep(8080, lambda url: (_ for _ in ()).throw(AssertionError("sent again")),
+                 sleep=lambda _s: seen.append(tunnels._read_state().get("url")), rounds=1)
+    assert seen[0] == old and started == [1]       # watched the old one, then opened a new one when it stopped

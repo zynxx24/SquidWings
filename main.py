@@ -2415,6 +2415,10 @@ Examples:
         help="When another SquidWings web server holds the port, stop it and take the port",
     )
 
+    tunnel_parser = subparsers.add_parser(
+        "tunnel", help="Keep one public Cloudflare link to the gateway that outlives app restarts (squidwings-tunnel)")
+    tunnel_parser.add_argument("--port", "-p", type=int, default=8080, help="Port the link points at (default: 8080, the gateway)")
+
     # trading command
     trading_parser = subparsers.add_parser("trading", help="Start the trading backend and MT4 bridge on their own")
     trading_parser.add_argument("--host", default="127.0.0.1", help="Host address (default: 127.0.0.1)")
@@ -2497,6 +2501,17 @@ Examples:
         from addons.trading.web.trading_server import run as run_trading
 
         sys.exit(run_trading(args.host, args.port, tunnel=getattr(args, "tunnel", False)))
+    elif args.command == "tunnel":
+        from dotenv import load_dotenv
+
+        from brain.utils import tunnel as tunnels
+
+        load_dotenv(override=False)   # the Telegram token and REMOTE_PIN live in .env
+        console.print(f"[bold cyan]Link tetap ke port {args.port}[/bold cyan] (berhenti: Ctrl+C)")
+        # systemd stops the service with SIGTERM: leave through SystemExit so the link file is cleared.
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        with contextlib.suppress(KeyboardInterrupt):
+            tunnels.keep(args.port, tunnels.announce)
     elif args.command == "web":
         from rich.panel import Panel
 
@@ -2519,12 +2534,19 @@ Examples:
             load_dotenv(override=False)  # REMOTE_PIN lives in .env, otherwise read only after the tunnel opens
             open_to_public()
 
+        kept = False
         if enable_tunnel:
-            console.print("[bold yellow]🌐 Starting Cloudflare Tunnel...[/bold yellow]")
+            from brain.utils import tunnel as tunnels
+
             # Behind the Go gateway the public link goes to the gateway; the PIN is still checked here,
             # because the gateway passes the tunnel's headers on (go/internal/gateway IsLocal).
-            tunnel = CloudflareTunnel(port=args.tunnel_port or args.port)
-            public_url = tunnel.start()
+            target = args.tunnel_port or args.port
+            public_url = tunnels.adopt(target)   # the squidwings-tunnel service keeps one link across restarts
+            kept = public_url is not None
+            if not kept:
+                console.print("[bold yellow]🌐 Starting Cloudflare Tunnel...[/bold yellow]")
+                tunnel = CloudflareTunnel(port=target)
+                public_url = tunnel.start()
 
         local_url = f"http://{args.host}:{args.port}"
         panel_lines = [
@@ -2534,8 +2556,11 @@ Examples:
             panel_lines.append(
                 f"[bold cyan]✔ Cloudflare Tunnel:[/bold cyan] [bold underline white]{public_url}[/bold underline white]"
             )
-            panel_lines.append("[dim]🔗 Bisa diakses dari luar jaringan / HP tanpa port forwarding.[/dim]")
-            send_access_link(public_url)
+            if kept:
+                panel_lines.append("[dim]🔗 Link tetap dari layanan squidwings-tunnel: restart aplikasi tidak mengubahnya.[/dim]")
+            else:
+                panel_lines.append("[dim]🔗 Bisa diakses dari luar jaringan / HP tanpa port forwarding.[/dim]")
+                send_access_link(public_url)
         elif enable_tunnel:
             reason = getattr(tunnel, "last_error", None)
             panel_lines.append("[bold red]✘ Cloudflare Tunnel gagal, tidak ada URL publik.[/bold red]")
