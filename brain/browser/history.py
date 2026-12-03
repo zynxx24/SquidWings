@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from brain.harness.relevance import Index
+from brain.utils import rust_core
 
 from .profiles import Profile
 
@@ -82,7 +82,7 @@ def search(query: str, profiles: list[Profile], limit: int = 8) -> list[dict[str
             entries[key] = {**row, "profile": profile.dir, "account": profile.email}
     if not entries:
         return []
-    index = Index({key: [(row["title"], 3.0), (_url_words(row["url"]), 2.0)] for key, row in entries.items()})
+    index = rust_core.core().Index({key: [(row["title"], 3.0), (_url_words(row["url"]), 2.0)] for key, row in entries.items()})
     now = time.time()
     ranked = []
     for key, score in index.rank(query, limit=200):

@@ -32,7 +32,7 @@ Semua fitur gratis di bawah lisensi AGPL-3.0, termasuk panel trading MT4/MT5 dan
 
 ## 🚀 Mulai cepat
 
-Satu bahasa (Python 3.12+), satu perintah, jalan di **Windows, macOS, dan Linux**:
+Satu perintah, jalan di **Windows, macOS, dan Linux**. Yang perlu terpasang: Python 3.12+ dan **Rust** (`cargo`, dari https://rustup.rs). Harness sedang dipindah ke Rust modul demi modul (`docs/RUST_MIGRATION.md`, fase 11), jadi intinya (`rust/core`) wajib dan dibangun otomatis saat pertama jalan. Go tidak wajib.
 
 ```bash
 git clone https://github.com/zynxx24/SquidWings.git

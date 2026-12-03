@@ -80,12 +80,16 @@ fi
 # Rust (docs/RUST_MIGRATION.md): rustfmt, clippy and tests for the worker and every ported part.
 if command -v cargo >/dev/null 2>&1; then
     run_check "Rust fmt" bash -c 'cd rust && cargo fmt --check'
-    run_check "Rust clippy" bash -c 'cd rust && cargo clippy --release --locked --all-targets --quiet -- -D warnings'
-    run_check "Rust test" bash -c 'cd rust && cargo test --release --locked --quiet'
+    run_check "Rust clippy" bash -c 'cd rust && cargo clippy --release --locked --workspace --all-targets --quiet -- -D warnings'
+    run_check "Rust clippy (core Python)" bash -c 'cd rust && PYO3_PYTHON="$0" cargo clippy --release --locked -p squidwings-core --features python --quiet -- -D warnings' "$PYTHON"
+    run_check "Rust test" bash -c 'cd rust && cargo test --release --locked --workspace --quiet'
 else
     echo
     echo "SKIP: Rust belum terpasang, pemeriksaan rust/ dilewati (pasang dari https://rustup.rs)."
 fi
+
+# The checkout stays under 15 GB (scripts/disk_budget.py).
+run_check "Ukuran proyek" "$PYTHON" scripts/disk_budget.py
 
 echo
 echo "================================================================"

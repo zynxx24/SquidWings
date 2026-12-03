@@ -16,7 +16,6 @@ from brain.security import (
     AuditChain,
     Decision,
     Guard,
-    Manifest,
     PathJail,
     PathJailError,
     PolicyEngine,
@@ -24,12 +23,9 @@ from brain.security import (
     RateGuard,
     RateLimitExceeded,
     Redactor,
-    SecretsVault,
-    VaultAuthError,
     apply_headers,
     build_csp,
 )
-from brain.security.secrets_vault import VaultLockedError
 
 # Built from fragments so the source never contains a literal destructive
 # command that a shell-safety scanner could trip on.
@@ -262,99 +258,6 @@ class TestAuditChain(unittest.TestCase):
             st = c2.verify()
             self.assertTrue(st.valid)
             self.assertEqual(st.records, 2)
-
-
-class TestIntegrity(unittest.TestCase):
-    def test_manifest_roundtrip(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            Path(d, "f.txt").write_text("hello")
-            m = Manifest.build(d)
-            self.assertEqual(len(m), 1)
-            self.assertTrue(m.verify(d).clean)
-
-    def test_detects_modification(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            f = Path(d, "f.txt")
-            f.write_text("hello")
-            m = Manifest.build(d)
-            f.write_text("tampered")
-            diff = m.verify(d, check_mtime=True)
-            self.assertFalse(diff.clean)
-            self.assertIn("f.txt", diff.modified)
-
-    def test_detects_deletion(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            f = Path(d, "f.txt")
-            f.write_text("hello")
-            m = Manifest.build(d)
-            f.unlink()
-            self.assertIn("f.txt", m.verify(d).removed)
-
-    def test_save_and_load(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            Path(d, "f.txt").write_text("data")
-            m = Manifest.build(d)
-            out = Path(d, "manifest.json")
-            m.save(out)
-            loaded = Manifest.load(out)
-            self.assertEqual(len(loaded), len(m))
-
-
-class TestSecretsVault(unittest.TestCase):
-    PASSPHRASE = "correct horse battery staple"
-
-    def test_roundtrip(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "v.json")
-            v = SecretsVault(path)
-            v.create(self.PASSPHRASE)
-            v.set("OPENAI_KEY", "sk-secret-value-123")
-            v.save()
-
-            v2 = SecretsVault(path)
-            v2.unlock(self.PASSPHRASE)
-            self.assertEqual(v2.get("OPENAI_KEY"), "sk-secret-value-123")
-
-    def test_ciphertext_on_disk(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "v.json")
-            v = SecretsVault(path)
-            v.create(self.PASSPHRASE)
-            v.set("K", "sk-secret-value-123")
-            v.save()
-            self.assertNotIn("sk-secret-value-123", Path(path).read_text())
-
-    def test_wrong_passphrase(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "v.json")
-            v = SecretsVault(path)
-            v.create(self.PASSPHRASE)
-            v.set("K", "value")
-            v.save()
-            bad = SecretsVault(path)
-            with self.assertRaises(VaultAuthError):
-                bad.unlock("wrong passphrase here")
-
-    def test_rotation(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "v.json")
-            v = SecretsVault(path)
-            v.create(self.PASSPHRASE)
-            v.set("K", "value")
-            v.save()
-            v.rotate(self.PASSPHRASE, "another strong passphrase")
-            v3 = SecretsVault(path)
-            v3.unlock("another strong passphrase")
-            self.assertEqual(v3.get("K"), "value")
-
-    def test_locked_raises(self) -> None:
-        v = SecretsVault("/nonexistent/v.json")
-        with self.assertRaises(VaultLockedError):
-            v.set("K", "v")
-
-    def test_short_passphrase_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as d, self.assertRaises(ValueError):
-            SecretsVault(os.path.join(d, "v.json")).create("short")
 
 
 class TestHeaders(unittest.TestCase):

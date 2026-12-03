@@ -1,6 +1,6 @@
 """Choosing skills for a request: trigger scoring, waking contextual skills, the prompt's index.
 
-Scores come from ``brain/harness/relevance.py``: a trigger shared by many skills says little, a
+Scores come from ``rust/core/src/relevance.rs`` (through brain/utils/rust_core.py): a trigger shared by many skills says little, a
 rare one says a lot, and overlapping phrases count once. ``select`` picks the best guides for the
 prompt (plus the built-in companions and, for design work, one rotating design partner from
 ``design.py``); ``index_text`` lists only the most relevant skills when there are many.
@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 
-from brain.harness.relevance import Index, TriggerWeights, has_phrase
+from brain.utils import rust_core
 from skills.loader import Skill, _load_all_cached, load_all
 
 
@@ -21,34 +21,35 @@ def clear_indexes() -> None:
 
 
 def _hits(words: tuple[str, ...], text: str) -> int:
+    has_phrase = rust_core.core().has_phrase
     return sum(1 for word in words if has_phrase(word, text))
 
 
 @lru_cache(maxsize=1)
-def _weights() -> TriggerWeights:
+def _weights() -> rust_core.TriggerWeights:
     """Trigger weights over every routable skill; rebuilt with load_all."""
-    return TriggerWeights({s.name: s.triggers for s in _load_all_cached().values() if s.scope != "always"})
+    return rust_core.core().TriggerWeights({s.name: s.triggers for s in _load_all_cached().values() if s.scope != "always"})
 
 
 def _score(skill: Skill, text: str) -> float:
     """How strongly this request calls for the skill. 0 when no trigger matches.
 
     A specific trigger ("gsap", "landing page") outweighs a common one ("desain"): see
-    brain/harness/relevance.py. The gate is unchanged: at least one whole trigger must appear.
+    rust/core/src/relevance.rs. The gate is unchanged: at least one whole trigger must appear.
     """
     if not skill.triggers:
         return 0.0
     weights = _weights()
-    if skill.name not in weights.triggers:
+    if skill.name not in weights:
         return float(_hits(skill.triggers, text))
     return weights.score(skill.name, text)
 
 
 @lru_cache(maxsize=1)
-def _index() -> Index:
+def _index() -> rust_core.Index:
     """BM25 over active and stored skills, for load_skill(search=...)."""
     pool = {**{s.name: s for s in stored_all().values()}, **_load_all_cached()}
-    return Index({name: [(name.replace("-", " "), 3.0), (" ".join(s.triggers), 2.0), (s.description, 1.0)]
+    return rust_core.core().Index({name: [(name.replace("-", " "), 3.0), (" ".join(s.triggers), 2.0), (s.description, 1.0)]
                   for name, s in pool.items()})
 
 

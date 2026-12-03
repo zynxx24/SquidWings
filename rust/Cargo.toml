@@ -6,6 +6,10 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 publish = false
 
+# rust/core: the harness logic ported from brain/ (docs/RUST_MIGRATION.md, fase 11), loaded by Python in-process.
+[workspace]
+members = ["core"]
+
 [dependencies]
 unicode-properties = "0.1.5"
 base64 = "0.23.1"

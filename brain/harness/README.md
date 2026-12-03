@@ -6,7 +6,7 @@ Lapisan yang membuat model murah terasa pintar dan menjaga prompt tetap hemat sa
 |---|---|
 | `autopilot.py` | Mode Auto: tier dari tingkat kesulitan, filter (konteks, tool, vision, sehat), lalu biaya per jawaban sukses terendah. Eskalasi satu tier setelah giliran gagal, turun lagi setelah berhasil |
 | `model_errors.py` | Menamai kegagalan model (auth, billing, rate_limit, not_found, context, timeout, connection, server, empty) dan menjelaskannya ke pengguna |
-| `relevance.py` | `TriggerWeights` (trigger yang jarang bobotnya besar, frasa panjang mengalahkan kata yang tumpang tindih) dan `Index` (BM25 dengan bobot per field) |
+| (Rust) `rust/core/src/relevance.rs` | `TriggerWeights` (trigger yang jarang bobotnya besar, frasa panjang mengalahkan kata yang tumpang tindih) dan `Index` (BM25 dengan bobot per field). Sudah pindah ke Rust; dipanggil lewat `rust_core.core()` |
 | `briefing.py` | Skill, partner desain bergilir, dan catatan vault yang masuk prompt, dalam anggaran karakter per tier |
 | `tool_select.py` | Tool yang ditawarkan: yang disebut, yang dibutuhkan skill aktif, inti per jenis tugas, lalu toolbox yang cocok, dibatasi per tier |
 | `tiers.py` | Tier model (lite, standard, frontier) dan batasnya: jumlah tool, putaran, anggaran skill dan briefing |

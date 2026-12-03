@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-12-03: harness mulai pindah ke Rust
+
+- **Kode `brain/` dipindah ke Rust satu modul demi satu modul** (crate `rust/core`, dimuat langsung di proses Python, tanpa worker). Modul pertama: pencarian skill dan tool. Mencocokkan trigger skill dengan pesan kini sekitar 0,2 ms, sebelumnya 30 ms; pencarian 8 kali lebih cepat. Hasilnya sama persis dengan versi Python, dan file Python-nya dihapus. Rencana dan urutannya ada di `docs/RUST_MIGRATION.md` (fase 11).
+- **Rust sekarang wajib** (`cargo` dari https://rustup.rs). Intinya dibangun otomatis saat pertama jalan (sekitar setengah menit).
+- Tiga file yang tidak dipakai aplikasi dihapus: `brain/utils/retry.py`, `brain/security/integrity.py`, `brain/security/secrets_vault.py`.
+- **Batas ruang 15 GB untuk checkout**, diperiksa `scripts/check_all.sh` (`scripts/disk_budget.py`). Sekarang 4,8 GB.
+
 ## 2026-12-03: add-on Wi-Fi rumah
 
 - **Halaman Wi-Fi rumah (`/wifi`) untuk memantau dan mengatur router, juga dari luar rumah lewat tunnel.** Isinya: perangkat yang tersambung dan apakah sedang dipakai atau tidur (dengan garis waktu 24 jam), kecepatan unduh dan unggah langsung, pemakaian harian dan 30 hari, sinyal fiber, blokir sementara atau tetap, ganti nama perangkat, nama dan password Wi-Fi, keamanan, channel, lebar kanal, daya pancar, nyala/mati per band, pindai Wi-Fi tetangga dengan saran channel, restart router, dan kabar penting ke Telegram. Setiap perubahan dibaca ulang dari router sebelum dibilang berhasil.

@@ -116,6 +116,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # The Rust worker (Office documents, file search, web pages) is built now if missing or older
     # than its sources.
     rust_worker.warm()
+    # The in-process Rust core (brain/ ported to Rust, fase 11) likewise.
+    from brain.utils import rust_core
+
+    rust_core.warm()
     # The recovery catalog (600+ patterns) compiles off the loop, so the first failed tool call does not wait for it.
     from brain.harness import recovery
 

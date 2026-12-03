@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from functools import wraps
 from typing import Any
 
-from brain.harness.relevance import Index, has_phrase
+from brain.utils import rust_core
 from brain.utils.cache import cache
 from brain.utils.logger import get_logger
 from tools.registry.tool_schema import ParamType, ToolParameter, ToolSchema
@@ -157,18 +157,19 @@ def _finish(result: Any) -> dict[str, Any]:
 
 # ── Matching ──────────────────────────────────────────────────────────────────
 def _hits(words: tuple[str, ...], text: str) -> int:
+    has_phrase = rust_core.core().has_phrase
     return sum(1 for w in words if has_phrase(w, text))
 
 
 _index_cache = cache("toolbox.index", max_entries=4)
 
 
-def _index() -> Index:
+def _index() -> rust_core.Index:
     """BM25 over the catalog, rebuilt when an add-on registers more tools."""
     key = tuple(sorted(CATALOG))
 
-    def build() -> Index:
-        return Index({
+    def build() -> rust_core.Index:
+        return rust_core.core().Index({
             entry.name: [(entry.name.replace("_", " "), 3.0), (" ".join(entry.keywords), 2.0),
                          (entry.description, 1.0),
                          (" ".join(GROUPS[entry.group].keywords) if entry.group in GROUPS else "", 0.5)]

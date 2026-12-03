@@ -167,6 +167,19 @@ def build_worker() -> None:
         say("  Build worker Rust gagal; pekerjaan berat jalan di Python dulu.")
 
 
+def build_core() -> None:
+    from brain.utils import rust_core
+
+    if not rust_core.stale():
+        return
+    if not shutil.which("cargo"):
+        say(f"Rust wajib untuk SquidWings: {rust_core.INSTALL_HINT}.")
+        return
+    say("Membangun inti Rust harness...")
+    if not rust_core.build(wait=True):
+        say("  Build inti Rust gagal; lihat pesan di atas.")
+
+
 def prepare(mode: str, args: list[str]) -> int:
     stop_old(needed_ports(mode, args))
     moved = False
@@ -182,6 +195,7 @@ def prepare(mode: str, args: list[str]) -> int:
     if mode == "gateway":
         build_gateway()
     build_worker()
+    build_core()
     return 0
 
 

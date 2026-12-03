@@ -65,6 +65,8 @@ class Spec:
     prebuilt: Path | None = None
     # Extra environment for the worker process (where the CUDA libraries are, on an NVIDIA machine).
     run_env: Callable[[], dict[str, str]] | None = None
+    # Extra environment for the build (PYO3_PYTHON for the in-process Rust core).
+    build_env: Callable[[], dict[str, str]] | None = None
 
 
 class NativeWorker:
@@ -178,6 +180,8 @@ class NativeWorker:
             started = time.monotonic()
             scratch = Path(tempfile.mkdtemp(prefix=f"squidwings-{self.tag}-build-")) if self.spec.scratch_env else None
             env = _build_env()
+            if self.spec.build_env is not None:
+                env.update(self.spec.build_env())
             if scratch is not None:
                 env[self.spec.scratch_env] = str(scratch)
             try:

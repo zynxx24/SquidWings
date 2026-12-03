@@ -2,7 +2,7 @@
 utils — Shared utility modules.
 
 Provides common functionality used across all layers:
-logging, exceptions, retry logic, validation, event bus,
+logging, exceptions, validation, event bus,
 timing, and helper functions.
 """
 
@@ -19,7 +19,6 @@ from brain.utils.exceptions import (
     ValidationError,
 )
 from brain.utils.logger import get_logger
-from brain.utils.retry import with_retry
 
 __all__ = [
     # Exceptions
@@ -36,5 +35,4 @@ __all__ = [
     # Logging
     "get_logger",
     # Retry
-    "with_retry",
 ]

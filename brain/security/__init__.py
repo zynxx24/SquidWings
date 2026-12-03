@@ -7,8 +7,6 @@ Layers (cheapest first):
     path_jail       - canonical path containment (symlink-safe)
     rate_guard      - token-bucket rate limiting per principal
     policy_engine   - declarative allow/deny policy for tool execution
-    secrets_vault   - encrypted-at-rest credential storage + rotation
-    integrity       - file hash manifests to detect tampering
     audit_chain     - tamper-evident hash-chained audit log
     headers         - HTTP security headers + CSP middleware
     guard           - composed facade that wires all of the above
@@ -33,7 +31,6 @@ from brain.security.headers import (
     apply_headers,
     build_csp,
 )
-from brain.security.integrity import Diff, FileRecord, Manifest, hash_file, verify
 from brain.security.path_jail import PathJail, PathJailError
 from brain.security.policy_engine import (
     Decision,
@@ -46,14 +43,6 @@ from brain.security.policy_engine import (
 from brain.security.prompt_shield import PromptShield, Severity, ShieldVerdict
 from brain.security.rate_guard import RateGuard, RateLimitExceeded, TokenBucket
 from brain.security.redactor import Redactor, redact, redact_text
-from brain.security.secrets_vault import (
-    SecretsVault,
-    VaultAuthError,
-    VaultError,
-    VaultLocked,
-    generate_passphrase,
-    resolve_secret,
-)
 
 __all__ = [
     # audit
@@ -75,12 +64,6 @@ __all__ = [
     "SecurityHeadersMiddleware",
     "apply_headers",
     "build_csp",
-    # integrity
-    "Diff",
-    "FileRecord",
-    "Manifest",
-    "hash_file",
-    "verify",
     # path jail
     "PathJail",
     "PathJailError",
@@ -103,11 +86,4 @@ __all__ = [
     "Redactor",
     "redact",
     "redact_text",
-    # vault
-    "SecretsVault",
-    "VaultAuthError",
-    "VaultError",
-    "VaultLocked",
-    "generate_passphrase",
-    "resolve_secret",
 ]

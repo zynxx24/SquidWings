@@ -1,0 +1,23 @@
+# The harness logic ported from brain/, one module at a time (docs/RUST_MIGRATION.md, fase 11).
+# Plain Rust for the future Rust harness; with the `python` feature it is also a Python module
+# (squidwings_core) that brain/utils/rust_core.py loads into the running process.
+[package]
+name = "squidwings-core"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "squidwings_core"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+python = ["dep:pyo3", "dep:pyo3-build-config"]
+
+[dependencies]
+memchr = "2.8.3"
+pyo3 = { version = "0.30.1", optional = true, features = ["extension-module", "abi3-py312"] }
+
+[build-dependencies]
+pyo3-build-config = { version = "0.30.1", optional = true }

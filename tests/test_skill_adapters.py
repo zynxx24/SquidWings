@@ -158,7 +158,7 @@ def test_the_skill_index_stays_short_and_relevant(monkeypatch: pytest.MonkeyPatc
 
 
 def test_overlapping_triggers_count_once():
-    from brain.harness.relevance import TriggerWeights
+    from brain.utils import rust_core
 
-    weights = TriggerWeights({"web": ["landing page", "landing", "page"], "other": ["page"]})
+    weights = rust_core.core().TriggerWeights({"web": ["landing page", "landing", "page"], "other": ["page"]})
     assert weights.score("web", "bikin landing page") == pytest.approx(weights.weight("landing page"))

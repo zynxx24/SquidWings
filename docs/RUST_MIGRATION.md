@@ -2,6 +2,8 @@
 
 Keputusan pemilik (2026-12-01, bentuk akhir): **semua kerja berat di Rust**, termasuk inferensi model (OCR), bagian berat add-on, dan bagian berat harness, berapa pun lamanya.
 
+Keputusan pemilik (2026-12-03): **semuanya jadi Rust**, dengan syarat checkout tidak sampai memakan 15 GB. Kode `brain/` dipindah satu modul demi satu modul (fase 11), file Python-nya dihapus setelah pindah, dan file yang sudah tidak dipakai dihapus. Rust jadi wajib.
+
 | Bahasa | Mengerjakan |
 |---|---|
 | **Rust** | semua kerja berat: dokumen, PDF, pencarian, halaman web, OCR (CPU, Intel lewat OpenVINO, NVIDIA lewat CUDA), suara ke teks, hitungan trading, peringkat dan pemadatan teks di harness |
@@ -151,12 +153,65 @@ Diukur dulu: fitur (`features.compute`) 19 ms untuk 2.400 bar dan 102 ms untuk 1
 | Bagian | Python | Keputusan |
 |---|---|---|
 | Pemadat Markdown (`markdown_compact.py`), dipakai tiap upload, baca file, dan halaman web | 69 KB: 11,2 ms; 209 KB: 34,4 ms; 629 KB: 106 ms | **Pindah ke Rust** (pulldown-cmark): 2,4 / 6,8 / 18,9 ms termasuk panggilan worker. Hasil sama persis pada 1.947 file Markdown repo ini dan sumber skill. Teks di bawah 4.000 huruf tetap dikerjakan Python (panggilan worker lebih mahal) |
-| Peringkat skill dan tool (`relevance.py`, BM25) | cari 0,6 ms; bangun indeks 21 ms (sekali, di-cache) | Tetap. Biaya panggilan worker sudah sebesar pekerjaannya |
+| Peringkat skill dan tool (`relevance.py`, BM25) | cari 0,6 ms; bangun indeks 21 ms (sekali, di-cache) | Tetap lewat worker, karena biaya panggilannya sebesar pekerjaannya. Pindah di fase 11 lewat inti dalam proses |
 | Hitung token (`token_counter.py`) | di bawah 0,01 ms | Tetap |
 | Ingatan antar-chat (`chat_recall.py`) | waktunya habis membaca riwayat dari penyimpanan chat, bukan menghitung | Tetap, sampai penyimpanan chat sendiri pindah |
 | Pemeriksa ZIP (`file_scan.py`) | 470 ms untuk 400 file | Tetap untuk sekarang: isinya aturan keamanan (`command_risk`, `PromptShield`, `Redactor`) yang harus pindah bersama, dan upload ZIP jarang |
 
 Beda kecil yang disengaja disamakan: daftar bernomor yang mulai dari 0 ditulis mulai dari 1, seperti markdown-it (yang hanya mencatat nomor awal selain 1, lalu Python membaca 0 sebagai kosong).
+
+## Fase 11: harness penuh di Rust, satu modul demi satu modul (mulai 2026-12-03)
+
+**Cara.** Logika `brain/` pindah ke crate `rust/core` (`squidwings-core`). Dengan fitur `python`, crate itu menjadi modul Python `squidwings_core` yang dimuat `brain/utils/rust_core.py` di proses yang sama (PyO3, abi3 untuk Python 3.12 ke atas). Satu panggilan semurah memanggil fungsi Python: tanpa proses worker, tanpa JSON. Karena itu bagian kecil yang sering dipanggil (peringkat, penjaga, parser) juga untung pindah, padahal di fase 6 bagian itu kalah oleh ongkos worker. Kode di `rust/core` adalah Rust biasa, jadi nanti dipakai langsung oleh binary harness Rust.
+
+Tiap modul mengikuti langkah yang sama:
+
+1. Ukur dulu versi Python-nya.
+2. Salin logikanya ke `rust/core/src/<modul>.rs`, dengan nama file asal di atasnya.
+3. Bandingkan dengan Python pada masukan asli dan acak (`==`, angka float juga). Rekam jawaban Python itu ke `tests/eval_data/<modul>_golden.json`, supaya `tests/test_rust_core.py` tetap membuktikannya setelah Python-nya hilang. Lalu ukur lagi.
+4. Pemanggil memakai `rust_core.core().<Kelas>` langsung, dan file Python-nya dihapus. Tidak ada cadangan Python: Rust wajib.
+5. Satu commit per modul.
+
+**Build.** Sama seperti worker: prioritas rendah, di folder sementara yang langsung dihapus, jadi yang tersisa hanya `rust/bin/squidwings_core.so` (sekitar 0,5 MB). Launcher dan server web membangunnya saat mulai. Kalau masih belum ada atau lebih tua dari sumbernya saat dipakai, `core()` membangunnya dan menunggu, dan menolak jalan dengan pesan cara memasang Rust kalau `cargo` tidak ada. `PROTOCOL` di `rust/core/src/python.rs` dan `rust_core.py` harus sama.
+
+**Batas ruang 15 GB.** `scripts/disk_budget.py` (bagian dari `check_all.sh`) menghitung isi checkout seperti `du`: hard link dihitung sekali dan symlink ke data runtime tidak diikuti. Pemeriksaan gagal di 15 GB dan memberi peringatan mulai 12 GB. Pada 2026-12-03 isinya 4,8 GB: `.venv` 2,85 GB, `rust/` 1,44 GB (hampir semuanya `rust/target`, bisa dikosongkan dengan `cargo clean`), `addons/` 0,32 GB. Dependensi dipilih yang ramping. Satu tumpukan HTTP baru masuk saat lapis jaringan dipindah.
+
+**Urutan.** Dari lapis paling bawah (tanpa I/O) ke atas, supaya setiap modul yang pindah hanya memanggil modul yang sudah ada di Rust:
+
+| Lapis | Modul `brain/` | Status |
+|---|---|---|
+| Dihapus, tidak dipakai | `utils/retry.py`, `security/integrity.py`, `security/secrets_vault.py` (hanya dipakai tes) | **dihapus 2026-12-03** |
+| 1. Logika murni | `harness/relevance.py` | **selesai 2026-12-03, file Python dihapus** |
+| | `security/command_risk.py`, `security/redactor.py`, `security/prompt_shield.py`, `security/taint.py`, `security/path_jail.py` | berikutnya |
+| | `classifier/*`, `harness/tiers.py`, `harness/divergence.py`, `harness/design_check.py`, `harness/model_errors.py`, `agent/telegram_format.py` | |
+| 2. State dan file | `memory/chat_recall.py`, `memory/conversation_store.py`, `security/audit_chain.py`, `security/rate_guard.py`, `utils/cache.py`, `utils/datastore/*`, `model/router/store.py` | |
+| 3. Jaringan | `model/connection/*`, `model/stream/*`, `browser/cdp.py`, `agent/telegram_connector.py` | |
+| 4. Otak | `harness/guards.py`, `verifier.py`, `tool_select.py`, `autopilot.py`, `agent/agent_loop.py`, `orchestrator.py`, `team_*`; terakhir binary `squidwings agent` menggantikan `main.py` | |
+
+### `harness/relevance.py` (selesai 2026-12-03)
+
+BM25 untuk mencari skill dan tool, plus bobot IDF untuk frasa trigger. Diukur dengan 58 skill aktif di mesin ini:
+
+| Pekerjaan | Python | Rust (dalam proses) |
+|---|---|---|
+| Membangun indeks (sekali, lalu di-cache) | 1,14 ms | 1,38 ms (termasuk menyalin dokumen ke Rust) |
+| Satu pencarian | 0,114 ms | 0,014 ms |
+| Skor trigger semua skill pada pesan 2 KB | 30,1 ms | 0,21 ms |
+
+Skornya sama sampai bit terakhir, karena dua hal disalin persis:
+
+- urutan penjumlahan;
+- `sum()` Python 3.12+, yang memakai penjumlahan terkompensasi Neumaier (`rust/core/src/pysum.rs`).
+
+Pembanding memakai skill asli dan data acak dengan huruf non-ASCII (`é`, `ß`, tanda Kelvin, `İ`), frasa yang bertumpuk, batas negatif, dan id yang tidak ada. Jawaban Python-nya terekam di `tests/eval_data/relevance_golden.json`. Id yang bukan string ditolak (`TypeError`), surrogate tunggal dibaca sebagai U+FFFD.
+
+**Catatan untuk modul berikutnya.** Hampir semua modul di lapis 1 memakai `re` Python, dan `regex` Rust berbeda di tepinya:
+
+- `\s` Python ikut menangkap `\x1c` sampai `\x1f`;
+- `\w` dan `\b` Python tidak menghitung tanda gabung (combining mark) sebagai huruf;
+- backreference (`\2` di pola redactor) tidak ada di `regex` Rust.
+
+Untuk redactor, beda seperti ini bisa membuat rahasia lolos tanpa disamarkan. Karena itu langkah berikutnya adalah lapisan regex dengan aturan Python (kelas huruf dari `pytext`, backreference ditangani sendiri), baru modul-modul itu menyusul.
 
 ## Fase berikutnya: semua kerja berat yang masih di Python
 
@@ -259,4 +314,4 @@ Yang tetap program luar: `ffmpeg`, `yt-dlp`, Node (HyperFrames, Remotion). Semua
 - Logika disalin, bukan dikarang ulang: tiap modul Rust menyebut file asalnya.
 - Ukur sebelum dan sesudah. Bagian yang tidak menang di Rust tetap di tempatnya dan alasannya ditulis di sini.
 - Keamanan tidak turun: permintaan dari luar komputer tetap dianggap jarak jauh.
-- Storage: sisa disk sekitar 26 GB. Folder build `rust/target/` sekitar 130 MB (git-ignored); `cargo clean` mengosongkannya.
+- Storage: checkout di bawah 15 GB (`scripts/disk_budget.py`, dijalankan `check_all.sh`). Sisa disk sekitar 26 GB. Aplikasi membangun di folder sementara; `rust/target/` hanya terisi oleh build pengembang dan `check_all.sh` (sekitar 1,4 GB, git-ignored), dan `cargo clean` mengosongkannya.

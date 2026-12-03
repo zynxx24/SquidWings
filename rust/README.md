@@ -4,6 +4,7 @@ Kerja berat SquidWings dalam Rust. Python (machine learning) dan Go (web) ada di
 
 | File | Isi |
 |---|---|
+| `core/` | Crate `squidwings-core`: logika harness yang dipindah dari `brain/` satu modul demi satu modul (fase 11), Rust biasa dan, dengan fitur `python`, modul Python `squidwings_core` yang dimuat `brain/utils/rust_core.py` di proses yang sama. Sekarang: `relevance.rs` (BM25 skill dan tool), `pysum.rs` (`sum()` Python) |
 | `src/main.rs` | `squidwings worker`, `squidwings office <file>`, `squidwings pdf <file>`, `squidwings studio ...` |
 | `src/worker.rs` | Worker untuk Python lewat stdin/stdout (JSON per baris), dinyalakan `brain/utils/rust_worker.py` |
 | `src/fsearch.rs` | `file_search`: teks atau regex di file workspace, dibaca paralel |
@@ -24,6 +25,8 @@ cargo test --release                      # tes Rust (juga dijalankan scripts/ch
 ./target/release/squidwings pdf laporan.pdf       # PDF sebagai Markdown per halaman
 ./target/release/squidwings studio still scene.txt out.png --times 0,1.5   # frame Studio dari file adegan
 ```
+
+Inti harness (`core/`): `cargo test -p squidwings-core`; pembanding dengan kode Python-nya: `.venv/bin/python -m pytest tests/test_rust_core.py` (membangun `rust/bin/squidwings_core.so` bila perlu).
 
 Tes yang membandingkan hasilnya dengan MarkItDown dan pdfplumber: `.venv/bin/python -m pytest tests/test_rust_worker.py`.
 Mesin Studio lawan mesin C (piksel, frame video, blok editor): `.venv/bin/python -m pytest tests/test_studio_rust_engine.py`.
