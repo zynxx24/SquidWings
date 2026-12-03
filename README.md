@@ -7,6 +7,8 @@
 **Open-source AI agent for the terminal and web browser. Works with any OpenAI-compatible model: Claude, GPT, Gemini, DeepSeek, Qwen, Llama, or a local model in Ollama.**
 
 ![Python](https://img.shields.io/badge/python-3.12%20%7C%203.14-3776AB?logo=python&logoColor=white)
+![Rust](https://img.shields.io/badge/core-Rust-B7410E?logo=rust&logoColor=white)
+![Go](https://img.shields.io/badge/gateway-Go-00ADD8?logo=go&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-555)
 ![API](https://img.shields.io/badge/API-OpenAI--compatible-10a37f)
 ![Sandbox](https://img.shields.io/badge/sandbox-bubblewrap%20%7C%20Docker-orange)
@@ -34,6 +36,8 @@ Semua fitur gratis di bawah lisensi AGPL-3.0, termasuk panel trading MT4/MT5 dan
 
 Satu perintah, jalan di **Windows, macOS, dan Linux**. Yang perlu terpasang: Python 3.12+ dan **Rust** (`cargo`, dari https://rustup.rs). Harness sedang dipindah ke Rust modul demi modul (`docs/RUST_MIGRATION.md`, fase 11), jadi intinya (`rust/core`) wajib dan dibangun otomatis saat pertama jalan. Go tidak wajib.
 
+Pembagian bahasanya menurut tugas: **Rust** untuk logika berat (dokumen Office, teks PDF, pencarian file, halaman web, hitung token, peringkat relevansi, pembaca dan pemilih skill, alat keuangan dan format Indonesia), **Python** untuk machine learning dan agent, **Go** untuk web (gateway dan WebSocket). Setiap modul yang dipindah dibandingkan jawabannya dengan versi Python sampai sama persis, baru file Python-nya dihapus.
+
 ```bash
 git clone https://github.com/zynxx24/SquidWings.git
 cd SquidWings
@@ -49,7 +53,7 @@ Lalu jalankan, tanpa perlu mengaktifkan venv:
 
 Web jalan lewat **gateway Go** (`docs/GO_MIGRATION.md`): Go menyajikan file halaman sendiri dengan gzip dan meneruskan sisanya ke Python. Halaman chat termuat sekitar 4 kali lebih cepat (diukur: 37 ms jadi 8 ms, 1.268 KB jadi 340 KB). Gateway dibangun otomatis bila Go terpasang; tanpa Go, server Python jalan sendiri dan launcher menyebutnya.
 
-`linux.sh` dan `windows.bat` memakai `.venv` sendiri, dan kalau `.venv` belum ada mereka menjalankan `scripts/setup.py` dulu (jadi langkah setup di atas juga boleh dilewati). Setiap kali web atau chat dinyalakan, launcher (`scripts/launch.py`) mematikan sesi SquidWings lama di port yang sama (termasuk layanan systemd yang menjalankannya), mengambil versi terbaru SquidWings dan skills dari GitHub, meng-compile gateway Go dan worker Rust, baru menjalankannya. Di komputer developer, tandai checkout-nya dengan `git config squidwings.dev true` supaya tidak ditarik dari GitHub. Opsi saja (`--tunnel`, `--port 9000`) adalah opsi gateway; `./linux.sh -h` menampilkan semuanya. `--tunnel` membuka link Cloudflare untuk HP ke gateway dan mengirimnya ke Telegram; aturan PIN akses sama seperti tanpa gateway (`REMOTE_PIN`). Perintah lain diteruskan ke `main.py`, dan `web` menjalankan server Python tanpa gateway.
+`linux.sh` dan `windows.bat` memakai `.venv` sendiri, dan kalau `.venv` belum ada mereka menjalankan `scripts/setup.py` dulu (jadi langkah setup di atas juga boleh dilewati). Setiap kali web atau chat dinyalakan, launcher (`scripts/launch.py`) mematikan sesi SquidWings lama di port yang sama (termasuk layanan systemd yang menjalankannya), mengambil versi terbaru SquidWings dan skills dari GitHub, meng-compile gateway Go dan worker Rust, baru menjalankannya. Di komputer developer, tandai checkout-nya dengan `git config squidwings.dev true` supaya tidak ditarik dari GitHub. Opsi saja (`--tunnel`, `--port 9000`) adalah opsi gateway; `./linux.sh -h` menampilkan semuanya. `--tunnel` membuka link Cloudflare untuk HP ke gateway dan mengirimnya ke Telegram, atau memakai link tetap dari layanan `squidwings-tunnel` kalau layanan itu jalan (lihat [Link tetap untuk HP](#-link-tetap-untuk-hp)); aturan PIN akses sama seperti tanpa gateway (`REMOTE_PIN`). Perintah lain diteruskan ke `main.py`, dan `web` menjalankan server Python tanpa gateway.
 
 Buka http://127.0.0.1:8080. Provider dan API key bisa diatur di halaman **Router**, atau salin `.env.example` ke `.env`.
 
@@ -75,8 +79,37 @@ Tidak perlu mengunduh ulang. Setiap kali dijalankan, SquidWings mengambil versi 
 
 **Dari HP:** jawaban tetap dikerjakan di server walau layar mati atau pindah aplikasi; buka lagi halamannya dan jawabannya menyusul sendiri. Hanya tombol stop yang menghentikan.
 
+### 📱 Link tetap untuk HP
+
+Quick tunnel Cloudflare memberi alamat baru setiap kali cloudflared dinyalakan. Supaya restart aplikasi (misalnya setelah update) tidak mengganti link, jalankan penjaga link sebagai proses tersendiri:
+
+```bash
+python main.py tunnel --port 8080       # menjaga satu cloudflared ke gateway, berhenti dengan Ctrl+C
+```
+
+Penjaga menyimpan alamatnya di folder data (`tunnel/link.json`) dan mengirimnya ke Telegram hanya kalau alamatnya berubah. `./linux.sh --tunnel` memakai alamat itu dan tidak membuka tunnel sendiri, jadi `systemctl --user restart squidwings-web` atau update membiarkan link tetap sama. Link baru hanya muncul kalau cloudflared sendiri berhenti (komputer mati, internet putus lama), dan link itu langsung dikirim ke Telegram.
+
+Di Linux, pasang penjaganya sebagai layanan systemd pengguna, misalnya `~/.config/systemd/user/squidwings-tunnel.service`:
+
+```ini
+[Unit]
+Description=SquidWings: satu link Cloudflare tetap ke gateway :8080
+After=network-online.target
+
+[Service]
+WorkingDirectory=/path/ke/SquidWings
+ExecStart=/path/ke/SquidWings/.venv/bin/python main.py --no-update tunnel --port 8080
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+```
+
+Lalu `systemctl --user enable --now squidwings-tunnel`. Jangan me-restart layanan ini untuk update, karena itulah yang memegang link.
+
 > [!IMPORTANT]
-> **Tidak ada login.** Web UI hanya menerima akses dari mesin ini secara bawaan. Dengan `--tunnel`, siapa pun yang punya URL-nya bisa memakai agent dan membaca semua chat.
+> **Akses dari luar.** Browser di komputer ini masuk tanpa login. Perangkat lain (lewat tunnel atau jaringan) perlu PIN akses dari `/access`, kecuali `REMOTE_PIN=off`. Dengan PIN mati, siapa pun yang punya URL tunnel bisa memakai agent dan membaca semua chat, jadi jaga link-nya. Situs lain tidak bisa memakai DNS rebinding untuk masuk: saat tunnel menyala, server hanya menerima alamat IP, `*.trycloudflare.com`, `*.ts.net`, dan nama di `WEB_ALLOWED_HOSTS`.
 
 ## ✨ Fitur
 
@@ -144,7 +177,7 @@ Kode dibagi per segmen. Setiap folder punya `README.md` sendiri yang menjelaskan
 
 ```text
 SquidWings/
-├── main.py          entry point: chat, ask, web, addon, skills, tools, doctor, trading
+├── main.py          entry point: chat, ask, web, tunnel, addon, skills, tools, doctor, trading
 ├── CLAUDE.md        konteks proyek untuk Claude Code (fork lalu buka claude di folder ini)
 ├── brain/           otak + harness: agent/ (orchestrator, loop, tim), harness/ (autopilot, skill & tool),
 │                    classifier, memori, model, prompt, config, utils (cache, platform), security
@@ -152,6 +185,8 @@ SquidWings/
 ├── skills/          panduan kerja: builtin/, skill GitHub (sources.json), adapters/
 ├── tools/           semua tool AI, satu folder per segmen, plus toolbox tersembunyi
 ├── web/             server FastAPI dan halaman chat
+├── go/              web dalam Go: gateway (file halaman, gzip) di depan server Python
+├── rust/            logika berat dalam Rust: worker (dokumen, PDF, cari file) dan core/ (harness yang dipindah)
 ├── addons/          fitur tambahan, mati bawaan: trading/, studio/, ide/, game/, wifi/
 ├── scripts/         setup.py, check_all.sh, tunnel.sh, upgrade_python.sh
 ├── tests/           test suite offline
@@ -166,11 +201,13 @@ SquidWings/
 | Skill dan adapter | [skills/README.md](skills/README.md) |
 | Tool | [tools/README.md](tools/README.md) |
 | Web | [web/README.md](web/README.md) |
+| Gateway Go | [go/README.md](go/README.md), [docs/GO_MIGRATION.md](docs/GO_MIGRATION.md) |
+| Rust | [rust/README.md](rust/README.md), [docs/RUST_MIGRATION.md](docs/RUST_MIGRATION.md) |
 | Add-on | [addons/README.md](addons/README.md) |
 | Skrip | [scripts/README.md](scripts/README.md) |
 | Test | [tests/README.md](tests/README.md) |
 
-Folder yang dibuat saat jalan dan **tidak** ikut Git:
+Folder yang dibuat saat jalan dan **tidak** ikut Git. Saat start, SquidWings memindahkan isinya ke folder data pengguna (Linux `~/.local/share/squidwings`, macOS `~/Library/Application Support/squidwings`, Windows `%LOCALAPPDATA%\squidwings`, atau `SQUIDWINGS_HOME`) dan meninggalkan link di tempat lama:
 
 | Folder | Isi |
 |---|---|
@@ -183,7 +220,7 @@ Folder yang dibuat saat jalan dan **tidak** ikut Git:
 | `skills/.sources/` | Clone skill dari GitHub |
 | `addons/enabled.json`, `addons/trading/data/` | Saklar add-on, data trading |
 
-`workspace/` dan `vault/` sengaja tetap di root, karena chat yang tersimpan menunjuk ke sana dengan path lengkap. File lama yang dulu ditulis ke root (`*.log`, `audit.jsonl`, `logs/`, `reports/`) dipindah otomatis ke `data/` saat SquidWings start.
+Karena tempat lamanya tinggal link, chat yang tersimpan dan menunjuk ke `workspace/` atau `vault/` dengan path lengkap tetap berfungsi. File lama yang dulu ditulis ke root (`*.log`, `audit.jsonl`, `logs/`, `reports/`) dipindah otomatis ke `data/` saat SquidWings start.
 
 ## ⚙️ Pengaturan
 
@@ -205,7 +242,8 @@ Pengaturan ada di tiga tempat. Yang di web langsung berlaku tanpa restart.
 |---|---|
 | API | `API_BASE_URL`, `API_KEY`, `TIMEOUT_SECONDS`, `MAX_RETRIES` |
 | Model | `DEFAULT_MODEL` (boleh kosong), `DEFAULT_TEMPERATURE`, `DEFAULT_MAX_TOKENS`, `MODEL_SYNC_EVERY_S` |
-| Web UI | `WEB_HOST`, `WEB_PORT`, `WEB_ALLOWED_HOSTS`, `WEB_ALLOWED_ORIGINS`, `WEB_TEAMS_ENABLED` |
+| Web UI | `WEB_HOST`, `WEB_PORT`, `WEB_ALLOWED_HOSTS` (domain tunnel sendiri), `WEB_ALLOWED_ORIGINS`, `WEB_TEAMS_ENABLED` |
+| Akses dari luar | `REMOTE_PIN` (`off` mematikan PIN), `TELEGRAM_ACCESS_LINK` (`0` berhenti mengirim link ke Telegram) |
 | Agent | `AGENT_TOOLS_ENABLED`, `AGENT_DISABLED_TOOLS`, `HARNESS_ADVISOR`, `SKILLS_DIR`, `SKILLS_DISABLED` |
 | Sandbox | `SANDBOX_MODE`, `SANDBOX_NETWORK`, `SANDBOX_MEMORY_MB`, `SANDBOX_RO_PATHS` |
 | Riset web | `SEARXNG_URL`, `BRAVE_SEARCH_API_KEY`, `WEB_BROWSER_ENABLED` |
@@ -277,7 +315,8 @@ python main.py chat                     # terminal, dengan pilihan folder proyek
 python main.py chat --project nama      # langsung ke workspace/projects/nama
 python main.py ask "pertanyaan"         # satu pertanyaan
 python main.py web                      # Web UI di http://127.0.0.1:8080
-python main.py web --tunnel             # Web UI lewat Cloudflare Tunnel
+python main.py web --tunnel             # Web UI lewat Cloudflare Tunnel (memakai link tetap bila penjaga jalan)
+python main.py tunnel                   # penjaga link tetap untuk HP (layanan squidwings-tunnel)
 python main.py web --replace            # port dipakai SquidWings lama: matikan yang lama dulu
 python main.py models                   # daftar model
 python main.py health                   # cek koneksi API
@@ -359,7 +398,8 @@ uv tool install graphifyy    # graph kode
 ## 🧪 Pengembangan
 
 ```bash
-bash scripts/check_all.sh        # ruff, mypy, compile, pytest, import
+bash scripts/check_all.sh        # ruff, mypy, compile, pytest, import, Go (fmt, vet, test), Rust (fmt, clippy, test), ukuran repo
+cargo test --workspace           # di folder rust/: tes Rust saja
 python -m pytest -q              # test suite offline
 python -m tests.routing_eval     # akurasi routing: jenis tugas, skill, dan tool per prompt
 ```
@@ -380,6 +420,8 @@ Test menyalakan kedua add-on sendiri dan memakai folder `data/` sementara, jadi 
 | Nilai env tidak terbaca | Pindahkan komentar ke baris sendiri |
 | Menu tim tidak muncul | Atur `WEB_TEAMS_ENABLED=true` |
 | Menu Trading atau Studio tidak ada | Add-on mati bawaan: `python main.py addon install trading` (atau `studio`), lalu restart |
+| "This host is not allowed" | Domain tunnel sendiri (bukan `*.trycloudflare.com` atau `*.ts.net`): tambahkan namanya ke `WEB_ALLOWED_HOSTS` |
+| Link HP berganti setiap restart | Jalankan penjaga link (`python main.py tunnel`, lihat [Link tetap untuk HP](#-link-tetap-untuk-hp)) |
 | Port 8080 sudah terpakai | `web` pindah sendiri ke port kosong berikutnya. Untuk SquidWings lama, pakai `--replace` |
 
 ## 📜 Lisensi
@@ -412,7 +454,7 @@ Kalau SquidWings berguna, beri **bintang** di GitHub supaya lebih mudah ditemuka
 - **Home Wi-Fi:** monitor and manage your router remotely (connected devices and whether they are in use, live speed, blocking, Wi-Fi password and channel). Huawei ONTs with the `.asp` web UI only for now (tested on EG8145V5).
 - **Security:** sandboxed commands, policy engine, path jail, audit log, prompt-injection shield, and secret masking.
 
-Runs on Windows, macOS, and Linux (`python scripts/setup.py`). Trading, the video Studio and home Wi-Fi are optional add-ons, off until `python main.py addon install <name>`. Every top-level folder has its own README. The interface and docs are in Indonesian. Quick start: see the commands [above](#-mulai-cepat).
+Heavy logic is in Rust (`rust/`), the web gateway in Go (`go/`), machine learning and the agent in Python. A separate `python main.py tunnel` service keeps one Cloudflare link for your phone, so restarting or updating the app keeps the same URL. Runs on Windows, macOS, and Linux (`python scripts/setup.py`). Trading, the video Studio and home Wi-Fi are optional add-ons, off until `python main.py addon install <name>`. Every top-level folder has its own README. The interface and docs are in Indonesian. Quick start: see the commands [above](#-mulai-cepat).
 
 ---
 
