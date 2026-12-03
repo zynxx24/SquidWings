@@ -108,7 +108,7 @@ Pass `--no-update` to `main.py` while developing, or it fast-forwards from GitHu
 | Folder | What |
 |---|---|
 | `brain/` | The brain and harness. `agent/` (orchestrator, agent loop, sessions, teams), `harness/` (autopilot, tool and skill selection, tiers, verifier, guards, relevance ranking, model errors), `classifier/`, `memory/`, `model/` (provider client, registry, router), `system_prompt/`, `config/` (settings, paths, add-on switch), `utils/` (cache, platform_compat, workspace, ...), `security/` (sandbox, policy) |
-| `input/` | What reaches the model: context assembly, token limits, think prompts, design styles |
+| `input/` | What reaches the model: `context/context_assembler.py` (glue, moves with brain/memory) and the data files (think prompts, design styles, lenses); token counting, budgets, ranking and caching are Rust (`rust/core/src/input/`) |
 | `skills/` | `builtin/` own skills, `sources.json` GitHub skills (cloned to `.sources/`, never edited), `adapters/` our adjustments |
 | `tools/` | Every AI tool, one folder per segment; `toolbox/` holds the hidden on-demand tools |
 | `web/` | FastAPI server and chat page |

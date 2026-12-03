@@ -182,11 +182,30 @@ Tiap modul mengikuti langkah yang sama:
 |---|---|---|
 | Dihapus, tidak dipakai | `utils/retry.py`, `security/integrity.py`, `security/secrets_vault.py` (hanya dipakai tes) | **dihapus 2026-12-03** |
 | 1. Logika murni | `harness/relevance.py` | **selesai 2026-12-03, file Python dihapus** |
+| | `input/` (hitung token, anggaran, batas token, ranking riwayat, pemangkas, cache prompt, think prompt) | **selesai 2026-12-03, file Python dihapus**; tinggal perekat `context_assembler.py` yang ikut `brain/memory` |
+| | `skills/`, `tools/` (permintaan pemilik 2026-12-03: `tools`, `skills`, `input` yang utama) | berikutnya, bagian yang bukan perekat dulu |
 | | `security/command_risk.py`, `security/redactor.py`, `security/prompt_shield.py`, `security/taint.py`, `security/path_jail.py` | berikutnya |
 | | `classifier/*`, `harness/tiers.py`, `harness/divergence.py`, `harness/design_check.py`, `harness/model_errors.py`, `agent/telegram_format.py` | |
 | 2. State dan file | `memory/chat_recall.py`, `memory/conversation_store.py`, `security/audit_chain.py`, `security/rate_guard.py`, `utils/cache.py`, `utils/datastore/*`, `model/router/store.py` | |
 | 3. Jaringan | `model/connection/*`, `model/stream/*`, `browser/cdp.py`, `agent/telegram_connector.py` | |
 | 4. Otak | `harness/guards.py`, `verifier.py`, `tool_select.py`, `autopilot.py`, `agent/agent_loop.py`, `orchestrator.py`, `team_*`; terakhir binary `squidwings agent` menggantikan `main.py` | |
+
+### `input/` (selesai 2026-12-03)
+
+Sepuluh file Python pindah ke `rust/core/src/input/` dan dihapus. Token dihitung dengan `tiktoken-rs` (encoding cl100k_base yang sama), dan hasilnya sama persis dengan tiktoken pada teks repo, Unicode, dan token khusus. Teks yang memuat token khusus (`<|endoftext|>` dan sejenisnya, yang ditolak tiktoken) diperkirakan dari panjangnya, seperti dulu. Jawaban Python tersimpan di `tests/eval_data/input_golden.json.gz` (64 KB): hitungan per model, pemangkas, ranking, penanda cache, anggaran, dan batas token.
+
+Diukur pada riwayat 300 pesan (sekitar 480 KB):
+
+| Pekerjaan | Python | Rust |
+|---|---|---|
+| Hitung token, teks baru | 37,0 ms | 33,4 ms |
+| Hitung token, teks yang sudah pernah dihitung | 0,05 ms | 0,29 ms |
+| Pemangkas pesan (`optimize`) | 12,6 ms | 0,3 ms |
+| Ranking riwayat (`select_top`) | 9,6 ms | 7,5 ms |
+
+Hitungan ulang di Python lebih cepat karena `lru_cache` memakai hash yang sudah tersimpan di objek string, sedangkan Rust harus meng-hash ulang teksnya. Selisihnya di bawah 1 ms per giliran. Pemangkas dan ranking menghitung biaya tiap pesan sekali lalu menjumlahkannya, karena hitungan pesan bisa dijumlah; Python menghitung ulang daftar lengkap untuk setiap calon.
+
+Satu beda yang disengaja: penanda cache Python crash pada pesan sistem dengan content `None` kalau batas minimalnya sangat kecil. Rust melewati pesan itu.
 
 ### `harness/relevance.py` (selesai 2026-12-03)
 

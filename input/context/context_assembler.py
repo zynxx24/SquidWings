@@ -30,13 +30,8 @@ from brain.memory.message_builder import MessageBuilder
 from brain.memory.summary_compressor import SummaryCompressor
 from brain.model.type.base_handler import BaseTypeHandler
 from brain.system_prompt.base_system_prompt import SystemPromptManager
+from brain.utils import rust_core
 from brain.utils.logger import get_logger
-from input.context.context_ranker import ContextRanker
-from input.generate_efficient_token.input_budget import InputBudget
-from input.generate_efficient_token.prompt_cache import apply_cache_control, estimate_cached_tokens
-from input.generate_efficient_token.token_counter import TokenCounter
-from input.max_token.max_token_calculator import MaxTokenCalculator
-from input.prompt_must_think.base_think_prompt import ThinkPromptManager
 
 logger = get_logger(__name__)
 
@@ -82,21 +77,23 @@ class ContextAssembler:
     def __init__(
         self,
         conversation_store: ConversationStore | None = None,
-        think_prompt_manager: ThinkPromptManager | None = None,
+        think_prompt_manager: rust_core.ThinkPromptManager | None = None,
         system_prompt_manager: SystemPromptManager | None = None,
-        token_counter: TokenCounter | None = None,
-        context_ranker: ContextRanker | None = None,
+        token_counter: rust_core.TokenCounter | None = None,
+        context_ranker: rust_core.ContextRanker | None = None,
         window_manager: ContextWindowManager | None = None,
-        max_token_calculator: MaxTokenCalculator | None = None,
+        max_token_calculator: rust_core.MaxTokenCalculator | None = None,
     ) -> None:
         self._store = conversation_store or ConversationStore()
-        self._think_mgr = think_prompt_manager or ThinkPromptManager()
+        core = rust_core.core()
+        self._core = core
+        self._think_mgr = think_prompt_manager or core.ThinkPromptManager(rust_core.THINK_DIR)
         self._system_mgr = system_prompt_manager or SystemPromptManager()
-        self._counter = token_counter or TokenCounter()
-        self._ranker = context_ranker or ContextRanker(self._counter)
+        self._counter = token_counter or core.TokenCounter()
+        self._ranker = context_ranker or core.ContextRanker()
         self._window = window_manager or ContextWindowManager(self._counter)
-        self._max_tokens = max_token_calculator or MaxTokenCalculator()
-        self._input_budget = InputBudget()
+        self._max_tokens = max_token_calculator or core.MaxTokenCalculator()
+        self._input_budget = core.InputBudget()
         self._summarizer = SummaryCompressor()
 
     # ------------------------------------------------------------------
@@ -142,7 +139,7 @@ class ContextAssembler:
             messages = MessageBuilder.build(
                 system_prompt, active_think_prompt, user_input, history,
             )
-            cached = apply_cache_control(messages, model_id)
+            cached = self._core.apply_cache_control(messages, model_id)
             return AssembledContext(
                 messages=cached,
                 task_type=handler.task_type,
@@ -165,7 +162,7 @@ class ContextAssembler:
         plan = self._input_budget.plan(
             context_window=context_window,
             task_type=handler.task_type,
-            model_max_output=effective_model_max or self._max_tokens._config.get_model_max(model_id),
+            model_max_output=effective_model_max or self._max_tokens.config.get_model_max(model_id),
             base_input_tokens=base_tokens,
             override_output=output_override,
         )
@@ -211,8 +208,8 @@ class ContextAssembler:
         estimated_tokens = self._counter.count_messages(fitted, model_id)
 
         # Step 6: apply prompt caching on the final message list
-        cached_messages = apply_cache_control(fitted, model_id)
-        cached_estimate = estimate_cached_tokens(cached_messages)
+        cached_messages = self._core.apply_cache_control(fitted, model_id)
+        cached_estimate = self._core.estimate_cached_tokens(cached_messages)
         logger.debug(f"[context] {estimated_tokens} tokens, ~{cached_estimate} marked for provider caching, "
                      f"history budget {history_budget}")
 

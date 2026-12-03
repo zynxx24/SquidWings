@@ -62,7 +62,7 @@ from brain.model.type.math import MathHandler
 from brain.model.type.multimodal import MultimodalHandler
 from brain.model.type.reason import ReasonHandler
 from brain.model.type.school_task import SchoolTaskHandler
-from brain.utils import session_settings
+from brain.utils import rust_core, session_settings
 from brain.utils.exceptions import RateLimitError
 from brain.utils.extract import intent_of
 from brain.utils.logger import get_logger
@@ -70,9 +70,6 @@ from brain.utils.now import now_line
 from brain.utils.session_names import ai_title
 from brain.utils.workspace_context import get_active_workspace
 from input.context.context_assembler import ContextAssembler
-from input.max_token.max_token_calculator import MaxTokenCalculator
-from input.max_token.max_token_config import MaxTokenConfig
-from input.prompt_must_think.base_think_prompt import ThinkPromptManager
 from tools.code_intel import quality_tools
 from tools.local_memory import user_profile
 from tools.local_memory.session_distill import distill_session
@@ -217,7 +214,7 @@ class Orchestrator:
         self._tool_registry = tool_registry or ToolRegistry()
         self._stream_enabled = stream_enabled
         self._context_window = ContextWindowManager()
-        self._max_token_config = MaxTokenConfig()
+        self._max_token_config = rust_core.core().MaxTokenConfig()
         # Pipeline executor + working memory (PLAN→SEARCH→COMPILE→EXECUTE)
         self._working_memory = AgentWorkingMemory(workspace_path=".")
         self._pipeline = PipelineExecutor(
@@ -283,7 +280,8 @@ class Orchestrator:
             secrets.api_key,
             int(settings.timeout_seconds),
         )
-        max_token_config = MaxTokenConfig(settings.models_config_path)
+        core = rust_core.core()
+        max_token_config = core.MaxTokenConfig(settings.models_config_path)
         health_checker = HealthChecker()
 
         picker = get_model_picker()
@@ -305,11 +303,11 @@ class Orchestrator:
         )
         router = RoutingType(config_path=settings.models_config_path, registry=registry, picker=picker)
         conversation_store = ConversationStore()
-        think_prompt_mgr = ThinkPromptManager()
+        think_prompt_mgr = core.ThinkPromptManager(rust_core.THINK_DIR)
         context_assembler = ContextAssembler(
             conversation_store=conversation_store,
             think_prompt_manager=think_prompt_mgr,
-            max_token_calculator=MaxTokenCalculator(config=max_token_config),
+            max_token_calculator=core.MaxTokenCalculator(config=max_token_config),
         )
         session_manager = SessionManager()
         fallback = FallbackStrategy(

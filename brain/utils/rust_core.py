@@ -24,7 +24,7 @@ import sys
 import threading
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 
 from brain.utils.logger import get_logger
 from brain.utils.native_worker import ROOT, NativeWorker, Spec
@@ -32,7 +32,8 @@ from brain.utils.native_worker import ROOT, NativeWorker, Spec
 logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
-PROTOCOL = 2
+THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
+PROTOCOL = 3
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -56,10 +57,97 @@ class TriggerWeights(Protocol):
     def matched(self, doc_id: str, text: str) -> list[str]: ...
 
 
+Messages = Sequence[Mapping[str, Any]]
+
+
+class TokenCounter(Protocol):
+    """cl100k_base token counts (rust/core/src/input/tokens.rs)."""
+
+    def count(self, text: str, model: str = "") -> int: ...
+    def count_messages(self, messages: Messages, model: str = "") -> int: ...
+    def count_conversation_tokens(self, system_prompt: str, history: Messages, user_input: str,
+                                  model: str = "") -> int: ...
+
+
+class TokenOptimizer(Protocol):
+    """Fit messages into a budget (rust/core/src/input/optimizer.rs)."""
+
+    def optimize(self, messages: list[dict[str, Any]], max_tokens: int, model: str = "",
+                 preserve_last_n: int = 4) -> list[dict[str, Any]]: ...
+    def estimate_remaining_budget(self, messages: Messages, context_window: int, model: str = "",
+                                  output_buffer: int = 512) -> int: ...
+
+
+class BudgetPlan(Protocol):
+    context_window: int
+    usable_tokens: int
+    input_budget: int
+    history_budget: int
+    output_budget: int
+    base_input_tokens: int
+    task_type: str
+    ratio_used: float
+
+
+class InputBudget(Protocol):
+    """Input/output split of a window (rust/core/src/input/budget.rs)."""
+
+    def plan(self, context_window: int, task_type: str = "activity", model_max_output: int = 8192,
+             base_input_tokens: int = 0, override_output: int | None = None) -> BudgetPlan: ...
+
+
+class MaxTokenConfig(Protocol):
+    """Output limits per model and task (rust/core/src/input/budget.rs)."""
+
+    def load_config(self, config_path: str | Path) -> None: ...
+    def get_model_max(self, model_id: str) -> int: ...
+    def get_task_default_max(self, task_type: str) -> int: ...
+    def get_effective_max(self, model_id: str, task_type: str, override_output: int | None = None) -> int: ...
+
+
+class MaxTokenCalculator(Protocol):
+    config: MaxTokenConfig
+
+    def calculate(self, model_id: str, context_window: int, input_tokens: int, task_type: str = "activity",
+                  buffer: int = 512, override: int | None = None) -> int: ...
+    def can_fit_request(self, context_window: int, input_tokens: int, min_output: int = 100,
+                        buffer: int = 512) -> bool: ...
+
+
+class ContextRanker(Protocol):
+    """History worth keeping (rust/core/src/input/ranker.rs)."""
+
+    def rank(self, context_pieces: Messages, query: str = "", model: str = "") -> list[tuple[int, float, int]]: ...
+    def select_top(self, context_pieces: list[dict[str, Any]], token_budget: int, query: str = "",
+                   model: str = "") -> list[dict[str, Any]]: ...
+
+
+class ThinkPromptManager(Protocol):
+    """input/prompt_must_think/for_*.txt, reread when edited (rust/core/src/input/think.rs)."""
+
+    def get_think_prompt(self, task_type: str) -> str: ...
+    def reload(self) -> None: ...
+
+
+_MaxTokenConfig = MaxTokenConfig     # Core's method of the same name hides the class inside Core
+
+
 class Core(Protocol):
     """What ``squidwings_core`` offers; grows with every ported module."""
 
     PROTOCOL: int
+    TOKEN_BUFFER: int
+
+    def TokenCounter(self) -> TokenCounter: ...  # noqa: N802
+    def TokenOptimizer(self, token_counter: Any = None) -> TokenOptimizer: ...  # noqa: N802
+    def InputBudget(self) -> InputBudget: ...  # noqa: N802
+    def MaxTokenConfig(self, config_path: str | Path | None = None) -> MaxTokenConfig: ...  # noqa: N802
+    def MaxTokenCalculator(self, config: _MaxTokenConfig | None = None) -> MaxTokenCalculator: ...  # noqa: N802
+    def ContextRanker(self, token_counter: Any = None) -> ContextRanker: ...  # noqa: N802
+    def ThinkPromptManager(self, prompts_dir: str | Path, look_every_s: float = 3.0) -> ThinkPromptManager: ...  # noqa: N802
+    def apply_cache_control(self, messages: list[dict[str, Any]], model_id: str = "", min_tokens_to_cache: int = 100,
+                            max_breakpoints: int = 4) -> list[dict[str, Any]]: ...
+    def estimate_cached_tokens(self, messages: Messages) -> int: ...
 
     def Index(self, docs: Mapping[str, Sequence[tuple[str | None, float]]]) -> Index: ...  # noqa: N802
     def TriggerWeights(self, triggers: Mapping[str, Sequence[str]]) -> TriggerWeights: ...  # noqa: N802

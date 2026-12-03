@@ -1,8 +1,8 @@
 //! Port of brain/harness/relevance.py: BM25 over weighted fields, and inverse document frequency for
 //! exact trigger phrases. Every score is the float Python computes: sums run in the same order, and
-//! `sum()` is Python's compensated one (crate::pysum).
+//! `sum()` is Python's compensated one (crate::pytext::fsum_like_python).
 
-use crate::pysum;
+use crate::pytext;
 use std::collections::{HashMap, HashSet};
 
 const K1: f64 = 1.2;
@@ -111,7 +111,7 @@ impl Index {
                     tf.add(w, weight);
                 }
             }
-            let total = pysum::sum(tf.freq.iter().copied());
+            let total = pytext::fsum_like_python(tf.freq.iter().copied());
             let length = if total == 0.0 { 1.0 } else { total };
             // A repeated id replaces the earlier document in its place, as assigning to a dict does.
             match index.at.get(&id) {
@@ -138,7 +138,7 @@ impl Index {
             }
         }
         if !index.length.is_empty() {
-            index.avg = pysum::sum(index.length.iter().copied()) / index.length.len() as f64;
+            index.avg = pytext::fsum_like_python(index.length.iter().copied()) / index.length.len() as f64;
         }
         for term in first_seen {
             if term.len() >= PREFIX_MIN {

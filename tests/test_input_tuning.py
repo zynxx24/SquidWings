@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from brain.config.constants import TaskType
+from brain.utils import rust_core
 from input.context import context_assembler
-from input.prompt_must_think.base_think_prompt import ThinkPromptManager
 
 
 def test_history_has_no_cap_of_our_own(monkeypatch: pytest.MonkeyPatch):
@@ -30,8 +30,7 @@ def test_an_unknown_window_is_one_million():
 def test_an_edited_think_prompt_applies_without_a_restart(tmp_path: Path):
     prompt = tmp_path / "for_code.txt"
     prompt.write_text("first version")
-    manager = ThinkPromptManager(tmp_path)
-    manager._watch.interval = 0.0
+    manager = rust_core.core().ThinkPromptManager(tmp_path, look_every_s=0.0)
     assert manager.get_think_prompt(TaskType.CODE) == "first version"
     prompt.write_text("second version, longer")
     later = time.time() + 5

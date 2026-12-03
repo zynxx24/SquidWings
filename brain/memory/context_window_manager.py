@@ -5,9 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from brain.config.constants import TOKEN_BUFFER
+from brain.utils import rust_core
 from brain.utils.logger import get_logger
-from input.generate_efficient_token.token_counter import TokenCounter
-from input.generate_efficient_token.token_optimizer import TokenOptimizer
 
 logger = get_logger(__name__)
 
@@ -17,11 +16,12 @@ class ContextWindowManager:
 
     def __init__(
         self,
-        token_counter: TokenCounter | None = None,
-        token_optimizer: TokenOptimizer | None = None,
+        token_counter: rust_core.TokenCounter | None = None,
+        token_optimizer: rust_core.TokenOptimizer | None = None,
     ) -> None:
-        self._counter = token_counter or TokenCounter()
-        self._optimizer = token_optimizer or TokenOptimizer(self._counter)
+        core = rust_core.core()
+        self._counter = token_counter or core.TokenCounter()
+        self._optimizer = token_optimizer or core.TokenOptimizer()
 
     @staticmethod
     def _protected_indices(

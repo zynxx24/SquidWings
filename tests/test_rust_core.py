@@ -7,6 +7,7 @@ The library is built once if it is missing or stale.
 
 from __future__ import annotations
 
+import gzip
 import json
 from pathlib import Path
 from typing import Any
@@ -72,3 +73,75 @@ def test_relevance_edges(core: Any) -> None:
     assert core.words("Buat GSAP-3 a b9") == ["buat", "gsap", "b9"]
     with pytest.raises(TypeError):
         core.Index({1: [("x", 1.0)]})
+
+
+# ── input/ ──────────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture(scope="module")
+def input_golden() -> dict[str, Any]:
+    with gzip.open(GOLDEN / "input_golden.json.gz", "rt", encoding="utf-8") as handle:
+        return dict(json.load(handle))
+
+
+def test_token_counts_match_python(core: Any, input_golden: dict[str, Any]) -> None:
+    counter = core.TokenCounter()
+    for model, counts in input_golden["counts"].items():
+        assert [counter.count(t, model) for t in input_golden["texts"]] == counts, model
+    for case in input_golden["cases"]:
+        for model, count in case["count"].items():
+            assert counter.count_messages(case["messages"], model) == count
+        assert counter.count_conversation_tokens("aturan sistem", case["messages"], "pertanyaan baru", "claude") == case["conversation"]
+
+
+def test_optimizer_matches_python(core: Any, input_golden: dict[str, Any]) -> None:
+    optimizer = core.TokenOptimizer()
+    for case in input_golden["cases"]:
+        messages = case["messages"]
+        assert optimizer.estimate_remaining_budget(messages, 20000, "") == case["remaining"]
+        for budget, keep, same, expected in case["optimize"]:
+            out = optimizer.optimize(messages, budget, "", keep)
+            assert (out is messages) == same
+            assert out == expected, (budget, keep)
+
+
+def test_ranker_matches_python(core: Any, input_golden: dict[str, Any]) -> None:
+    ranker = core.ContextRanker()
+    for case in input_golden["cases"]:
+        messages = case["messages"]
+        for budget, query, indices in case["select"]:
+            chosen = ranker.select_top(messages, budget, query, "")
+            assert [next(i for i, m in enumerate(messages) if m is c) for c in chosen] == indices
+        for query, ranked in case["rank"]:
+            assert [list(r) for r in ranker.rank(messages, query, "")] == ranked
+
+
+def test_prompt_cache_matches_python(core: Any, input_golden: dict[str, Any]) -> None:
+    for case in input_golden["cases"]:
+        before = json.dumps(case["messages"])
+        for model, min_tokens, most, expected, estimate in case["cache"]:
+            if expected == "error":       # the Python code failed on a None content; Rust leaves it alone
+                continue
+            out = core.apply_cache_control(case["messages"], model, min_tokens, most)
+            assert out == expected and core.estimate_cached_tokens(out) == estimate
+        assert json.dumps(case["messages"]) == before     # the input is never changed
+
+
+def test_budget_and_limits_match_python(core: Any, input_golden: dict[str, Any]) -> None:
+    budget = core.InputBudget()
+    for cw, task, model_max, base, override, expected in input_golden["plans"]:
+        plan = budget.plan(cw, task, model_max, base, override)
+        assert [plan.usable_tokens, plan.input_budget, plan.history_budget, plan.output_budget, plan.ratio_used] == expected
+    config = core.MaxTokenConfig(GOLDEN.parents[1] / "brain" / "config" / "models_config.yaml")
+    calc = core.MaxTokenCalculator(config)
+    for model, task, cw, inp, buf, override, result, effective, fits in input_golden["limits"]:
+        assert calc.calculate(model, cw, inp, task, buf, override) == result
+        assert config.get_effective_max(model, task, override) == effective
+        assert calc.can_fit_request(cw, inp, 100, buf) == fits
+    assert {t: config.get_task_default_max(t) for t in input_golden["task_defaults"]} == input_golden["task_defaults"]
+
+
+def test_think_prompts(core: Any, tmp_path: Path) -> None:
+    (tmp_path / "for_code.txt").write_text("  pikir dulu\n", encoding="utf-8")
+    prompts = core.ThinkPromptManager(tmp_path)
+    assert prompts.get_think_prompt("code") == "pikir dulu" and prompts.get_think_prompt("math") == ""

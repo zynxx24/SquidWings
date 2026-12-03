@@ -2,11 +2,13 @@
 //! Bump PROTOCOL whenever a wrapper's arguments or answers change, so Python never calls a library
 //! built from other sources.
 
+use crate::input::{Block, Content, Message, budget, cache, optimizer, ranker, think, tokens};
 use crate::relevance;
 use pyo3::prelude::*;
-use pyo3::types::PyString;
+use pyo3::types::{PyDict, PyList, PyString};
+use std::path::PathBuf;
 
-const PROTOCOL: u32 = 2;
+const PROTOCOL: u32 = 3;
 
 /// Text as Rust holds it. A lone surrogate (never valid text) becomes U+FFFD instead of an error.
 fn text(value: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -116,9 +118,456 @@ fn has_phrase(phrase: &Bound<'_, PyAny>, body: &Bound<'_, PyAny>) -> PyResult<bo
     Ok(relevance::has_phrase(&text(phrase)?, &text(body)?))
 }
 
+// ── input/ ─────────────────────────────────────────────────────────────────────
+
+/// `obj.get(key)` of a dict, None for anything else.
+fn get<'py>(obj: &Bound<'py, PyAny>, key: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
+    match obj.cast::<PyDict>() {
+        Ok(dict) => dict.get_item(key),
+        Err(_) => Ok(None),
+    }
+}
+
+fn get_str(obj: &Bound<'_, PyAny>, key: &str) -> PyResult<Option<String>> {
+    Ok(match get(obj, key)? {
+        Some(v) if v.is_instance_of::<PyString>() => Some(text(&v)?),
+        _ => None,
+    })
+}
+
+/// The counted parts of one API message dict.
+fn message(obj: &Bound<'_, PyAny>) -> PyResult<Message> {
+    let role = get_str(obj, "role")?;
+    let content = match get(obj, "content")? {
+        Some(c) if c.is_instance_of::<PyString>() => Content::Text(text(&c)?),
+        Some(c) if c.is_instance_of::<PyList>() => {
+            let mut blocks = Vec::new();
+            for block in c.try_iter()? {
+                let block = block?;
+                if block.cast::<PyDict>().is_err() {
+                    continue;
+                }
+                let body = get_str(&block, "text")?.filter(|t| !t.is_empty());
+                let image = get_str(&block, "type")?.as_deref() == Some("image_url");
+                blocks.push(Block { text: body, image });
+            }
+            Content::Blocks(blocks)
+        }
+        _ => Content::Other,
+    };
+    let mut tool_texts = Vec::new();
+    if let Some(calls) = get(obj, "tool_calls")?.filter(|c| c.is_instance_of::<PyList>()) {
+        for call in calls.try_iter()? {
+            if let Some(function) = get(&call?, "function")? {
+                for key in ["name", "arguments"] {
+                    tool_texts.push(get_str(&function, key)?.unwrap_or_default());
+                }
+            }
+        }
+    }
+    Ok(Message { role, content, tool_texts })
+}
+
+fn messages(list: &Bound<'_, PyAny>) -> PyResult<Vec<Message>> {
+    list.try_iter()?.map(|m| message(&m?)).collect()
+}
+
+/// input/generate_efficient_token/token_counter.py
+#[pyclass(name = "TokenCounter", module = "squidwings_core", frozen)]
+struct TokenCounter;
+
+#[pymethods]
+impl TokenCounter {
+    #[new]
+    fn new() -> Self {
+        TokenCounter
+    }
+
+    #[pyo3(signature = (text, model = ""))]
+    fn count(&self, text: &Bound<'_, PyAny>, model: &str) -> PyResult<i64> {
+        Ok(tokens::count(&self::text(text)?, model))
+    }
+
+    #[pyo3(signature = (messages, model = ""))]
+    fn count_messages(&self, messages: &Bound<'_, PyAny>, model: &str) -> PyResult<i64> {
+        Ok(tokens::count_messages(&self::messages(messages)?, model))
+    }
+
+    #[pyo3(signature = (system_prompt, history, user_input, model = ""))]
+    fn count_conversation_tokens(
+        &self,
+        system_prompt: &Bound<'_, PyAny>,
+        history: &Bound<'_, PyAny>,
+        user_input: &Bound<'_, PyAny>,
+        model: &str,
+    ) -> PyResult<i64> {
+        Ok(tokens::count_conversation(&text(system_prompt)?, &messages(history)?, &text(user_input)?, model))
+    }
+}
+
+/// input/generate_efficient_token/token_optimizer.py
+#[pyclass(name = "TokenOptimizer", module = "squidwings_core", frozen)]
+struct TokenOptimizer;
+
+#[pymethods]
+impl TokenOptimizer {
+    #[new]
+    #[pyo3(signature = (token_counter = None))]
+    fn new(token_counter: Option<&Bound<'_, PyAny>>) -> Self {
+        let _ = token_counter; // one counter for everything; kept for the old signature
+        TokenOptimizer
+    }
+
+    /// The list itself when it fits, else a new list of the kept message dicts (a cut one is a copy
+    /// with the shorter "content").
+    #[pyo3(signature = (messages, max_tokens, model = "", preserve_last_n = 4))]
+    fn optimize<'py>(
+        &self,
+        messages: &Bound<'py, PyAny>,
+        max_tokens: i64,
+        model: &str,
+        preserve_last_n: i64,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let py = messages.py();
+        let originals: Vec<Bound<'py, PyAny>> = messages.try_iter()?.collect::<PyResult<_>>()?;
+        let parsed: Vec<Message> = originals.iter().map(message).collect::<PyResult<_>>()?;
+        match optimizer::optimize(&parsed, max_tokens, model, preserve_last_n) {
+            optimizer::Plan::Unchanged => Ok(messages.clone()),
+            optimizer::Plan::Keep(kept) => {
+                let out = PyList::empty(py);
+                for (i, new_text) in kept {
+                    match new_text {
+                        None => out.append(&originals[i])?,
+                        Some(body) => {
+                            let copy = originals[i].cast::<PyDict>()?.copy()?;
+                            copy.set_item("content", body)?;
+                            out.append(copy)?;
+                        }
+                    }
+                }
+                Ok(out.into_any())
+            }
+        }
+    }
+
+    #[pyo3(signature = (messages, context_window, model = "", output_buffer = 512))]
+    fn estimate_remaining_budget(
+        &self,
+        messages: &Bound<'_, PyAny>,
+        context_window: i64,
+        model: &str,
+        output_buffer: i64,
+    ) -> PyResult<i64> {
+        Ok(optimizer::remaining_budget(&self::messages(messages)?, context_window, model, output_buffer))
+    }
+}
+
+/// input/generate_efficient_token/input_budget.py BudgetPlan
+#[pyclass(name = "BudgetPlan", module = "squidwings_core", frozen, get_all)]
+struct BudgetPlan {
+    context_window: i64,
+    usable_tokens: i64,
+    input_budget: i64,
+    history_budget: i64,
+    output_budget: i64,
+    base_input_tokens: i64,
+    task_type: String,
+    ratio_used: f64,
+}
+
+#[pymethods]
+impl BudgetPlan {
+    fn __repr__(&self) -> String {
+        format!(
+            "BudgetPlan(task={}, ctx={}, input={}, history={}, output={}, ratio={:.0}%)",
+            self.task_type,
+            self.context_window,
+            self.input_budget,
+            self.history_budget,
+            self.output_budget,
+            self.ratio_used * 100.0
+        )
+    }
+}
+
+/// input/generate_efficient_token/input_budget.py
+#[pyclass(name = "InputBudget", module = "squidwings_core", frozen)]
+struct InputBudget;
+
+#[pymethods]
+impl InputBudget {
+    #[new]
+    fn new() -> Self {
+        InputBudget
+    }
+
+    #[pyo3(signature = (context_window, task_type = "activity".to_string(), model_max_output = 8192, base_input_tokens = 0, override_output = None))]
+    fn plan(
+        &self,
+        context_window: i64,
+        task_type: String,
+        model_max_output: i64,
+        base_input_tokens: i64,
+        override_output: Option<i64>,
+    ) -> BudgetPlan {
+        let p = budget::plan(context_window, &task_type, model_max_output, base_input_tokens, override_output);
+        BudgetPlan {
+            context_window: p.context_window,
+            usable_tokens: p.usable_tokens,
+            input_budget: p.input_budget,
+            history_budget: p.history_budget,
+            output_budget: p.output_budget,
+            base_input_tokens: p.base_input_tokens,
+            task_type: p.task_type,
+            ratio_used: p.ratio_used,
+        }
+    }
+}
+
+/// input/max_token/max_token_config.py
+#[pyclass(name = "MaxTokenConfig", module = "squidwings_core")]
+#[derive(Clone)]
+struct MaxTokenConfig(budget::MaxTokenConfig);
+
+#[pymethods]
+impl MaxTokenConfig {
+    #[new]
+    #[pyo3(signature = (config_path = None))]
+    fn new(config_path: Option<PathBuf>) -> PyResult<Self> {
+        budget::MaxTokenConfig::load(config_path.as_deref())
+            .map(MaxTokenConfig)
+            .map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+
+    fn load_config(&mut self, config_path: PathBuf) -> PyResult<()> {
+        if let Ok(text) = std::fs::read_to_string(&config_path) {
+            self.0.read_yaml(&text).map_err(pyo3::exceptions::PyValueError::new_err)?;
+        }
+        Ok(())
+    }
+
+    fn get_model_max(&self, model_id: &str) -> i64 {
+        self.0.model_max(model_id)
+    }
+
+    fn get_task_default_max(&self, task_type: &str) -> i64 {
+        self.0.task_default_max(task_type)
+    }
+
+    #[pyo3(signature = (model_id, task_type, override_output = None))]
+    fn get_effective_max(&self, model_id: &str, task_type: &str, override_output: Option<i64>) -> i64 {
+        self.0.effective_max(model_id, task_type, override_output)
+    }
+}
+
+/// input/max_token/max_token_calculator.py
+#[pyclass(name = "MaxTokenCalculator", module = "squidwings_core", frozen)]
+struct MaxTokenCalculator {
+    #[pyo3(get)]
+    config: Py<MaxTokenConfig>,
+}
+
+#[pymethods]
+impl MaxTokenCalculator {
+    #[new]
+    #[pyo3(signature = (config = None))]
+    fn new(py: Python<'_>, config: Option<Py<MaxTokenConfig>>) -> PyResult<Self> {
+        let config = match config {
+            Some(c) => c,
+            None => Py::new(py, MaxTokenConfig(budget::MaxTokenConfig::default()))?,
+        };
+        Ok(MaxTokenCalculator { config })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (model_id, context_window, input_tokens, task_type = "activity".to_string(), buffer = budget::TOKEN_BUFFER, r#override = None))]
+    fn calculate(
+        &self,
+        py: Python<'_>,
+        model_id: &str,
+        context_window: i64,
+        input_tokens: i64,
+        task_type: String,
+        buffer: i64,
+        r#override: Option<i64>,
+    ) -> PyResult<i64> {
+        let config = self.config.bind(py).try_borrow()?;
+        Ok(config.0.calculate(model_id, context_window, input_tokens, &task_type, buffer, r#override))
+    }
+
+    #[pyo3(signature = (context_window, input_tokens, min_output = 100, buffer = budget::TOKEN_BUFFER))]
+    fn can_fit_request(&self, context_window: i64, input_tokens: i64, min_output: i64, buffer: i64) -> bool {
+        budget::can_fit_request(context_window, input_tokens, min_output, buffer)
+    }
+}
+
+/// input/context/context_ranker.py
+#[pyclass(name = "ContextRanker", module = "squidwings_core", frozen)]
+struct ContextRanker;
+
+#[pymethods]
+impl ContextRanker {
+    #[new]
+    #[pyo3(signature = (token_counter = None))]
+    fn new(token_counter: Option<&Bound<'_, PyAny>>) -> Self {
+        let _ = token_counter;
+        ContextRanker
+    }
+
+    /// (original index, score, tokens) of every message with text, best first.
+    #[pyo3(signature = (context_pieces, query = "", model = ""))]
+    fn rank(&self, context_pieces: &Bound<'_, PyAny>, query: &str, model: &str) -> PyResult<Vec<(usize, f64, i64)>> {
+        Ok(ranker::rank(&messages(context_pieces)?, query, model)
+            .into_iter()
+            .map(|r| (r.index, r.score, r.tokens))
+            .collect())
+    }
+
+    /// The message dicts kept within `token_budget`, in their original order.
+    #[pyo3(signature = (context_pieces, token_budget, query = "", model = ""))]
+    fn select_top<'py>(
+        &self,
+        context_pieces: &Bound<'py, PyAny>,
+        token_budget: i64,
+        query: &str,
+        model: &str,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let originals: Vec<Bound<'py, PyAny>> = context_pieces.try_iter()?.collect::<PyResult<_>>()?;
+        let parsed: Vec<Message> = originals.iter().map(message).collect::<PyResult<_>>()?;
+        let kept = ranker::select_top(&parsed, token_budget, query, model);
+        PyList::new(context_pieces.py(), kept.into_iter().map(|i| originals[i].clone()))
+    }
+}
+
+/// input/prompt_must_think/base_think_prompt.py
+#[pyclass(name = "ThinkPromptManager", module = "squidwings_core", frozen)]
+struct ThinkPromptManager(think::ThinkPrompts);
+
+#[pymethods]
+impl ThinkPromptManager {
+    /// `look_every_s`: how often the folder's .txt files are looked at again for edits.
+    #[new]
+    #[pyo3(signature = (prompts_dir, look_every_s = think::LOOK_EVERY.as_secs_f64()))]
+    fn new(prompts_dir: PathBuf, look_every_s: f64) -> Self {
+        let every = std::time::Duration::from_secs_f64(look_every_s.max(0.0));
+        ThinkPromptManager(think::ThinkPrompts::watching(prompts_dir, every))
+    }
+
+    fn get_think_prompt(&self, task_type: &str) -> String {
+        self.0.get(task_type)
+    }
+
+    fn reload(&self) {
+        self.0.reload()
+    }
+}
+
+/// A content as blocks: a string becomes one text block, a list is copied block by block.
+fn to_blocks<'py>(content: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
+    let py = content.py();
+    if content.is_instance_of::<PyString>() {
+        let block = PyDict::new(py);
+        block.set_item("type", "text")?;
+        block.set_item("text", content)?;
+        return PyList::new(py, [block]);
+    }
+    let out = PyList::empty(py);
+    for block in content.try_iter()? {
+        let block = block?;
+        match block.cast::<PyDict>() {
+            Ok(dict) => out.append(dict.copy()?)?,
+            Err(_) => out.append(block)?,
+        }
+    }
+    Ok(out)
+}
+
+/// input/generate_efficient_token/prompt_cache.py: a deep copy of the messages with `cache_control`
+/// on the last block of the messages worth caching.
+#[pyfunction]
+#[pyo3(signature = (messages, model_id = "", min_tokens_to_cache = cache::MIN_TOKENS, max_breakpoints = cache::MAX_BREAKPOINTS))]
+fn apply_cache_control<'py>(
+    messages: &Bound<'py, PyAny>,
+    model_id: &str,
+    min_tokens_to_cache: i64,
+    max_breakpoints: i64,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = messages.py();
+    if !messages.is_truthy()? {
+        return Ok(messages.clone());
+    }
+    let copied = py.import("copy")?.getattr("deepcopy")?.call1((messages,))?;
+    let items: Vec<Bound<'py, PyAny>> = copied.try_iter()?.collect::<PyResult<_>>()?;
+    let mut slots = Vec::with_capacity(items.len());
+    for msg in &items {
+        let content = get(msg, "content")?;
+        let (repr_len, present, blockable) = match &content {
+            Some(c) => (
+                c.str()?.len()? as i64,
+                c.is_truthy()?,
+                c.is_instance_of::<PyString>() || (c.is_instance_of::<PyList>() && c.len()? > 0),
+            ),
+            None => (0, false, true), // a missing content is "": a string
+        };
+        slots.push(cache::Slot {
+            system: get_str(msg, "role")?.as_deref() == Some("system"),
+            repr_len,
+            present,
+            blockable,
+        });
+    }
+    for i in cache::breakpoints(&slots, model_id, min_tokens_to_cache, max_breakpoints) {
+        let msg = items[i].cast::<PyDict>()?;
+        let content = msg.get_item("content")?.unwrap_or_else(|| PyString::new(py, "").into_any());
+        let blocks = to_blocks(&content)?;
+        let last = blocks.get_item(blocks.len() - 1)?;
+        let marked = match last.cast::<PyDict>() {
+            Ok(dict) => dict.copy()?,
+            Err(_) => PyDict::from_sequence(&last)?,
+        };
+        let control = PyDict::new(py);
+        control.set_item("type", "ephemeral")?;
+        marked.set_item("cache_control", control)?;
+        blocks.set_item(blocks.len() - 1, marked)?;
+        msg.set_item("content", blocks)?;
+    }
+    Ok(copied)
+}
+
+/// Tokens in cache-marked blocks, four characters a token.
+#[pyfunction]
+fn estimate_cached_tokens(messages: &Bound<'_, PyAny>) -> PyResult<i64> {
+    let mut cached = 0;
+    for msg in messages.try_iter()? {
+        let Some(content) = get(&msg?, "content")?.filter(|c| c.is_instance_of::<PyList>()) else { continue };
+        for block in content.try_iter()? {
+            let block = block?;
+            if get(&block, "cache_control")?.is_some_and(|c| c.is_truthy().unwrap_or(false)) {
+                let length = match get(&block, "text")? {
+                    Some(t) => t.len()? as i64,
+                    None => 0,
+                };
+                cached += (length / 4).max(1);
+            }
+        }
+    }
+    Ok(cached)
+}
+
 #[pymodule]
 fn squidwings_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PROTOCOL", PROTOCOL)?;
+    m.add("TOKEN_BUFFER", budget::TOKEN_BUFFER)?;
+    m.add_class::<TokenCounter>()?;
+    m.add_class::<TokenOptimizer>()?;
+    m.add_class::<InputBudget>()?;
+    m.add_class::<BudgetPlan>()?;
+    m.add_class::<MaxTokenConfig>()?;
+    m.add_class::<MaxTokenCalculator>()?;
+    m.add_class::<ContextRanker>()?;
+    m.add_class::<ThinkPromptManager>()?;
+    m.add_function(wrap_pyfunction!(apply_cache_control, m)?)?;
+    m.add_function(wrap_pyfunction!(estimate_cached_tokens, m)?)?;
     m.add_class::<Index>()?;
     m.add_class::<TriggerWeights>()?;
     m.add_function(wrap_pyfunction!(words, m)?)?;

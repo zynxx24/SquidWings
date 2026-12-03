@@ -8,19 +8,24 @@ for optimal results with the selected model.
 
 from __future__ import annotations
 
+import functools
 from abc import ABC, abstractmethod
 from typing import Any
 
 from brain.config.constants import TaskType
 from brain.model.connection.response_handler import ParsedResponse
 from brain.model.registry.model_info import ModelInfo
+from brain.utils import rust_core
 from brain.utils.logger import get_logger
-from input.max_token.max_token_config import MaxTokenConfig
 
 logger = get_logger(__name__)
 
-# Shared token-limit config (plain dicts; no I/O when config_path=None).
-_MAX_TOKEN_CONFIG = MaxTokenConfig()
+
+
+@functools.cache
+def _max_token_config() -> rust_core.MaxTokenConfig:
+    """Shared token-limit defaults (no file read)."""
+    return rust_core.core().MaxTokenConfig()
 
 # Thinking models spend max_tokens on reasoning_content BEFORE any visible
 # content is produced. Without headroom, thinking alone can exhaust the whole
@@ -96,7 +101,7 @@ class BaseTypeHandler(ABC):
             if isinstance(registry_max, int) and registry_max > 0:
                 model_max = registry_max
             else:
-                model_max = _MAX_TOKEN_CONFIG.get_model_max(model.id)
+                model_max = _max_token_config().get_model_max(model.id)
             effective_max = min(model_max, max(requested_max, REASONING_MIN_HEADROOM))
         else:
             effective_max = requested_max
