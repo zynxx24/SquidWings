@@ -8,15 +8,20 @@ reach the application:
 * bounded concurrent web users with a useful retry response, and
 * a conservative per-client request rate limit.
 
-Public mode (``--tunnel`` or a non-local ``--host``) drops the Host check, because
-the public hostname is not known in advance. The origin checks stay on, and every
-request that does not come from this machine needs the signed access cookie from
-``/access`` (see ``brain.security.access_gate``), the chat socket included.
+Public mode (``--tunnel`` or a non-local ``--host``) widens the Host check to names no
+web page can point at this machine: IP addresses (LAN), Cloudflare quick tunnels
+(``*.trycloudflare.com``), Tailscale names (``*.ts.net``) and WEB_ALLOWED_HOSTS. Any other
+name is still refused, because DNS rebinding works through a domain the attacker owns,
+and with REMOTE_PIN=off a rebound page would otherwise drive the agent. The origin
+checks stay on, and every request that does not come from this machine needs the
+signed access cookie from ``/access`` (see ``brain.security.access_gate``), the chat
+socket included, unless the owner switched PINs off.
 """
 
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import secrets
 import time
@@ -54,6 +59,21 @@ def is_public_mode() -> bool:
 
 def is_loopback_host(host: str) -> bool:
     return host.strip("[]").lower() in LOOPBACK_HOSTS
+
+
+# Public names whose DNS an attacker's page cannot point at 127.0.0.1: Cloudflare answers for quick
+# tunnels, Tailscale for tailnet names.
+PUBLIC_HOST_SUFFIXES = (".trycloudflare.com", ".ts.net")
+
+
+def is_public_safe_host(host: str) -> bool:
+    """A Host public mode accepts without configuration: an IP address or a tunnel name above."""
+    name = host.strip("[]").lower().rstrip(".")
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return name.endswith(PUBLIC_HOST_SUFFIXES)
 
 
 # Headers a proxy or tunnel adds. cloudflared connects from loopback, so the client address alone
@@ -202,7 +222,7 @@ class WebSecurityMiddleware:
             state["web_user_id"] = user_id
 
         # A foreign Host means DNS rebinding, or a tunnel the server was not told about.
-        if not _public_mode and not self._host_allowed(headers):
+        if not self._host_allowed(headers):
             if kind == "websocket":
                 await send({"type": "websocket.close", "code": 4403, "reason": "Host not allowed"})
             else:
@@ -281,8 +301,13 @@ class WebSecurityMiddleware:
                 await self.capacity.release_websocket(user_id)
 
     def _host_allowed(self, headers: Mapping[str, str]) -> bool:
-        host = urlsplit(f"//{headers.get('host', '')}").hostname or ""
-        return is_loopback_host(host) or host.lower() in self.allowed_hosts
+        try:
+            host = urlsplit(f"//{headers.get('host', '')}").hostname or ""
+        except ValueError:
+            return False
+        if is_loopback_host(host) or host.lower().rstrip(".") in self.allowed_hosts:
+            return True
+        return _public_mode and is_public_safe_host(host)
 
     @staticmethod
     def _headers(scope: Scope) -> dict[str, str]:

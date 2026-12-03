@@ -51,9 +51,18 @@ def split_label(text: str) -> tuple[str | None, str]:
 _PLACEHOLDER = re.compile(r"^\s*\[?\s*(no answer|no response|empty (response|answer)|error)\b", re.IGNORECASE)
 
 
+# An attached file as the chat page sends it: <file name="x.pdf" ...>text</file>, or cut off before </file>.
+_FILE_BLOCK = re.compile(r'<file\s+name="([^"]*)"[^>]*>(?:.*?</file>|.*\Z)', re.DOTALL)
+
+
+def readable(text: str) -> str:
+    """The message as a person wrote it: each attached file becomes its name instead of its text."""
+    return _FILE_BLOCK.sub(lambda m: f" {m.group(1)} ", text or "")
+
+
 def quick_title(text: str) -> str:
     """A title from the message itself, for the moment before the AI answers."""
-    first = next((line for line in (text or "").splitlines() if line.strip()), "")
+    first = next((line for line in readable(text).splitlines() if line.strip()), "")
     first = re.sub(r"https?://\S+|`+|[#*_>\[\]{}()]", " ", first)
     first = _FILLER.sub("", " ".join(first.split()))
     first = _FILLER.sub("", first)
@@ -76,7 +85,7 @@ async def ai_title(client: Any, model: str | Callable[[], str | None] | None, te
     chosen = model() if callable(model) else model
     if not client or not chosen or not (text or "").strip():
         return None
-    prompt = PROMPT.format(limit=TITLE_MAX, text=text.strip()[:4000])
+    prompt = PROMPT.format(limit=TITLE_MAX, text=readable(text).strip()[:4000])
     try:
         from brain.model.connection.response_handler import ResponseHandler
 
@@ -96,4 +105,4 @@ async def ai_title(client: Any, model: str | Callable[[], str | None] | None, te
         return None
 
 
-__all__ = ["TAGS", "TITLE_MAX", "label", "split_label", "quick_title", "clean_ai_title", "ai_title"]
+__all__ = ["TAGS", "TITLE_MAX", "label", "split_label", "readable", "quick_title", "clean_ai_title", "ai_title"]

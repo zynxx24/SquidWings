@@ -160,3 +160,16 @@ def test_an_image_request_still_gets_the_aislop_guide():
 
 def test_sessions_root_is_the_patched_one():
     assert "workspace" in str(workspace_context.SESSIONS_ROOT)
+
+
+def test_attached_files_name_the_chat_not_their_markup():
+    """A message that is only an upload must not become a title like '<file name="...'."""
+    from brain.utils.daily_brief import _gist
+    from brain.utils.session_names import quick_title, readable
+
+    upload = '<file name="Rapat-Tahunan.pptx" saved="uploads/Rapat-Tahunan.pptx">\nSlide 1 isi panjang\n</file>\nringkas ini'
+    assert quick_title(upload) == "Rapat-Tahunan.pptx"
+    assert "<file" not in readable(upload) and "Slide 1" not in readable(upload)
+    assert _gist(upload) == "Rapat-Tahunan.pptx ringkas ini"
+    cut = '<file name="data.csv" saved="uploads/data.csv">\na,b\n1,2'      # history clipped before </file>
+    assert quick_title(cut) == "Data.csv"

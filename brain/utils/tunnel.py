@@ -267,6 +267,19 @@ def _alive(pid: Any) -> bool:
     return isinstance(pid, int) and pid > 0 and process_alive(pid)
 
 
+def _cloudflared_alive(pid: Any) -> bool:
+    """``pid`` is still a cloudflared, not another process that got its number after it stopped."""
+    if not _alive(pid):
+        return False
+    cmdline = Path(f"/proc/{pid}/cmdline")
+    if not cmdline.parent.exists():          # no /proc (Windows, macOS): the pid check is all there is
+        return True
+    try:
+        return b"cloudflared" in cmdline.read_bytes()
+    except OSError:
+        return False
+
+
 def kept_link(port: int, wait: float = 30.0) -> str | None:
     """The kept address for ``port`` while its keeper runs, waiting up to ``wait`` seconds when the keeper
     is still opening it. None when no keeper runs for this port."""
@@ -276,7 +289,7 @@ def kept_link(port: int, wait: float = 30.0) -> str | None:
         if state.get("port") != port or not _alive(state.get("keeper_pid")):
             return None
         url = state.get("url")
-        if isinstance(url, str) and url and _alive(state.get("cloudflared_pid")):
+        if isinstance(url, str) and url and _cloudflared_alive(state.get("cloudflared_pid")):
             return url
         if time.monotonic() >= deadline:
             return None
@@ -304,7 +317,7 @@ def keep(port: int, announce: Callable[[str], bool], *, sleep: Callable[[float],
     state: dict[str, Any] = {"port": port, "keeper_pid": os.getpid(), "url": None, "cloudflared_pid": None,
                              "announced": previous.get("announced")}
     url = previous.get("url")
-    if previous.get("port") == port and isinstance(url, str) and url and _alive(previous.get("cloudflared_pid")):
+    if previous.get("port") == port and isinstance(url, str) and url and _cloudflared_alive(previous.get("cloudflared_pid")):
         # A cloudflared still runs from before this keeper (an earlier keeper, or one handed over from the
         # app): keep its address instead of opening a new one.
         state.update(url=url, cloudflared_pid=previous["cloudflared_pid"], since=previous.get("since"))
@@ -313,7 +326,7 @@ def keep(port: int, announce: Callable[[str], bool], *, sleep: Callable[[float],
     try:
         if state["url"]:
             logger.info(f"[tunnel] keeping the running link: {state['url']}")
-            _watch(state, announce, sleep, lambda: _alive(state["cloudflared_pid"]))
+            _watch(state, announce, sleep, lambda: _cloudflared_alive(state["cloudflared_pid"]))
             logger.warning("[tunnel] the adopted cloudflared stopped; opening a new link")
             state.update(url=None, cloudflared_pid=None)
             _write_state(state)
@@ -334,7 +347,7 @@ def keep(port: int, announce: Callable[[str], bool], *, sleep: Callable[[float],
             _write_state(state)
             sleep(10.0)
     finally:
-        if not _alive(state.get("cloudflared_pid")):
+        if not _cloudflared_alive(state.get("cloudflared_pid")):
             state.update(url=None, cloudflared_pid=None)
         state["keeper_pid"] = None     # a cloudflared outside this service stays adoptable by the next keeper
         _write_state(state)

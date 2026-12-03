@@ -196,6 +196,29 @@ def test_public_mode_accepts_any_host_but_still_blocks_other_sites() -> None:
         web_access.set_public_mode(False)
 
 
+def test_public_mode_still_refuses_rebound_domains(monkeypatch) -> None:
+    """With PINs off, a page on a domain the attacker rebinds to 127.0.0.1 must not reach the agent."""
+    from brain.security import access_gate
+
+    monkeypatch.setattr(access_gate, "required", lambda: False)     # the owner's REMOTE_PIN=off
+    web_access.set_public_mode(True)
+    try:
+        client = make_client()
+        rebound = {"Host": "rebind.attacker.example:8080", "Origin": "http://rebind.attacker.example:8080"}
+        assert client.get("/", headers={"Host": rebound["Host"]}).status_code == 403
+        assert client.post("/api/thing", headers=rebound).status_code == 403
+        with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect("/ws/chat", headers=rebound):
+            pass
+        assert refused.value.code == 4403
+        # what public mode is for keeps working: tunnels, Tailscale, LAN addresses, this machine
+        for host in ("abc.trycloudflare.com", "laptop.tail92bb30.ts.net", "192.168.1.20:8080", "[fd00::5]:8080",
+                     "localhost:8080"):
+            assert client.get("/", headers={"Host": host}).status_code == 200, host
+        assert client.get("/", headers={"Host": "[bad"}).status_code == 403
+    finally:
+        web_access.set_public_mode(False)
+
+
 def test_remote_visitors_need_the_access_pin_and_this_machine_never_does() -> None:
     from brain.security import access_gate
 

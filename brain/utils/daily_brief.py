@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from brain.utils.session_names import readable
+
 MAX_CHATS = 8
 MAX_FILES = 6
 MAX_HANGING = 6
@@ -75,7 +77,7 @@ class ChatDigest:
 
 
 def _gist(text: str, limit: int = 110) -> str:
-    one = " ".join((text or "").split())
+    one = " ".join(readable(text).split())
     return one if len(one) <= limit else one[: limit - 1].rstrip() + "…"
 
 

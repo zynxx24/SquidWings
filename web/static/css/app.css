@@ -205,6 +205,10 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 
 /* An empty chat puts the composer at the centre, where the eye already is. */
 .view.is-empty { justify-content: center; }
+/* A short screen (a phone with its keyboard open) cannot fit it all: start at the top and scroll,
+   instead of centring the overflow up under the top bar. */
+.view.is-empty { justify-content: safe center; overflow-y: auto; }
+.view.is-empty .topbar { position: sticky; top: 0; background: var(--bg); }
 .view.is-empty .scroller, .view.is-empty .to-bottom { display: none; }
 .view.is-empty .dock { padding-bottom: 12vh; animation: rise 0.28s var(--ease); }
 .view.is-empty .hero { display: block; margin-bottom: 20px; text-align: center; }
@@ -398,8 +402,8 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .brief-block h3 { font-size: 12px; font-weight: 650; letter-spacing: 0.02em; text-transform: uppercase; color: var(--faint); }
 .brief-block ul { margin: 4px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
 .brief-block li { overflow-wrap: anywhere; }
-.composer-row { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
-.model-select { min-height: 32px !important; max-width: min(230px, 46vw); padding: 0 6px !important; border-color: transparent !important; color: var(--muted); font-size: 13px; }
+.composer-row { display: flex; align-items: center; gap: 4px; margin-top: 6px; min-width: 0; }
+.model-select { flex: 0 1 auto; min-width: 0; text-overflow: ellipsis; min-height: 32px !important; max-width: min(230px, 46vw); padding: 0 6px !important; border-color: transparent !important; color: var(--muted); font-size: 13px; }
 .model-select:hover { background: var(--surface-2); }
 .model-select:focus { box-shadow: none !important; border-color: var(--line-strong) !important; }
 .composer-hint { margin-left: auto; font-size: 12px; color: var(--faint); white-space: nowrap; }

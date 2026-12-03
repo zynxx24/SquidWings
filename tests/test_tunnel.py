@@ -4,7 +4,10 @@ tests.test_tunnel — Unit tests for Cloudflare Tunnel utility.
 
 from __future__ import annotations
 
+import os
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from brain.utils.tunnel import (
     CloudflareTunnel,
@@ -96,6 +99,7 @@ def test_kept_link_is_announced_once_and_adopted_by_the_app(tmp_path, monkeypatc
     from brain.utils import tunnel as tunnels
 
     monkeypatch.setattr(tunnels, "link_file", lambda: tmp_path / "link.json")
+    monkeypatch.setattr(tunnels, "_cloudflared_alive", tunnels._alive)   # the fake cloudflared is this process
     urls = iter(["https://satu.trycloudflare.com", "https://dua.trycloudflare.com"])
     pids = iter([os.getpid(), os.getpid()])
 
@@ -129,6 +133,7 @@ def test_app_adopts_a_running_keeper(tmp_path, monkeypatch):
 
     monkeypatch.setattr(tunnels, "link_file", lambda: tmp_path / "link.json")
     monkeypatch.setattr(tunnels, "_ADOPTED_PORT", None)      # restored to None after the test
+    monkeypatch.setattr(tunnels, "_cloudflared_alive", tunnels._alive)
     tunnels._write_state({"port": 8080, "keeper_pid": os.getpid(), "cloudflared_pid": os.getpid(),
                           "url": "https://tetap.trycloudflare.com", "announced": "https://tetap.trycloudflare.com"})
     assert tunnels.adopt(9999, wait=0) is None               # another port: not ours
@@ -148,10 +153,19 @@ def test_keeper_adopts_a_running_cloudflared_without_a_new_message(tmp_path, mon
     old = "https://lama.trycloudflare.com"
     tunnels._write_state({"port": 8080, "url": old, "cloudflared_pid": os.getpid(), "announced": old})
     alive = iter([True, True, False])
-    monkeypatch.setattr(tunnels, "_alive", lambda pid: pid == os.getpid() and next(alive, False))
+    monkeypatch.setattr(tunnels, "_cloudflared_alive", lambda pid: pid == os.getpid() and next(alive, False))
     started: list[int] = []
     monkeypatch.setattr(tunnels.CloudflareTunnel, "start", lambda self, timeout=20.0: started.append(1))
     seen: list[str | None] = []
     tunnels.keep(8080, lambda url: (_ for _ in ()).throw(AssertionError("sent again")),
                  sleep=lambda _s: seen.append(tunnels._read_state().get("url")), rounds=1)
     assert seen[0] == old and started == [1]       # watched the old one, then opened a new one when it stopped
+
+
+@pytest.mark.skipif(not os.path.exists("/proc/self/cmdline"), reason="needs /proc")
+def test_a_reused_pid_is_not_taken_for_cloudflared():
+    """After cloudflared stops its number can go to another process; that one is not the link."""
+    from brain.utils import tunnel as tunnels
+
+    assert tunnels._alive(os.getpid()) and not tunnels._cloudflared_alive(os.getpid())
+    assert not tunnels._cloudflared_alive(None)
