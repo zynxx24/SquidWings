@@ -1,6 +1,6 @@
 # tools/
 
-Semua tool yang bisa dipanggil AI, satu folder per segmen. `register_tools.py` mendaftarkan tool inti (selalu tersedia); `toolbox/` berisi 100+ tool tersembunyi yang baru dibuka lewat `find_tools` atau saat skill membutuhkannya.
+Semua tool yang bisa dipanggil AI, satu folder per segmen. `register_tools.py` mendaftarkan tool inti (selalu tersedia; termasuk `security_scan`, pemindai pola berbahaya di `rust/core/src/security.rs` yang juga dipakai gate penyelesaian); `toolbox/` berisi 100+ tool tersembunyi yang baru dibuka lewat `find_tools` atau saat skill membutuhkannya.
 
 | Folder | Tool |
 |---|---|

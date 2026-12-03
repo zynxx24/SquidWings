@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 10
+PROTOCOL = 11
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -218,6 +218,16 @@ class Units(Protocol):
     def cron(self, expression: Any) -> Cron: ...
 
 
+class Security(Protocol):
+    """The dangerous-code scanner in Rust (rust/core/src/security.rs); same findings as the redhat
+    skill's scan_patterns.py, run on code the harness writes so a generated app is scanned before it ships."""
+
+    SEVERITIES: tuple[str, ...]
+
+    def scan_text(self, text: str, suffix: str, rel: str) -> list[dict[str, Any]]: ...
+    def scan_tree(self, root: str, min_sev: str = "low") -> dict[str, Any]: ...
+
+
 class Maps(Protocol):
     """What tools/toolbox/geo_maps_tools.py does with map answers, in Rust (rust/core/src/tools/maps.rs)."""
 
@@ -292,6 +302,7 @@ class Core(Protocol):
     SkillBook: SkillBookType
     finance: Finance
     maps: Maps
+    security: Security
     units: Units
     def load_adapters(self, folder: Path) -> dict[str, Adapter]: ...
     def parse_adapter(self, path: Path) -> Adapter: ...

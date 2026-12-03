@@ -21,7 +21,7 @@ import yaml
 from brain.harness import design_check
 from brain.security import sandbox
 from brain.utils.logger import get_logger
-from tools.code_intel import quality_tools
+from tools.code_intel import quality_tools, security_scan
 
 from .guards import tool_failed
 
@@ -183,6 +183,17 @@ def _check_sync(
             score = (quality_tools.last_score(workspace) or {}).get("score")
             if score is not None:
                 passed.append(f"aislop {score}/100")
+
+    if files and not issues and workspace:
+        risky = security_scan.findings_for_changes(workspace, files)
+        if risky:
+            listed = "\n".join(f"  {item}" for item in risky)
+            issues.append(
+                "Security scan found dangerous patterns in the files you changed. Fix them, or if a line is "
+                f"reviewed and safe add a trailing '# nosec':\n{listed}"
+            )
+        else:
+            passed.append("security scan clean")
 
     if files and not issues and workspace:
         look = design_check.findings(workspace, files)

@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-12-04: pemindai kode berbahaya di Rust, supaya buatan AI tidak berlubang
+
+- **Harness kini memindai kode yang ditulisnya sendiri sebelum bilang selesai.** Pola berbahaya yang biasa ditinggalkan model murah (SQL/command injection, `eval`/`exec`, unpickling, `innerHTML` tanpa escape, rahasia dan API key ter-hardcode, kripto lemah, CORS terbuka, JWT lemah, SSRF, prototype pollution) dideteksi oleh inti Rust. Temuan high/critical di file yang diubah satu giliran menahan giliran itu sampai diperbaiki, atau baris yang sudah ditinjau dan aman diberi `# nosec`. Tujuannya: AI murah tidak menanam CVE atau pintu belakang di aplikasi buatannya.
+- **Tool `security_scan`** memindai seluruh kode chat sesuai permintaan, menampilkan tiap temuan sebagai tingkat keparahan, `file:baris`, dan cara memperbaikinya. Satu temuan adalah petunjuk untuk dipastikan, bukan vonis; serangan sungguhannya tetap lewat skill `redhat`.
+- Logikanya persis sama dengan pemindai skill redhat (`scan_patterns.py`, 53 aturan), dipindah ke `rust/core/src/security.rs`. Pada seluruh repo hasilnya identik dengan versi Python (495 temuan, urutan dan isi sama), tapi 30 kali lebih cepat (32,5 detik jadi 1,1 detik), jadi cukup ringan untuk jalan tiap perubahan. Versi Python tetap ada sebagai acuan portabel skill.
+
+
 ## 2026-12-04: peta di chat, pilihan yang bisa diketuk, tabel di HP
 
 - **Cari tempat terdekat, hasilnya muncul sebagai kartu di chat.** Minta "carikan restoran terdekat", dan AI menampilkan tempatnya sebagai tab: peta kecil bernomor, jarak, alamat, jam buka, lalu tombol **Rute ke sini**, **Tanya soal tempat ini**, dan **Google Maps**. Kalau AI belum tahu posisimu, ia menawarkan tombol **Pakai lokasi saya** (browser akan minta izin dulu). Datanya dari OpenStreetMap. Kata yang bukan jenis tempat, misalnya "bakso", dicari lewat nama.

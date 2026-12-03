@@ -4,6 +4,7 @@
 pub mod input;
 pub mod pytext;
 pub mod relevance;
+pub mod security;
 pub mod skills;
 pub mod tools;
 pub mod value;

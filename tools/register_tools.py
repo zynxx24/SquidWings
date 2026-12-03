@@ -27,6 +27,7 @@ from tools.code_intel.quality_tools import (
     has_aislop,
     has_graphify,
 )
+from tools.code_intel.security_scan import security_scan
 from tools.command_prompt.run_command_tool import execute_command
 from tools.command_prompt.terminal_tool import preview_url, terminal_run
 from tools.discard_change_file.discard_tool import discard_changes
@@ -982,6 +983,26 @@ def register_all_tools(registry: ToolRegistry | None = None) -> ToolRegistry:
             ),
             aislop_scan,
         )
+
+    reg.register(
+        ToolSchema(
+            name="security_scan",
+            description=(
+                "Scan this chat's code for dangerous patterns a model leaves behind: SQL/command injection, "
+                "eval/exec, unpickling, innerHTML XSS, hardcoded secrets and API keys, weak crypto, open CORS, "
+                "weak JWT, SSRF, prototype pollution. Lists each as severity, file:line and how to fix. A hit is "
+                "a lead to confirm, not a verdict; mark a reviewed safe line with a trailing '# nosec'."
+            ),
+            parameters=[
+                ToolParameter(
+                    name="min_severity", param_type=ParamType.STRING,
+                    description="Lowest severity to list: critical, high, medium, low. Default medium.", required=False,
+                ),
+                workspace_param,
+            ],
+        ),
+        security_scan,
+    )
 
     reg.register(
         ToolSchema(
