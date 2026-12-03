@@ -4,11 +4,12 @@
 
 use crate::input::{Block, Content, Message, budget, cache, optimizer, ranker, think, tokens};
 use crate::relevance;
+use crate::skills::sections;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString};
 use std::path::PathBuf;
 
-const PROTOCOL: u32 = 3;
+const PROTOCOL: u32 = 4;
 
 /// Text as Rust holds it. A lone surrogate (never valid text) becomes U+FFFD instead of an error.
 fn text(value: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -554,6 +555,26 @@ fn estimate_cached_tokens(messages: &Bound<'_, PyAny>) -> PyResult<i64> {
     Ok(cached)
 }
 
+// ── skills/ ────────────────────────────────────────────────────────────────────
+
+/// skills/sections.py `headings`: titles of the `##` sections.
+#[pyfunction]
+fn section_headings(body: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+    Ok(sections::headings(&text(body)?))
+}
+
+/// skills/sections.py `outline`: the guide, or its introduction and sections when it is long.
+#[pyfunction]
+fn section_outline(name: &Bound<'_, PyAny>, body: &Bound<'_, PyAny>) -> PyResult<String> {
+    Ok(sections::outline(&text(name)?, &text(body)?))
+}
+
+/// skills/sections.py `section`: one `##` section by the start of its title.
+#[pyfunction]
+fn section_of(body: &Bound<'_, PyAny>, wanted: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+    Ok(sections::section(&text(body)?, &text(wanted)?))
+}
+
 #[pymodule]
 fn squidwings_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PROTOCOL", PROTOCOL)?;
@@ -567,6 +588,9 @@ fn squidwings_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ContextRanker>()?;
     m.add_class::<ThinkPromptManager>()?;
     m.add_function(wrap_pyfunction!(apply_cache_control, m)?)?;
+    m.add_function(wrap_pyfunction!(section_headings, m)?)?;
+    m.add_function(wrap_pyfunction!(section_outline, m)?)?;
+    m.add_function(wrap_pyfunction!(section_of, m)?)?;
     m.add_function(wrap_pyfunction!(estimate_cached_tokens, m)?)?;
     m.add_class::<Index>()?;
     m.add_class::<TriggerWeights>()?;

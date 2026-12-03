@@ -4,6 +4,7 @@
 pub mod input;
 pub mod pytext;
 pub mod relevance;
+pub mod skills;
 
 #[cfg(feature = "python")]
 mod python;

@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 3
+PROTOCOL = 4
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -148,6 +148,9 @@ class Core(Protocol):
     def apply_cache_control(self, messages: list[dict[str, Any]], model_id: str = "", min_tokens_to_cache: int = 100,
                             max_breakpoints: int = 4) -> list[dict[str, Any]]: ...
     def estimate_cached_tokens(self, messages: Messages) -> int: ...
+    def section_headings(self, body: str) -> list[str]: ...
+    def section_outline(self, name: str, body: str) -> str: ...
+    def section_of(self, body: str, wanted: str) -> str | None: ...
 
     def Index(self, docs: Mapping[str, Sequence[tuple[str | None, float]]]) -> Index: ...  # noqa: N802
     def TriggerWeights(self, triggers: Mapping[str, Sequence[str]]) -> TriggerWeights: ...  # noqa: N802

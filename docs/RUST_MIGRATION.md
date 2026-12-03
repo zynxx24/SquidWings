@@ -183,7 +183,8 @@ Tiap modul mengikuti langkah yang sama:
 | Dihapus, tidak dipakai | `utils/retry.py`, `security/integrity.py`, `security/secrets_vault.py` (hanya dipakai tes) | **dihapus 2026-12-03** |
 | 1. Logika murni | `harness/relevance.py` | **selesai 2026-12-03, file Python dihapus** |
 | | `input/` (hitung token, anggaran, batas token, ranking riwayat, pemangkas, cache prompt, think prompt) | **selesai 2026-12-03, file Python dihapus**; tinggal perekat `context_assembler.py` yang ikut `brain/memory` |
-| | `skills/`, `tools/` (permintaan pemilik 2026-12-03: `tools`, `skills`, `input` yang utama) | berikutnya, bagian yang bukan perekat dulu |
+| | `skills/sections.py` (garis besar dan potongan panduan panjang) | **selesai 2026-12-03, file Python dihapus**. Regex judulnya ditiru persis, termasuk backtracking; 20.138 teks (138 panduan asli, 20.000 acak) sama dengan Python |
+| | `skills/` lainnya dan `tools/` (permintaan pemilik 2026-12-03: `tools`, `skills`, `input` yang utama) | berikutnya, bagian yang bukan perekat dulu. Skrip di dalam skill (`skills/builtin/*/scripts`, termasuk skrip Blender) adalah isi skill yang dijalankan agent menurut `SKILL.md`, bukan harness, jadi tetap apa adanya |
 | | `security/command_risk.py`, `security/redactor.py`, `security/prompt_shield.py`, `security/taint.py`, `security/path_jail.py` | berikutnya |
 | | `classifier/*`, `harness/tiers.py`, `harness/divergence.py`, `harness/design_check.py`, `harness/model_errors.py`, `agent/telegram_format.py` | |
 | 2. State dan file | `memory/chat_recall.py`, `memory/conversation_store.py`, `security/audit_chain.py`, `security/rate_guard.py`, `utils/cache.py`, `utils/datastore/*`, `model/router/store.py` | |

@@ -145,3 +145,19 @@ def test_think_prompts(core: Any, tmp_path: Path) -> None:
     (tmp_path / "for_code.txt").write_text("  pikir dulu\n", encoding="utf-8")
     prompts = core.ThinkPromptManager(tmp_path)
     assert prompts.get_think_prompt("code") == "pikir dulu" and prompts.get_think_prompt("math") == ""
+
+
+# ── skills/ ─────────────────────────────────────────────────────────────────────
+
+
+def test_sections_match_python(core: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    with gzip.open(GOLDEN / "sections_golden.json.gz", "rt", encoding="utf-8") as handle:
+        cases = json.load(handle)["cases"]
+    for row in cases:
+        body = row["body"]
+        assert core.section_headings(body) == row["headings"]
+        for wanted, part in row["section"].items():
+            assert core.section_of(body, wanted) == part
+        for limit, outline in row["outline"].items():
+            monkeypatch.setenv("SKILL_SECTION_CHARS", limit)
+            assert core.section_outline("n", body) == outline

@@ -67,11 +67,13 @@ def test_the_harness_quality_skill_is_the_quality_gate_text() -> None:
 
 
 def test_long_guides_arrive_as_an_outline_and_open_by_section() -> None:
-    from skills import sections
+    from brain.utils import rust_core
+
+    core = rust_core.core()
 
     body = "Intro line.\n\n## Setup\nInstall it.\n\n## Usage\nRun it.\n" + "x" * 20_000
-    outline = sections.outline("big", body)
+    outline = core.section_outline("big", body)
     assert len(outline) < 2_000 and 'load_skill(name="big", section="Usage")' in outline
-    assert sections.section(body, "usage").startswith("## Usage")
-    assert sections.section(body, "missing") is None
-    assert sections.outline("small", "## A\nshort") == "## A\nshort"
+    assert core.section_of(body, "usage").startswith("## Usage")
+    assert core.section_of(body, "missing") is None
+    assert core.section_outline("small", "## A\nshort") == "## A\nshort"

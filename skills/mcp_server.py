@@ -97,7 +97,9 @@ def search(query: str, limit: int = 8) -> str:
 
 
 def read(name: str, section: str = "", file: str = "") -> str:
-    from skills import sections
+    from brain.utils import rust_core
+
+    core = rust_core.core()
 
     skill, status = _skill(name)
     root = skill.root
@@ -116,16 +118,16 @@ def read(name: str, section: str = "", file: str = "") -> str:
             raise ToolError(f"{file} is not a text file; it is at {target}.") from None
     body = skill.body
     if section:
-        part = sections.section(body, section)
+        part = core.section_of(body, section)
         if part is None:
-            titles = ", ".join(sections.headings(body)) or "(none)"
+            titles = ", ".join(core.section_headings(body)) or "(none)"
             raise ToolError(f"No section '{section}' in '{skill.name}'. Sections: {titles}")
         return part
     where = f"Files it names are in {root}." if root else ""
     head = (f"[SquidWings skill '{skill.name}' ({status}). {where} Where it says load_skill(...), use skill_read "
             "instead. Tools it names such as style_pick or contrast_check belong to the SquidWings harness: use the "
             "scripts in the skill's folder or an equivalent command.]\n\n")
-    return head + sections.outline(skill.name, body).replace("load_skill(", "skill_read(")
+    return head + core.section_outline(skill.name, body).replace("load_skill(", "skill_read(")
 
 
 def listing() -> str:

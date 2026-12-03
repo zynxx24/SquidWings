@@ -79,12 +79,13 @@ async def load_skill(name: str = "", file: str = "", install_files: bool = False
         return result
     guide, installed_at = runnable(skill, None, workspace, get_active_session())
     if section.strip():
-        from skills import sections
+        from brain.utils import rust_core
 
-        part = sections.section(guide, section)
+        core = rust_core.core()
+        part = core.section_of(guide, section)
         if part is None:
             return {"ok": False, "error": f"No section '{section}' in {skill.name}. Sections: "
-                                          + "; ".join(sections.headings(guide))}
+                                          + "; ".join(core.section_headings(guide))}
         result.update(section=section.strip(), guide=part)
         if installed_at:
             result["installed_at"] = installed_at
