@@ -73,9 +73,21 @@ def csp_with(frame_src: str | None = None, frame_ancestors: str | None = None) -
     return "; ".join(parts)
 
 
+# The chat page draws maps: OpenStreetMap's tiles as images, and Google Maps' own route page in a frame.
+# No script of theirs runs in the page, and the frame cannot ask for the location.
+MAP_TILES = "https://tile.openstreetmap.org"
+MAP_FRAMES = "https://www.google.com"
+
+
 def shell_headers() -> dict[str, str]:
-    """Headers for the page that hosts the other pages in frames."""
-    return {"Content-Security-Policy": csp_with(frame_src=LOOPBACK_FRAMES)}
+    """Headers for the page that hosts the other pages in frames, and the chat with its maps.
+
+    The page itself may ask for the location (the "Pakai lokasi saya" button); the browser still asks the user.
+    """
+    csp = csp_with(frame_src=f"{LOOPBACK_FRAMES} {MAP_FRAMES}").replace(
+        "img-src 'self' data: blob:", f"img-src 'self' data: blob: {MAP_TILES}")
+    policy = DEFAULT_HEADERS["Permissions-Policy"].replace("geolocation=()", "geolocation=(self)")
+    return {"Content-Security-Policy": csp, "Permissions-Policy": policy}
 
 
 def embeddable_headers(ancestors: str = "'self'") -> dict[str, str]:

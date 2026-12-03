@@ -11,6 +11,7 @@ Server web (FastAPI) dan halaman chat. Halaman add-on (trading, Studio, IDE) ada
 | `data_api.py` | API Tabel data: sumber, tabel, baris, kolom, dan relasi antar tabel |
 | `browser_api.py` | Formulir login asisten digital (`/browser/login`): email dan password situs disimpan terenkripsi, tidak lewat chat |
 | `static/` | Halaman chat (`index.html`, `js/`, `css/`), halaman Router (`router/`), formulir login asisten (`browser/`), font (`vendor/`) |
+| `static/js/chatwidgets.js` | Blok di jawaban AI yang digambar jadi sesuatu untuk diketuk: ` ```pilihan ` (tombol jawaban, `@lokasi` untuk lokasi pengguna), ` ```tempat ` (kartu tempat bertab dengan peta) dan ` ```rute ` (peta rute, Google Maps, langkah). Kartu diambil dari `/api/session/<chat>/widget/<id>` (`brain/utils/chat_widgets.py`); peta memakai Leaflet di `vendor/leaflet/` dan tile OpenStreetMap |
 | `tailwind/` | Konfigurasi Tailwind (prefix `tw-`) |
 | `data/` | Kredensial dari web, provider router, run tim (tidak ikut Git) |
 

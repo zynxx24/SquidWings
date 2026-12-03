@@ -55,6 +55,7 @@ from brain.security.web_access import (
 )
 from brain.utils import (
     cache,
+    chat_widgets,
     daily_brief,
     file_history,
     local_ocr,
@@ -1252,6 +1253,7 @@ async def delete_session(session_id: str) -> dict[str, Any]:
     web_terminal.close(session_id)
     browser_session.close(session_id)  # the assistant's Chrome windows of this chat
     cache.clear_session(session_id)   # pages, decisions, anything cached for this chat
+    chat_widgets.forget(session_id)   # its place and route cards
     # The chat's folder holds its vault, graph, memory, and files. Only ever a
     # direct child of the sessions folder, under an id already checked to be plain.
     if is_valid_session_id(session_id):
@@ -1294,6 +1296,15 @@ async def session_file(session_id: str, relative: str, download: bool = False) -
         headers={"Content-Security-Policy": _MEDIA_TAB_CSP if kind != "file" else "sandbox",
                  "X-Content-Type-Options": "nosniff"},
     )
+
+
+@app.get("/api/session/{session_id}/widget/{widget_id}")
+async def session_widget(session_id: str, widget_id: str) -> dict[str, Any]:
+    """A card a tool made in this chat (places to pick, a route on a map); the answer names it by id."""
+    data = await asyncio.to_thread(chat_widgets.load, session_id, widget_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Kartu ini sudah tidak ada.")
+    return data
 
 
 @app.get("/api/session/{session_id}/changes")

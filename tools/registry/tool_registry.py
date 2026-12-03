@@ -102,6 +102,8 @@ _TOOL_ALIASES: dict[str, str] = {
     "google_maps": "places_search",
     "gmaps": "places_search",
     "nearby": "osm_nearby",
+    "route": "route_map",
+    "directions": "route_map",
     "get_weather": "weather",
     "forecast": "weather",
     "word_count": "text_stats",

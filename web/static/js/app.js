@@ -45,6 +45,8 @@
     retry: '<path d="M4 12a8 8 0 0 1 14-5.3L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-14 5.3L4 15"/><path d="M4 20v-5h5"/>',
     speak: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
     pin: '<path d="M9 4h6l-1 6 4 3v2H6v-2l4-3z"/><path d="M12 15v6"/>',
+    place: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>',
+    route: '<circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="5" r="2.2"/><path d="M8.2 19H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.8"/>',
     download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
     command: '<path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z"/>',
     keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>',
@@ -520,7 +522,7 @@
     const synth = window.speechSynthesis;
     if (!synth) { toast('Browser ini tidak punya suara bawaan.'); return; }
     if (synth.speaking) { synth.cancel(); document.querySelectorAll('.msg-act.speaking').forEach(b => b.classList.remove('speaking')); return; }
-    const plain = String(text || '').replace(/```[\s\S]*?```/g, ' (kode) ').replace(/[#*_`>|]/g, ' ').replace(/\s+/g, ' ').trim();
+    const plain = String(text || '').replace(/```(?:pilihan|tempat|rute)\n[\s\S]*?```/g, ' ').replace(/```[\s\S]*?```/g, ' (kode) ').replace(/[#*_`>|]/g, ' ').replace(/\s+/g, ' ').trim();
     const say = new SpeechSynthesisUtterance(plain.slice(0, 6000));
     const voice = synth.getVoices().find(v => /^id/i.test(v.lang));
     if (voice) say.voice = voice;
@@ -631,10 +633,22 @@
       table.querySelectorAll('td').forEach(cell => {
         if (NUMERIC_CELL.test(cell.textContent.trim())) cell.classList.add('num');
       });
+      // A wide table scrolls sideways inside its own box; on a phone that box reaches the screen edges.
+      if (table.closest('.prose') && !table.parentElement.classList.contains('table-wrap')) {
+        const wrap = document.createElement('div');
+        wrap.className = 'table-wrap';
+        wrap.tabIndex = 0;
+        wrap.setAttribute('role', 'region');
+        wrap.setAttribute('aria-label', 'Tabel, geser ke samping bila lebar');
+        table.replaceWith(wrap);
+        wrap.appendChild(table);
+      }
     });
   }
 
   function enhanceCode(container) {
+    // Choices, place cards and route maps first, so their blocks never become code boxes.
+    if (window.SQWidgets) window.SQWidgets.enhance(container);
     enhanceMedia(container);
     enhanceTables(container);
     container.querySelectorAll('pre > code').forEach(code => {
@@ -1890,7 +1904,16 @@
 
   /* ── Team editor (team.js) ─────────────────────────── */
   // The flow editor lives in team.js and borrows these helpers.
-  window.SQ = { $, esc, icon, api, post, toast, md, store, S, fillModelOptions, shortModel, formatTokens, formatSeconds, describeTool, enhanceCode };
+  /** Send a reply as if typed: a tapped choice, "Pakai lokasi saya", "Rute ke sini". */
+  function sendText(text) {
+    if (S.busy) { toast('Tunggu balasan ini selesai dulu.'); return; }
+    showView('chat');
+    $('input').value = text;
+    autosize();
+    sendMessage();
+  }
+
+  window.SQ = { $, esc, icon, api, post, toast, md, store, S, fillModelOptions, shortModel, formatTokens, formatSeconds, describeTool, enhanceCode, sendText };
 
   /* ── Updates from GitHub ──────────────────────────── */
   // The server pulls new versions by itself; the new code runs after a restart. Said once per version.

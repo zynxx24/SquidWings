@@ -1,5 +1,13 @@
 # Catatan perubahan
 
+## 2026-12-04: peta di chat, pilihan yang bisa diketuk, tabel di HP
+
+- **Cari tempat terdekat, hasilnya muncul sebagai kartu di chat.** Minta "carikan restoran terdekat", dan AI menampilkan tempatnya sebagai tab: peta kecil bernomor, jarak, alamat, jam buka, lalu tombol **Rute ke sini**, **Tanya soal tempat ini**, dan **Google Maps**. Kalau AI belum tahu posisimu, ia menawarkan tombol **Pakai lokasi saya** (browser akan minta izin dulu). Datanya dari OpenStreetMap. Kata yang bukan jenis tempat, misalnya "bakso", dicari lewat nama.
+- **Rute tampil sebagai peta interaktif.** Setelah kamu memilih tempat, AI membuat kartu rute dengan tiga tab: Google Maps dengan rute yang sudah terisi, peta dengan garis jalannya, dan daftar belokan dalam bahasa Indonesia. Tombol **Mulai navigasi di Google Maps** membuka aplikasinya di HP. Bisa untuk mobil, motor, sepeda, dan jalan kaki.
+- **Pilihan dari AI jadi tombol.** Kalau AI menawarkan beberapa pilihan, tiap pilihan muncul sebagai tombol, dan mengetuknya langsung mengirim jawabanmu. Di Telegram dan terminal pilihan itu tetap tampil sebagai daftar.
+- **Tabel di HP lebih lega.** Kata di dalam sel tidak lagi terpotong di tengah (dulu "Kategori" jadi "Kat ego ri"), kolom memakai lebar wajarnya, dan tabel yang lebar bisa digeser sampai tepi layar.
+- Logika peta (jenis tempat, urutan terdekat, tempat yang tercatat dua kali, rute, link Google Maps) dikerjakan inti Rust. Server Overpass yang sering sibuk kini ditanya bersamaan, dan pencarian cadangan lewat Photon baru jalan kalau Overpass belum menjawab dalam 3 detik.
+
 ## 2026-12-03: harness mulai pindah ke Rust
 
 - **Kode `brain/` dipindah ke Rust satu modul demi satu modul** (crate `rust/core`, dimuat langsung di proses Python, tanpa worker). Modul pertama: pencarian skill dan tool. Mencocokkan trigger skill dengan pesan kini sekitar 0,2 ms, sebelumnya 30 ms; pencarian 8 kali lebih cepat. Hasilnya sama persis dengan versi Python, dan file Python-nya dihapus. Rencana dan urutannya ada di `docs/RUST_MIGRATION.md` (fase 11).

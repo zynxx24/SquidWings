@@ -100,3 +100,16 @@ def test_brief_card_is_wired_and_built_without_innerhtml(index_html: str) -> Non
     assert re.search(r'id="brief"[^>]*class="[^"]*\bhidden\b', index_html)
     source = (STATIC / "js" / "brief.js").read_text(encoding="utf-8")
     assert "innerHTML" not in source, "the brief holds text from chats: build it with textContent"
+
+
+def test_chat_widgets_load_maps_only_from_allowed_places(index_html: str) -> None:
+    """Leaflet is vendored and loaded from /static; map tiles come only from the host the chat page's CSP allows."""
+    from brain.security.headers import MAP_FRAMES, MAP_TILES
+
+    assert '<script src="/static/js/chatwidgets.js"></script>' in index_html
+    source = (STATIC / "js" / "chatwidgets.js").read_text(encoding="utf-8")
+    for url in re.findall(r"https://[a-z0-9.{}-]+", source):
+        assert url in (MAP_TILES, "https://www.openstreetmap.org"), url
+    assert "/static/vendor/leaflet/leaflet.js" in source and (STATIC / "vendor" / "leaflet" / "leaflet.js").is_file()
+    assert "BSD 2-Clause" in (STATIC / "vendor" / "leaflet" / "LICENSE").read_text(encoding="utf-8")
+    assert MAP_FRAMES == "https://www.google.com"

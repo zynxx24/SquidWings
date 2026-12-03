@@ -18,6 +18,8 @@ from typing import Any
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
+from brain.utils import chat_widgets
+
 MESSAGE_LIMIT = 3800          # Telegram allows 4096 characters after the tags are read; leave room for them
 SUMMARY_ROWS = 8              # rows of a table that a message shows before "dan N lainnya"
 LONG_TEXT = 1800              # beyond this, a message with a web page shows a summary and a button
@@ -298,7 +300,7 @@ def compose(text: str, style: str = "auto", summarize: bool = False) -> Message:
 
     With ``summarize`` (a web page can hold the rest), long text or a long table becomes one short message.
     """
-    text = drop_local_links(text) or text
+    text = drop_local_links(chat_widgets.as_text(text)) or text
     if style == "plain":
         return Message(_hard_split(text), html=False)
     data = parse_json(text)

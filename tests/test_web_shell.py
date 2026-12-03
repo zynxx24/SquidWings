@@ -64,9 +64,20 @@ def test_default_csp_still_refuses_frames():
 
 def test_shell_may_frame_only_itself_and_loopback():
     csp = shell_headers()["Content-Security-Policy"]
-    assert f"frame-src {LOOPBACK_FRAMES}" in csp
+    assert f"frame-src {LOOPBACK_FRAMES} https://www.google.com;" in csp
     assert "frame-ancestors 'none'" in csp
     assert "script-src 'self';" in csp
+    # Maps: OpenStreetMap tiles as images only, never as script or connect targets.
+    assert "img-src 'self' data: blob: https://tile.openstreetmap.org;" in csp
+    assert csp.count("openstreetmap") == 1 and "connect-src 'self' ws: wss:;" in csp
+
+
+def test_only_the_chat_page_may_ask_for_the_location():
+    from brain.security.headers import DEFAULT_HEADERS
+
+    assert "geolocation=(self)" in shell_headers()["Permissions-Policy"]
+    assert "geolocation=()" in DEFAULT_HEADERS["Permissions-Policy"]
+    assert "camera=()" in shell_headers()["Permissions-Policy"]
 
 
 def test_embeddable_page_rules():

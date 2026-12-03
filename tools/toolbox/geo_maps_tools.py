@@ -8,6 +8,11 @@ once per session with ``gmaps_import``. They land in two places:
 * the session vault, so ``vault_recall`` finds them in later turns.
 
 Contacts (phones, emails) are dropped unless the user explicitly asks to keep them.
+
+Live places and road routes come from OpenStreetMap services; what is done with their answers (which
+kind of place a word means, nearest first, the route line and its steps in Indonesian, Google Maps
+links) is Rust (rust/core/src/tools/maps.rs). Results also come back as a card for the chat
+(brain/utils/chat_widgets.py): places to tap, a route on a map with Google Maps beside it.
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
 
+from brain.utils import chat_widgets, rust_core
 from brain.utils.logger import get_logger
 from tools.knowledge import gmaps_import
 
@@ -343,9 +349,13 @@ async def places_search(text: str | None = None, dataset: str | None = None, cat
            "score": lambda p: -p["score"]}[sort if sort != "distance" or point else "score"]
     places.sort(key=key)
     shown = places[: max(1, min(int(limit), 200))]
+    title = " ".join(filter(None, [text, category, city])) or (dataset or "Tempat")
+    card = _places_card(title.strip().capitalize(), point, near, [_card_place(p) for p in shown[:_CARD_PLACES]],
+                        _maps().search_url(title, *(point or (None, None))))
     return {"matched": len(places), "places": [_brief(p) for p in shown],
             **({"from": list(point)} if point else {}),
-            **({"note": "distance sort needs near"} if sort == "distance" and not point else {})}
+            **({"note": "distance sort needs near"} if sort == "distance" and not point else {}),
+            **_show(card)}
 
 
 async def _live_places(text: str | None, category: str | None, city: str | None, near: str | None,
@@ -356,22 +366,64 @@ async def _live_places(text: str | None, category: str | None, city: str | None,
         raise ValueError("no places imported in this chat yet. For a live OpenStreetMap search give city or near "
                          "(and text or category); for Google ratings import a scrape with gmaps_import or gmaps_scrape")
     point = await _near_point(near or city)
-    found = await _photon(words or str(city), point, limit=50)
-    if point and radius_km is not None:
-        found = [p for p in found if p.get("distance_km") is not None and p["distance_km"] <= float(radius_km)]
-    if point:
-        found.sort(key=lambda p: p.get("distance_km", 1e9))
+    answer = await _photon_answer(words or str(city), point, limit=50)
+    lat, lon = point if point else (None, None)
+    shown = max(1, min(int(limit), 50))
+    found = _maps().places([("photon", answer)], lat, lon, None, radius_km, shown)
     area = near or city or ""
-    search = quote_plus(f"{words} {area}".strip())
+    search = _maps().search_url(f"{words} {area}".strip(), lat, lon)
+    card = _places_card((words or str(city)).capitalize(), point, area, found["places"][:_CARD_PLACES], search)
     return {
-        "live": True, "matched": len(found), "places": found[: max(1, min(int(limit), 50))],
+        "live": True, "matched": found["inside"], "places": [_for_model(p) for p in found["places"]],
         **({"from": list(point)} if point else {}),
-        "google_maps_search": f"https://www.google.com/maps/search/{search}",
+        "google_maps_search": search,
         "source": "OpenStreetMap via Photon, live (no Google data has been imported in this chat)",
         "note": "OpenStreetMap has no ratings or review counts. For 'terbaik' or ratings, use web_search for reviews, "
-                "or import a Google Maps scrape with gmaps_import / gmaps_scrape. Share google_maps_search so the user "
-                "can open the same search in Google Maps.",
+                "or import a Google Maps scrape with gmaps_import / gmaps_scrape.",
+        **_show(card),
     }
+
+
+# ── Chat cards ────────────────────────────────────────────────────────────────
+_CARD_PLACES = 12
+_CARD_KEYS = ("name", "category", "address", "distance", "distance_km", "rating", "reviews", "opening_hours", "cuisine",
+              "website", "lat", "lon", "google_maps", "osm")
+_MODEL_KEYS = ("name", "category", "distance", "address", "opening_hours", "cuisine", "rating", "reviews", "lat", "lon")
+_SHOW_NOTE = ("Put show_in_chat in your answer exactly as given, on lines of its own: the chat draws it as cards the user "
+              "can tap (a route becomes a map with Google Maps beside it). Do not repeat the same places as a table or "
+              "list; add only a short recommendation. When the user picks one, call route_map from their location.")
+
+
+def _maps() -> rust_core.Maps:
+    return rust_core.core().maps
+
+
+def _card_place(p: dict[str, Any]) -> dict[str, Any]:
+    """An imported Google Maps place in the shape the card reads."""
+    out = {**p, "google_maps": p.get("maps_url") or p.get("google_maps")}
+    if p.get("distance_km") is not None:
+        out["distance"] = _maps().distance_text(float(p["distance_km"]) * 1000)
+    return out
+
+
+def _for_model(p: dict[str, Any]) -> dict[str, Any]:
+    return {k: p[k] for k in _MODEL_KEYS if p.get(k) not in (None, "")}
+
+
+def _places_card(title: str, point: tuple[float, float] | None, near: str | None, places: list[dict[str, Any]],
+                 search: str) -> str:
+    shown = [{k: p[k] for k in _CARD_KEYS if p.get(k) not in (None, "")} for p in places
+             if p.get("lat") is not None and p.get("lon") is not None]
+    if not shown:
+        return ""
+    fallback = [f"{i}. {p['name']}" + (f" ({p['distance']})" if p.get("distance") else "") for i, p in enumerate(shown, 1)]
+    payload = {"title": title, "from": list(point) if point else None, "from_name": near or "", "places": shown,
+               "search": search}
+    return chat_widgets.save("places", payload, [*fallback, f"Buka di Google Maps: {search}"])
+
+
+def _show(card: str) -> dict[str, Any]:
+    return {"show_in_chat": card, "how_to_show": _SHOW_NOTE} if card else {}
 
 
 def _score(p: dict[str, Any]) -> float:
@@ -514,73 +566,73 @@ async def gmaps_scrape(queries: list[str], depth: int = 1, language: str = "id",
 
 
 # ── OpenStreetMap (live) ──────────────────────────────────────────────────────
-# Overpass servers are often busy; each is tried in turn, and one that just failed waits a while.
+# Overpass servers are often busy; the rested ones are asked at once and the first answer wins. One that
+# just failed waits a while before it is asked again.
 _OVERPASS_MIRRORS = (
     ("overpass-api.de", "/api/interpreter"),
     ("overpass.kumi.systems", "/api/interpreter"),
     ("overpass.private.coffee", "/api/interpreter"),
     ("maps.mail.ru", "/osm/tools/overpass/api/interpreter"),
 )
-_MIRROR_REST_SECONDS = 300.0
-_MIRROR_TIMEOUT = 8.0
-# Two busy servers in a row means Overpass is having a bad time; Photon answers in about a second.
-_MIRRORS_PER_QUERY = 2
+_MIRROR_REST_SECONDS = 60.0
+_MIRROR_TIMEOUT = 12.0
+_MIRRORS_PER_QUERY = 3
+# Photon starts when Overpass has not answered by then, so a quick Overpass costs Photon nothing.
+_PHOTON_HEAD_START = 3.0
+# A mirror is a pool of servers and one of them may be broken: an error this quick is worth one more try.
+_QUICK_FAILURE = 2.5
 _mirror_failed: dict[str, float] = {}
 _mirror_good: list[str] = []
 
 
-async def _overpass(query: str) -> dict[str, Any]:
+async def _ask_mirror(host: str, path: str, query: str) -> str:
+    started = time.monotonic()
+    try:
+        return await _net.get_text(host, path, method="POST", data=query, timeout=_MIRROR_TIMEOUT)
+    except _net.NetError:
+        if time.monotonic() - started > _QUICK_FAILURE:
+            raise
+    return await _net.get_text(host, path, method="POST", data=query, timeout=_MIRROR_TIMEOUT)
+
+
+async def _overpass(query: str) -> str:
     now = time.monotonic()
     rested = [m for m in _OVERPASS_MIRRORS if now - _mirror_failed.get(m[0], -1e9) > _MIRROR_REST_SECONDS]
-    # The server that answered last goes first.
+    # The server that answered last goes first; with every one resting, the longest rested are asked anyway.
     rested.sort(key=lambda m: m[0] not in _mirror_good)
-    errors = []
-    for host, path in rested[:_MIRRORS_PER_QUERY]:
-        try:
-            data = await _net.get_json(host, path, method="POST", data=query, timeout=_MIRROR_TIMEOUT)
-        except _net.NetError as exc:
-            _mirror_failed[host] = time.monotonic()
-            errors.append(str(exc))
-            continue
-        _mirror_good[:] = [host]
-        return data if isinstance(data, dict) else {"elements": []}
+    if not rested:
+        rested = sorted(_OVERPASS_MIRRORS, key=lambda m: _mirror_failed.get(m[0], -1e9))
+    asked = {asyncio.create_task(_ask_mirror(host, path, query)): host for host, path in rested[:_MIRRORS_PER_QUERY]}
+    errors: list[str] = []
+    pending = set(asked)
+    try:
+        while pending:
+            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                exc = task.exception()
+                if exc is None:
+                    _mirror_good[:] = [asked[task]]
+                    return task.result()
+                if not isinstance(exc, _net.NetError):
+                    raise exc
+                _mirror_failed[asked[task]] = time.monotonic()
+                errors.append(str(exc))
+    finally:
+        for task in pending:
+            task.cancel()
     raise _net.NetError("Overpass busy: " + ("; ".join(errors) or "every server is resting after a failure"))
 
 
-def _photon_tags(osm_filter: str) -> list[str]:
-    """'["amenity"="pharmacy"]' or '["shop"~"a|b"]' as Photon osm_tag values (key:value)."""
-    found = re.match(r'\["(\w+)"\s*([=~])\s*"([^"]+)"\]', osm_filter)
-    if not found:
-        return []
-    key, _, values = found.groups()
-    return [f"{key}:{v}" for v in values.split("|")]
-
-
-async def _photon(text: str, point: tuple[float, float] | None, tags: list[str] | None = None,
-                  limit: int = 30) -> list[dict[str, Any]]:
+async def _photon_answer(text: str, point: tuple[float, float] | None, tags: list[str] | None = None,
+                         limit: int = 30) -> str:
     """Photon (komoot) search over OpenStreetMap: fast, typo tolerant, biased toward a point."""
     params: dict[str, Any] = {"q": text, "limit": max(1, min(int(limit), 50))}
     if point:
         params.update({"lat": point[0], "lon": point[1], "location_bias_scale": 0.2})
     if tags:
         params["osm_tag"] = tags
-    data = await _net.get_json("photon.komoot.io", "/api/", params, timeout=12)
-    out = []
-    for feature in data.get("features") or []:
-        props = feature.get("properties") or {}
-        coords = (feature.get("geometry") or {}).get("coordinates") or []
-        if len(coords) != 2 or not props.get("name"):
-            continue
-        lon, lat = float(coords[0]), float(coords[1])
-        address = ", ".join(filter(None, [
-            " ".join(filter(None, [props.get("street"), props.get("housenumber")])),
-            props.get("district") or props.get("locality"), props.get("city") or props.get("county"), props.get("state"),
-        ]))
-        out.append({"name": props["name"], "category": f"{props.get('osm_key', '')}:{props.get('osm_value', '')}",
-                    "address": address or None, "city": props.get("city") or props.get("county"), "lat": lat, "lon": lon,
-                    **({"distance_km": round(haversine(point, (lat, lon)), 3)} if point else {}),
-                    "google_maps": f"https://www.google.com/maps?q={lat:.6f},{lon:.6f}"})
-    return out
+    return await _net.get_text("photon.komoot.io", "/api/", params, timeout=12)
+
 
 async def _geocode(query: str, limit: int, country: str = "") -> list[dict[str, Any]]:
     params: dict[str, Any] = {"q": query, "format": "jsonv2", "limit": max(1, min(int(limit), 10)), "addressdetails": 1,
@@ -617,72 +669,116 @@ async def reverse_geocode(point: str) -> dict[str, Any]:
     return {"address": d.get("display_name"), "parts": d.get("address", {}), "lat": lat, "lon": lon}
 
 
-_OSM_KINDS = {
-    "restaurant": '["amenity"="restaurant"]', "cafe": '["amenity"="cafe"]', "fast_food": '["amenity"="fast_food"]',
-    "hospital": '["amenity"="hospital"]', "clinic": '["amenity"~"clinic|doctors"]', "dentist": '["amenity"="dentist"]',
-    "pharmacy": '["amenity"="pharmacy"]', "school": '["amenity"="school"]', "university": '["amenity"="university"]',
-    "mosque": '["amenity"="place_of_worship"]["religion"="muslim"]', "church": '["amenity"="place_of_worship"]["religion"="christian"]',
-    "atm": '["amenity"="atm"]', "bank": '["amenity"="bank"]', "fuel": '["amenity"="fuel"]', "parking": '["amenity"="parking"]',
-    "police": '["amenity"="police"]', "hotel": '["tourism"~"hotel|guest_house|hostel"]', "supermarket": '["shop"~"supermarket|convenience"]',
-    "market": '["amenity"="marketplace"]', "park": '["leisure"="park"]', "toilets": '["amenity"="toilets"]',
-    "bus_stop": '["highway"="bus_stop"]', "train_station": '["railway"="station"]', "gym": '["leisure"="fitness_centre"]',
-    "laundry": '["shop"="laundry"]', "barber": '["shop"~"hairdresser|barber"]', "car_repair": '["shop"~"car_repair|motorcycle_repair"]',
-}
-_OSM_ALIASES = {"restoran": "restaurant", "rumah makan": "restaurant", "kafe": "cafe", "kopi": "cafe", "rumah sakit": "hospital",
-                "rs": "hospital", "klinik": "clinic", "puskesmas": "clinic", "dokter gigi": "dentist", "apotek": "pharmacy",
-                "sekolah": "school", "kampus": "university", "masjid": "mosque", "gereja": "church", "spbu": "fuel",
-                "pom bensin": "fuel", "parkir": "parking", "polisi": "police", "penginapan": "hotel", "minimarket": "supermarket",
-                "pasar": "market", "taman": "park", "toilet": "toilets", "halte": "bus_stop", "stasiun": "train_station",
-                "bengkel": "car_repair", "pangkas rambut": "barber", "salon": "barber"}
-
-
-@spec("osm_nearby", "Find places of a kind near a point or address, live from OpenStreetMap (free, no key): restaurants, cafes, "
-      "hospitals, clinics, pharmacies (apotek), ATMs, SPBU, mosques, schools, hotels, minimarkets, bengkel, and more. "
-      "Sorted by distance. Use when no Google Maps scrape is available. Needs internet.",
-      "maps", [param("kind", description=f"One of: {', '.join(sorted(_OSM_KINDS))} (Indonesian names work too)."),
-               param("near", description="'lat,lon' or an address."), param("radius_km", "num", required=False, default=2),
-               param("limit", "int", required=False, default=15)],
+@spec("osm_nearby", "Find places near a point or address, live from OpenStreetMap (free, no key), nearest first, and show "
+      "them in the chat as cards the user can tap: restaurants, warung/tempat makan, cafes, hospitals, clinics, apotek, "
+      "ATMs, SPBU, masjid, pura, schools, hotels, minimarkets, bengkel, beaches, wisata and more. A word that is not a "
+      "kind (a dish like 'bakso', a brand like 'Indomaret') searches by name. Use when no Google Maps scrape is "
+      "available. Needs the user's location: if you do not know it, ask with a pilihan block that has @lokasi. "
+      "Needs internet.",
+      "maps", [param("kind", description="What to find, in the user's words: 'restoran', 'apotek', 'spbu', 'kopi', 'bakso'."),
+               param("near", description="'lat,lon' (the user's shared location) or an address."),
+               param("radius_km", "num", required=False, default=2),
+               param("limit", "int", required=False, default=10)],
       keywords="terdekat, nearest, nearby, sekitar sini, dekat sini, near me, apotek terdekat, atm terdekat, spbu terdekat, "
-               "masjid terdekat, rumah sakit terdekat", lead=True, network=True)
-async def osm_nearby(kind: str, near: str, radius_km: float = 2, limit: int = 15) -> dict[str, Any]:
-    k = _OSM_ALIASES.get(kind.strip().lower(), kind.strip().lower())
-    if k not in _OSM_KINDS:
-        raise ValueError(f"unknown kind '{kind}'; use one of {', '.join(sorted(_OSM_KINDS))}")
+               "masjid terdekat, rumah sakit terdekat, restoran terdekat, tempat makan terdekat, cari restoran, cari tempat",
+      lead=True, network=True)
+async def osm_nearby(kind: str, near: str, radius_km: float = 2, limit: int = 10) -> dict[str, Any]:
+    maps = _maps()
     point = await _near_point(near)
     if point is None:
-        raise ValueError("near is required")
-    radius = int(max(0.1, min(float(radius_km), 25)) * 1000)
-    query = f"[out:json][timeout:9];nwr{_OSM_KINDS[k]}(around:{radius},{point[0]},{point[1]});out center 200;"
+        raise ValueError("near is required: the user's location ('lat,lon') or an address")
+    radius = max(0.1, min(float(radius_km), 25))
+    shown = max(1, min(int(limit), 50))
+    found = maps.kind(kind)
+    key, label = found if found else (None, kind.strip())
+    if key:
+        answers, source = await _kind_answers(key, kind, point, int(radius * 1000))
+    else:
+        answers = [("photon", await _photon_answer(kind.strip(), point, limit=40))]
+        source = "OpenStreetMap search by name via Photon (coverage varies by area)"
+    result = maps.places(answers, point[0], point[1], key, radius, shown)
+    places = result["places"]
+    search = maps.search_url(label, point[0], point[1])
+    title = f"{label} terdekat" if result["inside"] else f"{label} paling dekat yang ditemukan"
+    card = _places_card(title[:1].upper() + title[1:], point, near, places[:_CARD_PLACES], search)
+    return {"kind": key or kind.strip(), "from": list(point), "radius_km": radius, "count": result["inside"],
+            "places": [_for_model(p) for p in places],
+            **({} if result["inside"] else {"note": f"none within {radius:g} km; these are the nearest found"}),
+            "google_maps_search": search, "source": source, **_show(card)}
+
+
+@spec("route_map", "Road route from a start to a destination by car, motorbike, bicycle or on foot: distance, travel time "
+      "and turn-by-turn steps in Indonesian, shown in the chat as an interactive map with Google Maps beside it, the "
+      "route already filled in. Use when the user picks a place (from osm_nearby or places_search cards) or asks how "
+      "to get somewhere. Needs internet.",
+      "maps", [param("destination", description="'lat,lon' (best, from a place card) or an address or place name."),
+               param("origin", description="Where the user starts: their shared location 'lat,lon', or an address."),
+               param("mode", enum=["driving", "motorbike", "bicycling", "walking"], required=False, default="driving"),
+               param("destination_name", description="The destination's name for the card.", required=False),
+               param("origin_name", description="The start's name for the card (default: Lokasi kamu).", required=False)],
+      keywords="rute, route, rute ke, arah ke, petunjuk arah, cara ke, jalan ke, jalan menuju, navigasi, directions, "
+               "how to get to, berapa lama ke, berapa jauh ke, peta rute, tunjukkan jalan, antar ke", lead=True, network=True)
+async def route_map(destination: str, origin: str, mode: str = "driving", destination_name: str | None = None,
+                    origin_name: str | None = None) -> dict[str, Any]:
+    maps = _maps()
+    mode = maps.travel_mode(mode)
+    to = await _near_point(destination)
+    start = await _near_point(origin)
+    if to is None or start is None:
+        raise ValueError("give both origin and destination ('lat,lon' or an address)")
+    names = {"from_name": origin_name or ("Lokasi kamu" if _is_point(origin) else origin),
+             "to_name": destination_name or destination}
     try:
-        data = await _overpass(query)
+        answer = await _net.get_text("routing.openstreetmap.de", maps.route_path(mode, *start, *to),
+                                     {"overview": "full", "geometries": "geojson", "steps": "true"}, timeout=15)
+        route = maps.route(answer, *start, *to, mode)
+        note = ""
+    except (_net.NetError, ValueError) as exc:
+        # No road line from the router: Google Maps still draws the route itself.
+        google, embed = maps.route_links(*start, *to, mode)
+        route = {"mode": mode, "from": list(start), "to": list(to), "line": [], "steps": [], "google_maps": google,
+                 "embed": embed}
+        note = f"the road router could not answer ({exc}); Google Maps still shows the route"
+    payload = {**route, **names, **({"note": note} if note else {})}
+    fallback = [f"{names['from_name']} ke {names['to_name']}"
+                + (f": {route['distance']}, sekitar {route['duration']} ({route['mode_label'].lower()})" if route.get("distance") else ""),
+                f"Buka rute di Google Maps: {route['google_maps']}"]
+    card = chat_widgets.save("route", payload, fallback)
+    out: dict[str, Any] = {key: route[key] for key in ("mode", "distance", "duration", "google_maps") if key in route}
+    out["steps"] = [s["text"] + (f" ({s['distance']})" if s.get("distance") else "") for s in route.get("steps", [])][:15]
+    if note:
+        out["note"] = note
+    return {**names, **out, **_show(card)}
+
+
+async def _kind_answers(key: str, said: str, point: tuple[float, float], radius_m: int) -> tuple[list[tuple[str, str]], str]:
+    """Every place of a kind around the point from Overpass; Photon (by words) when Overpass is slow or busy."""
+    maps = _maps()
+
+    async def photon() -> list[str | BaseException]:
+        await asyncio.sleep(_PHOTON_HEAD_START)
+        tags = maps.photon_tags(key)
+        return await asyncio.gather(*(_photon_answer(word, point, tags, limit=40)
+                                      for word in maps.photon_words(key, said)), return_exceptions=True)
+
+    backup = asyncio.create_task(photon())
+    try:
+        answer = await _overpass(maps.overpass_query(key, point[0], point[1], radius_m))
     except _net.NetError as exc:
         # Overpass busy everywhere: Photon knows the same OpenStreetMap places, without opening hours.
         logger.info(f"[maps] Overpass unavailable, using Photon: {exc}")
-        tags = _photon_tags(_OSM_KINDS[k])
-        words = list(dict.fromkeys([kind.strip(), k.replace("_", " ")]))
-        merged: dict[tuple[float, float], dict[str, Any]] = {}
-        for word in words:
-            for place in await _photon(word, point, tags, limit=40):
-                merged.setdefault((place["lat"], place["lon"]), place)
-        nearby = sorted(merged.values(), key=lambda p: p.get("distance_km", 1e9))
-        inside = [p for p in nearby if p.get("distance_km", 1e9) <= radius / 1000]
-        shown = inside or nearby[:5]
-        return {"kind": k, "from": list(point), "radius_km": radius / 1000, "count": len(inside),
-                "places": shown[: max(1, min(int(limit), 100))],
-                **({} if inside else {"note": f"none within {radius / 1000:g} km; these are the nearest found"}),
-                "source": "OpenStreetMap via Photon (Overpass was busy; coverage varies by area)"}
-    found = []
-    for el in data.get("elements", []):
-        lat = el.get("lat", el.get("center", {}).get("lat"))
-        lon = el.get("lon", el.get("center", {}).get("lon"))
-        if lat is None or lon is None:
-            continue
-        tags = el.get("tags", {})
-        found.append({"name": tags.get("name") or tags.get("brand") or f"({k}, unnamed)",
-                      "distance_km": round(haversine(point, (lat, lon)), 3), "lat": lat, "lon": lon,
-                      "address": " ".join(filter(None, [tags.get("addr:street"), tags.get("addr:housenumber"), tags.get("addr:city")])) or None,
-                      "opening_hours": tags.get("opening_hours"),
-                      "google_maps": f"https://www.google.com/maps?q={lat},{lon}"})
-    found.sort(key=lambda f: f["distance_km"])
-    return {"kind": k, "from": list(point), "radius_km": radius / 1000, "count": len(found),
-            "places": found[: max(1, min(int(limit), 100))], "source": "OpenStreetMap (coverage varies by area)"}
+        found = await backup
+        answers = [("photon", a) for a in found if isinstance(a, str)]
+        if not answers:
+            raise _net.NetError(f"OpenStreetMap search is unreachable: {found[0] if found else exc}") from exc
+        return answers, "OpenStreetMap via Photon (Overpass was busy; coverage varies by area)"
+    backup.cancel()
+    return [("overpass", answer)], "OpenStreetMap (coverage varies by area)"
+
+
+def _is_point(text: str) -> bool:
+    try:
+        parse_point(text)
+    except ValueError:
+        return False
+    return True

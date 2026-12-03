@@ -1860,6 +1860,7 @@ dependencies = [
  "memchr",
  "pyo3",
  "pyo3-build-config",
+ "serde_json",
  "tempfile",
  "tiktoken-rs",
  "unicode-properties",

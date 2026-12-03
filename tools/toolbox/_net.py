@@ -20,6 +20,7 @@ ALLOWED_HOSTS = frozenset({
     "nominatim.openstreetmap.org", "overpass-api.de", "api.open-meteo.com", "geocoding-api.open-meteo.com",
     "api.frankfurter.app", "api.frankfurter.dev", "date.nager.at", "id.wikipedia.org", "en.wikipedia.org",
     "api.dictionaryapi.dev", "photon.komoot.io", "overpass.kumi.systems", "overpass.private.coffee", "maps.mail.ru",
+    "routing.openstreetmap.de",
 })
 _HEADERS = {"User-Agent": "SquidWings/1.0 (self-hosted agent)", "Accept": "application/json"}
 _CACHE: dict[tuple[str, str], tuple[float, Any]] = {}
@@ -37,10 +38,23 @@ class NetError(RuntimeError):
 
 async def get_json(host: str, path: str, params: dict[str, Any] | None = None, *, timeout: float = 15.0,
                    method: str = "GET", data: str | None = None) -> Any:
+    return await _get(host, path, params, timeout, method, data, parse=True)
+
+
+async def get_text(host: str, path: str, params: dict[str, Any] | None = None, *, timeout: float = 15.0,
+                   method: str = "GET", data: str | None = None) -> str:
+    """The JSON answer as text, for the Rust core to read (rust/core/src/tools/maps.rs)."""
+    text: str = await _get(host, path, params, timeout, method, data, parse=False)
+    return text
+
+
+async def _get(host: str, path: str, params: dict[str, Any] | None, timeout: float, method: str, data: str | None,
+               *, parse: bool) -> Any:
     if host not in ALLOWED_HOSTS:
         raise NetError(f"{host} is not an allowed host")
     url = f"https://{host}{path}"
-    key = (get_active_session() or "default", f"{method} {url} {json.dumps(params or {}, sort_keys=True)} {data or ''}")
+    key = (get_active_session() or "default",
+           f"{'json' if parse else 'text'} {method} {url} {json.dumps(params or {}, sort_keys=True)} {data or ''}")
     hit = _CACHE.get(key)
     if hit and time.monotonic() - hit[0] < _CACHE_SECONDS:
         return hit[1]
@@ -62,7 +76,7 @@ async def get_json(host: str, path: str, params: dict[str, Any] | None = None, *
     if response.status_code >= 400:
         raise NetError(f"{host} answered HTTP {response.status_code}")
     try:
-        payload = response.json()
+        payload = response.json() if parse else _json_text(response.text)
     except ValueError as exc:
         raise NetError(f"{host} did not return JSON") from exc
     if len(_CACHE) >= _CACHE_LIMIT:
@@ -70,6 +84,13 @@ async def get_json(host: str, path: str, params: dict[str, Any] | None = None, *
             _CACHE.pop(old, None)
     _CACHE[key] = (time.monotonic(), payload)
     return payload
+
+
+def _json_text(text: str) -> str:
+    """A busy server can answer 200 with a page saying so; only something that starts like JSON passes."""
+    if not text.lstrip().startswith(("{", "[")):
+        raise ValueError("not JSON")
+    return text
 
 
 def clear_cache() -> None:

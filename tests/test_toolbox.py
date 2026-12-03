@@ -87,6 +87,8 @@ def test_extra_arguments_do_not_crash_a_tool():
     ("ubah 1250000 jadi terbilang", "terbilang"),
     ("cek kontras warna #777 di putih", "color_contrast"),
     ("apotek terdekat dari monas", "osm_nearby"),
+    ("carikan aku restoran terdekat", "osm_nearby"),
+    ("rute ke monas dari stasiun gambir naik motor", "route_map"),
     ("cuaca bandung besok", "weather"),
     ("kurs dollar ke rupiah hari ini", "currency_convert"),
     ("berapa lot kalau risk 1% sl 30 pip", "position_size"),
@@ -958,8 +960,27 @@ def fake_net(monkeypatch):
                 return value
         raise _net.NetError("no fake answer")
 
+    async def fake_text(host: str, path: str, params: dict[str, Any] | None = None, **kwargs: Any) -> str:
+        value = await fake(host, path, params, **kwargs)
+        return value if isinstance(value, str) else json.dumps(value)
+
     monkeypatch.setattr(_net, "get_json", fake)
+    monkeypatch.setattr(_net, "get_text", fake_text)
+    from tools.toolbox import geo_maps_tools
+
+    monkeypatch.setattr(geo_maps_tools, "_mirror_failed", {})
     return answers, calls
+
+
+@pytest.fixture()
+def chat(tmp_path, monkeypatch):
+    """An active chat whose cards are kept in a temporary folder."""
+    from brain.utils import chat_widgets, workspace_context
+
+    monkeypatch.setattr(chat_widgets, "data_dir", lambda: tmp_path)
+    token = workspace_context._active_session.set("sess-maps1")
+    yield "sess-maps1"
+    workspace_context._active_session.reset(token)
 
 
 def test_geocode_and_reverse(fake_net):
@@ -979,7 +1000,94 @@ def test_osm_nearby_sorts_by_distance_and_accepts_indonesian(fake_net):
     ]}
     out = ok("osm_nearby", kind="apotek", near="-6.1754,106.8272")
     assert out["kind"] == "pharmacy" and out["places"][0]["name"] == "Apotek Dekat"
+    assert out["places"][0]["distance"] == "20 m" and out["count"] == 1
+    # Not a kind and nothing found by name either: an honest failure.
     assert run("osm_nearby", kind="spaceport", near="0,0")["ok"] is False
+
+
+_OVERPASS_FOOD = {"elements": [
+    {"type": "node", "id": 7, "lat": -6.1760, "lon": 106.8272,
+     "tags": {"name": "Warung Sate", "amenity": "restaurant", "cuisine": "indonesian", "opening_hours": "10:00-22:00"}},
+    {"type": "node", "id": 8, "lat": -6.1900, "lon": 106.8272, "tags": {"name": "Resto Jauh", "amenity": "restaurant"}},
+]}
+
+
+def test_nearby_places_become_a_card_in_the_chat(fake_net, chat):
+    from brain.utils import chat_widgets
+
+    answers, _ = fake_net
+    answers["overpass-api.de"] = _OVERPASS_FOOD
+    out = ok("osm_nearby", kind="restoran terdekat", near="-6.1754,106.8272", radius_km=1)
+    block = out["show_in_chat"].splitlines()
+    assert block[0] == "```tempat" and block[-1] == "```" and "1. Warung Sate (70 m)" in block
+    card = chat_widgets.load(chat, block[1])
+    assert card is not None and card["type"] == "places" and card["from"] == [-6.1754, 106.8272]
+    assert [p["name"] for p in card["places"]] == ["Warung Sate"]   # Resto Jauh is 1.6 km away
+    assert card["places"][0]["google_maps"].startswith("https://www.google.com/maps/search/?api=1&query=-6.176")
+    assert "phone" not in out["places"][0] and "google_maps" not in out["places"][0]   # the model gets it lean
+    assert "pilihan" not in out["how_to_show"] and "route_map" in out["how_to_show"]
+
+
+def test_a_dish_is_searched_by_name(fake_net):
+    answers, calls = fake_net
+    answers["photon.komoot.io"] = {"features": [
+        {"geometry": {"coordinates": [106.8280, -6.1754]},
+         "properties": {"name": "Bakso Pak Kumis", "osm_key": "amenity", "osm_value": "fast_food", "city": "Jakarta"}},
+    ]}
+    out = ok("osm_nearby", kind="bakso", near="-6.1754,106.8272")
+    assert out["places"][0]["name"] == "Bakso Pak Kumis" and "Photon" in out["source"]
+    assert not any("overpass" in host for host, _ in calls)
+
+
+def test_busy_overpass_falls_back_to_photon(fake_net, monkeypatch):
+    from tools.toolbox import geo_maps_tools
+
+    monkeypatch.setattr(geo_maps_tools, "_PHOTON_HEAD_START", 0)
+    answers, calls = fake_net
+    answers["photon.komoot.io"] = {"features": [
+        {"geometry": {"coordinates": [106.8273, -6.1755]},
+         "properties": {"name": "Apotek K-24", "osm_key": "amenity", "osm_value": "pharmacy"}},
+    ]}
+    out = ok("osm_nearby", kind="apotek", near="-6.1754,106.8272")
+    assert out["places"][0]["category"] == "Apotek" and "Overpass was busy" in out["source"]
+    asked = {host for host, _ in calls}
+    assert {"overpass-api.de", "overpass.kumi.systems", "overpass.private.coffee"} <= asked
+
+
+_OSRM = {"code": "Ok", "routes": [{"distance": 1234.0, "duration": 300.0,
+    "geometry": {"coordinates": [[106.8272, -6.1754], [106.8285, -6.1730], [106.83, -6.17]]},
+    "legs": [{"steps": [
+        {"distance": 600, "name": "Jalan Medan Merdeka Barat", "maneuver": {"type": "depart"}},
+        {"distance": 634, "name": "Jalan Medan Merdeka Utara", "maneuver": {"type": "turn", "modifier": "left"}},
+        {"distance": 0, "name": "", "maneuver": {"type": "arrive"}}]}]}]}
+
+
+def test_route_map_draws_the_road_and_google_maps(fake_net, chat):
+    from brain.utils import chat_widgets
+
+    answers, calls = fake_net
+    answers["routing.openstreetmap.de"] = _OSRM
+    out = ok("route_map", destination="-6.17,106.83", origin="-6.1754,106.8272", mode="motor", destination_name="Monas")
+    assert ("routing.openstreetmap.de", "/routed-car/route/v1/driving/106.827200,-6.175400;106.830000,-6.170000") in calls
+    assert out["distance"] == "1,2 km" and out["duration"] == "5 mnt" and out["mode"] == "motorbike"
+    assert out["steps"] == ["Mulai dari Jalan Medan Merdeka Barat (600 m)",
+                            "Belok kiri ke Jalan Medan Merdeka Utara (630 m)", "Sampai di tujuan"]
+    block = out["show_in_chat"].splitlines()
+    assert block[0] == "```rute" and block[2] == "Lokasi kamu ke Monas: 1,2 km, sekitar 5 mnt (motor)"
+    card = chat_widgets.load(chat, block[1])
+    assert card is not None and card["type"] == "route" and len(card["line"]) == 3
+    assert card["embed"].startswith("https://www.google.com/maps/embed?origin=mfe&pb=")
+    assert "travelmode=two-wheeler" in card["google_maps"] and card["to_name"] == "Monas"
+
+
+def test_route_map_without_the_router_still_shows_google_maps(fake_net, chat):
+    from brain.utils import chat_widgets
+
+    out = ok("route_map", destination="-6.17,106.83", origin="-6.1754,106.8272")
+    assert "router could not answer" in out["note"] and "distance" not in out
+    card = chat_widgets.load(chat, out["show_in_chat"].splitlines()[1])
+    assert card is not None and card["line"] == [] and card["embed"] and "travelmode=driving" in card["google_maps"]
+    assert run("route_map", destination="-6.17,106.83", origin="-6.1754,106.8272", mode="helikopter")["ok"] is False
 
 
 def test_weather(fake_net):
@@ -1048,7 +1156,7 @@ def test_net_cache_is_keyed_by_session(monkeypatch):
 
 
 def test_every_network_tool_is_marked():
-    for name in ("geocode", "reverse_geocode", "osm_nearby", "weather", "currency_convert", "public_holidays",
+    for name in ("geocode", "reverse_geocode", "osm_nearby", "route_map", "weather", "currency_convert", "public_holidays",
                  "wiki_summary", "dictionary_en", "gmaps_scrape"):
         assert CATALOG[name].network, name
     from tools.toolbox import read_only_tools
