@@ -174,6 +174,92 @@ pub fn fsum_like_python(values: impl IntoIterator<Item = f64>) -> f64 {
     if compensation != 0.0 && compensation.is_finite() { total + compensation } else { total }
 }
 
+/// `str.isprintable()` for one character: not a control, format, surrogate, private-use, unassigned or
+/// separator character, except the plain space.
+pub fn is_printable(c: char) -> bool {
+    if c == ' ' {
+        return true;
+    }
+    !matches!(
+        c.general_category(),
+        GeneralCategory::Control
+            | GeneralCategory::Format
+            | GeneralCategory::Surrogate
+            | GeneralCategory::PrivateUse
+            | GeneralCategory::Unassigned
+            | GeneralCategory::LineSeparator
+            | GeneralCategory::ParagraphSeparator
+            | GeneralCategory::SpaceSeparator
+    )
+}
+
+/// Python's `repr(text)`.
+pub fn repr(text: &str) -> String {
+    let quote = if text.contains('\'') && !text.contains('"') { '"' } else { '\'' };
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push(quote);
+    for c in text.chars() {
+        match c {
+            _ if c == quote || c == '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ if c < ' ' || c == '\x7f' => out.push_str(&format!("\\x{:02x}", c as u32)),
+            _ if c.is_ascii() || is_printable(c) => out.push(c),
+            _ if (c as u32) <= 0xff => out.push_str(&format!("\\x{:02x}", c as u32)),
+            _ if (c as u32) <= 0xffff => out.push_str(&format!("\\u{:04x}", c as u32)),
+            _ => out.push_str(&format!("\\U{:08x}", c as u32)),
+        }
+    }
+    out.push(quote);
+    out
+}
+
+/// Python's `int(text)` for a str, base 10: Unicode spaces and decimal digits count, single
+/// underscores may sit between digits. A value past i64 is clamped (callers only compare it).
+pub fn parse_int(text: &str) -> Result<i64, String> {
+    // Non-ASCII spaces become ' ', non-ASCII decimals their digit, anything else non-ASCII fails;
+    // then the ASCII rules apply (so '\x1c' is not stripped, as in CPython).
+    let ascii: Option<String> = text
+        .chars()
+        .map(|c| {
+            if c.is_ascii() {
+                Some(c)
+            } else if is_space(c) {
+                Some(' ')
+            } else {
+                decimal_value(c).and_then(|d| char::from_digit(d, 10))
+            }
+        })
+        .collect();
+    let invalid =
+        || format!("invalid literal for int() with base 10: {}", repr(text).chars().take(200).collect::<String>());
+    let ascii = ascii.ok_or_else(invalid)?;
+    let body = ascii.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'));
+    let (negative, digits) = match body.as_bytes().first() {
+        Some(b'-') => (true, &body[1..]),
+        Some(b'+') => (false, &body[1..]),
+        _ => (false, body),
+    };
+    let bytes = digits.as_bytes();
+    let well_formed = !bytes.is_empty()
+        && bytes[0].is_ascii_digit()
+        && bytes[bytes.len() - 1].is_ascii_digit()
+        && bytes.iter().all(|b| b.is_ascii_digit() || *b == b'_')
+        && !digits.contains("__");
+    if !well_formed {
+        return Err(invalid());
+    }
+    let mut value: i64 = 0;
+    for b in bytes.iter().filter(|b| b.is_ascii_digit()) {
+        value = value.saturating_mul(10).saturating_add(i64::from(b - b'0'));
+    }
+    Ok(if negative { -value } else { value })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

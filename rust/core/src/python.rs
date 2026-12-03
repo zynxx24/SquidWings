@@ -12,7 +12,7 @@ use std::path::PathBuf;
 mod finance;
 mod units;
 
-const PROTOCOL: u32 = 8;
+const PROTOCOL: u32 = 9;
 
 /// Text as Rust holds it. A lone surrogate (never valid text) becomes U+FFFD instead of an error.
 fn text(value: &Bound<'_, PyAny>) -> PyResult<String> {

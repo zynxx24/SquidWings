@@ -4,9 +4,9 @@
 use super::finance::{float, int, py_str, to_py};
 use crate::tools::units;
 use crate::value::Fail;
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyOverflowError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{PyDict, PyList, PyString};
 use std::cell::RefCell;
 
 /// A read the core asks for when it gets there; a failed one keeps Python's error to raise as is.
@@ -27,10 +27,15 @@ impl<'a, 'py> Lazy<'a, 'py> {
         })
     }
 
-    /// The core's failure: the kept Python error, or the core's own message as ValueError.
+    /// The core's failure: the kept Python error, or the core's own message as Python raised it.
     fn fail(&self, message: Fail) -> PyErr {
-        self.error.borrow_mut().take().unwrap_or_else(|| PyValueError::new_err(message))
+        self.error.borrow_mut().take().unwrap_or_else(|| raise(message))
     }
+}
+
+/// A core message as the exception Python raised: datetime overflow is OverflowError, the rest ValueError.
+fn raise(message: Fail) -> PyErr {
+    if message == units::OUT_OF_RANGE { PyOverflowError::new_err(message) } else { PyValueError::new_err(message) }
 }
 
 #[pyfunction]
@@ -87,6 +92,39 @@ fn weton(py: Python<'_>, year: i64, month: i64, day: i64) -> PyResult<Bound<'_, 
     to_py(py, &units::weton(year, month, day), &[])
 }
 
+/// A parsed cron expression (`cron_parse`).
+#[pyclass(name = "Cron", module = "squidwings_core.units", frozen)]
+struct Cron(units::Cron);
+
+#[pymethods]
+impl Cron {
+    /// `cron_next`'s answer from the wall-clock start (year, month, day, hour, minute); `count` as the
+    /// tool got it.
+    fn next_runs<'py>(
+        &self,
+        expression: &Bound<'py, PyAny>,
+        start: (i64, i64, i64, i64, i64),
+        count: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let py = expression.py();
+        let lazy = Lazy::new(count);
+        let runs = self.0.next_runs(start, || lazy.read(int)).map_err(|e| lazy.fail(e))?;
+        let out = PyDict::new(py);
+        out.set_item("expression", expression)?;
+        out.set_item("next_runs", PyList::new(py, runs)?)?;
+        out.set_item("explain", self.0.explain())?;
+        Ok(out.into_any())
+    }
+}
+
+/// `cron_parse(expression)`: `expression.strip()` first, so a non-str fails as it did in Python.
+#[pyfunction]
+fn cron(expression: &Bound<'_, PyAny>) -> PyResult<Cron> {
+    let stripped = expression.call_method0("strip")?;
+    let text = stripped.cast::<PyString>()?.to_string_lossy().into_owned();
+    units::Cron::parse(&text).map(Cron).map_err(raise)
+}
+
 pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "units")?;
     m.add_function(wrap_pyfunction!(unit_convert, &m)?)?;
@@ -94,5 +132,7 @@ pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(calendar_month, &m)?)?;
     m.add_function(wrap_pyfunction!(hijri_date, &m)?)?;
     m.add_function(wrap_pyfunction!(weton, &m)?)?;
+    m.add_function(wrap_pyfunction!(cron, &m)?)?;
+    m.add_class::<Cron>()?;
     Ok(m)
 }

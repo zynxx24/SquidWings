@@ -1,6 +1,6 @@
 """Unit conversion, dates, time zones, calendars, and cron.
 
-Unit conversion, the month calendar, the Hijri date and the weton are worked out by the Rust core
+Unit conversion, the month calendar, the Hijri date, the weton and cron are worked out by the Rust core
 (``rust/core/src/tools/units.rs``); dates are still parsed here (dateutil, zoneinfo) and handed over.
 """
 
@@ -259,47 +259,6 @@ def weton(value: str) -> dict[str, Any]:
 
 
 # ── Cron ──────────────────────────────────────────────────────────────────────
-_CRON_NAMES = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10,
-               "nov": 11, "dec": 12, "sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6}
-_CRON_MACROS = {"@yearly": "0 0 1 1 *", "@annually": "0 0 1 1 *", "@monthly": "0 0 1 * *", "@weekly": "0 0 * * 0",
-                "@daily": "0 0 * * *", "@midnight": "0 0 * * *", "@hourly": "0 * * * *"}
-
-
-def _cron_field(text: str, lo: int, hi: int) -> set[int]:
-    out: set[int] = set()
-    for part in text.lower().split(","):
-        step = 1
-        if "/" in part:
-            part, s = part.split("/", 1)
-            step = int(s)
-            if step < 1:
-                raise ValueError("cron step must be >= 1")
-        for name, number in _CRON_NAMES.items():
-            part = part.replace(name, str(number))
-        if part in ("*", ""):
-            a, b = lo, hi
-        elif "-" in part:
-            a, b = (int(x) for x in part.split("-", 1))
-        else:
-            a = int(part)
-            b = hi if step > 1 else a
-        if a < lo or b > hi or a > b:
-            raise ValueError(f"cron value {part} outside {lo}-{hi}")
-        out.update(range(a, b + 1, step))
-    return out
-
-
-def cron_parse(expr: str) -> tuple[set[int], set[int], set[int], set[int], set[int], bool, bool]:
-    text = _CRON_MACROS.get(expr.strip().lower(), expr.strip())
-    fields = text.split()
-    if len(fields) != 5:
-        raise ValueError("a cron expression has 5 fields: minute hour day month weekday")
-    minute, hour, dom, month, dow = fields
-    dows = {d % 7 for d in _cron_field(dow, 0, 7)}
-    return (_cron_field(minute, 0, 59), _cron_field(hour, 0, 23), _cron_field(dom, 1, 31), _cron_field(month, 1, 12),
-            dows, dom != "*", dow != "*")
-
-
 @spec("cron_next", "Explain a 5-field cron expression and list its next run times (Vixie cron rules: when both day-of-month "
       "and weekday are set, either may match).",
       "time", [param("expression", description="e.g. '*/15 9-17 * * mon-fri' or '@daily'."),
@@ -307,37 +266,10 @@ def cron_parse(expr: str) -> tuple[set[int], set[int], set[int], set[int], set[i
                param("start", required=False, default="now")],
       keywords="cron, crontab, jadwal, schedule, setiap, every, berkala, recurring")
 def cron_next(expression: str, count: int = 5, timezone: str = "WIB", start: str = "now") -> dict[str, Any]:
-    minutes, hours, doms, months, dows, dom_set, dow_set = cron_parse(expression)
+    cron = _units().cron(expression)
     tz = zone(timezone)
-    t = (datetime.now(tz) if start in ("now", "sekarang") else parse_date(start, tz)).replace(second=0, microsecond=0)
-    t += timedelta(minutes=1)
-    runs: list[str] = []
-    limit = t + timedelta(days=366 * 5)
-    while len(runs) < min(int(count), 50) and t < limit:
-        if t.month not in months:
-            t = (t.replace(day=1, hour=0, minute=0) + timedelta(days=32)).replace(day=1)
-            continue
-        day_ok_dom = t.day in doms
-        day_ok_dow = ((t.weekday() + 1) % 7) in dows
-        day_ok = (day_ok_dom or day_ok_dow) if (dom_set and dow_set) else (day_ok_dom and day_ok_dow)
-        if not day_ok:
-            t = t.replace(hour=0, minute=0) + timedelta(days=1)
-            continue
-        if t.hour not in hours:
-            t = t.replace(minute=0) + timedelta(hours=1)
-            continue
-        if t.minute in minutes:
-            runs.append(t.strftime("%Y-%m-%d %H:%M %a"))
-        t += timedelta(minutes=1)
-    return {"expression": expression, "next_runs": runs, "explain": _cron_explain(minutes, hours, doms, months, dows)}
-
-
-def _cron_explain(minutes: set[int], hours: set[int], doms: set[int], months: set[int], dows: set[int]) -> str:
-    def show(values: set[int], full: int) -> str:
-        return "every" if len(values) == full else ",".join(str(v) for v in sorted(values))[:60]
-
-    return (f"minute {show(minutes, 60)}; hour {show(hours, 24)}; day {show(doms, 31)}; month {show(months, 12)}; "
-            f"weekday {show(dows, 7)} (0=Sunday)")
+    t = datetime.now(tz) if start in ("now", "sekarang") else parse_date(start, tz)
+    return cron.next_runs(expression, (t.year, t.month, t.day, t.hour, t.minute), count)
 
 
 @spec("countdown", "Time left until a moment (or since it), in days, hours and minutes.",

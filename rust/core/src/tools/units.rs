@@ -1,9 +1,10 @@
 //! Port of the pure parts of tools/toolbox/units_time_tools.py: unit conversion, the month calendar,
-//! the tabular Hijri calendar and the Javanese weton. Dates are still parsed in Python (dateutil and
+//! the tabular Hijri calendar, the Javanese weton and cron schedules. Dates are still parsed in Python (dateutil and
 //! zoneinfo) and arrive here as year, month and day.
 
 use crate::pytext;
 use crate::value::{Fail, Value, round};
+use std::collections::BTreeSet;
 
 /// Every unit as (name, dimension, factor to the base unit), in the order Python's dict kept them.
 pub const UNITS: [(&str, &str, f64); 216] = [
@@ -499,6 +500,202 @@ pub fn weton(year: i64, month: i64, day: i64) -> Value {
         ("weton", Value::Str(format!("{} {pasaran}", DAYS_ID[wd]))),
         ("neptu", Value::Int(NEPTU_HARI[wd] + neptu)),
     ])
+}
+
+// ── Cron ──────────────────────────────────────────────────────────────────────
+
+const CRON_NAMES: [(&str, i64); 19] = [
+    ("jan", 1),
+    ("feb", 2),
+    ("mar", 3),
+    ("apr", 4),
+    ("may", 5),
+    ("jun", 6),
+    ("jul", 7),
+    ("aug", 8),
+    ("sep", 9),
+    ("oct", 10),
+    ("nov", 11),
+    ("dec", 12),
+    ("sun", 0),
+    ("mon", 1),
+    ("tue", 2),
+    ("wed", 3),
+    ("thu", 4),
+    ("fri", 5),
+    ("sat", 6),
+];
+const CRON_MACROS: [(&str, &str); 7] = [
+    ("@yearly", "0 0 1 1 *"),
+    ("@annually", "0 0 1 1 *"),
+    ("@monthly", "0 0 1 * *"),
+    ("@weekly", "0 0 * * 0"),
+    ("@daily", "0 0 * * *"),
+    ("@midnight", "0 0 * * *"),
+    ("@hourly", "0 * * * *"),
+];
+const DAYS_EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/// What datetime arithmetic past year 9999 raises (OverflowError in Python).
+pub const OUT_OF_RANGE: &str = "date value out of range";
+
+/// One field of a cron expression: the values it allows.
+fn cron_field(text: &str, lo: i64, hi: i64) -> Result<BTreeSet<i64>, Fail> {
+    let mut out = BTreeSet::new();
+    for raw in text.to_lowercase().split(',') {
+        let mut part = raw.to_string();
+        let mut step = 1;
+        if let Some((head, s)) = raw.split_once('/') {
+            step = pytext::parse_int(s)?;
+            if step < 1 {
+                return Err("cron step must be >= 1".into());
+            }
+            part = head.to_string();
+        }
+        for (name, number) in CRON_NAMES {
+            part = part.replace(name, &number.to_string());
+        }
+        let (a, b) = if part == "*" || part.is_empty() {
+            (lo, hi)
+        } else if let Some((x, y)) = part.split_once('-') {
+            (pytext::parse_int(x)?, pytext::parse_int(y)?)
+        } else {
+            let a = pytext::parse_int(&part)?;
+            (a, if step > 1 { hi } else { a })
+        };
+        if a < lo || b > hi || a > b {
+            return Err(format!("cron value {part} outside {lo}-{hi}"));
+        }
+        let mut v = a;
+        while v <= b {
+            out.insert(v);
+            match v.checked_add(step) {
+                Some(next) => v = next,
+                None => break,
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A parsed 5-field cron expression (Vixie rules: with both day fields set, either may match).
+pub struct Cron {
+    minutes: BTreeSet<i64>,
+    hours: BTreeSet<i64>,
+    doms: BTreeSet<i64>,
+    months: BTreeSet<i64>,
+    dows: BTreeSet<i64>,
+    dom_set: bool,
+    dow_set: bool,
+}
+
+/// Wall-clock minutes since 1970-01-01 00:00; arithmetic on them is what Python does on datetimes
+/// sharing one tzinfo.
+fn minutes_of(year: i64, month: i64, day: i64, hour: i64, minute: i64) -> i64 {
+    (days_from_civil(year, month, day) * 24 + hour) * 60 + minute
+}
+
+/// The latest minute a datetime can hold: 9999-12-31 23:59.
+fn last_minute() -> i64 {
+    minutes_of(9999, 12, 31, 23, 59)
+}
+
+fn later(t: i64, minutes: i64) -> Result<i64, Fail> {
+    let out = t + minutes;
+    if out > last_minute() { Err(OUT_OF_RANGE.into()) } else { Ok(out) }
+}
+
+/// (year, month, day, hour, minute, weekday Monday 0) of wall-clock minutes (Hinnant's civil_from_days).
+fn civil(t: i64) -> (i64, i64, i64, i64, i64, usize) {
+    let (days, rest) = (t.div_euclid(1440), t.rem_euclid(1440));
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    (year, month, day, rest / 60, rest % 60, (days + 3).rem_euclid(7) as usize)
+}
+
+impl Cron {
+    /// `cron_parse(expr)` of `expr.strip()`; the weekday field is read first, as Python did.
+    pub fn parse(stripped: &str) -> Result<Cron, Fail> {
+        let lowered = stripped.to_lowercase();
+        let text = CRON_MACROS.iter().find(|m| m.0 == lowered).map_or(stripped, |m| m.1);
+        let fields: Vec<&str> = pytext::split(text).collect();
+        let [minute, hour, dom, month, dow] = fields[..] else {
+            return Err("a cron expression has 5 fields: minute hour day month weekday".into());
+        };
+        let dows = cron_field(dow, 0, 7)?.into_iter().map(|d| d % 7).collect();
+        Ok(Cron {
+            minutes: cron_field(minute, 0, 59)?,
+            hours: cron_field(hour, 0, 23)?,
+            doms: cron_field(dom, 1, 31)?,
+            months: cron_field(month, 1, 12)?,
+            dows,
+            dom_set: dom != "*",
+            dow_set: dow != "*",
+        })
+    }
+
+    /// The next runs after the wall-clock minute `start` (seconds dropped), at most `count` (read when
+    /// Python read it) and 50, within five years.
+    pub fn next_runs(
+        &self,
+        start: (i64, i64, i64, i64, i64),
+        count: impl FnOnce() -> Result<i64, Fail>,
+    ) -> Result<Vec<String>, Fail> {
+        let (y, mo, d, h, mi) = start;
+        let mut t = later(minutes_of(y, mo, d, h, mi), 1)?;
+        let limit = later(t, 366 * 5 * 1440)?;
+        let wanted = usize::try_from(count()?.min(50)).unwrap_or(0);
+        let mut runs = Vec::new();
+        while runs.len() < wanted && t < limit {
+            let (y, mo, d, h, mi, wd) = civil(t);
+            if !self.months.contains(&mo) {
+                let (ny, nmo, ..) = civil(later(minutes_of(y, mo, 1, 0, 0), 32 * 1440)?);
+                t = minutes_of(ny, nmo, 1, 0, 0);
+                continue;
+            }
+            let by_dom = self.doms.contains(&d);
+            let by_dow = self.dows.contains(&((wd as i64 + 1) % 7));
+            let day_ok = if self.dom_set && self.dow_set { by_dom || by_dow } else { by_dom && by_dow };
+            if !day_ok {
+                t = later(minutes_of(y, mo, d, 0, 0), 1440)?;
+                continue;
+            }
+            if !self.hours.contains(&h) {
+                t = later(minutes_of(y, mo, d, h, 0), 60)?;
+                continue;
+            }
+            if self.minutes.contains(&mi) {
+                runs.push(format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02} {}", DAYS_EN[wd]));
+            }
+            t = later(t, 1)?;
+        }
+        Ok(runs)
+    }
+
+    /// `_cron_explain`: each field as "every" or its values (cut at 60 characters).
+    pub fn explain(&self) -> String {
+        let show = |values: &BTreeSet<i64>, full: usize| {
+            if values.len() == full {
+                "every".to_string()
+            } else {
+                values.iter().map(i64::to_string).collect::<Vec<_>>().join(",").chars().take(60).collect()
+            }
+        };
+        format!(
+            "minute {}; hour {}; day {}; month {}; weekday {} (0=Sunday)",
+            show(&self.minutes, 60),
+            show(&self.hours, 24),
+            show(&self.doms, 31),
+            show(&self.months, 12),
+            show(&self.dows, 7)
+        )
+    }
 }
 
 #[cfg(test)]

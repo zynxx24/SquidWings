@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 8
+PROTOCOL = 9
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -201,6 +201,12 @@ class Adapter(Protocol):
     path: Path
 
 
+class Cron(Protocol):
+    """A parsed cron expression (rust/core/src/tools/units.rs)."""
+
+    def next_runs(self, expression: Any, start: tuple[int, int, int, int, int], count: Any) -> dict[str, Any]: ...
+
+
 class Units(Protocol):
     """The pure parts of tools/toolbox/units_time_tools.py in Rust (rust/core/src/tools/units.rs)."""
 
@@ -209,6 +215,7 @@ class Units(Protocol):
     def calendar_month(self, year: Any, month: Any) -> dict[str, Any]: ...
     def hijri_date(self, year: int, month: int, day: int) -> dict[str, Any]: ...
     def weton(self, year: int, month: int, day: int) -> dict[str, Any]: ...
+    def cron(self, expression: Any) -> Cron: ...
 
 
 class Finance(Protocol):

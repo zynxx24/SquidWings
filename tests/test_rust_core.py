@@ -305,3 +305,30 @@ def test_unit_tools_raise_what_python_raised(core: Any) -> None:
     with pytest.raises(TypeError):
         units.calendar_month(None, 2)
     assert units.unit_list("massa") == {"units": {"massa": []}}
+
+
+def test_cron_matches_python() -> None:
+    """Python's cron_next answers (before the port): 5,108 calls, bad fields, overflow near year 9999."""
+    from tools.toolbox import catalog
+
+    with gzip.open(GOLDEN / "cron_golden.json.gz", "rt", encoding="utf-8") as handle:
+        rows = json.load(handle)["rows"]
+    for row in rows:
+        out = catalog.CATALOG["cron_next"].func(**row["args"])
+        assert json.dumps(out, allow_nan=True) == row["out"], row["args"]
+
+
+def test_cron_raises_what_python_raised(core: Any) -> None:
+    units = core.units
+    with pytest.raises(ValueError, match=r"invalid literal for int\(\) with base 10: 'x\\\\y'"):
+        units.cron(r"x\y * * * *")
+    with pytest.raises(ValueError, match="invalid literal for int\\(\\) with base 10: \"a'b\""):
+        units.cron("a'b * * * *")
+    with pytest.raises(AttributeError):
+        units.cron(5)
+    assert units.cron(" @DAILY ").next_runs("e", (2026, 1, 1, 0, 0), "1")["next_runs"] == ["2026-01-02 00:00 Fri"]
+    assert units.cron("0 0 1 1 *").next_runs("e", (2026, 1, 1, 0, 0), "٣")["next_runs"][-1] == "2029-01-01 00:00 Mon"
+    with pytest.raises(OverflowError, match="date value out of range"):
+        units.cron("* * * * *").next_runs("e", (9999, 12, 31, 23, 59), 1)
+    with pytest.raises(TypeError):
+        units.cron("* * * * *").next_runs("e", (2026, 1, 1, 0, 0), None)
