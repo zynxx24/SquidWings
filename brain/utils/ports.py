@@ -1,7 +1,9 @@
 """Busy ports: is a port free, who holds it, and which port to use instead.
 
 The web server checks its port before it starts, so a second ``python main.py web`` does
-not die with ``[Errno 98] address already in use`` after loading everything.
+not die with ``[Errno 98] address already in use`` after loading everything. The launchers (linux.sh,
+windows.bat, through scripts/launch.py) use the same code to stop an older SquidWings session first:
+the Go gateway, the Python server behind it, or a systemd user service that would start it again.
 """
 
 from __future__ import annotations
@@ -9,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -27,10 +30,14 @@ class Holder:
     pid: int | None
     command: str
     squidwings: bool       # it answers like this app's web server
+    unit: str = ""         # the systemd user service running it (Linux): stop that, or systemd restarts it
 
     def describe(self) -> str:
         what = "SquidWings" if self.squidwings else (self.command.split(" ")[0].rsplit("/", 1)[-1] or "program lain")
-        return f"{what} (PID {self.pid})" if self.pid else what
+        notes = [f"PID {self.pid}"] if self.pid else []
+        if self.unit:
+            notes.append(f"layanan {self.unit}")
+        return f"{what} ({', '.join(notes)})" if notes else what
 
 
 def port_free(host: str, port: int) -> bool:
@@ -137,24 +144,86 @@ def _answers_like_squidwings(host: str, port: int) -> bool:
     return "SquidWings" in page and "/static/js/app.js" in page
 
 
+def unit_from_cgroup(text: str) -> str:
+    """The systemd user service in a /proc/<pid>/cgroup text, or "" (a terminal's processes sit in a .scope;
+    the user manager itself is user@<uid>.service)."""
+    for line in text.splitlines():
+        path = line.rsplit(":", 1)[-1]
+        if "/user@" not in path:
+            continue
+        last = path.rstrip("/").rsplit("/", 1)[-1]
+        if last.endswith(".service") and not last.startswith("user@"):
+            return last
+    return ""
+
+
+def unit_of(pid: int | str | None) -> str:
+    """The systemd user service ``pid`` runs in (``"self"`` for this process); "" elsewhere and off Linux."""
+    if not pid or os.name == "nt":
+        return ""
+    try:
+        return unit_from_cgroup(Path(f"/proc/{pid}/cgroup").read_text())
+    except OSError:
+        return ""
+
+
+def _is_gateway(command: str) -> bool:
+    """The Go gateway (go/bin/squidwings -root ...); `squidwings worker` and `squidwings studio` listen on no port."""
+    parts = command.split()
+    return bool(parts) and parts[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe") == "squidwings" and (
+        len(parts) == 1 or parts[1].startswith("-"))
+
+
 def holder(host: str, port: int) -> Holder:
     pid = _pid_for(port)
     command = _command(pid)
-    ours = _answers_like_squidwings(host, port) or ("main.py" in command and " web" in command)
-    return Holder(pid, command, ours)
+    ours = _answers_like_squidwings(host, port) or ("main.py" in command and " web" in command) or _is_gateway(command)
+    return Holder(pid, command, ours, unit_of(pid))
 
 
-def stop(pid: int, port: int, host: str, wait_s: float = 8.0) -> bool:
-    """Ask ``pid`` to stop (SIGTERM), then wait for the port to be free. True when it is."""
-    try:
-        os.kill(pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    except PermissionError:
-        return False
+def _wait_free(host: str, port: int, wait_s: float) -> bool:
     deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline:
         if port_free(host, port):
             return True
         time.sleep(0.2)
     return port_free(host, port)
+
+
+def _signal(pid: int, force: bool) -> bool:
+    """Ask ``pid`` (Windows: with its children) to stop; ``force`` kills it. False when it is not ours to stop."""
+    if os.name == "nt":
+        argv = ["taskkill", "/T", *(["/F"] if force else []), "/PID", str(pid)]
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(argv, capture_output=True, timeout=20, check=False)
+        return True
+    try:
+        os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        return False
+    return True
+
+
+def stop(pid: int | None, port: int, host: str, wait_s: float = 15.0, *, unit: str = "") -> bool:
+    """Stop what holds ``port`` and wait for the port to be free. True when it is.
+
+    A systemd user service is stopped as a service (``systemctl --user stop``), or systemd starts it again
+    within seconds, unless it is the service this process runs in. Otherwise the process is asked to stop
+    (SIGTERM; Windows ``taskkill /T``) and killed when it is still there after ``wait_s``: a SquidWings
+    gateway stops its own Python server on the polite signal.
+    """
+    if unit and unit != unit_of("self") and shutil.which("systemctl"):
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(["systemctl", "--user", "stop", unit], capture_output=True, timeout=100, check=False)
+        if _wait_free(host, port, 10.0):
+            return True
+    if not pid:
+        return port_free(host, port)
+    if not _signal(pid, force=False):
+        return False
+    if _wait_free(host, port, wait_s):
+        return True
+    _signal(pid, force=True)
+    return _wait_free(host, port, 3.0)

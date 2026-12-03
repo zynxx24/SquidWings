@@ -64,7 +64,7 @@ def test_replace_never_stops_a_foreign_program(busy, monkeypatch):
 @pytest.mark.parametrize(("answer", "expected"), [("", "alt"), ("1", "alt"), ("2", "same"), ("3", None)])
 def test_prompt_when_squidwings_holds_the_port(busy, monkeypatch, answer, expected):
     monkeypatch.setattr(ports, "holder", lambda host, port: ports.Holder(4242, "python main.py web", True))
-    monkeypatch.setattr(ports, "stop", lambda pid, port, host: pid == 4242)
+    monkeypatch.setattr(ports, "stop", lambda pid, port, host, **kw: pid == 4242)
     chosen = main._choose_web_port("127.0.0.1", busy, ask=lambda _: answer)
     if expected is None:
         assert chosen is None

@@ -83,6 +83,11 @@ def build(wait: bool = True) -> bool:
     return _worker.build(wait=wait)
 
 
+def stale() -> bool:
+    """True when the binary is missing or older than its sources (the launcher builds it before starting)."""
+    return _worker.stale()
+
+
 def office_markdown(data: bytes, suffix: str) -> str | None:
     """An Office document as Markdown. None: the Python reader (MarkItDown) should answer."""
     if suffix not in OFFICE_SUFFIXES:

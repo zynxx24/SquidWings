@@ -2076,7 +2076,7 @@ def _choose_web_port(host: str, port: int, strict: bool = False, replace: bool =
                       f"atau pakai --port {alternative or port + 1}.")
         return None
 
-    can_replace = holder.squidwings and holder.pid is not None
+    can_replace = holder.squidwings and (holder.pid is not None or bool(holder.unit))
     if can_replace and not replace and ask is None and sys.stdin.isatty():
         ask = console.input
     if can_replace and not replace and ask is not None:
@@ -2091,9 +2091,9 @@ def _choose_web_port(host: str, port: int, strict: bool = False, replace: bool =
             return None
         replace = choice == "2"
 
-    if replace and can_replace and holder.pid is not None:
-        console.print(f"[dim]Menghentikan SquidWings lama (PID {holder.pid})...[/dim]")
-        if ports.stop(holder.pid, port, host):
+    if replace and can_replace:
+        console.print(f"[dim]Menghentikan SquidWings lama ({holder.describe()})...[/dim]")
+        if ports.stop(holder.pid, port, host, unit=holder.unit):
             console.print(f"[green]✔ Port {port} bebas.[/green]")
             return port
         console.print(f"[yellow]Server lama belum berhenti. Coba sendiri: {stop_hint}[/yellow]")

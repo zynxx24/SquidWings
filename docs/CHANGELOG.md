@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-12-03: launcher mematikan sesi lama, mengambil versi terbaru, lalu compile
+
+- **`linux.sh` dan `windows.bat` mematikan sesi SquidWings lama dulu.** Sebelum web atau chat menyala, gateway Go dan server Python lama yang memakai port yang sama dihentikan. Kalau sesi lama dijalankan layanan systemd (`squidwings-web.service`), layanannya yang dihentikan, supaya tidak menyala lagi sendiri. Program lain yang bukan SquidWings dibiarkan.
+- **Lalu mengambil versi terbaru SquidWings dan skills dari GitHub, compile gateway Go dan worker Rust, baru jalan.** Kalau update mengubah launcher-nya sendiri, launcher dijalankan ulang dengan kode baru.
+- **Checkout developer tidak ditarik dari GitHub**: tandai dengan `git config squidwings.dev true` (hanya tersimpan di komputer itu) atau `SQUIDWINGS_DEV=1`.
+- `main.py web --replace` juga ikut lebih lengkap: layanan systemd dihentikan lewat systemctl, proses yang tidak mau berhenti dimatikan paksa setelah 15 detik, dan di Windows anak prosesnya ikut berhenti.
+
 ## 2026-12-03: ekspor Studio sampai 5 kali lebih cepat dan jauh lebih hemat memori
 
 - **Mesin render Studio sekarang Rust.** Hasil videonya sama persis dengan mesin lama (dicek per frame di 4 proyek asli, 2.505 frame). Ekspor penuh: Demo efek gerak 82 s jadi 15 s, Jedag-jedug 53 s jadi 10 s, Absensi 22 s jadi 10 s, Letusan Toba 156 s jadi 79 s. CPU yang terpakai turun sampai 7 kali, jadi laptop tetap lancar selama ekspor.
