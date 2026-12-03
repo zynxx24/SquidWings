@@ -28,4 +28,18 @@ addons/<nama>/
 └── skills/            skill, dimuat hanya saat aktif
 ```
 
+### Halaman sendiri di menu
+
+Add-on bisa punya halaman sendiri, dengan tombol di menu kiri dan palet perintah, lewat bagian `page` di `addon.json`:
+
+```json
+"page": {
+  "path": "/contoh", "title": "Contoh", "icon": "app", "hint": "satu baris penjelasan",
+  "index": "addons/contoh/web/static/index.html", "static": "addons/contoh/web/static",
+  "api": "addons.contoh.web.api:router", "start": "addons.contoh.web.api:start"
+}
+```
+
+`index` dibuka di dalam halaman chat (atau langsung dengan `?embed=1`), `static` dipasang di `/static/<nama>/`, `api` adalah `APIRouter` FastAPI, dan `start` dipanggil sekali saat server menyala. Semua file harus di dalam folder add-on, dan `api` serta `start` harus di paket `addons.<nama>.`; halaman yang tidak memenuhi syarat diabaikan. Halaman hanya muncul saat add-on aktif.
+
 Saklarnya tersimpan di `addons/enabled.json` (tidak ikut Git). `ADDON_<NAMA>=1` atau `=0` di `.env` mengalahkan saklar itu. `manager.py` berisi logika install dan saklar.

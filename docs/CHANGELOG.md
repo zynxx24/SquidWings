@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## 2026-12-03: add-on bisa punya halaman sendiri di menu
+
+- **Bagian `page` di `addon.json` memberi add-on halaman sendiri**: tombol di menu kiri, entri di palet perintah, rute seperti `/contoh`, file statis di `/static/<nama>/`, API, dan fungsi yang jalan sekali saat server menyala. Halaman dibuka di dalam halaman chat seperti halaman bawaan. Isiannya diperiksa dulu (rute yang sudah dipakai ditolak, file harus di folder add-on itu), dan halaman hanya muncul saat add-on aktif. Cara pakainya ada di `addons/README.md`.
+- Gateway Go meneruskan file `/static/` yang tidak ada di `web/static` ke server Python, jadi file add-on juga terbuka dari browser di laptop itu sendiri, bukan hanya lewat tunnel.
+
 ## 2026-12-03: launcher mematikan sesi lama, mengambil versi terbaru, lalu compile
 
 - **`linux.sh` dan `windows.bat` mematikan sesi SquidWings lama dulu.** Sebelum web atau chat menyala, gateway Go dan server Python lama yang memakai port yang sama dihentikan. Kalau sesi lama dijalankan layanan systemd (`squidwings-web.service`), layanannya yang dihentikan, supaya tidak menyala lagi sendiri. Program lain yang bukan SquidWings dibiarkan.

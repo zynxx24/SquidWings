@@ -47,6 +47,8 @@ var SecurityHeaders = map[string]string{
 var forwardedHeaders = []string{"Cf-Connecting-Ip", "Cf-Ray", "X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "X-Real-Ip"}
 
 // addonStatic are served by Python only while the add-on is switched on (web/server.py app.mount).
+// Other add-ons' pages (addon.json "page") mount their own /static/<name>/ in Python; a file that is not
+// in staticDir goes to Python too, so those work without a gateway change.
 var addonStatic = []string{"/static/trading/", "/static/studio/", "/static/ide/"}
 
 // compressible content types get gzip; images, fonts (woff2) and media are compressed already.
@@ -178,7 +180,7 @@ func (g *Gateway) serveStatic(w http.ResponseWriter, r *http.Request) {
 	}
 	info, err := os.Stat(full)
 	if err != nil || info.IsDir() {
-		http.NotFound(w, r)
+		g.proxy.ServeHTTP(w, r)
 		return
 	}
 	// The page asks again each load and gets 304 when nothing changed, as with Python's StaticFiles.

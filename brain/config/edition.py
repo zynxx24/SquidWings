@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -132,6 +133,67 @@ def edition() -> str:
     return "enterprise" if trading_enabled() else "community"
 
 
+# Paths the app owns; an add-on page may not take one of them.
+_RESERVED_PATHS = {"/", "/trading", "/router", "/studio", "/ide", "/game", "/api", "/static", "/a", "/ws", "/health"}
+_PAGE_PATH = re.compile(r"^/[a-z][a-z0-9-]{1,30}$")
+_HOOK = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*:[A-Za-z_][A-Za-z0-9_]*$")
+PAGE_ICONS = ("app", "wifi", "chart", "code", "film", "globe", "layers", "layout", "router", "target", "terminal", "bolt")
+
+
+def page_spec(name: str, data: dict[str, Any]) -> dict[str, Any] | None:
+    """An add-on's own page from its addon.json ``page`` section, checked, or None when there is none or it is
+    malformed. The page opens inside the chat page like the built-in ones, with its own menu entry:
+
+        "page": {"path": "/wifi", "title": "Wi-Fi rumah", "icon": "wifi", "hint": "...",
+                 "index": "addons/<name>/web/static/index.html", "static": "addons/<name>/web/static",
+                 "api": "addons.<name>.web.<module>:router", "start": "addons.<name>.web.<module>:start"}
+
+    ``api`` and ``start`` must live in the add-on's own package; files must stay inside its folder.
+    """
+    page = data.get("page")
+    if not isinstance(page, dict) or not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", name):
+        return None
+    path = str(page.get("path") or "")
+    title = str(page.get("title") or "").strip()
+    if not _PAGE_PATH.match(path) or path in _RESERVED_PATHS or not title:
+        return None
+    folder = (ADDONS_DIR / name).resolve()
+
+    def inside(rel: Any) -> Path | None:
+        if not rel:
+            return None
+        target = (ROOT / str(rel)).resolve()
+        return target if target.is_relative_to(folder) else None
+
+    index = inside(page.get("index"))
+    if index is None or not index.is_file():
+        return None
+    static = inside(page.get("static"))
+    hooks = {}
+    for key in ("api", "start"):
+        value = str(page.get(key) or "")
+        ok = value and _HOOK.match(value) and value.startswith(f"addons.{name}.")
+        hooks[key] = value if ok else ""
+    icon = str(page.get("icon") or "app")
+    return {
+        "name": name, "path": path, "title": title[:40], "hint": str(page.get("hint") or "")[:80],
+        "icon": icon if icon in PAGE_ICONS else "app", "index": index,
+        "static": static if static is not None and static.is_dir() else None, **hooks,
+    }
+
+
+def pages() -> list[dict[str, Any]]:
+    """Pages of the add-ons that are switched on, in name order; two add-ons never share a path."""
+    found: list[dict[str, Any]] = []
+    for name in names():
+        if not addon_enabled(name):
+            continue
+        spec = page_spec(name, manifest(name))
+        if spec and all(spec["path"] != other["path"] for other in found):
+            found.append(spec)
+    return found
+
+
 __all__ = ["addon_enabled", "trading_enabled", "edition", "ENTERPRISE_NOTE", "TRADING_FILES", "studio_enabled",
            "studio_module", "STUDIO_NOTE", "STUDIO_FILES", "names", "manifest", "switched_on", "write_state",
-           "files_complete", "clear_cache"]
+           "files_complete", "clear_cache", "pages", "page_spec", "PAGE_ICONS"]

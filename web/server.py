@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime as dt
+import importlib
 import inspect
 import io
 import json
@@ -153,6 +154,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     if app.state.team_orchestrator:
         app.state.team_orchestrator.start_scheduler()
     web_terminal.enable(True)
+    _start_addon_pages()
     yield
     web_terminal.close_all()
     preview.close_all()
@@ -198,6 +200,7 @@ from brain.config.edition import (  # noqa: E402
     studio_module,
     trading_enabled,
 )
+from brain.config.edition import pages as addon_pages  # noqa: E402
 
 if trading_enabled():
     from addons.trading.web.mt4_bridge import router as mt4_router
@@ -237,6 +240,32 @@ if addon_enabled("ide"):   # optional module: the IDE for the projects the AI ma
     from addons.ide.web.ide_api import router as ide_router
 
     app.include_router(ide_router)
+
+
+def _hook(spec: str) -> Any:
+    module, attr = spec.split(":")
+    return getattr(importlib.import_module(module), attr)
+
+
+# Add-ons that bring their own page (addon.json "page"): their API, files, startup and menu entry come from the
+# add-on itself, so a local add-on needs no code here. One that fails to load is left out, not the server.
+ADDON_PAGES: list[dict[str, Any]] = []
+for _spec in addon_pages():
+    try:
+        if _spec["api"]:
+            app.include_router(_hook(_spec["api"]))
+        ADDON_PAGES.append(_spec)
+    except Exception as exc:  # noqa: BLE001 - one broken add-on must not stop the server
+        logger.warning(f"[web] add-on page {_spec['name']} not loaded: {exc}")
+
+
+def _start_addon_pages() -> None:
+    for spec in ADDON_PAGES:
+        if spec["start"]:
+            try:
+                _hook(spec["start"])()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(f"[web] add-on {spec['name']} did not start: {exc}")
 
 
 def _csv(value: str) -> tuple[str, ...]:
@@ -550,8 +579,23 @@ async def serve_studio_code() -> HTMLResponse:
                                                         "X-Frame-Options": "SAMEORIGIN"})
 
 
+def _addon_page_route(spec: dict[str, Any]) -> None:
+    async def serve(embed: bool = False) -> HTMLResponse:
+        return _page(spec["index"], embeddable_headers()) if embed else _shell()
+
+    serve.__doc__ = f"The main page opened on the {spec['name']} add-on. ``?embed=1`` is its page, for the frame."
+    app.add_api_route(spec["path"], serve, methods=["GET"], response_class=HTMLResponse, name=f"addon-page-{spec['name']}")
+
+
+for _spec in ADDON_PAGES:
+    _addon_page_route(_spec)
+
+
 # Mount static files (CSS, JS, assets)
 # Specific mounts first: Starlette takes the first mount whose prefix matches.
+for _spec in ADDON_PAGES:
+    if _spec["static"] is not None:
+        app.mount(f"/static/{_spec['name']}", StaticFiles(directory=str(_spec["static"])), name=f"static-{_spec['name']}")
 if trading_enabled() and ADDON_STATIC["trading"].is_dir():
     app.mount("/static/trading", StaticFiles(directory=str(ADDON_STATIC["trading"])), name="static-trading")
 if studio_enabled() and ADDON_STATIC["studio"].is_dir():
@@ -1082,7 +1126,8 @@ async def client_config() -> dict[str, Any]:
     settings = get_settings()
     features = {"teams": settings.teams_enabled, "trading": trading_enabled(), "ide": addon_enabled("ide"),
                 "game": addon_enabled("game")}
-    return {"edition": edition(), "features": features}
+    pages = [{key: spec[key] for key in ("name", "path", "title", "icon", "hint")} for spec in ADDON_PAGES]
+    return {"edition": edition(), "features": features, "pages": pages}
 
 
 @app.get("/api/security")

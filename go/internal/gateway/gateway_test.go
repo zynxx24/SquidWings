@@ -138,6 +138,14 @@ func TestAddonStaticAndWritesGoToPython(t *testing.T) {
 	}
 }
 
+func TestMissingStaticFileGoesToPython(t *testing.T) {
+	_, backend := fakePython(t)
+	g := New(backend, staticDir(t))
+	if w := request(g, "GET", "/static/wifi/wifi.js", "127.0.0.1:5000", nil); !strings.HasPrefix(w.Body.String(), "python:") {
+		t.Errorf("an add-on page's file (not in web/static) should come from Python, got %d %q", w.Code, w.Body.String())
+	}
+}
+
 func TestGzipForLargeTextOnly(t *testing.T) {
 	_, backend := fakePython(t)
 	g := New(backend, staticDir(t))

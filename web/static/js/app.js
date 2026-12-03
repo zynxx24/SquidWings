@@ -55,6 +55,8 @@
     wave: '<path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2"/>',
     pdf: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M8.5 17v-4H10a1.2 1.2 0 0 1 0 2.5H8.5M13 17v-4h1a2 2 0 0 1 0 4z"/>',
     back: '<path d="m15 18-6-6 6-6"/>',
+    wifi: '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19.2" r="1" fill="currentColor"/>',
+    app: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   };
   const icon = (name, size = 18) =>
     `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -1842,6 +1844,34 @@
     f.state = 'failed';
     openApp(S.view);
   };
+  // Add-ons that bring their own page (addon.json "page"): a menu entry and a view like the built-in pages.
+  function addPages(list) {
+    S.pages = [];
+    const before = document.querySelector('.rail-foot .rail-prefs');
+    for (const p of list) {
+      if (!p || !p.name || !p.path || APPS[p.name] || ['chat', 'team'].includes(p.name)) continue;
+      APPS[p.name] = { title: p.title, path: p.path, loading: `Membuka ${p.title}`, src: () => `${p.path}?embed=1`, newTab: () => p.path };
+      const link = document.createElement('a');
+      link.id = `nav-${p.name}`;
+      link.href = p.path;
+      link.dataset.view = p.name;
+      link.className = 'rail-link';
+      link.title = p.hint ? `${p.hint} · Ctrl+klik untuk tab baru` : 'Ctrl+klik untuk tab baru';
+      link.innerHTML = `${icon(ICONS[p.icon] ? p.icon : 'app')}<span></span>`;
+      link.lastElementChild.textContent = p.title;
+      link.addEventListener('click', e => {
+        if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        showView(p.name);
+      });
+      before.before(link);
+      S.pages.push(p);
+    }
+    // Opened straight on an add-on's address: the page list arrives after the first view was chosen.
+    const asked = viewFromPath();
+    if (asked && S.pages.some(p => p.name === asked) && S.view !== asked) showView(asked, { replace: true });
+  }
+
   $('nav-team').onclick = () => showView('team');
   $('nav-chat').onclick = () => showView('chat');
   document.querySelectorAll('a[data-view]').forEach(link => link.addEventListener('click', e => {
@@ -1981,6 +2011,7 @@
       { group: 'Halaman', label: 'Studio video', hint: 'Alt+5', icon: 'film', run: go('studio') },
       ...(S.features.ide ? [{ group: 'Halaman', label: 'IDE: file dan proyek buatan AI', hint: 'Alt+6', icon: 'code', run: go('ide') }] : []),
       ...(S.features.game ? [{ group: 'Halaman', label: 'Game: Riso Range', hint: 'Alt+7', icon: 'target', run: go('game') }] : []),
+      ...(S.pages || []).map(p => ({ group: 'Halaman', label: p.hint ? `${p.title}: ${p.hint}` : p.title, icon: p.icon, run: go(p.name) })),
     ];
     if (window.SquidPage) for (const p of SquidPage.paletteList()) {
       list.push({ group: 'Palet warna', label: `Palet ${p.label}`, icon: 'theme', run: () => { SquidPage.applyPalette(p.id, true); showPalette(); } });
@@ -2113,6 +2144,7 @@
       $('nav-trading').classList.toggle('hidden', S.features.trading === false);
       $('nav-ide').classList.toggle('hidden', !S.features.ide);
       $('nav-game').classList.toggle('hidden', !S.features.game);
+      addPages(config.pages || []);
       await loadModels();
       await loadSessions();
       const last = store.get('session');
