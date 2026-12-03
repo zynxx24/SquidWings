@@ -94,6 +94,7 @@ The harness has the same rules for the models it runs: `brain/system_prompt/` (p
 python scripts/setup.py                 # .venv + requirements (uses uv when present)
 ./linux.sh                              # stop the old session, pull SquidWings + skills, build Go + Rust, run the web UI through the gateway (Windows: windows.bat); no Go: Python alone. This checkout is the developer's (git config squidwings.dev true): no pull
 ./linux.sh --tunnel                     # plus a Cloudflare link for the phone to the gateway (sent to Telegram)
+.venv/bin/python main.py tunnel         # keep one phone link across app restarts (systemd: squidwings-tunnel); --tunnel adopts it
 ./linux.sh web                          # the Python server alone; other commands (chat, addon ...) go to main.py
 .venv/bin/python main.py web            # http://127.0.0.1:8080  (Windows: .venv\Scripts\python)
 .venv/bin/python main.py chat           # terminal chat
