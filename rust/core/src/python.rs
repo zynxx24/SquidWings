@@ -4,12 +4,12 @@
 
 use crate::input::{Block, Content, Message, budget, cache, optimizer, ranker, think, tokens};
 use crate::relevance;
-use crate::skills::{sections, skill};
+use crate::skills::{adapters, book, sections, skill};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 use std::path::PathBuf;
 
-const PROTOCOL: u32 = 5;
+const PROTOCOL: u32 = 6;
 
 /// Text as Rust holds it. A lone surrogate (never valid text) becomes U+FFFD instead of an error.
 fn text(value: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -737,6 +737,201 @@ fn skill_guides<'py>(py: Python<'py>, root: PathBuf) -> PyResult<Bound<'py, PyTu
     tuple(py, &skill::guides(&root))
 }
 
+/// skills/selection.py and design.py: every loaded skill, in load order, and the choices over them.
+#[pyclass(name = "SkillBook", module = "squidwings_core", frozen)]
+struct SkillBook {
+    objects: Vec<Py<Skill>>,
+    book: book::Book,
+}
+
+/// Calls the history callable once; no history (None, or it fails) only costs the rotation.
+fn read_history(history: Option<&Bound<'_, PyAny>>) -> Vec<String> {
+    history.and_then(|f| f.call0().ok()).and_then(|v| texts(&v).ok()).unwrap_or_default()
+}
+
+impl SkillBook {
+    fn pick(&self, py: Python<'_>, indices: Vec<usize>) -> Vec<Py<Skill>> {
+        indices.into_iter().map(|i| self.objects[i].clone_ref(py)).collect()
+    }
+}
+
+#[pymethods]
+impl SkillBook {
+    #[new]
+    fn new(skills: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let mut objects = Vec::new();
+        let mut records = Vec::new();
+        for item in skills.try_iter()? {
+            let item = item?;
+            let skill = item.cast::<Skill>()?;
+            records.push(skill.get().0.clone());
+            objects.push(skill.clone().unbind());
+        }
+        Ok(SkillBook { objects, book: book::Book::new(records) })
+    }
+
+    fn __len__(&self) -> usize {
+        self.objects.len()
+    }
+
+    /// How strongly a lowercased request calls for the named skill (0 when it is not here).
+    fn score(&self, name: &str, text: &Bound<'_, PyAny>) -> PyResult<f64> {
+        let text = self::text(text)?;
+        Ok(self.book.get(name).map_or(0.0, |i| self.book.score(&self.book.skills()[i], &text)))
+    }
+
+    /// How many of `words` appear in `text` as whole phrases.
+    #[staticmethod]
+    fn hits(words: &Bound<'_, PyAny>, text: &Bound<'_, PyAny>) -> PyResult<usize> {
+        Ok(book::Book::hits(&texts(words)?, &self::text(text)?))
+    }
+
+    #[pyo3(signature = (user_input, task = ""))]
+    fn woken(&self, user_input: &Bound<'_, PyAny>, task: &str) -> PyResult<Vec<String>> {
+        let found = self.book.woken(&text(user_input)?, task);
+        Ok(found.into_iter().map(|i| self.book.skills()[i].name.clone()).collect())
+    }
+
+    #[pyo3(signature = (user_input, limit = 2, active = None, task = "", history = None))]
+    fn select(
+        &self,
+        py: Python<'_>,
+        user_input: &Bound<'_, PyAny>,
+        limit: i64,
+        active: Option<&Bound<'_, PyAny>>,
+        task: &str,
+        history: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Vec<Py<Skill>>> {
+        let active = active.map(texts).transpose()?.unwrap_or_default();
+        let found = self.book.select(&text(user_input)?, limit, &active, task, || read_history(history));
+        Ok(self.pick(py, found))
+    }
+
+    fn companions(
+        &self,
+        py: Python<'_>,
+        text: &Bound<'_, PyAny>,
+        picked: &Bound<'_, PyAny>,
+    ) -> PyResult<Vec<Py<Skill>>> {
+        let found = self.book.companions(&self::text(text)?, &texts(picked)?);
+        Ok(self.pick(py, found))
+    }
+
+    #[pyo3(signature = (pool, task = ""))]
+    fn pool_members(&self, py: Python<'_>, pool: &str, task: &str) -> Vec<Py<Skill>> {
+        self.pick(py, self.book.pool_members(pool, task))
+    }
+
+    #[pyo3(signature = (user_input, task = "", active = None, history = None))]
+    fn design_partner(
+        &self,
+        py: Python<'_>,
+        user_input: &Bound<'_, PyAny>,
+        task: &str,
+        active: Option<&Bound<'_, PyAny>>,
+        history: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Option<Py<Skill>>> {
+        let active: std::collections::HashSet<String> =
+            active.map(texts).transpose()?.unwrap_or_default().into_iter().collect();
+        let found = self.book.design_partner(&text(user_input)?, task, &active, || read_history(history));
+        Ok(found.map(|i| self.objects[i].clone_ref(py)))
+    }
+
+    #[pyo3(signature = (active = None, task = ""))]
+    fn visible(&self, py: Python<'_>, active: Option<&Bound<'_, PyAny>>, task: &str) -> PyResult<Vec<Py<Skill>>> {
+        let active = active.map(texts).transpose()?.unwrap_or_default();
+        Ok(self.pick(py, self.book.visible(&active, task)))
+    }
+
+    fn tools_for(&self, active: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+        Ok(self.book.tools_for(&texts(active)?))
+    }
+
+    /// The prompt's skill index; `ranked` is the BM25 order for the query, `limit` 0 lists all.
+    #[pyo3(signature = (active, task, query, ranked, limit, stored))]
+    fn index_text(
+        &self,
+        active: &Bound<'_, PyAny>,
+        task: &str,
+        query: &Bound<'_, PyAny>,
+        ranked: std::collections::HashMap<String, f64>,
+        limit: usize,
+        stored: usize,
+    ) -> PyResult<String> {
+        Ok(self.book.index_text(&texts(active)?, task, &text(query)?, &ranked, limit, stored))
+    }
+}
+
+/// skills/adapters.py `Adapter`: our note on top of a GitHub skill.
+#[pyclass(name = "Adapter", module = "squidwings_core", frozen, get_all)]
+struct Adapter {
+    skill: String,
+    body: String,
+    upstream: String,
+    fallback: bool,
+    path: PathBuf,
+}
+
+impl Adapter {
+    fn record(&self) -> adapters::Adapter {
+        adapters::Adapter {
+            skill: self.skill.clone(),
+            body: self.body.clone(),
+            upstream: self.upstream.clone(),
+            fallback: self.fallback,
+            path: self.path.clone(),
+        }
+    }
+}
+
+fn adapter(a: adapters::Adapter) -> Adapter {
+    Adapter { skill: a.skill, body: a.body, upstream: a.upstream, fallback: a.fallback, path: a.path }
+}
+
+/// Every adapter in a folder by skill name (a later file wins on a clash).
+#[pyfunction]
+fn load_adapters(py: Python<'_>, folder: PathBuf) -> PyResult<Bound<'_, PyDict>> {
+    let out = PyDict::new(py);
+    for a in adapters::load_folder(&folder)? {
+        out.set_item(a.skill.clone(), Py::new(py, adapter(a))?)?;
+    }
+    Ok(out)
+}
+
+/// One adapter file.
+#[pyfunction]
+fn parse_adapter(path: PathBuf) -> PyResult<Adapter> {
+    Ok(adapter(adapters::Adapter::from_file(&path)?))
+}
+
+/// The text a GitHub skill carries with its adapter (or None).
+#[pyfunction]
+fn adapter_combine(
+    adapter: Option<&Bound<'_, Adapter>>,
+    upstream_body: &Bound<'_, PyAny>,
+    origin: &str,
+) -> PyResult<String> {
+    let record = adapter.map(|a| a.get().record());
+    Ok(adapters::combine(record.as_ref(), &text(upstream_body)?, origin))
+}
+
+/// skills/runtime.py `_has_code`: the folder ships a script outside node_modules.
+#[pyfunction]
+fn skill_has_code(root: PathBuf) -> bool {
+    adapters::has_code(&root)
+}
+
+/// skills/runtime.py `install`: the chat's own copy of a folder skill in the project. OSError when a
+/// copy fails, ValueError when the skill has no folder.
+#[pyfunction]
+fn skill_install(skill: &Bound<'_, Skill>, workspace: PathBuf, session_id: &str) -> PyResult<PathBuf> {
+    let record = &skill.get().0;
+    if record.root.is_none() {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!("{} has no files to install", record.name)));
+    }
+    Ok(adapters::install(record, &workspace, session_id)?)
+}
+
 #[pymodule]
 fn squidwings_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PROTOCOL", PROTOCOL)?;
@@ -751,6 +946,13 @@ fn squidwings_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ThinkPromptManager>()?;
     m.add_function(wrap_pyfunction!(apply_cache_control, m)?)?;
     m.add_class::<Skill>()?;
+    m.add_class::<SkillBook>()?;
+    m.add_class::<Adapter>()?;
+    m.add_function(wrap_pyfunction!(load_adapters, m)?)?;
+    m.add_function(wrap_pyfunction!(parse_adapter, m)?)?;
+    m.add_function(wrap_pyfunction!(adapter_combine, m)?)?;
+    m.add_function(wrap_pyfunction!(skill_has_code, m)?)?;
+    m.add_function(wrap_pyfunction!(skill_install, m)?)?;
     m.add_function(wrap_pyfunction!(parse_skill, m)?)?;
     m.add_function(wrap_pyfunction!(skill_guides, m)?)?;
     m.add_function(wrap_pyfunction!(section_headings, m)?)?;

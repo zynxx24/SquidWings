@@ -22,7 +22,7 @@ import importlib.util
 import shutil
 import sys
 import threading
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol, cast
 
@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 5
+PROTOCOL = 6
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -167,6 +167,40 @@ class SkillType(Protocol):
                  adapted: bool = ...) -> Skill: ...
 
 
+
+class SkillBook(Protocol):
+    """Every loaded skill and the choices over them (rust/core/src/skills/book.rs)."""
+
+    def __len__(self) -> int: ...
+    def score(self, name: str, text: str) -> float: ...
+    def woken(self, user_input: str, task: str = ...) -> list[str]: ...
+    def select(self, user_input: str, limit: int = ..., active: Iterable[str] | None = ..., task: str = ...,
+               history: Callable[[], list[str]] | None = ...) -> list[Skill]: ...
+    def companions(self, text: str, picked: Iterable[str]) -> list[Skill]: ...
+    def pool_members(self, pool: str, task: str = ...) -> list[Skill]: ...
+    def design_partner(self, user_input: str, task: str = ..., active: Iterable[str] | None = ...,
+                       history: Callable[[], list[str]] | None = ...) -> Skill | None: ...
+    def visible(self, active: Iterable[str] | None = ..., task: str = ...) -> list[Skill]: ...
+    def tools_for(self, active: Iterable[str]) -> list[str]: ...
+    def index_text(self, active: Iterable[str], task: str, query: str, ranked: Mapping[str, float],
+                   limit: int, stored: int) -> str: ...
+
+
+class SkillBookType(Protocol):
+    def __call__(self, skills: Iterable[Skill]) -> SkillBook: ...
+    def hits(self, words: Iterable[str], text: str) -> int: ...
+
+
+class Adapter(Protocol):
+    """Our note on top of a GitHub skill (rust/core/src/skills/adapters.rs)."""
+
+    skill: str
+    body: str
+    upstream: str
+    fallback: bool
+    path: Path
+
+
 _Skill = Skill  # Core.Skill (the constructor) shadows the name inside Core
 
 
@@ -192,6 +226,12 @@ class Core(Protocol):
     Skill: SkillType
     def parse_skill(self, path: Path, trading_enabled: bool) -> _Skill | None: ...
     def skill_guides(self, root: Path) -> tuple[str, ...]: ...
+    SkillBook: SkillBookType
+    def load_adapters(self, folder: Path) -> dict[str, Adapter]: ...
+    def parse_adapter(self, path: Path) -> Adapter: ...
+    def adapter_combine(self, adapter: Adapter | None, upstream_body: str, origin: str) -> str: ...
+    def skill_has_code(self, root: Path) -> bool: ...
+    def skill_install(self, skill: _Skill, workspace: Path, session_id: str) -> Path: ...
 
     def Index(self, docs: Mapping[str, Sequence[tuple[str | None, float]]]) -> Index: ...  # noqa: N802
     def TriggerWeights(self, triggers: Mapping[str, Sequence[str]]) -> TriggerWeights: ...  # noqa: N802

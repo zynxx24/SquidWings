@@ -186,3 +186,51 @@ def test_skill_parse_matches_python(core: Any, tmp_path: Path) -> None:
     assert skill.with_scope("always").scope == "always" and skill.scope == "core"
     with pytest.raises(OSError):
         core.parse_skill(tmp_path / "nope.md", False)
+
+
+def test_skill_choices_match_python(core: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with gzip.open(GOLDEN / "skill_select_golden.json.gz", "rt", encoding="utf-8") as handle:
+        golden = json.load(handle)
+    book = core.SkillBook([core.Skill(body="", **fields) for fields in golden["skills"]])
+    history = golden["history"]
+
+    def names(skills: list[Any]) -> list[str]:
+        return [s.name for s in skills]
+
+    for row in golden["rows"]:
+        q, task, active = row["q"], row["task"], row["active"]
+        assert book.woken(q, task) == row["woken"], q
+        for limit, picked in row["select"].items():
+            assert names(book.select(q, int(limit), active, task, lambda: history)) == picked, (q, limit)
+        assert names(book.companions(q, active)) == row["companions"]
+        partner = book.design_partner(q, task, active, lambda: history)
+        assert (partner.name if partner else None) == row["partner"], q
+        assert names(book.visible(active, task)) == row["visible"]
+        assert book.tools_for(active) == row["tools"]
+        assert names(book.pool_members("design", task)) == row["pool"]
+        for limit, text in row["index"].items():
+            assert book.index_text(active, task, q, row["ranked"], max(3, int(limit)) if int(limit) else 0,
+                                   golden["stored"]) == text, (q, limit)
+    for row in golden["adapters"]:
+        path = tmp_path / row["name"]
+        path.write_bytes(row["text"].encode("utf-8"))
+        adapter = core.parse_adapter(path)
+        assert {k: getattr(adapter, k) for k in row["adapter"]} == row["adapter"], row["name"]
+        assert core.adapter_combine(adapter, "UPSTREAM BODY", "o/r") == row["combine"]
+        path.unlink()
+    assert core.adapter_combine(None, "UP", "o/r") == golden["combine_none"]
+
+
+def test_skill_install_and_code(core: Any, tmp_path: Path) -> None:
+    root = tmp_path / "kit"
+    (root / "node_modules" / "x").mkdir(parents=True)
+    (root / "node_modules" / "x" / "a.js").write_text("")
+    assert not core.skill_has_code(root)
+    (root / "run.sh").write_text("echo")
+    (root / ".git").mkdir()
+    skill = core.Skill(name="kit", description="", triggers=(), body="", root=root)
+    target = core.skill_install(skill, tmp_path / "ws", "sesi/../1")
+    assert target == tmp_path / "ws" / ".skills" / "sesi_.._1" / "kit"
+    assert (target / "run.sh").exists() and not (target / ".git").exists()
+    with pytest.raises(ValueError):
+        core.skill_install(core.Skill(name="x", description="", triggers=(), body=""), tmp_path, "s")

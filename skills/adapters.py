@@ -22,55 +22,19 @@ Routing (triggers, context, tools, scope) stays in ``sources.json`` like every o
 
 from __future__ import annotations
 
-import re
-from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from brain.utils import rust_core
+from brain.utils.rust_core import Adapter  # read by rust/core/src/skills/adapters.rs
+
 ADAPTERS_DIR = Path(__file__).resolve().parent / "adapters"
 UPSTREAM_GUIDE = "SKILL.md"
-_MODES = ("inline", "guide")
-
-
-@dataclass(frozen=True)
-class Adapter:
-    skill: str
-    body: str
-    upstream: str = "inline"
-    fallback: bool = False
-    path: Path | None = None
-
-
-def _parse(path: Path) -> Adapter | None:
-    text = path.read_text(encoding="utf-8")
-    match = re.match(r"^---\n(.*?)\n---\n?(.*)$", text, re.DOTALL)
-    fields: dict[str, str] = {}
-    body = text
-    if match:
-        for line in match.group(1).splitlines():
-            key, _, value = line.partition(":")
-            fields[key.strip()] = value.strip()
-        body = match.group(2)
-    mode = fields.get("upstream", "inline").lower()
-    return Adapter(
-        skill=fields.get("skill") or path.stem,
-        body=body.strip(),
-        upstream=mode if mode in _MODES else "inline",
-        fallback=fields.get("fallback", "").lower() in {"1", "true", "yes"},
-        path=path,
-    )
 
 
 @lru_cache(maxsize=1)
 def all_adapters() -> dict[str, Adapter]:
-    found: dict[str, Adapter] = {}
-    if not ADAPTERS_DIR.is_dir():
-        return found
-    for path in sorted(ADAPTERS_DIR.glob("*.md")):
-        adapter = _parse(path)
-        if adapter:
-            found[adapter.skill] = adapter
-    return found
+    return rust_core.core().load_adapters(ADAPTERS_DIR)
 
 
 def get(name: str) -> Adapter | None:
@@ -79,16 +43,11 @@ def get(name: str) -> Adapter | None:
 
 def combine(adapter: Adapter | None, upstream_body: str, origin: str) -> str:
     """The text a skill carries: the adapter, then (inline) the upstream guide or (guide) a pointer to it."""
-    if adapter is None or not adapter.body:
-        return upstream_body
-    if adapter.upstream == "guide":
-        return (f"{adapter.body}\n\n[The full official guide from {origin} is not shown here: "
-                f"load_skill(name=\"{adapter.skill}\", file=\"{UPSTREAM_GUIDE}\") opens it unchanged.]")
-    return f"{adapter.body}\n\n[Upstream guide from {origin}, unchanged:]\n\n{upstream_body}"
+    return rust_core.core().adapter_combine(adapter, upstream_body, origin)
 
 
 def reload() -> None:
     all_adapters.cache_clear()
 
 
-__all__ = ["Adapter", "ADAPTERS_DIR", "UPSTREAM_GUIDE", "all_adapters", "combine", "get", "reload"]
+__all__ = ["ADAPTERS_DIR", "UPSTREAM_GUIDE", "Adapter", "all_adapters", "combine", "get", "reload"]

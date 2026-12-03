@@ -59,7 +59,6 @@ from skills.runtime import GITHUB_SKILL_NOTE, _has_code, install, runnable
 from skills.selection import (
     _hits,
     _score,
-    _weights,
     companions,
     index_max,
     index_text,
@@ -72,6 +71,6 @@ from skills.selection import (
 )
 
 __all__ = ["ALWAYS_MAX_CHARS", "DESIGN_POOL", "GITHUB_SKILL_NOTE", "Skill", "_guides", "_has_code", "_hits",
-           "_parse", "_score", "_weights", "always", "always_text", "claim_design_partner", "companions",
+           "_parse", "_score", "always", "always_text", "claim_design_partner", "companions",
            "design_partner", "index_max", "index_text", "install", "load_all", "pool_members", "rank",
            "runnable", "select", "stored", "stored_all", "tools_for", "visible", "woken"]

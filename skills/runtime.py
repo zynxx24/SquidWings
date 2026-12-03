@@ -3,10 +3,9 @@ files into the session's project folder so its scripts run inside the sandbox.""
 
 from __future__ import annotations
 
-import re
-import shutil
 from pathlib import Path
 
+from brain.utils import rust_core
 from brain.utils.logger import get_logger
 from skills.loader import Skill
 
@@ -23,8 +22,8 @@ GITHUB_SKILL_NOTE = (
 
 
 def _has_code(root: Path) -> bool:
-    return any(p.suffix in {".py", ".js", ".mjs", ".cjs", ".ts", ".sh"} and "node_modules" not in p.parts
-               for p in root.rglob("*") if p.is_file())
+    """The skill folder ships a script (outside node_modules)."""
+    return rust_core.core().skill_has_code(root)
 
 
 def runnable(skill: Skill, text: str | None = None, workspace: str | Path | None = None,
@@ -55,19 +54,7 @@ def runnable(skill: Skill, text: str | None = None, workspace: str | Path | None
 
 
 def install(skill: Skill, workspace: Path, session_id: str) -> Path:
-    """Copy a folder skill into the workspace, so its code runs inside the sandbox.
-
-    Each session gets its own copy under .skills/<session>/, so two chats working
-    in the same project never share a kit, its caches, or what it renders. A copy
-    that already exists is kept: the user may have changed it, say with a style
-    of their own.
-    """
-    if skill.root is None:
-        raise ValueError(f"{skill.name} has no files to install")
-    session = re.sub(r"[^A-Za-z0-9._-]", "_", session_id or "").strip("._")[:64] or "default"
-    target = workspace / ".skills" / session / skill.name
-    if not target.exists():
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(skill.root, target, ignore=shutil.ignore_patterns("__pycache__", ".*"))
-    return target
-
+    """Copy a folder skill into ``<workspace>/.skills/<session>/<name>``, so its code runs inside the
+    sandbox. Each chat gets its own copy; one already there is kept (the user may have changed it).
+    ValueError when the skill has no folder, OSError when copying fails."""
+    return rust_core.core().skill_install(skill, workspace, session_id)
