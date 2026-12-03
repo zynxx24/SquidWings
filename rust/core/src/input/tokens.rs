@@ -27,27 +27,11 @@ fn encoder() -> Option<&'static CoreBPE> {
 
 /// Counted texts, by hash and length: the history is counted again on every turn and is mostly the
 /// same. Emptied when it reaches this many entries.
-const REMEMBER: usize = 8192;
+pub const REMEMBER: usize = 8192;
 
-fn remembered() -> &'static Mutex<HashMap<(u64, usize), i64>> {
-    static SEEN: OnceLock<Mutex<HashMap<(u64, usize), i64>>> = OnceLock::new();
+fn remembered() -> &'static Mutex<HashMap<(u64, usize), Counted>> {
+    static SEEN: OnceLock<Mutex<HashMap<(u64, usize), Counted>>> = OnceLock::new();
     SEEN.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn encoded_len(bpe: &CoreBPE, text: &str) -> i64 {
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    let key = (hasher.finish(), text.len());
-    if let Some(&n) = remembered().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
-        return n;
-    }
-    let n = bpe.encode_ordinary(text).len() as i64;
-    let mut seen = remembered().lock().unwrap_or_else(|e| e.into_inner());
-    if seen.len() >= REMEMBER {
-        seen.clear();
-    }
-    seen.insert(key, n);
-    n
 }
 
 /// Characters per token for a model id.
@@ -56,17 +40,60 @@ pub fn ratio(model: &str) -> f64 {
     RATIOS.iter().find(|(family, _)| lowered.contains(family)).map_or(4.0, |&(_, r)| r)
 }
 
+/// What counting a text found, before the model is known: its tokens, or (a text holding a special
+/// token) its characters, which the model's ratio turns into an estimate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Counted {
+    Tokens(i64),
+    Chars(usize),
+}
+
+impl Counted {
+    pub fn tokens(self, model: &str) -> i64 {
+        match self {
+            Counted::Tokens(n) => n,
+            Counted::Chars(chars) => ((chars as f64 / ratio(model)) as i64).max(1),
+        }
+    }
+}
+
+/// Count `text` without looking in the cache: for callers that keep their own (the Python binding
+/// keys by the str's stored hash, which costs nothing).
+pub fn measure_fresh(text: &str) -> Counted {
+    if text.is_empty() {
+        return Counted::Tokens(0);
+    }
+    match encoder() {
+        Some(bpe) if !SPECIAL.iter().any(|s| text.contains(s)) => {
+            Counted::Tokens(bpe.encode_ordinary(text).len() as i64)
+        }
+        _ => Counted::Chars(text.chars().count()),
+    }
+}
+
+/// Count `text`, remembering the answer by hash and length.
+pub fn measure(text: &str) -> Counted {
+    if text.is_empty() {
+        return Counted::Tokens(0);
+    }
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    let key = (hasher.finish(), text.len());
+    if let Some(&n) = remembered().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return n;
+    }
+    let counted = measure_fresh(text);
+    let mut seen = remembered().lock().unwrap_or_else(|e| e.into_inner());
+    if seen.len() >= REMEMBER {
+        seen.clear();
+    }
+    seen.insert(key, counted);
+    counted
+}
+
 /// Tokens in `text`.
 pub fn count(text: &str, model: &str) -> i64 {
-    if text.is_empty() {
-        return 0;
-    }
-    if let Some(bpe) = encoder()
-        && !SPECIAL.iter().any(|s| text.contains(s))
-    {
-        return encoded_len(bpe, text);
-    }
-    ((text.chars().count() as f64 / ratio(model)) as i64).max(1)
+    measure(text).tokens(model)
 }
 
 /// One block of a list content.
@@ -152,7 +179,7 @@ mod tests {
     fn counts_like_tiktoken() {
         assert_eq!(count("", ""), 0);
         assert_eq!(count("hello world", ""), 2);
-        // A special token is estimated from the length: 26 characters / 3.5 for a claude model.
+        // A special token is estimated from the length: 25 characters / 3.5 for a claude model.
         assert_eq!(count("say <|endoftext|> please.", "claude-x"), 7);
         assert_eq!(ratio("DeepSeek-V3"), 3.8);
         assert_eq!(count_messages(&[Message::text("user", "hello world")], ""), 8);

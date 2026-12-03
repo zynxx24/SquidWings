@@ -11,12 +11,12 @@ const PREFIX_MIN: usize = 5;
 
 /// `[a-z0-9]+` runs of the lowercased text, longer than one letter.
 pub fn words(text: &str) -> Vec<String> {
-    let lowered = text.to_lowercase();
-    lowered
-        .split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit()))
-        .filter(|w| w.len() > 1)
-        .map(String::from)
-        .collect()
+    word_slices(&text.to_lowercase()).map(String::from).collect()
+}
+
+/// The words of an already lowercased text, borrowed.
+fn word_slices(lowered: &str) -> impl Iterator<Item = &str> {
+    lowered.split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit())).filter(|w| w.len() > 1)
 }
 
 fn is_word_byte(b: u8) -> bool {
@@ -65,11 +65,11 @@ struct Terms {
 }
 
 impl Terms {
-    fn add(&mut self, word: String, weight: f64) {
-        match self.slot.get(&word) {
+    fn add(&mut self, word: &str, weight: f64) {
+        match self.slot.get(word) {
             Some(&i) => self.freq[i] += weight,
             None => {
-                self.slot.insert(word, self.freq.len());
+                self.slot.insert(word.to_string(), self.freq.len());
                 // Python: tf.get(w, 0.0) + weight
                 self.freq.push(0.0 + weight);
             }
@@ -107,7 +107,7 @@ impl Index {
         for (id, fields) in docs {
             let mut tf = Terms::default();
             for (text, weight) in fields {
-                for w in words(&text) {
+                for w in word_slices(&text.to_lowercase()) {
                     tf.add(w, weight);
                 }
             }
@@ -130,11 +130,13 @@ impl Index {
         let mut first_seen: Vec<String> = Vec::new();
         for tf in &index.terms {
             for word in tf.slot.keys() {
-                let count = index.df.entry(word.clone()).or_insert(0);
-                if *count == 0 {
-                    first_seen.push(word.clone());
+                match index.df.get_mut(word) {
+                    Some(count) => *count += 1,
+                    None => {
+                        index.df.insert(word.clone(), 1);
+                        first_seen.push(word.clone());
+                    }
                 }
-                *count += 1;
             }
         }
         if !index.length.is_empty() {

@@ -94,6 +94,26 @@ def test_token_counts_match_python(core: Any, input_golden: dict[str, Any]) -> N
         assert counter.count_conversation_tokens("aturan sistem", case["messages"], "pertanyaan baru", "claude") == case["conversation"]
 
 
+def test_remembered_counts_follow_the_model(core: Any) -> None:
+    """Counts are remembered by the str's own hash; an estimate still follows each call's model."""
+    counter = core.TokenCounter()
+
+    class Text(str):
+        def __hash__(self) -> int:
+            return 1
+
+    special = "say <|endoftext|> please."  # 25 characters, estimated
+    assert [counter.count(special, m) for m in ("claude-x", "gpt", "claude-x")] == [7, 6, 7]
+    assert counter.count(Text("hello world")) == counter.count("hello world") == 2
+    assert counter.count(Text("other words here")) == counter.count("other words here")
+    assert counter.count(None) == 0 and counter.count("") == 0
+    with pytest.raises(TypeError):
+        counter.count(5)
+    history = [{"role": "user", "content": special}, {"role": "assistant", "content": [{"type": "image_url"}]}]
+    assert counter.count_messages(history, "claude") == 4 + 7 + 4 + 85 + 2
+    assert counter.count_conversation_tokens(None, history, "", "claude") == 4 + 7 + 4 + 85 + 2
+
+
 def test_optimizer_matches_python(core: Any, input_golden: dict[str, Any]) -> None:
     optimizer = core.TokenOptimizer()
     for case in input_golden["cases"]:

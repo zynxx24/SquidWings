@@ -203,11 +203,11 @@ Diukur pada riwayat 300 pesan (sekitar 480 KB):
 | Pekerjaan | Python | Rust |
 |---|---|---|
 | Hitung token, teks baru | 37,0 ms | 33,4 ms |
-| Hitung token, teks yang sudah pernah dihitung | 0,05 ms | 0,29 ms |
+| Hitung token, teks yang sudah pernah dihitung | 0,05 ms | 0,03 ms (awalnya 0,29 ms, lihat di bawah) |
 | Pemangkas pesan (`optimize`) | 12,6 ms | 0,3 ms |
 | Ranking riwayat (`select_top`) | 9,6 ms | 7,5 ms |
 
-Hitungan ulang di Python lebih cepat karena `lru_cache` memakai hash yang sudah tersimpan di objek string, sedangkan Rust harus meng-hash ulang teksnya. Selisihnya di bawah 1 ms per giliran. Pemangkas dan ranking menghitung biaya tiap pesan sekali lalu menjumlahkannya, karena hitungan pesan bisa dijumlah; Python menghitung ulang daftar lengkap untuk setiap calon.
+Hitungan ulang awalnya lebih lambat di Rust: `lru_cache` Python memakai hash yang sudah tersimpan di objek string, sedangkan Rust menyalin dan meng-hash ulang seluruh teks. Sejak 2026-12-03 binding Python mengingat hitungan dengan kunci hash str Python itu sendiri plus panjangnya (hanya str asli, bukan subclass), jadi riwayat 300 pesan (434 KB) dihitung ulang dalam 0,028 ms, lawan 0,049 ms di Python. Teks bertoken khusus disimpan sebagai jumlah huruf, jadi taksirannya tetap mengikuti model tiap panggilan. Pemangkas dan ranking menghitung biaya tiap pesan sekali lalu menjumlahkannya, karena hitungan pesan bisa dijumlah; Python menghitung ulang daftar lengkap untuk setiap calon.
 
 Satu beda yang disengaja: penanda cache Python crash pada pesan sistem dengan content `None` kalau batas minimalnya sangat kecil. Rust melewati pesan itu.
 
@@ -217,7 +217,7 @@ BM25 untuk mencari skill dan tool, plus bobot IDF untuk frasa trigger. Diukur de
 
 | Pekerjaan | Python | Rust (dalam proses) |
 |---|---|---|
-| Membangun indeks (sekali, lalu di-cache) | 1,14 ms | 1,38 ms (termasuk menyalin dokumen ke Rust) |
+| Membangun indeks (sekali, lalu di-cache) | 1,14 ms | 1,38 ms (termasuk menyalin dokumen ke Rust); setelah kata dipinjam, bukan disalin satu per satu: 139 skill 2,13 → 1,43 ms, 167 tool 4,37 → 2,60 ms |
 | Satu pencarian | 0,114 ms | 0,014 ms |
 | Skor trigger semua skill pada pesan 2 KB | 30,1 ms | 0,21 ms |
 
@@ -235,6 +235,20 @@ Pembanding memakai skill asli dan data acak dengan huruf non-ASCII (`é`, `ß`, 
 - backreference (`\2` di pola redactor) tidak ada di `regex` Rust.
 
 Untuk redactor, beda seperti ini bisa membuat rahasia lolos tanpa disamarkan. Karena itu langkah berikutnya adalah lapisan regex dengan aturan Python (kelas huruf dari `pytext`, backreference ditangani sendiri), baru modul-modul itu menyusul.
+
+### `skills/` dan alat keuangan, diukur (2026-12-03)
+
+Python lama diambil dari git sebelum tiap port, dijalankan dengan masukan yang sama dengan Rust yang dipakai sekarang, diambil yang tercepat dari 5 kali:
+
+| Pekerjaan | Python | Rust |
+|---|---|---|
+| Membaca skill, 123 file `SKILL.md` | 18,4 ms | 3,4 ms |
+| Alat keuangan dan format Indonesia, 7.076 panggilan | 92,2 ms | 33,8 ms |
+| Garis besar + potongan, 123 panduan | 73,7 ms | 33,3 ms |
+| Memilih skill, 194 permintaan | 38,0 ms | 21,0 ms |
+| Daftar skill untuk prompt (`index_text`), 50 permintaan | 3,9 ms | 2,9 ms |
+
+`index_text` awalnya lebih lambat (5,2 ms): Rust menghitung skor trigger di dalam pembanding sort, jadi n log n kali, sedangkan `sorted(key=...)` Python sekali per skill. Kuncinya sekarang dihitung sekali.
 
 ## Fase berikutnya: semua kerja berat yang masih di Python
 

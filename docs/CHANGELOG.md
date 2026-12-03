@@ -12,6 +12,7 @@
 - **Pemilihan skill di Rust.** Skill yang dibangunkan, panduan yang dipilih, rotasi panduan desain, daftar skill di prompt, adapter skill GitHub, dan salinan skill per chat dihitung oleh inti Rust. Hasilnya sama dengan versi Python pada 194 permintaan uji.
 - **Skill dibaca oleh Rust.** Header `SKILL.md` dan `*.md` diurai oleh inti Rust, hasilnya sama dengan pembaca Python sebelumnya pada 96 file uji.
 - **Garis besar panduan skill yang panjang** (`load_skill(..., section=...)`) dibuat oleh Rust. Hasilnya sama persis dengan versi Python pada 20 ribu teks uji.
+- **Tiga bagian Rust yang sempat lebih lambat dari Python kini lebih cepat.** Menghitung ulang token riwayat 300 pesan 0,03 ms (Python 0,05 ms, Rust sebelumnya 0,26 ms), daftar skill di prompt 1,4 kali lebih cepat dari Python, dan indeks pencarian skill/tool dibangun 1,5 sampai 1,7 kali lebih cepat.
 - **Rust sekarang wajib** (`cargo` dari https://rustup.rs). Intinya dibangun otomatis saat pertama jalan (sekitar setengah menit).
 - Tiga file yang tidak dipakai aplikasi dihapus: `brain/utils/retry.py`, `brain/security/integrity.py`, `brain/security/secrets_vault.py`.
 - **Batas ruang 15 GB untuk checkout**, diperiksa `scripts/check_all.sh` (`scripts/disk_budget.py`). Sekarang 4,8 GB.

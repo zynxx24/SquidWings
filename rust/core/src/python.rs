@@ -171,6 +171,83 @@ fn message(obj: &Bound<'_, PyAny>) -> PyResult<Message> {
     Ok(Message { role, content, tool_texts })
 }
 
+/// Counted texts by the str's own hash and length. A Python str keeps its hash once computed, so the
+/// history counted again every turn costs no copy and no rehash: what lru_cache gave the Python
+/// counter. Only exact str: a subclass may hash differently.
+fn counted(value: &Bound<'_, PyAny>) -> PyResult<tokens::Counted> {
+    static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<(isize, usize), tokens::Counted>>> =
+        std::sync::OnceLock::new();
+    if !value.is_exact_instance_of::<PyString>() {
+        return Ok(tokens::measure(&text(value)?));
+    }
+    let key = (value.hash()?, value.len()?);
+    let seen = SEEN.get_or_init(Default::default);
+    if let Some(&known) = seen.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return Ok(known);
+    }
+    let found = tokens::measure_fresh(&text(value)?);
+    let mut seen = seen.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.len() >= tokens::REMEMBER {
+        seen.clear();
+    }
+    seen.insert(key, found);
+    Ok(found)
+}
+
+/// Tokens of a str (or None, which counts nothing).
+fn count_text(value: &Bound<'_, PyAny>, model: &str) -> PyResult<i64> {
+    if value.is_none() {
+        return Ok(0);
+    }
+    value.cast::<PyString>()?;
+    Ok(counted(value)?.tokens(model))
+}
+
+/// `Message::cost` read straight from the dict, every text counted through `counted`.
+fn message_cost(obj: &Bound<'_, PyAny>, model: &str) -> PyResult<i64> {
+    let text_of = |v: Option<Bound<'_, PyAny>>| -> PyResult<i64> {
+        match v {
+            Some(v) if v.is_instance_of::<PyString>() => Ok(counted(&v)?.tokens(model)),
+            _ => Ok(0),
+        }
+    };
+    let mut total = tokens::PER_MESSAGE;
+    match get(obj, "content")? {
+        Some(c) if c.is_instance_of::<PyString>() => total += text_of(Some(c))?,
+        Some(c) if c.is_instance_of::<PyList>() => {
+            for block in c.try_iter()? {
+                let block = block?;
+                if block.cast::<PyDict>().is_err() {
+                    continue;
+                }
+                total += text_of(get(&block, "text")?)?;
+                if get_str(&block, "type")?.as_deref() == Some("image_url") {
+                    total += tokens::IMAGE;
+                }
+            }
+        }
+        _ => {}
+    }
+    if let Some(calls) = get(obj, "tool_calls")?.filter(|c| c.is_instance_of::<PyList>()) {
+        for call in calls.try_iter()? {
+            if let Some(function) = get(&call?, "function")? {
+                for key in ["name", "arguments"] {
+                    total += text_of(get(&function, key)?)?;
+                }
+            }
+        }
+    }
+    Ok(total)
+}
+
+fn messages_cost(list: &Bound<'_, PyAny>, model: &str) -> PyResult<i64> {
+    let mut total = 0;
+    for m in list.try_iter()? {
+        total += message_cost(&m?, model)?;
+    }
+    Ok(total)
+}
+
 fn messages(list: &Bound<'_, PyAny>) -> PyResult<Vec<Message>> {
     list.try_iter()?.map(|m| message(&m?)).collect()
 }
@@ -188,12 +265,12 @@ impl TokenCounter {
 
     #[pyo3(signature = (text, model = ""))]
     fn count(&self, text: &Bound<'_, PyAny>, model: &str) -> PyResult<i64> {
-        Ok(tokens::count(&self::text(text)?, model))
+        count_text(text, model)
     }
 
     #[pyo3(signature = (messages, model = ""))]
     fn count_messages(&self, messages: &Bound<'_, PyAny>, model: &str) -> PyResult<i64> {
-        Ok(tokens::count_messages(&self::messages(messages)?, model))
+        Ok(messages_cost(messages, model)? + tokens::PRIMING)
     }
 
     #[pyo3(signature = (system_prompt, history, user_input, model = ""))]
@@ -204,7 +281,14 @@ impl TokenCounter {
         user_input: &Bound<'_, PyAny>,
         model: &str,
     ) -> PyResult<i64> {
-        Ok(tokens::count_conversation(&text(system_prompt)?, &messages(history)?, &text(user_input)?, model))
+        let mut total = tokens::PRIMING + messages_cost(history, model)?;
+        for part in [system_prompt, user_input] {
+            let n = count_text(part, model)?;
+            if !part.is_none() && part.len()? > 0 {
+                total += tokens::PER_MESSAGE + n;
+            }
+        }
+        Ok(total)
     }
 }
 

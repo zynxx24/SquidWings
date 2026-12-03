@@ -229,18 +229,24 @@ impl Book {
         let mut hidden = 0;
         if !query.is_empty() || (limit > 0 && shown.len() > limit) {
             let text = lower(query);
-            let key = |i: usize| {
-                let s = &self.skills[i];
-                let own = if text.is_empty() { 0.0 } else { -self.score(s, &text) };
-                (if active.contains(&s.name) { 0 } else { 1 }, own, -ranked.get(&s.name).copied().unwrap_or(0.0))
-            };
-            shown.sort_by(|&a, &b| {
-                let (ka, kb) = (key(a), key(b));
-                ka.0.cmp(&kb.0)
-                    .then(ka.1.partial_cmp(&kb.1).unwrap_or(std::cmp::Ordering::Equal))
-                    .then(ka.2.partial_cmp(&kb.2).unwrap_or(std::cmp::Ordering::Equal))
-                    .then_with(|| self.skills[a].name.cmp(&self.skills[b].name))
+            // Each key once per skill, as Python's sorted(key=...) does; scoring inside the comparison
+            // ran the trigger scan n log n times.
+            let mut keyed: Vec<(u8, f64, f64, usize)> = shown
+                .iter()
+                .map(|&i| {
+                    let s = &self.skills[i];
+                    let own = if text.is_empty() { 0.0 } else { -self.score(s, &text) };
+                    let first = if active.contains(&s.name) { 0 } else { 1 };
+                    (first, own, -ranked.get(&s.name).copied().unwrap_or(0.0), i)
+                })
+                .collect();
+            keyed.sort_by(|a, b| {
+                a.0.cmp(&b.0)
+                    .then(a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+                    .then(a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal))
+                    .then_with(|| self.skills[a.3].name.cmp(&self.skills[b.3].name))
             });
+            shown = keyed.into_iter().map(|k| k.3).collect();
             let keep = if limit > 0 { limit.min(shown.len()) } else { shown.len() };
             hidden = shown.len() - keep;
             shown.truncate(keep);
