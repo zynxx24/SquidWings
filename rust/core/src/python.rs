@@ -10,8 +10,9 @@ use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 use std::path::PathBuf;
 
 mod finance;
+mod units;
 
-const PROTOCOL: u32 = 7;
+const PROTOCOL: u32 = 8;
 
 /// Text as Rust holds it. A lone surrogate (never valid text) becomes U+FFFD instead of an error.
 fn text(value: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -1032,6 +1033,7 @@ fn squidwings_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ThinkPromptManager>()?;
     m.add_function(wrap_pyfunction!(apply_cache_control, m)?)?;
     m.add_submodule(&finance::module(m.py())?)?;
+    m.add_submodule(&units::module(m.py())?)?;
     m.add_class::<Skill>()?;
     m.add_class::<SkillBook>()?;
     m.add_class::<Adapter>()?;

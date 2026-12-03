@@ -1,13 +1,18 @@
-"""Unit conversion, dates, time zones, calendars, and cron."""
+"""Unit conversion, dates, time zones, calendars, and cron.
+
+Unit conversion, the month calendar, the Hijri date and the weton are worked out by the Rust core
+(``rust/core/src/tools/units.rs``); dates are still parsed here (dateutil, zoneinfo) and handed over.
+"""
 
 from __future__ import annotations
 
 import calendar
-import math
 import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from brain.utils import rust_core
 
 from .catalog import group, param, spec
 
@@ -20,79 +25,9 @@ group("time", "Dates, time zones and calendars",
       "zona waktu, timezone, wib, wita, wit, utc, gmt, umur, usia, age, kalender, calendar, deadline, tenggat, "
       "hari kerja, workday, cron, jadwal, schedule, hijriah, hijri, unix, timestamp, epoch, sekarang, now")
 
-# Every unit as (dimension, factor to the base unit). Temperature is handled apart.
-_U: dict[str, tuple[str, float]] = {}
-
-
-def _add(dimension: str, factor: float, *names: str) -> None:
-    for n in names:
-        _U[n.lower()] = (dimension, factor)
-
-
-for _names, _f in ((("m", "meter", "metre", "meters"), 1), (("km", "kilometer", "kilometre"), 1000),
-                   (("cm", "centimeter", "sentimeter"), 0.01), (("mm", "millimeter", "milimeter"), 0.001),
-                   (("um", "micrometer", "mikrometer"), 1e-6), (("nm", "nanometer"), 1e-9),
-                   (("dm", "decimeter", "desimeter"), 0.1), (("dam", "dekameter"), 10), (("hm", "hektometer"), 100),
-                   (("in", "inch", "inci", "inches"), 0.0254), (("ft", "foot", "feet", "kaki"), 0.3048),
-                   (("yd", "yard"), 0.9144), (("mi", "mile", "mil", "miles"), 1609.344),
-                   (("nmi", "nautical_mile", "mil_laut"), 1852), (("ly", "light_year", "tahun_cahaya"), 9.4607e15),
-                   (("au",), 1.495978707e11)):
-    _add("length", _f, *_names)
-for _names, _f in ((("kg", "kilogram"), 1), (("g", "gram"), 0.001), (("mg", "milligram", "miligram"), 1e-6),
-                   (("t", "ton", "tonne"), 1000), (("kuintal", "quintal"), 100), (("ons", "ons_id"), 0.1),
-                   (("hg", "hektogram"), 0.1), (("dag", "dekagram"), 0.01), (("lb", "pound", "pon", "lbs"), 0.45359237),
-                   (("oz", "ounce"), 0.028349523125), (("st", "stone"), 6.35029318), (("ct", "carat", "karat"), 0.0002)):
-    _add("mass", _f, *_names)
-for _names, _f in ((("l", "liter", "litre"), 1), (("ml", "milliliter", "mililiter", "cc"), 0.001),
-                   (("m3", "cubic_meter", "meter_kubik"), 1000), (("cm3",), 0.001), (("dm3",), 1),
-                   (("gal", "gallon", "galon"), 3.785411784), (("qt", "quart"), 0.946352946), (("pt", "pint"), 0.473176473),
-                   (("cup", "gelas"), 0.24), (("floz", "fl_oz"), 0.0295735295625), (("tbsp", "sdm"), 0.015),
-                   (("tsp", "sdt"), 0.005), (("barrel", "bbl"), 158.987294928)):
-    _add("volume", _f, *_names)
-for _names, _f in ((("m2", "square_meter", "meter_persegi"), 1), (("km2",), 1e6), (("cm2",), 1e-4),
-                   (("ha", "hectare", "hektar"), 1e4), (("are", "a"), 100), (("acre", "ekar"), 4046.8564224),
-                   (("ft2", "sqft"), 0.09290304), (("mi2",), 2589988.110336)):
-    _add("area", _f, *_names)
-for _names, _f in ((("m/s", "mps"), 1), (("km/h", "kmh", "km/jam", "kph"), 1 / 3.6), (("mph",), 0.44704),
-                   (("knot", "kn", "knots"), 0.514444), (("ft/s",), 0.3048), (("mach",), 343)):
-    _add("speed", _f, *_names)
-for _names, _f in ((("s", "sec", "second", "detik"), 1), (("ms", "millisecond"), 0.001), (("min", "minute", "menit"), 60),
-                   (("h", "hr", "hour", "jam"), 3600), (("day", "hari", "d"), 86400), (("week", "minggu", "wk"), 604800),
-                   (("month", "bulan"), 2629746), (("year", "tahun", "yr"), 31556952)):
-    _add("time", _f, *_names)
-for _names, _f in ((("b", "byte", "bytes"), 1), (("bit", "bits"), 0.125), (("kb", "kilobyte"), 1e3), (("mb", "megabyte"), 1e6),
-                   (("gb", "gigabyte"), 1e9), (("tb", "terabyte"), 1e12), (("kib",), 1024), (("mib",), 1024 ** 2),
-                   (("gib",), 1024 ** 3), (("tib",), 1024 ** 4)):
-    _add("data", _f, *_names)
-for _names, _f in ((("j", "joule"), 1), (("kj", "kilojoule"), 1e3), (("cal", "kalori_kecil"), 4.184),
-                   (("kcal", "kalori", "calorie", "kkal"), 4184), (("wh",), 3600), (("kwh",), 3.6e6), (("ev",), 1.602176634e-19),
-                   (("btu",), 1055.05585)):
-    _add("energy", _f, *_names)
-for _names, _f in ((("pa", "pascal"), 1), (("kpa",), 1e3), (("mpa",), 1e6), (("bar",), 1e5), (("mbar",), 100),
-                   (("atm",), 101325), (("psi",), 6894.757293168), (("mmhg", "torr"), 133.322387415)):
-    _add("pressure", _f, *_names)
-for _names, _f in ((("w", "watt"), 1), (("kw", "kilowatt"), 1e3), (("mw", "megawatt"), 1e6), (("hp", "pk", "horsepower"), 745.7)):
-    _add("power", _f, *_names)
-for _names, _f in ((("rad", "radian"), 1), (("deg", "degree", "derajat"), math.pi / 180), (("grad",), math.pi / 200),
-                   (("turn", "putaran"), 2 * math.pi)):
-    _add("angle", _f, *_names)
-for _names, _f in ((("km/l", "kmpl"), 1), (("mpg",), 0.425143707)):
-    _add("fuel", _f, *_names)
-
-_TEMPS = {"c": "c", "celsius": "c", "°c": "c", "f": "f", "fahrenheit": "f", "°f": "f", "k": "k", "kelvin": "k",
-          "r": "r", "reamur": "r", "réaumur": "r"}
-
-
-def _to_c(v: float, u: str) -> float:
-    return {"c": v, "f": (v - 32) * 5 / 9, "k": v - 273.15, "r": v * 5 / 4}[u]
-
-
-def _from_c(v: float, u: str) -> float:
-    return {"c": v, "f": v * 9 / 5 + 32, "k": v + 273.15, "r": v * 4 / 5}[u]
-
-
-def _unit(name: str) -> str:
-    return str(name).strip().lower().replace(" ", "_").replace("²", "2").replace("³", "3")
+def _units() -> rust_core.Units:
+    """The tools' logic, in rust/core/src/tools/units.rs."""
+    return rust_core.core().units
 
 
 @spec("unit_convert", "Convert a value between units: length, mass, volume, area, speed, time, data size, energy, pressure, "
@@ -101,30 +36,14 @@ def _unit(name: str) -> str:
                 param("to_unit", description="e.g. 'mi', 'kg', 'fahrenheit', 'm/s'.")],
       keywords="konversi, convert, ubah satuan, unit", lead=True)
 def unit_convert(value: float, from_unit: str, to_unit: str) -> dict[str, Any]:
-    a, b = _unit(from_unit), _unit(to_unit)
-    if a in _TEMPS and b in _TEMPS:
-        result = _from_c(_to_c(float(value), _TEMPS[a]), _TEMPS[b])
-        return {"result": round(result, 6), "from": from_unit, "to": to_unit, "dimension": "temperature"}
-    if a not in _U or b not in _U:
-        unknown = a if a not in _U else b
-        close = [u for u in _U if u.startswith(unknown[:2])][:8]
-        raise ValueError(f"unknown unit '{unknown}'" + (f"; did you mean {', '.join(close)}" if close else ""))
-    (da, fa), (db, fb) = _U[a], _U[b]
-    if da != db:
-        raise ValueError(f"cannot convert {da} ({from_unit}) to {db} ({to_unit})")
-    result = float(value) * fa / fb
-    return {"result": float(f"{result:.10g}"), "from": from_unit, "to": to_unit, "dimension": da}
+    return _units().unit_convert(value, from_unit, to_unit)
 
 
 @spec("unit_list", "List the units unit_convert knows, grouped by dimension.", "units",
       [param("dimension", description="Optional: length, mass, volume, area, speed, time, data, energy, pressure, power, angle.",
          required=False, default="")])
 def unit_list(dimension: str = "") -> dict[str, Any]:
-    by: dict[str, list[str]] = {}
-    for name, (dim, _) in _U.items():
-        by.setdefault(dim, []).append(name)
-    by["temperature"] = sorted(set(_TEMPS))
-    return {"units": {dimension: by.get(dimension, [])} if dimension else by}
+    return _units().unit_list(dimension)
 
 
 # ── Time ──────────────────────────────────────────────────────────────────────
@@ -321,23 +240,7 @@ def age_calc(birth_date: str, on_date: str = "today") -> dict[str, Any]:
 @spec("calendar_month", "A month's calendar as text (Monday first), with Indonesian day names, and the weekday of the 1st.",
       "time", [param("year", "int"), param("month", "int", "1-12")], keywords="kalender, calendar, bulan ini, month view")
 def calendar_month(year: int, month: int) -> dict[str, Any]:
-    if not 1 <= int(month) <= 12:
-        raise ValueError("month 1..12")
-    cal = calendar.TextCalendar(calendar.MONDAY).formatmonth(int(year), int(month))
-    weeks = calendar.Calendar(calendar.MONDAY).monthdayscalendar(int(year), int(month))
-    return {"text": cal, "weeks": weeks, "days_in_month": calendar.monthrange(int(year), int(month))[1],
-            "first_day": _DAYS_ID[calendar.weekday(int(year), int(month), 1)],
-            "month_name": _MONTHS_ID[int(month) - 1]}
-
-
-def _gregorian_to_jd(y: int, m: int, d: int) -> int:
-    a = (14 - m) // 12
-    y2, m2 = y + 4800 - a, m + 12 * a - 3
-    return d + (153 * m2 + 2) // 5 + 365 * y2 + y2 // 4 - y2 // 100 + y2 // 400 - 32045
-
-
-_HIJRI_MONTHS = ["Muharram", "Safar", "Rabiul Awal", "Rabiul Akhir", "Jumadil Awal", "Jumadil Akhir", "Rajab",
-                 "Syaban", "Ramadan", "Syawal", "Dzulkaidah", "Dzulhijjah"]
+    return _units().calendar_month(year, month)
 
 
 @spec("hijri_date", "Convert a Gregorian date to the Islamic (Hijri) calendar using the arithmetical (tabular) calendar. "
@@ -345,34 +248,14 @@ _HIJRI_MONTHS = ["Muharram", "Safar", "Rabiul Awal", "Rabiul Akhir", "Jumadil Aw
       "time", [param("value", required=False, default="today")], keywords="hijriah, hijri, islam, ramadan, puasa, lebaran, muharram")
 def hijri_date(value: str = "today") -> dict[str, Any]:
     d = parse_date(value, zone("WIB")).date()
-    jd = _gregorian_to_jd(d.year, d.month, d.day)
-    l_ = jd - 1948440 + 10632
-    n = (l_ - 1) // 10631
-    l_ = l_ - 10631 * n + 354
-    j = ((10985 - l_) // 5316) * ((50 * l_) // 17719) + (l_ // 5670) * ((43 * l_) // 15238)
-    l_ = l_ - ((30 - j) // 15) * ((17719 * j) // 50) - (j // 16) * ((15238 * j) // 43) + 29
-    month = (24 * l_) // 709
-    day = l_ - (709 * month) // 24
-    year = 30 * n + j - 30
-    return {"gregorian": d.isoformat(), "hijri": f"{day} {_HIJRI_MONTHS[month - 1]} {year} H",
-            "day": day, "month": month, "month_name": _HIJRI_MONTHS[month - 1], "year": year,
-            "note": "tabular calculation; official dates may differ by one day"}
-
-
-_PASARAN = ["Legi", "Pahing", "Pon", "Wage", "Kliwon"]
-_NEPTU_HARI = {"Minggu": 5, "Senin": 4, "Selasa": 3, "Rabu": 7, "Kamis": 8, "Jumat": 6, "Sabtu": 9}
-_NEPTU_PASARAN = {"Legi": 5, "Pahing": 9, "Pon": 7, "Wage": 4, "Kliwon": 8}
+    return _units().hijri_date(d.year, d.month, d.day)
 
 
 @spec("weton", "Javanese weton of a date: weekday plus pasaran (Legi, Pahing, Pon, Wage, Kliwon) and neptu.",
       "time", [param("value")], keywords="weton, pasaran, neptu, jawa, legi, pahing, pon, wage, kliwon")
 def weton(value: str) -> dict[str, Any]:
     d = parse_date(value, zone("WIB")).date()
-    # Julian Day mod 5 gives the pasaran: 17 Aug 1945 is Jumat Legi, 8 Jun 1921 Rabu Kliwon.
-    pasaran = _PASARAN[_gregorian_to_jd(d.year, d.month, d.day) % 5]
-    hari = _DAYS_ID[d.weekday()]
-    return {"date": d.isoformat(), "weton": f"{hari} {pasaran}",
-            "neptu": _NEPTU_HARI[hari] + _NEPTU_PASARAN[pasaran]}
+    return _units().weton(d.year, d.month, d.day)
 
 
 # ── Cron ──────────────────────────────────────────────────────────────────────

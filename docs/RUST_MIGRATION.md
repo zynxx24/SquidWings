@@ -187,6 +187,7 @@ Tiap modul mengikuti langkah yang sama:
 | | `skills/loader.py`: rekaman `Skill`, pembaca header `SKILL.md`/`*.md`, daftar panduan pendamping | **selesai 2026-12-03**. Kelas `Skill` sekarang objek Rust (`core().Skill`, `parse_skill`, `skill_guides`); `loader.py` tinggal `load_all` (cache, `FileWatch`, urutan sumber). Golden menyimpan teks 96 file (bawaan, add-on, 60 klon GitHub, 13 kasus pinggir: CRLF, `\r` saja, pemisah baris Unicode, kunci ganda) supaya tidak patah saat skill diedit |
 | | `skills/selection.py`, `design.py`, `adapters.py`, `runtime.py` (memilih skill, rotasi desain, adapter, salinan skill per chat) | **selesai 2026-12-03**. `SkillBook` di Rust memegang semua skill dan bobot trigger; Python tinggal menyediakan yang memang hidup di Python (skill GitHub tersimpan, riwayat desain lintas chat lewat callback yang hanya dipanggil saat rotasi perlu). Golden: 58 skill, 194 permintaan acak dan nyata, 13 adapter |
 | | `tools/toolbox/finance_id_tools.py` (19 alat: cicilan, bunga, NPV/IRR, diskon, PPN, zakat, terbilang, rupiah, nomor HP, plat nomor, BMI, kalori, detak jantung) | **selesai 2026-12-03**. Rust `tools/finance.rs` + `value.rs` (nilai keluaran yang membedakan `int` dan `float`, aturan `**`, `/`, `round`, `ceil` milik Python termasuk pesan errornya). Argumen dibaca di binding persis seperti `float(x)`, `int(x)`, dan truthiness Python, dengan urutan yang sama. Golden: 7.076 panggilan acak (1.744 berakhir error), semuanya identik. `pregnancy_dates` menunggu pengurai tanggal `units_time_tools`. Catatan: pesan error mengikuti Python 3.14 yang dipakai venv ("division by zero") |
+| | `tools/toolbox/units_time_tools.py`, bagian murni: `unit_convert`, `unit_list`, `calendar_month`, `hijri_date`, `weton` | **selesai 2026-12-03**. Rust `tools/units.rs`; tabel 216 satuan dibuat dari dict Python (urutan dan nilai float sama). Golden: 10.499 panggilan; di luar golden, semua 3.652.059 tanggal 0001 sampai 9999 (hijriah, weton) dan 132.012 bulan tahun -500 sampai 10.500 (kalender, termasuk aturan Python 3.14 untuk tahun di luar 1 sampai 9999) sama persis. Argumen yang dibaca Python belakangan dibaca belakangan juga, dan errornya tetap error Python aslinya (`TypeError` tidak berubah jadi `ValueError`). Masih Python: `parse_date` (dateutil), zona waktu (zoneinfo), `cron_next` (butuh `int()` Python persis untuk pesan errornya), `date_*`, `countdown` |
 | | `skills/` lainnya (`sources`, `installer`, `connect`, `mcp_server`) dan sisa `tools/` (permintaan pemilik 2026-12-03: `tools`, `skills`, `input` yang utama) | berikutnya, bagian yang bukan perekat dulu. Skrip di dalam skill (`skills/builtin/*/scripts`, termasuk skrip Blender) adalah isi skill yang dijalankan agent menurut `SKILL.md`, bukan harness, jadi tetap apa adanya |
 | | `security/command_risk.py`, `security/redactor.py`, `security/prompt_shield.py`, `security/taint.py`, `security/path_jail.py` | berikutnya |
 | | `classifier/*`, `harness/tiers.py`, `harness/divergence.py`, `harness/design_check.py`, `harness/model_errors.py`, `agent/telegram_format.py` | |
@@ -236,7 +237,7 @@ Pembanding memakai skill asli dan data acak dengan huruf non-ASCII (`é`, `ß`, 
 
 Untuk redactor, beda seperti ini bisa membuat rahasia lolos tanpa disamarkan. Karena itu langkah berikutnya adalah lapisan regex dengan aturan Python (kelas huruf dari `pytext`, backreference ditangani sendiri), baru modul-modul itu menyusul.
 
-### `skills/` dan alat keuangan, diukur (2026-12-03)
+### `skills/` dan alat toolbox, diukur (2026-12-03)
 
 Python lama diambil dari git sebelum tiap port, dijalankan dengan masukan yang sama dengan Rust yang dipakai sekarang, diambil yang tercepat dari 5 kali:
 
@@ -247,6 +248,11 @@ Python lama diambil dari git sebelum tiap port, dijalankan dengan masukan yang s
 | Garis besar + potongan, 123 panduan | 73,7 ms | 33,3 ms |
 | Memilih skill, 194 permintaan | 38,0 ms | 21,0 ms |
 | Daftar skill untuk prompt (`index_text`), 50 permintaan | 3,9 ms | 2,9 ms |
+
+| Konversi satuan dan kalender bulan, 6.489 panggilan | 23,7 ms | 10,9 ms |
+| Hijriah + weton tanpa `parse_date`, 20.000 tanggal | 43,1 ms | 37,3 ms |
+
+Hijriah dan weton nyaris tidak menghitung apa-apa; waktunya habis untuk membuat dict jawaban. Kunci dict kini dibuat sekali per nama dan disimpan (hash-nya ikut tersimpan), sehingga Rust 45,1 ms jadi 37,3 ms. Lewat alatnya sendiri, 99% waktu ada di `parse_date` (dateutil), yang belum pindah.
 
 `index_text` awalnya lebih lambat (5,2 ms): Rust menghitung skor trigger di dalam pembanding sort, jadi n log n kali, sedangkan `sorted(key=...)` Python sekali per skill. Kuncinya sekarang dihitung sekali.
 

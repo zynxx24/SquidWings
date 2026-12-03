@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 7
+PROTOCOL = 8
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -201,6 +201,16 @@ class Adapter(Protocol):
     path: Path
 
 
+class Units(Protocol):
+    """The pure parts of tools/toolbox/units_time_tools.py in Rust (rust/core/src/tools/units.rs)."""
+
+    def unit_convert(self, value: Any, from_unit: Any, to_unit: Any) -> dict[str, Any]: ...
+    def unit_list(self, dimension: Any) -> dict[str, Any]: ...
+    def calendar_month(self, year: Any, month: Any) -> dict[str, Any]: ...
+    def hijri_date(self, year: int, month: int, day: int) -> dict[str, Any]: ...
+    def weton(self, year: int, month: int, day: int) -> dict[str, Any]: ...
+
+
 class Finance(Protocol):
     """tools/toolbox/finance_id_tools.py in Rust (rust/core/src/tools/finance.rs); arguments as the tools get them."""
 
@@ -255,6 +265,7 @@ class Core(Protocol):
     def skill_guides(self, root: Path) -> tuple[str, ...]: ...
     SkillBook: SkillBookType
     finance: Finance
+    units: Units
     def load_adapters(self, folder: Path) -> dict[str, Adapter]: ...
     def parse_adapter(self, path: Path) -> Adapter: ...
     def adapter_combine(self, adapter: Adapter | None, upstream_body: str, origin: str) -> str: ...

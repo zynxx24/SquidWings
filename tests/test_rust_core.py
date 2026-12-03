@@ -280,3 +280,28 @@ def test_finance_tools_match_python() -> None:
         assert finance.format_rupiah_value(float(value), int(decimals)) == text
     for n, words in golden["words"].items():
         assert finance.terbilang_int(int(n)) == words
+
+
+def test_unit_and_calendar_tools_match_python() -> None:
+    """Python's answers (tools/toolbox/units_time_tools.py before the port) for unit_convert, unit_list,
+    calendar_month, hijri_date and weton: 10,499 calls, odd units and values included."""
+    from tools.toolbox import catalog
+
+    with gzip.open(GOLDEN / "units_golden.json.gz", "rt", encoding="utf-8") as handle:
+        rows = json.load(handle)["rows"]
+    for row in rows:
+        out = catalog.CATALOG[row["tool"]].func(**row["args"])
+        assert json.dumps(out, allow_nan=True) == row["out"], (row["tool"], row["args"])
+
+
+def test_unit_tools_raise_what_python_raised(core: Any) -> None:
+    units = core.units
+    with pytest.raises(TypeError, match="not 'list'"):
+        units.unit_convert([1], "km", "m")
+    with pytest.raises(ValueError, match="unknown unit 'zz'"):
+        units.unit_convert([1], "zz", "m")  # the units are checked before the value is read
+    with pytest.raises(ValueError, match="month 1..12"):
+        units.calendar_month(None, 13)
+    with pytest.raises(TypeError):
+        units.calendar_month(None, 2)
+    assert units.unit_list("massa") == {"units": {"massa": []}}

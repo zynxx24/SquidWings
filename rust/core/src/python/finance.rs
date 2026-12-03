@@ -9,12 +9,12 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString};
 
 /// `float(x)`, raising what Python raises.
-fn float(x: &Bound<'_, PyAny>) -> PyResult<f64> {
+pub(super) fn float(x: &Bound<'_, PyAny>) -> PyResult<f64> {
     x.py().get_type::<PyFloat>().call1((x,))?.extract()
 }
 
 /// `int(x)`, raising what Python raises.
-fn int(x: &Bound<'_, PyAny>) -> PyResult<i64> {
+pub(super) fn int(x: &Bound<'_, PyAny>) -> PyResult<i64> {
     x.py().get_type::<PyInt>().call1((x,))?.extract()
 }
 
@@ -36,12 +36,32 @@ fn name(x: &Bound<'_, PyAny>) -> String {
     x.cast::<PyString>().map(|s| s.to_string()).unwrap_or_default()
 }
 
-fn py_str(x: &Bound<'_, PyAny>) -> PyResult<String> {
+pub(super) fn py_str(x: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(x.str()?.to_string())
 }
 
 fn fail(msg: Fail) -> PyErr {
     PyValueError::new_err(msg)
+}
+
+thread_local! {
+    /// Dict keys made once: a tool answers with the same few keys every call, and a kept str also
+    /// keeps its hash, so the dict insert does not hash it again (Python's own literals work this way).
+    static KEYS: std::cell::RefCell<std::collections::HashMap<String, Py<PyString>>> = Default::default();
+}
+
+/// The str for a dict key, made once per name (at most 4,096 names are kept).
+fn key<'py>(py: Python<'py>, name: &str) -> Bound<'py, PyString> {
+    KEYS.with_borrow_mut(|keys| {
+        if let Some(known) = keys.get(name) {
+            return known.bind(py).clone();
+        }
+        let made = PyString::intern(py, name);
+        if keys.len() < 4096 {
+            keys.insert(name.to_string(), made.clone().unbind());
+        }
+        made
+    })
 }
 
 /// A Value as the Python object the old code returned; `Echo(n)` is `echoes[n]`.
@@ -63,7 +83,7 @@ pub(super) fn to_py<'py>(py: Python<'py>, value: &Value, echoes: &[&Bound<'py, P
         Value::Map(pairs) => {
             let dict = PyDict::new(py);
             for (k, v) in pairs {
-                dict.set_item(k, to_py(py, v, echoes)?)?;
+                dict.set_item(key(py, k), to_py(py, v, echoes)?)?;
             }
             dict.into_any()
         }
