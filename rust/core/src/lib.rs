@@ -5,6 +5,8 @@ pub mod input;
 pub mod pytext;
 pub mod relevance;
 pub mod skills;
+pub mod tools;
+pub mod value;
 
 #[cfg(feature = "python")]
 mod python;

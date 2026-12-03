@@ -234,3 +234,29 @@ def test_skill_install_and_code(core: Any, tmp_path: Path) -> None:
     assert (target / "run.sh").exists() and not (target / ".git").exists()
     with pytest.raises(ValueError):
         core.skill_install(core.Skill(name="x", description="", triggers=(), body=""), tmp_path, "s")
+
+
+# ── tools/ ──────────────────────────────────────────────────────────────────────
+
+
+def test_finance_tools_match_python() -> None:
+    from tools.toolbox import catalog
+    from tools.toolbox import finance_id_tools as finance
+
+    with gzip.open(GOLDEN / "finance_golden.json.gz", "rt", encoding="utf-8") as handle:
+        golden = json.load(handle)
+    for row in golden["rows"]:
+        out = catalog.CATALOG[row["tool"]].func(**row["args"])
+        assert json.dumps(out, allow_nan=True) == row["out"], (row["tool"], row["args"])
+    assert json.dumps(catalog.CATALOG["plat_nomor"].func(plate=b"AB")) == golden["extra"]["plat_bytes"]
+    for text, number in golden["parse"].items():
+        if isinstance(number, str):
+            with pytest.raises(ValueError, match=number.removeprefix("error: ").replace("(", r"\(").replace(")", r"\)")):
+                finance.parse_rupiah(text)
+        else:
+            assert finance.parse_rupiah(text) == number
+    for key, text in golden["format"].items():
+        value, decimals = key.split("|")
+        assert finance.format_rupiah_value(float(value), int(decimals)) == text
+    for n, words in golden["words"].items():
+        assert finance.terbilang_int(int(n)) == words
