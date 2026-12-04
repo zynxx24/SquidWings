@@ -511,6 +511,7 @@ name = "squidwings-osint"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "libc",
  "serde_json",
  "squidwings-core",
  "ureq",

@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-12-05: OSINT menjawab dalam 2 detik, tanpa Python
+
+- **`username_search` dan `darkweb_search` sekarang menjawab paling lama 2 detik.** Sebelumnya 500 situs makan 10 sampai 30 detik. Diukur di laptop ini (username `torvalds`, 500 situs): panggilan pertama 1,9 detik dengan 87 akun ditemukan; situs yang belum selesai diteruskan di latar, dan panggilan berikutnya untuk username yang sama keluar dalam 0,1 detik dengan hasil lengkap (102 akun). Situs yang belum selesai disebut "belum selesai", tidak pernah dianggap tidak ada.
+- Penyebab lambatnya ternyata DNS: router rumah butuh rata-rata 5 detik kalau ditanya ratusan nama sekaligus. Program sekarang bertanya langsung ke resolver publik (1.1.1.1, 8.8.8.8, 9.9.9.9) dan tiap situs jalan begitu namanya terjawab. Halaman profil juga hanya dibaca sampai jawabannya pasti, dan paling banyak 500 situs jalan sekaligus.
+- Ahmia: token formnya disimpan, hasil kata kunci yang sama disimpan 6 jam, dan kata kunci yang lambat di Ahmia diteruskan di latar. Kalau Ahmia menahan kata kunci (halaman "Help Us to Help You"), tool menjelaskannya, bukan diam-diam bilang 0 hasil.
+- **Add-on OSINT tidak punya Python lagi.** Seluruhnya program Rust `osint`; `addon.json` memberi tahu harness tool, perintah, dan tugas latarnya (`addons/native.py`). Add-on lain bisa memakai cara yang sama (lihat `addons/README.md`).
+
 ## 2026-12-05: add-on OSINT, skill ExifTool, dan worker Rust yang tidak lagi mati 10 menit
 
 - **Add-on baru `osint`** (mati bawaan; `python main.py addon install osint`). Tool `username_search` mengecek satu username di sampai 3000 situs populer dengan cara Maigret, dan memisahkan akun yang ditemukan, yang tidak ada, dan situs yang tidak bisa dicek (diblokir, captcha, timeout). Tool `darkweb_search` mencari situs .onion lewat indeks Ahmia tanpa Tor. Mesinnya ditulis dalam Rust: 500 situs selesai sekitar 10 sampai 30 detik.

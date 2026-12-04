@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from addons import native
 from brain.config import edition
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,6 +105,14 @@ def install(name: str, deps: bool = True) -> dict[str, Any]:
         for program in missing_programs(spec):
             ok, note = _install_program(program)
             report["steps"].append({"step": f"pasang {program}", "ok": ok, "log": note})
+    if deps and report["ok"] and native.spec(name):
+        # A program add-on (addon.json "native"): compile it once the compiler is there.
+        try:
+            ok, log = True, native.build(name)
+        except native.NativeError as exc:
+            ok, log = False, str(exc)
+        report["steps"].append({"step": f"bangun program {native.binary(name).name}", "ok": ok, "log": log})
+        report["ok"] = report["ok"] and ok
     hook = spec.get("post_install")
     if deps and report["ok"] and hook:
         # e.g. compiling the Studio's render engine, once the compiler from requirements is there
@@ -125,13 +134,6 @@ def remove(name: str) -> dict[str, Any]:
     return {"ok": True, "name": name, "on": edition.addon_enabled(name)}
 
 
-def _hook(target: str) -> Any:
-    import importlib
-
-    module_name, _, func_name = target.partition(":")
-    return getattr(importlib.import_module(module_name), func_name)
-
-
 def start_background() -> list[str]:
     """Start the background job (addon.json "background") of every add-on that is on, e.g. the OSINT add-on's
     site database following upstream. Returns the names started; one that fails is logged and skipped."""
@@ -139,36 +141,24 @@ def start_background() -> list[str]:
 
     started = []
     for name in edition.names():
-        target = edition.manifest(name).get("background")
-        if not target or not edition.addon_enabled(name):
+        if not edition.addon_enabled(name):
             continue
         try:
-            if _hook(str(target))() is not False:
+            if native.start_background(name):
                 started.append(name)
         except Exception as exc:  # noqa: BLE001 - an add-on's job must not stop the app
             get_logger(__name__).warning(f"[addon] tugas latar {name} tidak jalan: {exc}")
     return started
 
 
-def commands(name: str) -> dict[str, str]:
-    """The add-on's own commands (addon.json "commands": name -> module:function returning lines)."""
-    found = edition.manifest(name).get("commands")
-    return {str(k): str(v) for k, v in found.items()} if isinstance(found, dict) else {}
+def commands(name: str) -> dict[str, list[str]]:
+    """The add-on's own commands (addon.json "commands": name -> the program's arguments)."""
+    return native.commands(name)
 
 
 def run_command(name: str, command: str) -> tuple[bool, list[str]]:
     """``python main.py addon <command> <name>``. Never raises: a failure comes back as its message."""
-    target = commands(name).get(command)
-    if target is None:
-        known = ", ".join(sorted(commands(name))) or "tidak ada"
-        return False, [f"add-on '{name}' tidak punya perintah '{command}' (yang ada: {known})"]
-    if not edition.addon_enabled(name):
-        return False, [f"add-on '{name}' belum aktif: python main.py addon install {name}"]
-    try:
-        lines = _hook(target)()
-    except Exception as exc:  # noqa: BLE001 - the user reads what failed
-        return False, [str(exc)[-2000:]]
-    return True, [str(line) for line in lines or []]
+    return native.run_command(name, command)
 
 
 __all__ = ["commands", "install", "remove", "run_command", "start_background", "status", "missing_programs", "os_key"]

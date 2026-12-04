@@ -401,7 +401,7 @@ mod tests {
                 self.data.lock().expect("lock").clone()
             };
             let truncated = body.len() as u64 > request.max_bytes;
-            Ok(Response { status: 200, body, truncated })
+            Ok(Response { status: 200, body, truncated, cut: false })
         }
     }
 

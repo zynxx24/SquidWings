@@ -1,6 +1,6 @@
 # The OSINT add-on's engine (addons/osint): one username across thousands of sites, checked the way
 # Maigret checks them, and .onion search through Ahmia. `python main.py addon install osint` builds it
-# into addons/osint/bin (addons/osint/service.py).
+# into addons/osint/bin; addon.json tells the harness how to run it (addons/manager.py).
 [package]
 name = "squidwings-osint"
 version = "0.1.0"
@@ -18,6 +18,10 @@ serde_json = { version = "1.0.154", features = ["preserve_order"] }
 # Python's `re` (pyre) for Maigret's regexCheck patterns, which are written for Python.
 squidwings-core = { path = "../../../rust/core" }
 ureq = "3"
+
+[target.'cfg(unix)'.dependencies]
+# Raise the open-files limit: a search holds one socket per site at once (macOS starts at 256).
+libc = "0.2"
 
 [profile.release]
 lto = "thin"

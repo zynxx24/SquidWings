@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from brain.config.edition import addon_enabled, studio_enabled, trading_enabled
+from addons import native
+from brain.config.edition import studio_enabled, trading_enabled
 from brain.utils import session_settings
 from brain.utils.workspace_context import get_active_workspace
 
@@ -36,8 +37,8 @@ if trading_enabled():
     from addons.trading.tools import trading_live_tools  # noqa: F401
 if studio_enabled():
     from addons.studio.tools import studio_tools  # noqa: F401
-if addon_enabled("osint"):
-    from addons.osint.tools import osint_tools  # noqa: F401
+# Add-ons whose tools are a program (addon.json "native" + "tools"), e.g. OSINT.
+native.register_tools()
 
 FIND_TOOLS = "find_tools"
 # Per call, so one vague query cannot flood a small model's tool list.

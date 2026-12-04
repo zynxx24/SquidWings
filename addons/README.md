@@ -9,7 +9,7 @@ Fitur tambahan yang **mati bawaan** dan butuh setup manual. Bagian lain harness 
 | `ide/` | IDE untuk file dan proyek buatan AI: editor, diff perubahan AI per giliran, kembalikan, pratinjau | [ide/README.md](ide/README.md) |
 | `game/` | Game tembak 3D Riso Range: Battle Royale, Tarung Kill 100 kill, leaderboard, rompi dan helm; jalan di HP dan laptop | [game/README.md](game/README.md) |
 | `wifi/` | Halaman Wi-Fi rumah: pantau dan atur router dari jauh (perangkat dipakai atau tidur, kecepatan, blokir, password, channel); baru ONT Huawei, diuji di EG8145V5 | [wifi/README.md](wifi/README.md) |
-| `osint/` | Cari jejak digital: satu username di sampai 3000 situs (cara Maigret, database ikut upstream) dan situs .onion lewat Ahmia; mesinnya Rust | [osint/README.md](osint/README.md) |
+| `osint/` | Cari jejak digital: satu username di sampai 3000 situs (cara Maigret, database ikut upstream) dan situs .onion lewat Ahmia, dijawab dalam 2 detik; seluruhnya program Rust | [osint/README.md](osint/README.md) |
 
 ```bash
 python main.py addon list              # status semua add-on
@@ -45,16 +45,27 @@ Add-on bisa punya halaman sendiri, dengan tombol di menu kiri dan palet perintah
 
 `index` dibuka di dalam halaman chat (atau langsung dengan `?embed=1`), `static` dipasang di `/static/<nama>/`, `api` adalah `APIRouter` FastAPI, dan `start` dipanggil sekali saat server menyala. Semua file harus di dalam folder add-on, dan `api` serta `start` harus di paket `addons.<nama>.`; halaman yang tidak memenuhi syarat diabaikan. Halaman hanya muncul saat add-on aktif.
 
-### Tugas latar dan perintah sendiri
+### Add-on berupa program (tanpa Python)
+
+Add-on boleh berisi satu program Rust saja. `addon.json` memberi tahu harness cara membangun dan memakainya
+(`addons/native.py`):
 
 ```json
-"background": "addons.contoh.service:start_background",
-"commands": {"update": "addons.contoh.service:update_command", "history": "addons.contoh.service:history_command"}
+"native": {"crate": "addons/contoh/rust", "binary": "addons/contoh/bin/contoh"},
+"tools": {"group": {"name": "contoh", "label": "...", "keywords": "..."},
+          "list": [{"name": "contoh_cari", "description": "...", "keywords": "...", "network": true,
+                    "params": [{"name": "kata", "type": "str", "description": "..."}]}]},
+"background": {"run": ["tick"], "every_s": 600},
+"commands": {"update": ["command", "update"]}
 ```
 
-`background` dipanggil sekali saat server web atau chat terminal menyala, hanya kalau add-on aktif (add-on OSINT
-memakainya untuk mengikuti database situs Maigret). Tiap `commands` dijalankan dengan
-`python main.py addon <perintah> <nama>` dan mengembalikan baris yang dicetak; nama perintahnya harus ada di
-pilihan `addon` di `main.py`.
+- `addon install` membangun program dengan cargo di folder sementara. Kalau sumbernya berubah, program lama
+  tetap menjawab sementara yang baru dibangun di latar.
+- Tool dipanggil sebagai `<program> tool <nama>` dengan argumen JSON di stdin, dan menjawab satu objek JSON.
+- `commands` dijalankan dengan `python main.py addon <perintah> <nama>`; program menjawab `{"ok", "lines"}`.
+  Nama perintahnya harus ada di pilihan `addon` di `main.py`.
+- `background` dijalankan tiap `every_s` detik saat online, selama server web atau chat terminal menyala
+  (add-on OSINT memakainya untuk mengikuti database situs Maigret).
+- Program mendapat `SQUIDWINGS_ADDON_DATA` (folder datanya di folder data pengguna) dan `SQUIDWINGS_UTC_OFFSET`.
 
 Saklarnya tersimpan di `addons/enabled.json` (tidak ikut Git). `ADDON_<NAMA>=1` atau `=0` di `.env` mengalahkan saklar itu. `manager.py` berisi logika install dan saklar.

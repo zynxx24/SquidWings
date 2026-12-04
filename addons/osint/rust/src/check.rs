@@ -3,7 +3,7 @@
 //! from `process_site_result`.
 
 use crate::common_errors::COMMON_ERRORS;
-use crate::http::{Body, Fetch, Method, PAGE_BYTES, Request, Response, USER_AGENT, quote};
+use crate::http::{Body, Enough, Fetch, Method, PAGE_BYTES, Request, Response, USER_AGENT, quote};
 use crate::sites::Site;
 use serde_json::Value;
 use squidwings_core::pyre::Regex;
@@ -28,6 +28,10 @@ pub struct Outcome {
     pub rank: u64,
     pub http_status: Option<u16>,
     pub verdict: Verdict,
+    /// How long the site took to answer, in milliseconds (0 when nothing was sent).
+    pub millis: u32,
+    /// The time ran out while the page arrived, and its start settled the answer.
+    pub cut: bool,
 }
 
 /// `site.url.format(urlMain=..., urlSubpath=..., username=quote(username))`, `{{` and `}}` included.
@@ -96,6 +100,11 @@ fn form_value(value: &Value) -> String {
     }
 }
 
+/// How much of a page a status check reads: a block page says so near the top, and a real profile
+/// page does not need to arrive whole for its 200 to count. A refusal (404, 403) needs even less.
+pub const STATUS_PAGE_BYTES: u64 = 64 * 1024;
+pub const REFUSED_PAGE_BYTES: u64 = 16 * 1024;
+
 /// The request Maigret makes for this site and username, or why it makes none.
 pub fn plan(site: &Site, username: &str) -> Result<(String, Request), Verdict> {
     let url = collapse_slashes(&format_url(&site.url, site, username));
@@ -144,7 +153,26 @@ pub fn plan(site: &Site, username: &str) -> Result<(String, Request), Verdict> {
         _ => None,
     };
     let follow_redirects = site.check_type != "response_url";
-    let request = Request { method, url: probe, headers, body, follow_redirects, max_bytes: PAGE_BYTES };
+    // The start of the page settles a status check (block pages say so at the top) and a message
+    // check whose "not found" marker has arrived; the rest is not downloaded.
+    let enough = match site.check_type.as_str() {
+        "status_code" => {
+            Enough { bytes: Some(STATUS_PAGE_BYTES), refused_bytes: Some(REFUSED_PAGE_BYTES), markers: Vec::new() }
+        }
+        "message" => Enough {
+            markers: site
+                .absence
+                .iter()
+                .map(|m| match m.contains("{username}") {
+                    true => (m.replace("{username}", username).to_lowercase(), true),
+                    false => (m.clone(), false),
+                })
+                .collect(),
+            ..Enough::default()
+        },
+        _ => Enough::default(),
+    };
+    let request = Request { method, url: probe, headers, body, follow_redirects, max_bytes: PAGE_BYTES, enough };
     Ok((url, request))
 }
 
@@ -204,6 +232,54 @@ pub fn decide(site: &Site, username: &str, answer: &Response) -> Verdict {
     if claimed { Verdict::Claimed } else { Verdict::Available }
 }
 
+/// A page the deadline cut off. A status code check is settled by the code (block pages say so at the
+/// top); a message check only when a "not found" marker already arrived; anything else is a timeout.
+pub fn decide_cut(site: &Site, username: &str, answer: &Response) -> Verdict {
+    let verdict = decide(site, username, answer);
+    let settled = match site.check_type.as_str() {
+        "message" => verdict == Verdict::Available && site.absence.iter().any(|m| marker_in(m, &answer.body, username)),
+        "response_url" => verdict == Verdict::Available && !(200..300).contains(&answer.status),
+        _ => true,
+    };
+    if settled || matches!(verdict, Verdict::Unknown { .. }) {
+        verdict
+    } else {
+        Verdict::Unknown { kind: "Timeout".into(), detail: "halaman belum selesai dalam batas waktu".into() }
+    }
+}
+
+/// A site the deadline came before: not asked, so not known.
+pub fn not_reached(site: &Site, username: &str) -> Outcome {
+    let url = plan(site, username).map(|(url, _)| url).unwrap_or_default();
+    Outcome {
+        site: site.name.clone(),
+        url,
+        tags: site.tags.clone(),
+        rank: site.rank,
+        http_status: None,
+        verdict: Verdict::Unknown { kind: "Timeout".into(), detail: "tidak sempat dicek dalam batas waktu".into() },
+        millis: 0,
+        cut: false,
+    }
+}
+
+/// The hosts the checks of `sites` will ask first, once each, lowercased.
+pub fn hosts(sites: &[Site], username: &str) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    for site in sites {
+        if let Ok((_, request)) = plan(site, username) {
+            let rest = request.url.split_once("://").map_or("", |(_, rest)| rest);
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+            let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+            let host = if host.starts_with('[') { host } else { host.split(':').next().unwrap_or("") };
+            if !host.is_empty() {
+                seen.insert(host.to_ascii_lowercase());
+            }
+        }
+    }
+    seen.into_iter().collect()
+}
+
 /// Plan, ask and decide for one site.
 pub fn check(fetch: &dyn Fetch, site: &Site, username: &str) -> Outcome {
     let mut outcome = Outcome {
@@ -213,15 +289,21 @@ pub fn check(fetch: &dyn Fetch, site: &Site, username: &str) -> Outcome {
         rank: site.rank,
         http_status: None,
         verdict: Verdict::Available,
+        millis: 0,
+        cut: false,
     };
     match plan(site, username) {
         Err(verdict) => outcome.verdict = verdict,
         Ok((url, request)) => {
             outcome.url = url;
-            outcome.verdict = match fetch.fetch(&request) {
+            let started = std::time::Instant::now();
+            let answer = fetch.fetch(&request);
+            outcome.millis = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
+            outcome.verdict = match answer {
                 Ok(answer) => {
                     outcome.http_status = Some(answer.status);
-                    decide(site, username, &answer)
+                    outcome.cut = answer.cut;
+                    if answer.cut { decide_cut(site, username, &answer) } else { decide(site, username, &answer) }
                 }
                 Err(failure) => Verdict::Unknown { kind: failure.kind.into(), detail: failure.detail },
             };
@@ -246,7 +328,7 @@ mod tests {
     }
 
     fn page(status: u16, body: &str) -> Response {
-        Response { status, body: body.into(), truncated: false }
+        Response { status, body: body.into(), truncated: false, cut: false }
     }
 
     #[test]
@@ -259,6 +341,37 @@ mod tests {
         assert!(request.follow_redirects);
         assert_eq!(collapse_slashes("https:///a//b///c"), "https://a/b/c");
         assert_eq!(format_url("{{x}} {urlSubpath}{other}", &s, "a"), "{x} {other}");
+    }
+
+    #[test]
+    fn a_request_reads_only_what_its_check_needs() {
+        let (_, status) = plan(&site("status_code"), "budi").expect("planned");
+        assert_eq!(
+            status.enough,
+            Enough { bytes: Some(STATUS_PAGE_BYTES), refused_bytes: Some(REFUSED_PAGE_BYTES), markers: vec![] }
+        );
+        let mut message = site("message");
+        message.absence = vec!["Not Found".into(), "No user {username}".into()];
+        let (_, request) = plan(&message, "Budi").expect("planned");
+        assert_eq!(request.enough.bytes, None);
+        assert_eq!(request.enough.markers, [("Not Found".to_string(), false), ("no user budi".to_string(), true)]);
+        assert_eq!(plan(&site("response_url"), "budi").expect("planned").1.enough, Enough::default());
+    }
+
+    #[test]
+    fn a_cut_page_decides_only_what_its_start_settles() {
+        let cut = |status: u16, body: &str| Response { status, body: body.into(), truncated: false, cut: true };
+        assert_eq!(decide_cut(&site("status_code"), "budi", &cut(200, "<html>profil")), Verdict::Claimed);
+        assert_eq!(decide_cut(&site("status_code"), "budi", &cut(404, "")), Verdict::Available);
+        let mut message = site("message");
+        message.presense = vec!["profil".into()];
+        message.absence = vec!["tidak ada".into()];
+        assert_eq!(decide_cut(&message, "budi", &cut(200, "<p>tidak ada</p>")), Verdict::Available);
+        let timeout = |v: Verdict| matches!(v, Verdict::Unknown { kind, .. } if kind == "Timeout");
+        assert!(timeout(decide_cut(&message, "budi", &cut(200, "<p>profil budi"))), "the 'not found' may come later");
+        assert!(timeout(decide_cut(&message, "budi", &cut(200, "<html>"))));
+        let blocked = decide_cut(&message, "budi", &cut(200, "<title>Just a moment...</title>"));
+        assert!(matches!(blocked, Verdict::Unknown { kind, .. } if kind == "Bot protection"));
     }
 
     #[test]
