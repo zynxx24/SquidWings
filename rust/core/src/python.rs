@@ -20,7 +20,7 @@ mod security;
 mod time;
 mod units;
 
-const PROTOCOL: u32 = 22;
+const PROTOCOL: u32 = 23;
 
 /// Text as Rust holds it. A lone surrogate (never valid text) becomes U+FFFD instead of an error.
 fn text(value: &Bound<'_, PyAny>) -> PyResult<String> {

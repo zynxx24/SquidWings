@@ -1,9 +1,10 @@
 # Catatan perubahan
 
-## 2026-12-04: tier model dan pemeriksa arah desain pindah ke Rust
+## 2026-12-04: tier model, pemeriksa arah desain, dan blok "think wider" pindah ke Rust
 
 - **Penentu tier model (lite, standard, frontier) dan batas tiap tier kini dihitung inti Rust**, 1,6 sampai 1,8 kali lebih cepat, dengan hasil sama persis pada 20.029 nama model dan 3.048 nilai pengaturan `AGENT_MAX_ROUNDS` dan `AGENT_TURN_TOKEN_BUDGET`.
 - **Pemeriksa arah desain (apakah halaman memakai font dan warna dari `style_pick`, dan apakah masih memakai tampilan template bawaan) kini dihitung inti Rust**, 1,4 kali lebih cepat, dengan temuan yang sama persis pada 3.000 proyek uji.
+- **Blok "think wider" (jalan pintas yang harus dikalahkan, sumbu, dan lensa yang belum dipakai belakangan) dan riwayat gaya lintas chat kini dihitung inti Rust**, 9 kali lebih cepat, dengan blok dan isi file riwayat yang sama persis pada 16.540 permintaan uji.
 
 ## 2026-12-04: Chrome asisten tidak lagi macet saat dibuka, argumen tool yang salah bentuk diperbaiki
 

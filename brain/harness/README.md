@@ -11,6 +11,7 @@ Lapisan yang membuat model murah terasa pintar dan menjaga prompt tetap hemat sa
 | `tool_select.py` | Tool yang ditawarkan: yang disebut, yang dibutuhkan skill aktif, inti per jenis tugas, lalu toolbox yang cocok, dibatasi per tier |
 | `tiers.py` | Tier model (lite, standard, frontier) dan batasnya: jumlah tool, putaran, anggaran skill dan briefing. Pola, batas, dan pembacaan `AGENT_MAX_ROUNDS`/`AGENT_TURN_TOKEN_BUDGET` di Rust (`rust/core/src/tiers.rs`); file ini tinggal tipe `Tier` dan `Scaffold` |
 | `verifier.py`, `guards.py` | Memeriksa hasil (termasuk arah desain, di Rust: `rust/core/src/design_check.rs`), memutus loop, memperbaiki argumen tool |
+| `divergence.py` | Blok "think wider": jalan pintas yang harus dikalahkan, tiga sumbu, tiga lensa yang belum dipakai belakangan (`input/think/lenses.yaml`). Kerjanya di Rust (`rust/core/src/divergence.rs`, riwayat gaya di `style_history.rs`); file ini tinggal menunjuk file katalog dan riwayat |
 | `advisor.py` | Model kedua untuk konsultasi (hanya Auto) |
 | `playbooks.py` | Pelajaran dari chat lama yang relevan |
 | `runtime.py` | Statistik dan batas satu giliran |

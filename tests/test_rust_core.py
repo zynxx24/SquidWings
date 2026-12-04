@@ -490,6 +490,58 @@ def test_python_float_text_matches_python() -> None:
         assert pyre.float_repr(value) == repr(value), value
 
 
+def test_think_wider_matches_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """divergence.py's answers before the port: 16,540 requests (every task type, words from lenses.yaml, greetings,
+    "something different" words) over the real catalog and odd ones (texts for lists, numbers, nulls, more than 21
+    lenses so random.sample takes its set path), seeded draws, lenses noted in the style history; and 360
+    style_history sequences compared byte for byte. A catalog that is a YAML list crashed every call in Python; in
+    Rust it is an empty catalog."""
+    import base64
+
+    harness = rust_core.core().harness
+    monkeypatch.delenv("THINK_WIDER", raising=False)
+    with gzip.open(GOLDEN / "divergence_golden.json.gz", "rt", encoding="utf-8") as handle:
+        golden = json.load(handle)
+    texts = golden["texts"]
+    for run in golden["runs"]:
+        catalog = tmp_path / f"{run['catalog']}.yaml"
+        catalog.write_text(golden["catalogs"][run["catalog"]], encoding="utf-8")
+        loaded = json.loads(json.dumps(harness.think_catalog(str(catalog)), default=str))
+        if "__error__" in run["loaded"]:
+            assert loaded == {}
+            assert all(harness.think_domains(str(catalog), r["task"], texts[r["text"]]) == [] for r in run["rows"])
+            continue
+        assert loaded == run["loaded"], run["catalog"]
+        start = next((r["history"] for i, r in enumerate(run["rows"]) if i % 3 and "history" in r), "{}")
+        history = tmp_path / f"{run['catalog']}-history.json"
+        for number, row in enumerate(run["rows"]):
+            text = texts[row["text"]]
+            history.write_text(start, encoding="utf-8")
+            domains = harness.think_domains(str(catalog), row["task"] or None, text)
+            assert domains == row["domains"], (run["catalog"], text, row["task"])
+            assert harness.think_worth_it(text, domains) == row["worth"], text
+            got = harness.think_block(str(catalog), str(history), row["task"] or None, text, row["seed"], number % 3 == 0)
+            assert got == row["block"], (run["catalog"], text, row["task"], row["seed"])
+            assert history.read_text(encoding="utf-8") == row["history"], (run["catalog"], text)
+    for domains, current, want in golden["temperature"]:
+        assert harness.think_temperature(domains, current) == want
+    monkeypatch.setenv("THINK_WIDER", " OFF ")
+    assert harness.think_enabled() is False
+    monkeypatch.setenv("THINK_WIDER", "")
+    assert harness.think_enabled() is True
+
+    for number, seq in enumerate(golden["style_history"]):
+        path = tmp_path / f"sh{number}" / "style_history.json"
+        path.parent.mkdir()
+        path.write_text(seq["start"], encoding="utf-8")
+        for op in seq["ops"]:
+            if op[0] == "remember":
+                harness.style_remember(str(path), op[1], op[2])
+            else:
+                assert harness.style_recent(str(path), op[1]) == op[2], (seq["start"], op)
+        assert path.read_bytes() == base64.b64decode(seq["file"]), (seq["start"], seq["ops"])
+
+
 def test_taint_matches_python() -> None:
     """taint.py's answers before the port: 400 chats, 5,835 random steps (outside text read, user messages with
     and without a yes, commands as root, fetched installers and git push, labels)."""

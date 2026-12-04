@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 22
+PROTOCOL = 23
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -263,7 +263,7 @@ ScaffoldRow = tuple[int, str, int | None, int, int, int, int, int, int, int, int
 
 
 class HarnessCore(Protocol):
-    """The harness modules (rust/core/src/tiers.rs, design_check.rs)."""
+    """The harness modules (rust/core/src/tiers.rs, design_check.rs, divergence.rs, style_history.rs)."""
 
     PROVIDER_CONTEXT_CHARS: int
     TOOL_RESULT_CHARS: int
@@ -284,6 +284,18 @@ class HarnessCore(Protocol):
     def design_findings(self, workspace: str, changed: list[str], now: float | None = None) -> list[str]: ...
     def design_direction(self, workspace: str, now: float | None = None) -> dict[str, Any] | None: ...
     def design_is_ui(self, path: str) -> bool: ...
+
+    STYLE_KEEP: int
+
+    def think_catalog(self, path: str) -> dict[str, dict[str, Any]]: ...
+    def think_domains(self, path: str, task_type: str | None, text: str) -> list[str]: ...
+    def think_worth_it(self, text: str, domains: list[str]) -> bool: ...
+    def think_enabled(self) -> bool: ...
+    def think_block(self, path: str, history: str, task_type: str | None, text: str, seed: int | None = None,
+                    remember: bool = True) -> str: ...
+    def think_temperature(self, domains: list[str], current: float) -> float: ...
+    def style_recent(self, path: str, medium: str) -> list[str]: ...
+    def style_remember(self, path: str, medium: str, name: str) -> None: ...
 
 
 class Recovery(Protocol):

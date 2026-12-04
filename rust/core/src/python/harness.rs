@@ -1,13 +1,18 @@
 //! Python face of the harness modules: tiers.rs (model tiers and their limits), design_check.rs (does a
-//! page follow its design direction).
+//! page follow its design direction), divergence.rs (the "think wider" block) and style_history.rs (looks
+//! used lately, across chats).
 
 use crate::design_check::{self, PyError};
+use crate::divergence;
+use crate::pyrandom::Random;
+use crate::style_history;
 use crate::tiers::{self, Scaffold, Tier};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use serde_json::Value;
 use std::path::Path;
+use yaml_rust2::Yaml;
 
 type ScaffoldRow = (u8, &'static str, Option<i64>, i64, i64, i64, i64, i64, i64, i64, i64);
 
@@ -157,6 +162,115 @@ fn design_is_ui(path: &str) -> bool {
     design_check::is_ui(path)
 }
 
+fn raise_think(error: divergence::PyError) -> PyErr {
+    raise(PyError { kind: error.kind, message: error.message })
+}
+
+fn yaml_to_py<'py>(py: Python<'py>, value: &Yaml) -> PyResult<Bound<'py, PyAny>> {
+    Ok(match value {
+        Yaml::Null | Yaml::BadValue | Yaml::Alias(_) => py.None().into_bound(py),
+        Yaml::Boolean(b) => b.into_pyobject(py)?.to_owned().into_any(),
+        Yaml::Integer(i) => i.into_pyobject(py)?.into_any(),
+        Yaml::Real(_) => value.as_f64().unwrap_or(f64::NAN).into_pyobject(py)?.into_any(),
+        Yaml::String(s) => s.into_pyobject(py)?.into_any(),
+        Yaml::Array(items) => {
+            let list = PyList::empty(py);
+            for item in items {
+                list.append(yaml_to_py(py, item)?)?;
+            }
+            list.into_any()
+        }
+        Yaml::Hash(map) => {
+            let dict = PyDict::new(py);
+            for (k, v) in map {
+                dict.set_item(yaml_to_py(py, k)?, yaml_to_py(py, v)?)?;
+            }
+            dict.into_any()
+        }
+    })
+}
+
+fn think_on() -> bool {
+    divergence::enabled(std::env::var_os("THINK_WIDER").map(|v| v.to_string_lossy().into_owned()).as_deref())
+}
+
+/// The "think wider" catalog (lenses.yaml at `path`): every domain that is a mapping, in file order.
+#[pyfunction]
+fn think_catalog<'py>(py: Python<'py>, path: &str) -> PyResult<Bound<'py, PyDict>> {
+    let catalog = divergence::catalog(std::path::Path::new(path)).map_err(raise_think)?;
+    let out = PyDict::new(py);
+    for domain in &catalog.domains {
+        let entry = PyDict::new(py);
+        for (k, v) in &domain.entry {
+            entry.set_item(k, yaml_to_py(py, v)?)?;
+        }
+        out.set_item(&domain.name, entry)?;
+    }
+    Ok(out)
+}
+
+/// The kinds of work `text` is (at most two, most fitting first).
+#[pyfunction]
+#[pyo3(signature = (path, task_type, text))]
+fn think_domains(path: &str, task_type: Option<&str>, text: &str) -> PyResult<Vec<String>> {
+    let catalog = divergence::catalog(std::path::Path::new(path)).map_err(raise_think)?;
+    Ok(divergence::domains_for(&catalog, task_type, text))
+}
+
+#[pyfunction]
+fn think_worth_it(text: &str, domains: Vec<String>) -> bool {
+    divergence::worth_it(text, &domains)
+}
+
+#[pyfunction]
+fn think_enabled() -> bool {
+    think_on()
+}
+
+/// The "think wider" block for this turn, or "". `seed` draws as `random.Random(seed)` would; without one
+/// the draw is random. `remember` notes the lenses in the style history at `history`.
+#[pyfunction]
+#[pyo3(signature = (path, history, task_type, text, seed = None, remember = true))]
+fn think_block(
+    py: Python<'_>,
+    path: &str,
+    history: &str,
+    task_type: Option<&str>,
+    text: &str,
+    seed: Option<i128>,
+    remember: bool,
+) -> PyResult<String> {
+    let enabled = think_on();
+    let (path, history, task_type, text) =
+        (path.to_string(), history.to_string(), task_type.map(str::to_string), text.to_string());
+    py.detach(move || {
+        let catalog = divergence::catalog(std::path::Path::new(&path))?;
+        let mut rng = seed.map_or_else(Random::from_os, Random::seeded);
+        let turn = divergence::Turn { catalog: &catalog, history: std::path::Path::new(&history), enabled, remember };
+        divergence::block(&turn, task_type.as_deref(), &text, &mut rng)
+    })
+    .map_err(raise_think)
+}
+
+#[pyfunction]
+fn think_temperature(domains: Vec<String>, current: f64) -> f64 {
+    divergence::temperature_for(&domains, current)
+}
+
+/// The looks used lately for `medium` (oldest first), from the style history at `path`.
+#[pyfunction]
+fn style_recent(py: Python<'_>, path: &str, medium: &str) -> Vec<String> {
+    let (path, medium) = (path.to_string(), medium.to_string());
+    py.detach(move || style_history::recent(std::path::Path::new(&path), &medium))
+}
+
+/// Note `name` as the newest look for `medium` in the style history at `path`.
+#[pyfunction]
+fn style_remember(py: Python<'_>, path: &str, medium: &str, name: &str) {
+    let (path, medium, name) = (path.to_string(), medium.to_string(), name.to_string());
+    py.detach(move || style_history::remember(std::path::Path::new(&path), &medium, &name));
+}
+
 pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "harness")?;
     m.add_class::<Tiers>()?;
@@ -169,6 +283,15 @@ pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(design_direction, &m)?)?;
     m.add_function(wrap_pyfunction!(design_is_ui, &m)?)?;
     m.add("DESIGN_DIRECTION_AGE", design_check::DIRECTION_AGE)?;
+    m.add_function(wrap_pyfunction!(think_catalog, &m)?)?;
+    m.add_function(wrap_pyfunction!(think_domains, &m)?)?;
+    m.add_function(wrap_pyfunction!(think_worth_it, &m)?)?;
+    m.add_function(wrap_pyfunction!(think_enabled, &m)?)?;
+    m.add_function(wrap_pyfunction!(think_block, &m)?)?;
+    m.add_function(wrap_pyfunction!(think_temperature, &m)?)?;
+    m.add_function(wrap_pyfunction!(style_recent, &m)?)?;
+    m.add_function(wrap_pyfunction!(style_remember, &m)?)?;
+    m.add("STYLE_KEEP", style_history::KEEP)?;
     let (context_chars, tool_result_chars) = tiers::limits();
     m.add("PROVIDER_CONTEXT_CHARS", context_chars)?;
     m.add("TOOL_RESULT_CHARS", tool_result_chars)?;
