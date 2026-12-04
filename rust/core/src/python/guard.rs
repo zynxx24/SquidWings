@@ -131,6 +131,49 @@ pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(shield_inspect, &m)?)?;
     m.add_function(wrap_pyfunction!(shield_normalise, &m)?)?;
     m.add_function(wrap_pyfunction!(unicode_version, &m)?)?;
+    m.add_function(wrap_pyfunction!(taint_label, &m)?)?;
+    m.add_class::<TaintChat>()?;
+    m.add("UNTRUSTED_TOOLS", pyo3::types::PyFrozenSet::new(py, crate::taint::UNTRUSTED_TOOLS)?)?;
+    m.add("TAINT_TURNS", crate::taint::TURNS)?;
     m.add("MASK", redactor::MASK)?;
     Ok(m)
+}
+
+/// One chat's taint (taint.rs), kept by the Python side in its per-chat cache.
+#[pyclass(name = "TaintChat", module = "squidwings_core.guard", frozen)]
+pub(super) struct TaintChat(std::sync::Mutex<crate::taint::Chat>);
+
+impl TaintChat {
+    fn chat(&self) -> std::sync::MutexGuard<'_, crate::taint::Chat> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+#[pymethods]
+impl TaintChat {
+    #[new]
+    fn new() -> Self {
+        TaintChat(std::sync::Mutex::new(crate::taint::Chat::default()))
+    }
+
+    fn mark(&self, tool_name: &str) {
+        self.chat().mark(tool_name);
+    }
+
+    fn new_turn(&self, user_text: &Bound<'_, PyString>) {
+        self.chat().new_turn(&user_text.to_string_lossy());
+    }
+
+    fn tainted(&self) -> Vec<String> {
+        self.chat().tainted()
+    }
+
+    fn needs_yes(&self, command: &Bound<'_, PyString>, root: bool, fetches: bool) -> String {
+        self.chat().needs_yes(&command.to_string_lossy(), root, fetches)
+    }
+}
+
+#[pyfunction]
+fn taint_label(tool_name: &Bound<'_, PyString>, text: &Bound<'_, PyString>) -> String {
+    crate::taint::label(&tool_name.to_string_lossy(), &text.to_string_lossy())
 }

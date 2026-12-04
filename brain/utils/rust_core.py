@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 18
+PROTOCOL = 19
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -266,6 +266,15 @@ class Recovery(Protocol):
     def model_error_unknown(self, model_id: str) -> str: ...
 
 
+class TaintChat(Protocol):
+    """One chat's outside-content taint (rust/core/src/taint.rs)."""
+
+    def mark(self, tool_name: str) -> None: ...
+    def new_turn(self, user_text: str) -> None: ...
+    def tainted(self) -> list[str]: ...
+    def needs_yes(self, command: str, root: bool, fetches: bool) -> str: ...
+
+
 class Guard(Protocol):
     """brain/security/redactor.py and prompt_shield.py in Rust (rust/core/src/redactor.rs, prompt_shield.rs)."""
 
@@ -279,6 +288,11 @@ class Guard(Protocol):
     def shield_inspect(self, text: str) -> tuple[float, list[str]]: ...
     def shield_normalise(self, text: str) -> str: ...
     def unicode_version(self) -> tuple[int, int, int]: ...
+    UNTRUSTED_TOOLS: frozenset[str]
+    TAINT_TURNS: int
+
+    def TaintChat(self) -> TaintChat: ...  # noqa: N802
+    def taint_label(self, tool_name: str, text: str) -> str: ...
 
 
 class Pyre(Protocol):

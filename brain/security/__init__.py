@@ -4,7 +4,6 @@ security - Defense-in-depth primitives for the agent runtime.
 Layers (cheapest first):
     redactor        - outbound secret scrubbing (logs, audit, API payloads)
     prompt_shield   - prompt-injection / jailbreak detection
-    path_jail       - canonical path containment (symlink-safe)
     rate_guard      - token-bucket rate limiting per principal
     policy_engine   - declarative allow/deny policy for tool execution
     audit_chain     - tamper-evident hash-chained audit log
@@ -31,7 +30,6 @@ from brain.security.headers import (
     apply_headers,
     build_csp,
 )
-from brain.security.path_jail import PathJail, PathJailError
 from brain.security.policy_engine import (
     Decision,
     PolicyDenied,
@@ -64,9 +62,6 @@ __all__ = [
     "SecurityHeadersMiddleware",
     "apply_headers",
     "build_csp",
-    # path jail
-    "PathJail",
-    "PathJailError",
     # policy
     "Decision",
     "PolicyDenied",

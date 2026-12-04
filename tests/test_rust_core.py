@@ -319,6 +319,30 @@ def test_cron_matches_python() -> None:
         assert json.dumps(out, allow_nan=True) == row["out"], row["args"]
 
 
+def test_taint_matches_python() -> None:
+    """taint.py's answers before the port: 400 chats, 5,835 random steps (outside text read, user messages with
+    and without a yes, commands as root, fetched installers and git push, labels)."""
+    from brain.security import taint
+
+    with gzip.open(GOLDEN / "taint_golden.json.gz", "rt", encoding="utf-8") as handle:
+        golden = json.load(handle)
+    assert sorted(taint.UNTRUSTED_TOOLS) == golden["untrusted"] and golden["turns"] == taint.TURNS
+    for i, ops in enumerate(golden["sessions"]):
+        session = f"golden-{i}"
+        taint.forget(session)
+        for kind, arg, want in ops:
+            if kind == "mark":
+                taint.mark(session, arg)
+            elif kind == "turn":
+                taint.new_turn(session, arg)
+            elif kind == "yes":
+                assert taint.needs_yes(session, arg[0], root=arg[1], fetches=arg[2]) == want, (i, arg)
+            elif kind == "tainted":
+                assert taint.tainted(session) == want, i
+            else:
+                assert taint.label(*arg) == want
+
+
 def test_date_tools_match_python(monkeypatch: pytest.MonkeyPatch) -> None:
     """Python's answers (units_time_tools.py and pregnancy_dates before the port, on datetime, zoneinfo and
     dateutil) with the clock fixed: 18,836 calls over four instants, odd zones, amounts and units, far dates,

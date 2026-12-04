@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## 2026-12-04: penjaga "konten dari luar" pindah ke Rust
+
+- **Penanda konten dari luar kini dihitung inti Rust.** Aturannya sama: setelah agent membaca web, video, atau halaman browser, perintah `sudo`, installer dari internet, dan `git push` menunggu jawaban "ya" dari pesanmu sendiri, satu "ya" untuk satu kali jalan. Hasilnya sama persis dengan versi Python pada 5.835 langkah uji.
+- Pembatas folder `PathJail` yang tidak pernah dipakai aplikasi dihapus.
+
 ## 2026-12-04: alat tanggal dan zona waktu pindah ke Rust
 
 - **Semua alat tanggal (info tanggal, selisih, tambah hari atau hari kerja, konversi zona waktu, Unix timestamp, umur, hitung mundur, hijriah, weton, jadwal cron, HPL kehamilan) kini dihitung inti Rust**, 2 sampai 6 kali lebih cepat. Pembaca tanggal tetap mengerti "17 Agustus 2026", "besok", "+3 hari", "17/08/2026", dan format ISO; hasilnya sama persis dengan versi Python pada 18.836 panggilan uji dan 120.000 teks tanggal acak.

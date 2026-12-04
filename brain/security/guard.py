@@ -5,7 +5,6 @@ Call sites should depend on `Guard` rather than reaching into individual
 modules. One `Guard` instance owns:
 
     policy  -> decides allow / ask / deny for a tool call
-    jail    -> canonicalises filesystem arguments (symlink-safe)
     shield  -> inspects untrusted text for prompt injection
     redactor-> scrubs secrets from anything leaving the process
     audit   -> hash-chained record of every decision
@@ -13,7 +12,7 @@ modules. One `Guard` instance owns:
 Ordering matters and is deliberate:
 
     1. policy      cheapest + authoritative; a denial short-circuits
-    2. path jail   only for tools that touch the filesystem
+    2. command risk for shell tools
     3. prompt shield for untrusted inbound text
     4. audit       written after the verdict, before the executor runs
 
@@ -23,19 +22,14 @@ enforces the verdict and records the outcome.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from brain.security.audit_chain import AuditChain, get_chain
-from brain.security.path_jail import PathJail, PathJailError
 from brain.security.policy_engine import SHELL_TOOLS, Decision, PolicyEngine, PolicyResult
 from brain.security.prompt_shield import PromptShield
 from brain.security.redactor import Redactor
-
-# Tool arguments that carry a filesystem path and must pass the jail.
-_PATH_ARGS: tuple[str, ...] = ("file_path", "path", "directory", "dir_path", "target")
 
 # Tools whose arguments are untrusted inbound text worth screening.
 _TEXT_ARGS: tuple[str, ...] = ("query", "prompt", "content", "text", "input")
@@ -106,29 +100,26 @@ class GuardContext:
 
 
 class Guard:
-    """Facade over policy, jail, shield, redactor and audit.
+    """Facade over policy, command risk, shield, redactor and audit.
 
     Args:
         policy: Policy engine. Defaults to the baseline rule set.
-        jail: Filesystem jail. When omitted, path checking is skipped.
         shield: Prompt-injection detector. Defaults to the standard shield.
         redactor: Secret scrubber. Defaults to the standard pattern set.
         audit: Audit chain. Defaults to the process-wide chain.
     """
 
-    __slots__ = ("policy", "jail", "shield", "redactor", "audit")
+    __slots__ = ("policy", "shield", "redactor", "audit")
 
     def __init__(
         self,
         *,
         policy: PolicyEngine | None = None,
-        jail: PathJail | None = None,
         shield: PromptShield | None = None,
         redactor: Redactor | None = None,
         audit: AuditChain | None = None,
     ) -> None:
         self.policy = policy if policy is not None else PolicyEngine()
-        self.jail = jail
         self.shield = shield if shield is not None else PromptShield()
         self.redactor = redactor if redactor is not None else Redactor()
         self.audit = audit if audit is not None else get_chain()
@@ -164,11 +155,6 @@ class Guard:
             self._record(tool_name, args, risk_verdict, context)
             return risk_verdict
 
-        jail_verdict = self._check_paths(tool_name, args)
-        if jail_verdict is not None:
-            self._record(tool_name, args, jail_verdict, context)
-            return jail_verdict
-
         shield_verdict = self._check_untrusted(tool_name, args)
         if shield_verdict is not None:
             self._record(tool_name, args, shield_verdict, context)
@@ -198,25 +184,6 @@ class Guard:
             risk = command_risk.assess(raw, cwd=args.get("cwd") or workspace, workspace=workspace)
             if risk.blocked:
                 return GuardVerdict(allowed=False, decision=Decision.DENY, rule="command_risk", reason=risk.reason)
-        return None
-
-    def _check_paths(self, tool_name: str, args: Mapping[str, Any]) -> GuardVerdict | None:
-        """Reject path arguments that escape the jail."""
-        if self.jail is None:
-            return None
-        for key in _PATH_ARGS:
-            raw = args.get(key)
-            if not isinstance(raw, (str, os.PathLike)) or not str(raw):
-                continue
-            try:
-                self.jail.resolve(str(raw))
-            except PathJailError as exc:
-                return GuardVerdict(
-                    allowed=False,
-                    decision=Decision.DENY,
-                    rule="path_jail",
-                    reason=str(exc),
-                )
         return None
 
     def _check_untrusted(self, tool_name: str, args: Mapping[str, Any]) -> GuardVerdict | None:
@@ -291,7 +258,6 @@ class Guard:
         return {
             "policy_rules": len(self.policy.rules),
             "policy_default": self.policy.evaluate("__probe__", {}).decision.value,
-            "jail_root": str(self.jail.root) if self.jail is not None else None,
             "audit": {
                 "path": str(self.audit.path),
                 "records": chain.records,
@@ -323,10 +289,7 @@ class Guard:
         )
 
     def __repr__(self) -> str:
-        return (
-            f"Guard(rules={len(self.policy.rules)}, "
-            f"jail={'on' if self.jail is not None else 'off'})"
-        )
+        return f"Guard(rules={len(self.policy.rules)})"
 
 
 _facade: Guard | None = None

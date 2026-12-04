@@ -16,6 +16,7 @@ pub mod redactor;
 pub mod relevance;
 pub mod security;
 pub mod skills;
+pub mod taint;
 pub mod tools;
 pub mod value;
 

@@ -16,8 +16,6 @@ from brain.security import (
     AuditChain,
     Decision,
     Guard,
-    PathJail,
-    PathJailError,
     PolicyEngine,
     PromptShield,
     RateGuard,
@@ -169,40 +167,6 @@ class TestPromptShield(unittest.TestCase):
         self.assertTrue(v.is_clean)
 
 
-class TestPathJail(unittest.TestCase):
-    def test_allows_inside(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            jail = PathJail(d)
-            resolved = jail.resolve("sub/file.txt")
-            self.assertTrue(str(resolved).startswith(os.path.realpath(d)))
-
-    def test_blocks_traversal(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            jail = PathJail(d)
-            with self.assertRaises(PathJailError):
-                jail.resolve("../../etc/passwd")
-
-    def test_blocks_symlink_escape(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            outer = tempfile.mkdtemp()
-            os.symlink(outer, os.path.join(d, "escape"))
-            jail = PathJail(d)
-            with self.assertRaises(PathJailError):
-                jail.resolve("escape/secret.txt")
-
-    def test_prefix_collision(self) -> None:
-        # /tmp/jail vs /tmp/jail-evil must not be confused
-        with tempfile.TemporaryDirectory() as d:
-            evil = d + "-evil"
-            os.makedirs(evil, exist_ok=True)
-            try:
-                jail = PathJail(d)
-                with self.assertRaises(PathJailError):
-                    jail.resolve(evil + "/x")
-            finally:
-                os.rmdir(evil)
-
-
 class TestRateGuard(unittest.TestCase):
     def test_limits_burst(self) -> None:
         rg = RateGuard()
@@ -279,38 +243,31 @@ class TestHeaders(unittest.TestCase):
 class TestGuardFacade(unittest.TestCase):
     def test_blocks_dangerous_command(self) -> None:
         with tempfile.TemporaryDirectory() as d:
-            g = Guard(jail=PathJail(d), audit=AuditChain(os.path.join(d, "a.jsonl")))
+            g = Guard(audit=AuditChain(os.path.join(d, "a.jsonl")))
             self.assertFalse(g.check("execute_command", {"command": PRIV_ESC}).allowed)
 
     def test_allows_safe_command(self) -> None:
         with tempfile.TemporaryDirectory() as d:
-            g = Guard(jail=PathJail(d), audit=AuditChain(os.path.join(d, "a.jsonl")))
+            g = Guard(audit=AuditChain(os.path.join(d, "a.jsonl")))
             self.assertTrue(g.check("execute_command", {"command": "ls"}).allowed)
-
-    def test_blocks_path_escape(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            g = Guard(jail=PathJail(d), audit=AuditChain(os.path.join(d, "a.jsonl")))
-            verdict = g.check("read_file", {"file_path": "../../etc/passwd"})
-            self.assertFalse(verdict.allowed)
-            self.assertEqual(verdict.rule, "path_jail")
 
     def test_scrubs_output(self) -> None:
         with tempfile.TemporaryDirectory() as d:
-            g = Guard(jail=PathJail(d), audit=AuditChain(os.path.join(d, "a.jsonl")))
+            g = Guard(audit=AuditChain(os.path.join(d, "a.jsonl")))
             key = "sk-" + "b" * 32
             out = g.scrub({"content": f"key={key}"})
             self.assertNotIn(key, str(out))
 
     def test_execute_wraps_and_audits(self) -> None:
         with tempfile.TemporaryDirectory() as d:
-            g = Guard(jail=PathJail(d), audit=AuditChain(os.path.join(d, "a.jsonl")))
+            g = Guard(audit=AuditChain(os.path.join(d, "a.jsonl")))
             result = g.execute("read_file", {"file_path": "ok.txt"}, lambda **kw: "done")
             self.assertEqual(result, "done")
             self.assertTrue(g.audit.verify().valid)
 
     def test_status_serialisable(self) -> None:
         with tempfile.TemporaryDirectory() as d:
-            g = Guard(jail=PathJail(d), audit=AuditChain(os.path.join(d, "a.jsonl")))
+            g = Guard(audit=AuditChain(os.path.join(d, "a.jsonl")))
             status = g.status()
             self.assertIn("policy_rules", status)
             self.assertIn("audit", status)
