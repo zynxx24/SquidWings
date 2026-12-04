@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## 2026-12-04: alat tanggal dan zona waktu pindah ke Rust
+
+- **Semua alat tanggal (info tanggal, selisih, tambah hari atau hari kerja, konversi zona waktu, Unix timestamp, umur, hitung mundur, hijriah, weton, jadwal cron, HPL kehamilan) kini dihitung inti Rust**, 2 sampai 6 kali lebih cepat. Pembaca tanggal tetap mengerti "17 Agustus 2026", "besok", "+3 hari", "17/08/2026", dan format ISO; hasilnya sama persis dengan versi Python pada 18.836 panggilan uji dan 120.000 teks tanggal acak.
+- Tanpa berkas zona waktu sistem (misalnya Windows), zona waktu dibaca dari paket `tzdata` seperti sebelumnya, dan tanggal lokal mengikuti jam komputer.
+
 ## 2026-12-04: pengenal error dan pesan error model pindah ke Rust
 
 - **Pengenal error (katalog 610 kasus yang memberi tahu agent penyebab dan cara memperbaiki) dan pesan "model gagal" kini dihitung inti Rust**, 1,8 kali lebih cepat, dengan hasil sama persis pada 6.913 error uji dan 452 kegagalan model.

@@ -3,8 +3,10 @@
 
 pub mod classifier;
 pub mod command_risk;
+pub mod dateutil;
 pub mod input;
 pub mod prompt_shield;
+pub mod pydt;
 pub mod pyre;
 mod pyre_tables;
 mod pystr_tables;

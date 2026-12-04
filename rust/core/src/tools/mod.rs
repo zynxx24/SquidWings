@@ -2,4 +2,5 @@
 
 pub mod finance;
 pub mod maps;
+pub mod time;
 pub mod units;

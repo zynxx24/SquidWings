@@ -1,8 +1,8 @@
 """Money maths, Indonesian formats (terbilang, rupiah, phone numbers), and everyday health numbers.
 
-The catalog entries live here; the work is done by the Rust core (``rust/core/src/tools/finance.rs``),
-which reads every argument the way this module used to. ``pregnancy_dates`` stays here until the date
-parser in ``units_time_tools`` moves too.
+The catalog entries live here; the work is done by the Rust core (``rust/core/src/tools/finance.rs``,
+``pregnancy_dates`` in ``rust/core/src/tools/time.rs``), which reads every argument the way this module
+used to.
 """
 
 from __future__ import annotations
@@ -238,16 +238,9 @@ def calorie_needs(weight_kg: float, height_cm: float, age: int, sex: str, activi
       "health", [param("last_period", description="First day of the last menstrual period.")],
       keywords="hpl, hpht, kehamilan, hamil, pregnancy, due date, usia kehamilan, minggu kehamilan, perkiraan lahir")
 def pregnancy_dates(last_period: str) -> dict[str, Any]:
-    from datetime import datetime, timedelta
+    from . import units_time_tools
 
-    from .units_time_tools import parse_date, zone
-
-    tz = zone("WIB")
-    lmp = parse_date(last_period, tz).date()
-    today = datetime.now(tz).date()
-    days = (today - lmp).days
-    return {"due_date_hpl": (lmp + timedelta(days=280)).isoformat(), "weeks": days // 7, "days": days % 7,
-            "trimester": 1 if days < 98 else 2 if days < 196 else 3, "note": "estimate only; an ultrasound date is more accurate"}
+    return rust_core.core().time.pregnancy_dates(last_period, units_time_tools.CLOCK)
 
 
 @spec("heart_rate_zones", "Training heart-rate zones from age (and resting heart rate for the Karvonen method).",

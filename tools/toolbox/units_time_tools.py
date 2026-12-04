@@ -1,16 +1,13 @@
 """Unit conversion, dates, time zones, calendars, and cron.
 
-Unit conversion, the month calendar, the Hijri date, the weton and cron are worked out by the Rust core
-(``rust/core/src/tools/units.rs``); dates are still parsed here (dateutil, zoneinfo) and handed over.
+The catalog entries live here; the work is done by the Rust core: units, the month calendar, the Hijri date,
+the weton and cron in ``rust/core/src/tools/units.rs``, dates and time zones in ``rust/core/src/tools/time.rs``
+(Python's datetime, zoneinfo and dateutil, ported to the character).
 """
 
 from __future__ import annotations
 
-import calendar
-import re
-from datetime import UTC, date, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from brain.utils import rust_core
 
@@ -30,6 +27,15 @@ def _units() -> rust_core.Units:
     return rust_core.core().units
 
 
+def _time() -> rust_core.Time:
+    """The date tools, in rust/core/src/tools/time.rs."""
+    return rust_core.core().time
+
+
+# A fixed clock for tests: (UNIX seconds, microseconds, local zone key); None is the system clock.
+CLOCK: tuple[int, int, str] | None = None
+
+
 @spec("unit_convert", "Convert a value between units: length, mass, volume, area, speed, time, data size, energy, pressure, "
       "power, angle, fuel economy, and temperature (C, F, K, Reamur). Indonesian units included (ons, kuintal, sdm, hektar).",
       "units", [param("value", "num"), param("from_unit", description="e.g. 'km', 'lb', 'celsius', 'km/jam'."),
@@ -47,74 +53,12 @@ def unit_list(dimension: str = "") -> dict[str, Any]:
 
 
 # ── Time ──────────────────────────────────────────────────────────────────────
-_TZ_ALIASES = {"wib": "Asia/Jakarta", "wita": "Asia/Makassar", "wit": "Asia/Jayapura", "jakarta": "Asia/Jakarta",
-               "utc": "UTC", "gmt": "UTC", "z": "UTC", "jst": "Asia/Tokyo", "sgt": "Asia/Singapore", "myt": "Asia/Kuala_Lumpur",
-               "est": "America/New_York", "edt": "America/New_York", "pst": "America/Los_Angeles", "pdt": "America/Los_Angeles",
-               "cet": "Europe/Paris", "bst": "Europe/London", "ist": "Asia/Kolkata", "aest": "Australia/Sydney",
-               "kst": "Asia/Seoul", "hkt": "Asia/Hong_Kong", "local": "Asia/Jakarta"}
-_DAYS_ID = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
-_MONTHS_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober",
-              "November", "Desember"]
-
-
-def zone(name: str) -> ZoneInfo:
-    key = (name or "local").strip()
-    try:
-        return ZoneInfo(_TZ_ALIASES.get(key.lower(), key))
-    except (ZoneInfoNotFoundError, ValueError) as exc:
-        raise ValueError(f"unknown time zone '{name}'; use an IANA name like Asia/Jakarta or WIB/WITA/WIT/UTC") from exc
-
-
-_ID_MONTH_MAP = {m.lower(): i + 1 for i, m in enumerate(_MONTHS_ID)} | {
-    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "jun": 6, "jul": 7, "agu": 8, "agt": 8, "ags": 8, "agust": 8, "sep": 9,
-    "sept": 9, "okt": 10, "nov": 11, "des": 12, "nop": 11, "pebruari": 2, "nopember": 11}
-
-
-def parse_date(text: str, tz: ZoneInfo | None = None) -> datetime:
-    """ISO dates, '17 Agustus 2026', '17/08/2026' (day first), 'today', 'besok', '+3 days'."""
-    from dateutil import parser as dparser
-
-    raw = str(text).strip()
-    low = raw.lower()
-    now = datetime.now(tz or zone("local"))
-    words = {"today": 0, "hari ini": 0, "now": 0, "sekarang": 0, "tomorrow": 1, "besok": 1, "yesterday": -1,
-             "kemarin": -1, "lusa": 2}
-    if low in words:
-        return now + timedelta(days=words[low])
-    m = re.fullmatch(r"([+-]\d+)\s*(d|day|days|hari|w|week|weeks|minggu)", low)
-    if m:
-        n = int(m.group(1)) * (7 if m.group(2)[0] in "wm" else 1)
-        return now + timedelta(days=n)
-    for name, number in sorted(_ID_MONTH_MAP.items(), key=lambda kv: -len(kv[0])):
-        low = re.sub(rf"(?<![a-z]){name}(?![a-z])", f" {number:02d} ", low)
-    low = re.sub(r"\b(senin|selasa|rabu|kamis|jumat|jum'at|sabtu|minggu|pukul|jam|tanggal|tgl)\b", " ", low)
-    low = re.sub(r"(\d{1,2})\s+(\d{2})\s+(\d{4})", r"\1/\2/\3", low.strip())
-    parsed: datetime
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}.*", low):
-        parsed = dparser.isoparse(low.upper().replace(" ", "T", 1)) if "t" in low or " " in low else dparser.isoparse(low)
-    else:
-        parsed = dparser.parse(low, dayfirst=True)
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=tz or zone("local"))
-
-
-def describe(dt: datetime) -> dict[str, Any]:
-    return {"iso": dt.isoformat(), "date": dt.date().isoformat(), "time": dt.strftime("%H:%M:%S"),
-            "weekday": dt.strftime("%A"), "hari": _DAYS_ID[dt.weekday()],
-            "tanggal": f"{_DAYS_ID[dt.weekday()]}, {dt.day} {_MONTHS_ID[dt.month - 1]} {dt.year}",
-            "tz": str(dt.tzinfo), "iso_week": dt.isocalendar().week, "day_of_year": dt.timetuple().tm_yday}
-
-
 @spec("date_info", "Everything about one date: weekday (English and Indonesian), ISO week, day of year, leap year, "
       "days until or since today. Accepts '2026-08-17', '17 Agustus 2026', '17/08/2026', 'besok', '+10 hari'.",
       "time", [param("value", description="The date."), param("timezone", required=False, default="WIB")],
       keywords="hari apa, what day, tanggal berapa, weekday, minggu ke, week number", lead=True)
 def date_info(value: str, timezone: str = "WIB") -> dict[str, Any]:
-    tz = zone(timezone)
-    dt = parse_date(value, tz)
-    today = datetime.now(tz).date()
-    delta = (dt.date() - today).days
-    return {**describe(dt), "leap_year": calendar.isleap(dt.year), "days_from_today": delta,
-            "relative": "today" if delta == 0 else (f"in {delta} days" if delta > 0 else f"{-delta} days ago")}
+    return _time().date_info(value, timezone, CLOCK)
 
 
 @spec("date_diff", "Exact difference between two dates or datetimes: days, weeks, months, years, hours, and a "
@@ -123,31 +67,7 @@ def date_info(value: str, timezone: str = "WIB") -> dict[str, Any]:
                param("timezone", required=False, default="WIB")],
       keywords="selisih, selisih hari, berapa hari, berapa lama, how many days, difference, jarak tanggal, between", lead=True)
 def date_diff(start: str, end: str = "today", timezone: str = "WIB") -> dict[str, Any]:
-    from dateutil.relativedelta import relativedelta
-
-    tz = zone(timezone)
-    a, b = parse_date(start, tz), parse_date(end, tz)
-    sign = 1 if b >= a else -1
-    lo, hi = (a, b) if sign == 1 else (b, a)
-    rd = relativedelta(hi, lo)
-    seconds = (hi - lo).total_seconds()
-    return {"start": a.isoformat(), "end": b.isoformat(), "direction": "forward" if sign == 1 else "backward",
-            "days": (hi.date() - lo.date()).days, "weeks": round((hi.date() - lo.date()).days / 7, 2),
-            "hours": round(seconds / 3600, 2), "total_months": rd.years * 12 + rd.months,
-            "breakdown": f"{rd.years} years {rd.months} months {rd.days} days",
-            "working_days": _workdays(lo.date(), hi.date())}
-
-
-def _workdays(a: date, b: date, holidays: set[date] | None = None) -> int:
-    days = (b - a).days
-    full, rest = divmod(days, 7)
-    count = full * 5
-    for i in range(rest):
-        if (a + timedelta(days=full * 7 + i)).weekday() < 5:
-            count += 1
-    if holidays:
-        count -= sum(1 for h in holidays if a <= h < b and h.weekday() < 5)
-    return count
+    return _time().date_diff(start, end, timezone, CLOCK)
 
 
 @spec("date_add", "Add or subtract time from a date: days, weeks, months, years, hours, minutes, or working days "
@@ -159,24 +79,7 @@ def _workdays(a: date, b: date, holidays: set[date] | None = None) -> int:
       keywords="tambah hari, add days, setelah, after, sebelum, before, kemudian, later, deadline, jatuh tempo, due date")
 def date_add(amount: float, start: str = "today", unit: str = "days", holidays: list[str] | None = None,
              timezone: str = "WIB") -> dict[str, Any]:
-    from dateutil.relativedelta import relativedelta
-
-    tz = zone(timezone)
-    dt = parse_date(start, tz)
-    if unit == "workdays":
-        skip = {parse_date(h, tz).date() for h in holidays or []}
-        step = 1 if amount >= 0 else -1
-        left = abs(int(amount))
-        while left:
-            dt += timedelta(days=step)
-            if dt.weekday() < 5 and dt.date() not in skip:
-                left -= 1
-    elif unit in ("months", "years"):
-        n = int(amount)
-        dt = dt + (relativedelta(months=n) if unit == "months" else relativedelta(years=n))
-    else:
-        dt = dt + timedelta(**{unit: float(amount)})
-    return describe(dt)
+    return _time().date_add(amount, start, unit, holidays, timezone, CLOCK)
 
 
 @spec("timezone_convert", "Convert a time between time zones (WIB, WITA, WIT, UTC, or IANA names like Europe/London). "
@@ -185,20 +88,7 @@ def date_add(amount: float, start: str = "today", unit: str = "days", holidays: 
                param("to_tz", "list", "Target zones.", required=False, items="str")],
       keywords="zona waktu, timezone, time zone, wib, wita, wit, utc, gmt, jam di, time in, selisih waktu", lead=True)
 def timezone_convert(value: str, from_tz: str = "WIB", to_tz: list[str] | None = None) -> dict[str, Any]:
-    src = zone(from_tz)
-    dt = parse_date(value, src) if value.strip().lower() not in ("now", "sekarang") else datetime.now(src)
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=src)
-    targets = to_tz if isinstance(to_tz, list) and to_tz else ([to_tz] if isinstance(to_tz, str) and to_tz else
-                                                               ["UTC", "WIB", "WITA", "WIT"])
-    out = []
-    for name in targets:
-        local = dt.astimezone(zone(name))
-        offset = local.utcoffset() or timedelta()
-        hours = offset.total_seconds() / 3600
-        out.append({"zone": name, "time": local.strftime("%Y-%m-%d %H:%M"), "weekday": local.strftime("%A"),
-                    "utc_offset": f"UTC{'+' if hours >= 0 else '-'}{abs(hours):g}"})
-    return {"source": dt.isoformat(), "converted": out}
+    return _time().timezone_convert(value, from_tz, to_tz, CLOCK)
 
 
 @spec("unix_time", "Convert between Unix timestamps (seconds or milliseconds) and readable dates.",
@@ -206,35 +96,14 @@ def timezone_convert(value: str, from_tz: str = "WIB", to_tz: list[str] | None =
                param("timezone", required=False, default="WIB")],
       keywords="unix, timestamp, epoch, unixtime")
 def unix_time(value: str, timezone: str = "WIB") -> dict[str, Any]:
-    tz = zone(timezone)
-    text = str(value).strip()
-    if re.fullmatch(r"-?\d+(\.\d+)?", text):
-        n = float(text)
-        if abs(n) > 1e11:
-            n /= 1000
-        dt = datetime.fromtimestamp(n, tz)
-        return {"timestamp": n, **describe(dt), "utc": datetime.fromtimestamp(n, UTC).isoformat()}
-    dt = parse_date(text, tz)
-    return {"timestamp": int(dt.timestamp()), "timestamp_ms": int(dt.timestamp() * 1000), **describe(dt)}
+    return _time().unix_time(value, timezone, CLOCK)
 
 
 @spec("age_calc", "Exact age from a birth date: years, months, days, total days, next birthday and weekday of birth.",
       "time", [param("birth_date"), param("on_date", required=False, default="today")],
       keywords="umur, usia, age, lahir, born, ulang tahun, birthday")
 def age_calc(birth_date: str, on_date: str = "today") -> dict[str, Any]:
-    from dateutil.relativedelta import relativedelta
-
-    tz = zone("WIB")
-    born, at = parse_date(birth_date, tz).date(), parse_date(on_date, tz).date()
-    if born > at:
-        raise ValueError("birth date is after the reference date")
-    rd = relativedelta(at, born)
-    next_bd = born.replace(year=at.year) if not (born.month == 2 and born.day == 29) else date(at.year, 3, 1)
-    if next_bd <= at:
-        next_bd = next_bd.replace(year=at.year + 1)
-    return {"years": rd.years, "months": rd.months, "days": rd.days, "total_days": (at - born).days,
-            "born_on": _DAYS_ID[born.weekday()], "next_birthday": next_bd.isoformat(),
-            "days_to_next_birthday": (next_bd - at).days, "turning": rd.years + 1}
+    return _time().age_calc(birth_date, on_date, CLOCK)
 
 
 @spec("calendar_month", "A month's calendar as text (Monday first), with Indonesian day names, and the weekday of the 1st.",
@@ -247,15 +116,13 @@ def calendar_month(year: int, month: int) -> dict[str, Any]:
       "The official date in Indonesia (rukyat/hisab) can differ by a day.",
       "time", [param("value", required=False, default="today")], keywords="hijriah, hijri, islam, ramadan, puasa, lebaran, muharram")
 def hijri_date(value: str = "today") -> dict[str, Any]:
-    d = parse_date(value, zone("WIB")).date()
-    return _units().hijri_date(d.year, d.month, d.day)
+    return _time().hijri_date(value, CLOCK)
 
 
 @spec("weton", "Javanese weton of a date: weekday plus pasaran (Legi, Pahing, Pon, Wage, Kliwon) and neptu.",
       "time", [param("value")], keywords="weton, pasaran, neptu, jawa, legi, pahing, pon, wage, kliwon")
 def weton(value: str) -> dict[str, Any]:
-    d = parse_date(value, zone("WIB")).date()
-    return _units().weton(d.year, d.month, d.day)
+    return _time().weton(value, CLOCK)
 
 
 # ── Cron ──────────────────────────────────────────────────────────────────────
@@ -267,23 +134,11 @@ def weton(value: str) -> dict[str, Any]:
       keywords="cron, crontab, jadwal, schedule, setiap, every, berkala, recurring")
 def cron_next(expression: str, count: int = 5, timezone: str = "WIB", start: str = "now") -> dict[str, Any]:
     cron = _units().cron(expression)
-    tz = zone(timezone)
-    t = datetime.now(tz) if start in ("now", "sekarang") else parse_date(start, tz)
-    return cron.next_runs(expression, (t.year, t.month, t.day, t.hour, t.minute), count)
+    return cron.next_runs(expression, _time().cron_start(start, timezone, CLOCK), count)
 
 
 @spec("countdown", "Time left until a moment (or since it), in days, hours and minutes.",
       "time", [param("target"), param("timezone", required=False, default="WIB")],
       keywords="countdown, hitung mundur, berapa lama lagi, how long until, sisa waktu, tinggal berapa hari")
 def countdown(target: str, timezone: str = "WIB") -> dict[str, Any]:
-    tz = zone(timezone)
-    goal = parse_date(target, tz)
-    left = goal - datetime.now(tz)
-    seconds = int(left.total_seconds())
-    past = seconds < 0
-    seconds = abs(seconds)
-    d, rem = divmod(seconds, 86400)
-    h, rem = divmod(rem, 3600)
-    m = rem // 60
-    return {"target": goal.isoformat(), "past": past, "days": d, "hours": h, "minutes": m,
-            "text": f"{'since' if past else 'in'} {d} days {h} hours {m} minutes"}
+    return _time().countdown(target, timezone, CLOCK)

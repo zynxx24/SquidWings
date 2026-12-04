@@ -297,9 +297,9 @@ def test_date_info_reads_indonesian_dates():
 
 @pytest.mark.parametrize("text", ["2026-08-17", "17/08/2026", "17-08-2026", "17 Agustus 2026", "17 agt 2026"])
 def test_parse_date_formats(text):
-    from tools.toolbox.units_time_tools import parse_date
+    from brain.utils import rust_core
 
-    assert parse_date(text).date().isoformat() == "2026-08-17"
+    assert rust_core.core().time.parse_date(text, "WIB")[:10] == "2026-08-17"
 
 
 def test_date_diff():

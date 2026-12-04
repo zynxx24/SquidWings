@@ -319,6 +319,37 @@ def test_cron_matches_python() -> None:
         assert json.dumps(out, allow_nan=True) == row["out"], row["args"]
 
 
+def test_date_tools_match_python(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Python's answers (units_time_tools.py and pregnancy_dates before the port, on datetime, zoneinfo and
+    dateutil) with the clock fixed: 18,836 calls over four instants, odd zones, amounts and units, far dates,
+    offsets of a day or more, and random date text."""
+    from tools.toolbox import catalog, units_time_tools
+
+    with gzip.open(GOLDEN / "time_golden.json.gz", "rt", encoding="utf-8") as handle:
+        golden = json.load(handle)
+    for row in golden["rows"]:
+        monkeypatch.setattr(units_time_tools, "CLOCK", (row["now"][0], row["now"][1], golden["local"]))
+        out = catalog.CATALOG[row["tool"]].func(**row["args"])
+        assert json.dumps(out, allow_nan=True, default=str) == row["out"], (row["tool"], row["args"], row["now"])
+
+
+def test_date_tools_raise_what_python_raised(core: Any) -> None:
+    time = core.time
+    now = (1796440542, 123456, "Asia/Makassar")
+    with pytest.raises(ValueError, match="strictly between -timedelta\\(hours=24\\)"):
+        time.date_info("17/08/2026 10:30-29", "WIB", now)
+    assert time.pregnancy_dates("17/08/2026 10:30-29", now)["due_date_hpl"] == "2027-05-24"  # .date() never reads it
+    with pytest.raises(ValueError, match="'list' object has no attribute 'strip'"):
+        time.date_info("today", ["x"], now)
+    with pytest.raises(ValueError, match="unknown time zone 'Mars/Base'"):
+        time.countdown("2027-01-01", "Mars/Base", now)
+    with pytest.raises(ValueError, match="keywords must be strings"):
+        time.date_add(1, "today", 5, None, "WIB", now)
+    assert time.date_add(1, "2026-01-31", "months", None, "WIB", now)["date"] == "2026-02-28"
+    assert time.cron_start("now", "UTC", now) == (2026, 12, 5, 3, 15)
+    assert time.parse_date("17 agustus 2026", 0, now) == "2026-08-17T00:00:00+07:00"  # falsy zone is "local", WIB
+
+
 def test_cron_raises_what_python_raised(core: Any) -> None:
     units = core.units
     with pytest.raises(ValueError, match=r"invalid literal for int\(\) with base 10: 'x\\\\y'"):
