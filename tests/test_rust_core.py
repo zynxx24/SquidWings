@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -399,6 +400,94 @@ def test_tiers_match_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         assert scaffold.tier is tier
         want = (tiers._PROMPTS_DIR / scaffold.prompt_file).read_text(encoding="utf-8").strip() if scaffold.prompt_file else ""
         assert tiers.protocol_text(scaffold) == want
+
+
+def _design_workspace(root: Path, spec: dict[str, Any], now: float) -> None:
+    """Rebuild a recorded design_check workspace: files from bytes, big files, symlinks, style.json by age."""
+    import base64
+
+    for f in spec["files"]:
+        path = root / f["path"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_symlink() or path.exists():
+            if path.is_dir() and not path.is_symlink():
+                continue
+            path.unlink()
+        if "link" in f:
+            path.symlink_to(f["link"])
+        elif "big" in f:
+            path.write_bytes(f["fill"].encode() * f["big"])
+        else:
+            path.write_bytes(base64.b64decode(f["data"]))
+    style = spec["style"]
+    if style:
+        (root / ".agent_memory").mkdir(exist_ok=True)
+        if "rawb" in style:
+            (root / ".agent_memory" / "style.json").write_bytes(base64.b64decode(style["rawb"]))
+        else:
+            raw = style["raw"].replace('"__AT__"', repr(now - style["age"]) if style["age"] is not None else "0")
+            (root / ".agent_memory" / "style.json").write_text(raw, encoding="utf-8")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the recorded workspaces hold symlinks")
+def test_design_check_matches_python(tmp_path: Path) -> None:
+    """design_check.py's findings before the port: 3,000 random workspaces (UI files with the stock-template tells,
+    fonts and colours, CRLF and lone CR, broken UTF-8, files over 300 kB, compiled CSS, skipped and dot folders,
+    symlinks, over 400 files) with style.json notes of every age and shape, and the paths a turn changed."""
+    import shutil
+    import time
+
+    harness = rust_core.core().harness
+    with gzip.open(GOLDEN / "design_check_golden.json.gz", "rt", encoding="utf-8") as handle:
+        golden = json.load(handle)
+    assert golden["direction_age"] == harness.DESIGN_DIRECTION_AGE
+    for number, case in enumerate(golden["cases"]):
+        spec, want = case["spec"], case["want"]
+        root = tmp_path / f"ws{number}"
+        root.mkdir()
+        now = time.time()
+        _design_workspace(root, spec, now)
+        workspace = {"root": str(root), "sub": str(root / "src"), "empty": ""}[spec["workspace"]]
+        try:
+            got: dict[str, Any] = {"ok": harness.design_findings(workspace, [str(root / p) for p in spec["changed"]], now)}
+        except (TypeError, ValueError) as exc:
+            got = {"error": type(exc).__name__, "message": str(exc)}
+        found = harness.design_direction(str(root), now)
+        got["direction"] = None if found is None else {k: v for k, v in found.items() if k != "at"}
+        assert got == want, (number, spec)
+        shutil.rmtree(root)
+
+
+def test_python_float_text_matches_python() -> None:
+    """float(text) and repr(float) as pytext.rs reproduces them, on random texts and random doubles."""
+    import random
+    import struct
+
+    pyre = rust_core.core().pyre
+    rng = random.Random(7)
+    alphabet = ["1", "0", "9", ".", "e", "E", "-", "+", "_", " ", "\t", "inf", "nan", "INFINITY", "x", "٣", "\u00a0", "²", "1_0"]
+    texts = ["", " ", "1", "1.", ".5", ".", "e5", "1e", "1e+5", "-inf", "+NaN", "infinity", "infinit", "1__0", "_1", "1_",
+             "1_.5", "1._5", "1e_5", "١٢٫٣", "\u20031.5\u2003", "0x10", "1.5e-0_3", "--1", "1e400", "-1e-400"]
+    texts += ["".join(rng.choice(alphabet) for _ in range(rng.randint(1, 6))) for _ in range(20_000)]
+    for text in texts:
+        try:
+            want: Any = float(text)
+        except ValueError as exc:
+            want = str(exc)
+        try:
+            got: Any = pyre.parse_float(text)
+        except ValueError as exc:
+            got = str(exc)
+        if isinstance(want, float) and want != want:
+            assert isinstance(got, float) and got != got, text
+        else:
+            assert got == want and type(got) is type(want), text
+    values = [0.0, -0.0, 1.0, 1e16, 1e15, 1e-4, 1e-5, 0.1, 1 / 3, 123456789012345678.0, 5e-324, 1.7976931348623157e308,
+              float("inf"), float("-inf"), float("nan"), 2.5, -2.5e-7]
+    values += [struct.unpack("<d", struct.pack("<Q", rng.getrandbits(64)))[0] for _ in range(20_000)]
+    values += [rng.uniform(-1e6, 1e6) for _ in range(5_000)] + [float(rng.randint(-10**18, 10**18)) for _ in range(5_000)]
+    for value in values:
+        assert pyre.float_repr(value) == repr(value), value
 
 
 def test_taint_matches_python() -> None:

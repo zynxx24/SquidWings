@@ -1,8 +1,12 @@
-//! Python face of the harness modules: tiers.rs (model tiers and their limits).
+//! Python face of the harness modules: tiers.rs (model tiers and their limits), design_check.rs (does a
+//! page follow its design direction).
 
+use crate::design_check::{self, PyError};
 use crate::tiers::{self, Scaffold, Tier};
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList};
+use serde_json::Value;
 use std::path::Path;
 
 type ScaffoldRow = (u8, &'static str, Option<i64>, i64, i64, i64, i64, i64, i64, i64, i64);
@@ -90,6 +94,69 @@ fn protocol_text(folder: &str, prompt_file: &str) -> (String, Option<String>) {
     tiers::protocol_text(Path::new(folder), prompt_file)
 }
 
+fn raise(error: PyError) -> PyErr {
+    match error.kind {
+        "TypeError" => PyTypeError::new_err(error.message),
+        _ => PyValueError::new_err(error.message),
+    }
+}
+
+fn now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+}
+
+fn json_to_py<'py>(py: Python<'py>, value: &Value) -> PyResult<Bound<'py, PyAny>> {
+    Ok(match value {
+        Value::Null => py.None().into_bound(py),
+        Value::Bool(b) => b.into_pyobject(py)?.to_owned().into_any(),
+        Value::Number(n) => match (n.as_i64(), n.as_u64()) {
+            (Some(i), _) => i.into_pyobject(py)?.into_any(),
+            (_, Some(u)) => u.into_pyobject(py)?.into_any(),
+            _ => n.as_f64().unwrap_or(0.0).into_pyobject(py)?.into_any(),
+        },
+        Value::String(s) => s.into_pyobject(py)?.into_any(),
+        Value::Array(items) => {
+            let list = PyList::empty(py);
+            for item in items {
+                list.append(json_to_py(py, item)?)?;
+            }
+            list.into_any()
+        }
+        Value::Object(map) => {
+            let dict = PyDict::new(py);
+            for (k, v) in map {
+                dict.set_item(k, json_to_py(py, v)?)?;
+            }
+            dict.into_any()
+        }
+    })
+}
+
+/// What to fix in the look of the pages this turn changed (`changed`: their paths). `now`: Unix time.
+#[pyfunction]
+#[pyo3(signature = (workspace, changed, now = None))]
+fn design_findings(py: Python<'_>, workspace: &str, changed: Vec<String>, now: Option<f64>) -> PyResult<Vec<String>> {
+    let at = now.unwrap_or_else(self::now);
+    let workspace = workspace.to_string();
+    py.detach(|| design_check::findings(&workspace, &changed, at)).map_err(raise)
+}
+
+/// The design direction noted in `workspace` in the last 12 hours, or None.
+#[pyfunction]
+#[pyo3(signature = (workspace, now = None))]
+fn design_direction<'py>(py: Python<'py>, workspace: &str, now: Option<f64>) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let at = now.unwrap_or_else(self::now);
+    match design_check::direction(std::path::Path::new(workspace), at).map_err(raise)? {
+        Some(value) => Ok(Some(json_to_py(py, &value)?)),
+        None => Ok(None),
+    }
+}
+
+#[pyfunction]
+fn design_is_ui(path: &str) -> bool {
+    design_check::is_ui(path)
+}
+
 pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "harness")?;
     m.add_class::<Tiers>()?;
@@ -98,6 +165,10 @@ pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(rounds_override, &m)?)?;
     m.add_function(wrap_pyfunction!(protocol_text, &m)?)?;
     m.add_function(wrap_pyfunction!(env_int, &m)?)?;
+    m.add_function(wrap_pyfunction!(design_findings, &m)?)?;
+    m.add_function(wrap_pyfunction!(design_direction, &m)?)?;
+    m.add_function(wrap_pyfunction!(design_is_ui, &m)?)?;
+    m.add("DESIGN_DIRECTION_AGE", design_check::DIRECTION_AGE)?;
     let (context_chars, tool_result_chars) = tiers::limits();
     m.add("PROVIDER_CONTEXT_CHARS", context_chars)?;
     m.add("TOOL_RESULT_CHARS", tool_result_chars)?;

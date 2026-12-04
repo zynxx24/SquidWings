@@ -70,10 +70,23 @@ fn str_upper(text: &str) -> String {
     crate::pytext::upper(text)
 }
 
+/// `repr(value)` / `float(text)` as pytext.rs reproduces them.
+#[pyfunction]
+fn float_repr(value: f64) -> String {
+    crate::pytext::float_repr(value)
+}
+
+#[pyfunction]
+fn parse_float(text: &str) -> PyResult<f64> {
+    crate::pytext::parse_float(text).map_err(pyo3::exceptions::PyValueError::new_err)
+}
+
 pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "pyre")?;
     m.add_function(wrap_pyfunction!(str_lower, &m)?)?;
     m.add_function(wrap_pyfunction!(str_upper, &m)?)?;
+    m.add_function(wrap_pyfunction!(float_repr, &m)?)?;
+    m.add_function(wrap_pyfunction!(parse_float, &m)?)?;
     m.add_function(wrap_pyfunction!(search, &m)?)?;
     m.add_function(wrap_pyfunction!(match_, &m)?)?;
     m.add_function(wrap_pyfunction!(fullmatch, &m)?)?;

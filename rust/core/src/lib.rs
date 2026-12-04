@@ -4,6 +4,7 @@
 pub mod classifier;
 pub mod command_risk;
 pub mod dateutil;
+pub mod design_check;
 pub mod input;
 pub mod policy;
 pub mod prompt_shield;

@@ -8,9 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from brain.harness import design_check
+from brain.utils import rust_core
 from brain.utils.workspace_context import set_active_workspace
 from tools.toolbox import design_genome, style_tools
+
+
+def _findings(workspace: Path, changed: list[Path]) -> list[str]:
+    return rust_core.core().harness.design_findings(str(workspace), [str(p) for p in changed])
 
 
 @pytest.fixture(autouse=True)
@@ -60,11 +64,11 @@ def test_a_page_without_the_directions_fonts_and_colours_is_flagged(tmp_path: Pa
     note(tmp_path, ["Lexend", "Literata"], ["#1a5c4f", "#f7f3ea"])
     page = tmp_path / "index.html"
     page.write_text("<style>body{font-family:Arial;color:#333}</style><h1>Halo</h1>")
-    found = design_check.findings(tmp_path, [page])
+    found = _findings(tmp_path, [page])
     assert len(found) == 2 and "Lexend / Literata" in found[0] and "css_tokens" in found[1]
     # The fonts set in another file of the project count.
     (tmp_path / "app.css").write_text(":root{--accent:#1A5C4F} body{font-family:'Lexend',sans-serif}")
-    assert design_check.findings(tmp_path, [page]) == []
+    assert _findings(tmp_path, [page]) == []
 
 
 def test_the_stock_template_is_flagged_and_old_or_compiled_files_are_not(tmp_path: Path) -> None:
@@ -72,11 +76,11 @@ def test_the_stock_template_is_flagged_and_old_or_compiled_files_are_not(tmp_pat
     page.parent.mkdir(parents=True)
     page.write_text('<section class="bg-gradient-to-br from-indigo-600 to-purple-600">'
                     '<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8"><h1 style="font-family: Inter">x</h1></div></section>')
-    [finding] = design_check.findings(tmp_path, [page])
+    [finding] = _findings(tmp_path, [page])
     assert "gradasi Tailwind bawaan" in finding and "style_pick" in finding
     compiled = tmp_path / "app.css"
     compiled.write_text("/*! tailwindcss v4 */ .a{} bg-gradient-to-br from-indigo-600 backdrop-blur")
-    assert design_check.findings(tmp_path, [compiled]) == []
-    assert design_check.findings(tmp_path, [tmp_path / "main.py"]) == []
-    note(tmp_path, ["Lexend"], ["#123456"], age=design_check.DIRECTION_AGE + 60)     # yesterday's work: ignored
-    assert design_check.direction(tmp_path) is None
+    assert _findings(tmp_path, [compiled]) == []
+    assert _findings(tmp_path, [tmp_path / "main.py"]) == []
+    note(tmp_path, ["Lexend"], ["#123456"], age=rust_core.core().harness.DESIGN_DIRECTION_AGE + 60)     # yesterday's work: ignored
+    assert rust_core.core().harness.design_direction(str(tmp_path)) is None

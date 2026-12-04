@@ -18,8 +18,8 @@ from typing import Any
 
 import yaml
 
-from brain.harness import design_check
 from brain.security import sandbox
+from brain.utils import rust_core
 from brain.utils.logger import get_logger
 from tools.code_intel import quality_tools, security_scan
 
@@ -196,7 +196,7 @@ def _check_sync(
             passed.append("security scan clean")
 
     if files and not issues and workspace:
-        look = design_check.findings(workspace, files)
+        look = rust_core.core().harness.design_findings(str(workspace), [str(f) for f in files])
         if look:
             listed = "\n".join(f"  {item}" for item in look)
             issues.append(f"The design does not follow its direction:\n{listed}")

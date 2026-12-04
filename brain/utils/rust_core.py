@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 21
+PROTOCOL = 22
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -263,7 +263,7 @@ ScaffoldRow = tuple[int, str, int | None, int, int, int, int, int, int, int, int
 
 
 class HarnessCore(Protocol):
-    """The harness modules (rust/core/src/tiers.rs)."""
+    """The harness modules (rust/core/src/tiers.rs, design_check.rs)."""
 
     PROVIDER_CONTEXT_CHARS: int
     TOOL_RESULT_CHARS: int
@@ -278,6 +278,12 @@ class HarnessCore(Protocol):
     def rounds_override(self) -> int | None: ...
     def protocol_text(self, folder: str, prompt_file: str) -> tuple[str, str | None]: ...
     def env_int(self, raw: str | None, default: int) -> int: ...
+
+    DESIGN_DIRECTION_AGE: float
+
+    def design_findings(self, workspace: str, changed: list[str], now: float | None = None) -> list[str]: ...
+    def design_direction(self, workspace: str, now: float | None = None) -> dict[str, Any] | None: ...
+    def design_is_ui(self, path: str) -> bool: ...
 
 
 class Recovery(Protocol):
@@ -351,6 +357,8 @@ class Pyre(Protocol):
     def groups(self, pattern: str, flags: int) -> int: ...
     def str_lower(self, text: str) -> str: ...
     def str_upper(self, text: str) -> str: ...
+    def float_repr(self, value: float) -> str: ...
+    def parse_float(self, text: str) -> float: ...
 
 
 class Security(Protocol):

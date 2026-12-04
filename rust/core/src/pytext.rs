@@ -281,21 +281,22 @@ pub fn lower(text: &str) -> String {
     if text.is_ascii() {
         return text.to_ascii_lowercase();
     }
-    let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
-    for (i, &c) in chars.iter().enumerate() {
-        if c != '\u{3a3}' {
+    for (i, c) in text.char_indices() {
+        if c.is_ascii() {
+            out.push(c.to_ascii_lowercase());
+        } else if c != '\u{3a3}' {
             push_mapped(&mut out, &LOWER_FULL, c);
-            continue;
+        } else {
+            let ignorable = |c: char| in_ranges(&CASE_IGNORABLE, c);
+            let cased = |c: char| in_ranges(&SIGMA_CASED, c);
+            let mut fin = text[..i].chars().rev().find(|&c| !ignorable(c)).is_some_and(cased);
+            let after = &text[i + c.len_utf8()..];
+            if fin && !after.is_empty() {
+                fin = after.chars().find(|&c| !ignorable(c)).is_none_or(|c| !cased(c));
+            }
+            out.push(if fin { '\u{3c2}' } else { '\u{3c3}' });
         }
-        let ignorable = |c: char| in_ranges(&CASE_IGNORABLE, c);
-        let cased = |c: char| in_ranges(&SIGMA_CASED, c);
-        let before = chars[..i].iter().rev().copied().find(|&c| !ignorable(c));
-        let mut fin = before.is_some_and(cased);
-        if fin && i + 1 < chars.len() {
-            fin = chars[i + 1..].iter().copied().find(|&c| !ignorable(c)).is_none_or(|c| !cased(c));
-        }
-        out.push(if fin { '\u{3c2}' } else { '\u{3c3}' });
     }
     out
 }
@@ -342,6 +343,114 @@ pub fn splitlines(text: &str) -> Vec<&str> {
         out.push(&text[start..]);
     }
     out
+}
+
+/// `repr(float)`: the shortest digits that read back, fixed between 1e-4 and 1e16, else with an exponent of
+/// at least two digits (`1e+16`, `1.5e-05`), and `.0` on a whole number.
+pub fn float_repr(value: f64) -> String {
+    if value.is_nan() {
+        return "nan".into();
+    }
+    if value.is_infinite() {
+        return if value > 0.0 { "inf" } else { "-inf" }.into();
+    }
+    if value == 0.0 {
+        return if value.is_sign_negative() { "-0.0" } else { "0.0" }.into();
+    }
+    // `{:e}` gives the shortest length that reads back; at that length the digits are taken from the exact,
+    // half-even rounding, which is the closest string Python's repr picks (`{:e}` may round a tie up).
+    let shortest = format!("{:e}", value.abs());
+    let length = shortest.split_once('e').map_or(1, |(m, _)| m.chars().filter(char::is_ascii_digit).count());
+    let sci = format!("{:.*e}", length.saturating_sub(1), value.abs());
+    let (mantissa, exponent) = sci.split_once('e').expect("LowerExp has an exponent");
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let decpt = exponent.parse::<i32>().expect("exponent") + 1;
+    let sign = if value < 0.0 { "-" } else { "" };
+    let n = digits.len() as i32;
+    if -4 < decpt && decpt <= 16 {
+        let body = if decpt <= 0 {
+            format!("0.{}{digits}", "0".repeat((-decpt) as usize))
+        } else if decpt >= n {
+            format!("{digits}{}.0", "0".repeat((decpt - n) as usize))
+        } else {
+            format!("{}.{}", &digits[..decpt as usize], &digits[decpt as usize..])
+        };
+        return format!("{sign}{body}");
+    }
+    let rest = if n > 1 { format!(".{}", &digits[1..]) } else { String::new() };
+    let exp = decpt - 1;
+    format!("{sign}{}{rest}e{}{:02}", &digits[..1], if exp < 0 { '-' } else { '+' }, exp.abs())
+}
+
+/// `float(text)` for a str: Unicode spaces and decimal digits count, `_` only between digits, `inf`,
+/// `infinity` and `nan` in any case with a sign; the error is Python's.
+pub fn parse_float(text: &str) -> Result<f64, String> {
+    let invalid = || format!("could not convert string to float: {}", repr(text));
+    let ascii: String = text
+        .chars()
+        .map(|c| {
+            if c.is_ascii() {
+                c
+            } else if is_space(c) {
+                ' '
+            } else {
+                decimal_value(c).and_then(|d| char::from_digit(d, 10)).unwrap_or('?')
+            }
+        })
+        .collect();
+    let body = ascii.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'));
+    let bytes = body.as_bytes();
+    for (i, b) in bytes.iter().enumerate() {
+        if *b == b'_' {
+            let before = i > 0 && bytes[i - 1].is_ascii_digit();
+            let after = bytes.get(i + 1).is_some_and(u8::is_ascii_digit);
+            if !(before && after) {
+                return Err(invalid());
+            }
+        }
+    }
+    let plain = body.replace('_', "");
+    let (negative, unsigned) = match plain.as_bytes().first() {
+        Some(b'-') => (true, &plain[1..]),
+        Some(b'+') => (false, &plain[1..]),
+        _ => (false, plain.as_str()),
+    };
+    let lowered = unsigned.to_ascii_lowercase();
+    let magnitude = match lowered.as_str() {
+        "inf" | "infinity" => f64::INFINITY,
+        "nan" => f64::NAN,
+        _ => {
+            let b = unsigned.as_bytes();
+            let mut i = 0;
+            let int_digits = b.iter().take_while(|c| c.is_ascii_digit()).count();
+            i += int_digits;
+            let mut frac_digits = 0;
+            if b.get(i) == Some(&b'.') {
+                i += 1;
+                frac_digits = b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+                i += frac_digits;
+            }
+            if int_digits + frac_digits == 0 {
+                return Err(invalid());
+            }
+            if matches!(b.get(i), Some(b'e' | b'E')) {
+                i += 1;
+                if matches!(b.get(i), Some(b'+' | b'-')) {
+                    i += 1;
+                }
+                let exp_digits = b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+                if exp_digits == 0 {
+                    return Err(invalid());
+                }
+                i += exp_digits;
+            }
+            if i != b.len() {
+                return Err(invalid());
+            }
+            unsigned.parse::<f64>().map_err(|_| invalid())?
+        }
+    };
+    Ok(if negative { -magnitude } else { magnitude })
 }
 
 #[cfg(test)]
