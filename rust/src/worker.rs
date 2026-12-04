@@ -202,7 +202,7 @@ fn encoded(value: &impl serde::Serialize) -> Result<String, (String, bool)> {
 fn handle(request: &Request) -> Result<String, (String, bool)> {
     match request.op.as_str() {
         "hello" => encoded(
-            &json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf_text", "ocr", "markdown", "hmm_fit", "hmm_filter"]}),
+            &json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf_text", "ocr", "hmm_fit", "hmm_filter"]}),
         ),
         "ocr" => ocr_images(&request.args),
         "hmm_fit" => {
@@ -219,10 +219,6 @@ fn handle(request: &Request) -> Result<String, (String, bool)> {
             let data: Vec<Vec<f64>> = serde_json::from_value(request.args.get("data").cloned().unwrap_or_default())
                 .map_err(|err| (format!("data HMM salah: {err}"), false))?;
             encoded(&json!({"posterior": model.filter(&data)}))
-        }
-        "markdown" => {
-            let text = request.args.get("text").and_then(Value::as_str).unwrap_or_default();
-            encoded(&json!({"markdown": crate::mdcompact::render(text)}))
         }
         "pdf_text" => {
             let base64_data = request.args.get("data").and_then(Value::as_str).unwrap_or_default();

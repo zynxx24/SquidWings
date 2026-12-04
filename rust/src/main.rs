@@ -10,7 +10,6 @@
 
 mod fsearch;
 mod hmm;
-mod mdcompact;
 mod ocr;
 mod office;
 mod pdfread;

@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## 2026-12-04: pemadat Markdown pindah ke inti Rust
+
+- **Pemadat Markdown (dipakai setiap upload, baca file, dan halaman web) kini dihitung inti Rust**, di atas port parser markdown-it-py yang sama persis token demi token. Teks pendek, yang paling sering, sekitar 7 kali lebih cepat dari sebelumnya; dokumen besar 1,1 sampai 1,7 kali lebih cepat dari jalur worker Rust lama, dan 5 sampai 18 kali lebih cepat dari Python. Hasilnya sama persis dengan versi Python pada 1.609 dokumen uji, ditambah 239.146 dokumen acak.
+- Jalur lama lewat worker (pulldown-cmark) dihapus, jadi semua ukuran dokumen memakai satu jalur.
+
 ## 2026-12-04: tier model, pemeriksa arah desain, dan blok "think wider" pindah ke Rust
 
 - **Penentu tier model (lite, standard, frontier) dan batas tiap tier kini dihitung inti Rust**, 1,6 sampai 1,8 kali lebih cepat, dengan hasil sama persis pada 20.029 nama model dan 3.048 nilai pengaturan `AGENT_MAX_ROUNDS` dan `AGENT_TURN_TOKEN_BUDGET`.

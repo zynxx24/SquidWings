@@ -4,7 +4,7 @@ Kerja berat SquidWings dalam Rust. Python (machine learning) dan Go (web) ada di
 
 | File | Isi |
 |---|---|
-| `core/` | Crate `squidwings-core`: logika harness yang dipindah dari `brain/` satu modul demi satu modul (fase 11), Rust biasa dan, dengan fitur `python`, modul Python `squidwings_core` yang dimuat `brain/utils/rust_core.py` di proses yang sama. Sekarang: `relevance.rs` (BM25 skill dan tool), `pysum.rs` (`sum()` Python) |
+| `core/` | Crate `squidwings-core`: logika harness yang dipindah dari `brain/` satu modul demi satu modul (fase 11 dan 12), Rust biasa dan, dengan fitur `python`, modul Python `squidwings_core` yang dimuat `brain/utils/rust_core.py` di proses yang sama (`src/python/` berisi pengikatnya). Aturan Python yang dipakai bersama: `pyre.rs` (`re`), `pytext.rs` (`str`, `float`), `pydt.rs` + `dateutil.rs` (tanggal dan zona waktu), `pyurl.rs` (`urllib.parse`), `pyrandom.rs` (`random`). Modul: `markdown/` (parser markdown-it-py, halaman HTML, pemadat Markdown), `input/`, `relevance.rs`, `classifier.rs`, `command_risk.rs`, `policy.rs`, `taint.rs`, `redactor.rs`, `prompt_shield.rs`, `recovery.rs`, `tiers.rs`, `design_check.rs`, `divergence.rs`, `style_history.rs`, `skills/`, `tools/` |
 | `src/main.rs` | `squidwings worker`, `squidwings office <file>`, `squidwings pdf <file>`, `squidwings studio ...` |
 | `src/worker.rs` | Worker untuk Python lewat stdin/stdout (JSON per baris), dinyalakan `brain/utils/rust_worker.py` |
 | `src/fsearch.rs` | `file_search`: teks atau regex di file workspace, dibaca paralel |

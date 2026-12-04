@@ -696,7 +696,8 @@ def test_pyre_matches_re_on_the_patterns_this_code_uses(core: Any) -> None:
             assert pyre.split(pattern, flags, t, 0) == rx.split(t), pattern
             assert pyre.sub(pattern, flags, r"<\g<0>>", t, 0) == rx.sub(r"<\g<0>>", t), pattern
             checked += 1
-    assert checked > 3000
+    # Falls as Python files move to Rust (their patterns go with them); it only shows the scan found the patterns.
+    assert checked > 2000
 
 
 def test_pyre_matches_re_on_random_patterns(core: Any) -> None:
@@ -895,3 +896,39 @@ def test_recovery_and_model_errors_match_python() -> None:
         assert model_errors.classify(exc) == row["kind"], row["m"][:80]
         assert model_errors.explain(exc, "model-x", model) == row["text"], row["m"][:80]
     assert model_errors.unknown_model("gpt-x") == data["unknown"]
+
+
+def _token_lists(tokens_json: str) -> list[Any]:
+    return json.loads(tokens_json)
+
+
+def test_markdown_matches_markdown_it_py(core: Any) -> None:
+    """markdown-it-py 4.3.0 ("commonmark" + table + strikethrough) and brain/utils/markdown_compact.py before
+    the port, on 1,609 documents (windows of every Markdown file in the repository and its skill sources,
+    shuffled, re-indented and cut, plus soup of markers, entities, HTML, autolinks, IDN hosts and odd
+    whitespace, and last one 72 KB document of 120 of them, which Rust parses on every core): tokens for
+    every fifth document with HTML on and off, the HTML page, the page with breaks on, compact_markdown,
+    and fit_markdown at a random limit and query."""
+    from brain.utils import markdown_compact
+
+    with gzip.open(GOLDEN / "markdown_golden.json.gz", "rt", encoding="utf-8") as handle:
+        data = json.load(handle)
+    md = core.markdown
+    for doc, parsed, compacted in zip(data["docs"], data["parse"], data["compact"], strict=True):
+        tokens_html, page_html, tokens_text, page_text, page_breaks = parsed
+        if tokens_html is not None:
+            assert _token_lists(md.tokens_json(doc, True)) == tokens_html, doc[:80]
+            assert _token_lists(md.tokens_json(doc, False)) == tokens_text, doc[:80]
+        assert md.render(doc, True) == page_html, doc[:80]
+        assert md.render(doc, False) == page_text, doc[:80]
+        assert md.render(doc, False, True) == page_breaks, doc[:80]
+        want_compact, limit, query, want_fit = compacted
+        assert markdown_compact.compact_markdown(doc) == want_compact, doc[:80]
+        assert markdown_compact.fit_markdown(doc, limit, query) == want_fit, doc[:80]
+
+
+def test_markdown_compact_keeps_text_when_a_link_is_refused(core: Any) -> None:
+    # markdown-it writes [1.2.3.4] back without brackets, but keeps [::1x], which urlsplit refuses.
+    text = "Lihat [server](http://[::1x]/?utm_source=x) dan\n\n\n\nlanjut."
+    assert core.markdown.compact(text) == (text, "'::1x' does not appear to be an IPv4 or IPv6 address")
+    assert core.markdown.compact("x" * 2_000_001)[0] == "x" * 2_000_001

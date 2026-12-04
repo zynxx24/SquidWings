@@ -14,13 +14,14 @@ mod finance;
 mod guard;
 mod harness;
 mod maps;
+mod markdown;
 mod pyre;
 mod recovery;
 mod security;
 mod time;
 mod units;
 
-const PROTOCOL: u32 = 23;
+const PROTOCOL: u32 = 24;
 
 /// Text as Rust holds it. A lone surrogate (never valid text) becomes U+FFFD instead of an error.
 fn text(value: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -1044,6 +1045,7 @@ fn squidwings_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_submodule(&classifier::module(m.py())?)?;
     m.add_submodule(&guard::module(m.py())?)?;
     m.add_submodule(&maps::module(m.py())?)?;
+    m.add_submodule(&markdown::module(m.py())?)?;
     m.add_submodule(&pyre::module(m.py())?)?;
     m.add_submodule(&recovery::module(m.py())?)?;
     m.add_submodule(&harness::module(m.py())?)?;

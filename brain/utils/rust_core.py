@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 23
+PROTOCOL = 24
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -262,6 +262,14 @@ class HarnessTiers(Protocol):
 ScaffoldRow = tuple[int, str, int | None, int, int, int, int, int, int, int, int]
 
 
+class MarkdownCore(Protocol):
+    """markdown-it-py's commonmark parser with tables and strikethrough, and markdown_compact (rust/core/src/markdown/)."""
+    def tokens_json(self, text: str, html: bool) -> str: ...
+    def render(self, text: str, html: bool = False, breaks: bool = False) -> str: ...
+    def compact(self, text: str) -> tuple[str, str | None]: ...
+    def fit(self, text: str, limit: int, query: str = "") -> tuple[str, str | None]: ...
+
+
 class HarnessCore(Protocol):
     """The harness modules (rust/core/src/tiers.rs, design_check.rs, divergence.rs, style_history.rs)."""
 
@@ -461,6 +469,7 @@ class Core(Protocol):
     finance: Finance
     guard: Guard
     maps: Maps
+    markdown: MarkdownCore
     pyre: Pyre
     recovery: Recovery
     harness: HarnessCore

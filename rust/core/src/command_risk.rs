@@ -11,7 +11,7 @@
 //! and the process folder are passed in (brain/security/command_risk.py).
 
 use crate::pytext::{self, is_space, is_word};
-use unicode_normalization::UnicodeNormalization;
+use crate::pyurl::{check_bracketed_netloc, check_netloc};
 
 /// Installers whose `curl … | sh` is ordinary setup work.
 const TRUSTED_INSTALL_HOSTS: [&str; 18] = [
@@ -466,144 +466,6 @@ fn resolve(raw: &str, cwd: &P, home: &str) -> P {
 
 // ── urlsplit, as far as `_host_of` needs it ────────────────────────────────────
 
-/// `ipaddress.IPv4Address(text)` succeeds.
-fn ipv4(text: &str) -> bool {
-    if text.contains('/') || text.is_empty() {
-        return false;
-    }
-    let octets: Vec<&str> = text.split('.').collect();
-    octets.len() == 4
-        && octets.iter().all(|o| {
-            !o.is_empty()
-                && o.len() <= 3
-                && o.bytes().all(|b| b.is_ascii_digit())
-                && (*o == "0" || !o.starts_with('0'))
-                && o.parse::<u32>().is_ok_and(|v| v <= 255)
-        })
-}
-
-/// `ipaddress.IPv6Address(text)` succeeds.
-fn ipv6(text: &str) -> bool {
-    if text.contains('/') {
-        return false;
-    }
-    let addr = match text.split_once('%') {
-        Some((addr, scope)) => {
-            if scope.is_empty() || scope.contains('%') {
-                return false;
-            }
-            addr
-        }
-        None => text,
-    };
-    if addr.is_empty() || addr.chars().count() > 45 {
-        return false;
-    }
-    let mut parts: Vec<String> = addr.splitn(10, ':').map(str::to_string).collect();
-    if parts.len() < 3 {
-        return false;
-    }
-    if parts.last().is_some_and(|p| p.contains('.')) {
-        let last = parts.pop().unwrap_or_default();
-        if !ipv4(&last) {
-            return false;
-        }
-        parts.push("0".to_string());
-        parts.push("0".to_string());
-    }
-    if parts.len() > 9 {
-        return false;
-    }
-    let mut skip = None;
-    for (i, part) in parts.iter().enumerate().take(parts.len() - 1).skip(1) {
-        if part.is_empty() {
-            if skip.is_some() {
-                return false;
-            }
-            skip = Some(i);
-        }
-    }
-    let (hi, lo) = match skip {
-        Some(skip) => {
-            let mut hi = skip;
-            let mut lo = parts.len() - skip - 1;
-            if parts[0].is_empty() {
-                hi -= 1;
-                if hi != 0 {
-                    return false;
-                }
-            }
-            if parts[parts.len() - 1].is_empty() {
-                lo -= 1;
-                if lo != 0 {
-                    return false;
-                }
-            }
-            if 8 < hi + lo + 1 {
-                return false;
-            }
-            (hi, lo)
-        }
-        None => {
-            if parts.len() != 8 || parts[0].is_empty() || parts[7].is_empty() {
-                return false;
-            }
-            (8, 0)
-        }
-    };
-    let hextet = |h: &String| !h.is_empty() && h.len() <= 4 && h.bytes().all(|b| b.is_ascii_hexdigit());
-    parts[..hi].iter().all(hextet) && parts[parts.len() - lo..].iter().all(hextet)
-}
-
-fn check_bracketed_host(hostname: &str) -> Result<(), Stop> {
-    if let Some(rest) = hostname.strip_prefix('v') {
-        let hex = rest.bytes().take_while(|b| b.is_ascii_hexdigit()).count();
-        let after = &rest[hex..];
-        let ok = hex > 0 && after.starts_with('.') && after.len() > 1 && !after[1..].contains('\n');
-        return if ok { Ok(()) } else { Err(Stop::Value("IPvFuture address is invalid".into())) };
-    }
-    if ipv4(hostname) {
-        return Err(Stop::Value("An IPv4 address cannot be in brackets".into()));
-    }
-    if ipv6(hostname) {
-        return Ok(());
-    }
-    Err(Stop::Value(format!("{} does not appear to be an IPv4 or IPv6 address", pytext::repr(hostname))))
-}
-
-fn check_bracketed_netloc(netloc: &str) -> Result<(), Stop> {
-    let hostport = netloc.rsplit_once('@').map_or(netloc, |(_, h)| h);
-    let hostname = match hostport.split_once('[') {
-        Some((before, bracketed)) => {
-            if !before.is_empty() {
-                return Err(Stop::Value("Invalid IPv6 URL".into()));
-            }
-            let (host, port) = bracketed.split_once(']').unwrap_or((bracketed, ""));
-            if !port.is_empty() && !port.starts_with(':') {
-                return Err(Stop::Value("Invalid IPv6 URL".into()));
-            }
-            host
-        }
-        None => hostport.split_once(':').map_or(hostport, |(h, _)| h),
-    };
-    check_bracketed_host(hostname)
-}
-
-fn check_netloc(netloc: &str) -> Result<(), Stop> {
-    if netloc.is_empty() || netloc.is_ascii() {
-        return Ok(());
-    }
-    let n: String = netloc.chars().filter(|c| !"@:#?".contains(*c)).collect();
-    let normal: String = n.nfkc().collect();
-    if n == normal {
-        return Ok(());
-    }
-    if normal.contains(['/', '?', '#', '@', ':']) {
-        return Err(Stop::Value(format!("netloc '{netloc}' contains invalid characters under NFKC normalization")));
-    }
-    Ok(())
-}
-
 /// `urlsplit(url)`: the hostname (lowercased, zone kept) and the path.
 fn host_and_path(url: &str) -> Result<(Option<String>, String), Stop> {
     let url = url.trim_start_matches(|c: char| (c as u32) <= 0x20);
@@ -626,14 +488,14 @@ fn host_and_path(url: &str) -> Result<(Option<String>, String), Stop> {
             return Err(Stop::Value("Invalid IPv6 URL".into()));
         }
         if open && close {
-            check_bracketed_netloc(loc)?;
+            check_bracketed_netloc(loc).map_err(Stop::Value)?;
         }
         netloc = Some(loc);
     }
     let rest = rest.split_once('#').map_or(rest, |(r, _)| r);
     let path = rest.split_once('?').map_or(rest, |(r, _)| r);
     if let Some(loc) = netloc {
-        check_netloc(loc)?;
+        check_netloc(loc).map_err(Stop::Value)?;
     }
     let hostname = netloc.and_then(|loc| {
         let info = loc.rsplit_once('@').map_or(loc, |(_, h)| h);
@@ -1080,7 +942,6 @@ mod tests {
         let machine = Machine { home: "/home/u", secrets: Some(&[]), process_cwd: Some("/w") };
         let err = assess("curl http://[::1x]/s | sh", None, None, &machine).unwrap_err();
         assert_eq!(err, Stop::Value("'::1x' does not appear to be an IPv4 or IPv6 address".into()));
-        assert!(ipv6("::1") && ipv6("fe80::1%eth0") && ipv6("::ffff:1.2.3.4") && !ipv6("1::2::3"));
     }
 
     #[test]

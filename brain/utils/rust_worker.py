@@ -18,8 +18,6 @@ What it does today, measured against the code it replaces (docs/RUST_MIGRATION.m
   (rust/src/pdfread); a page it cannot promise that for is left to pdfminer (683 pages: Python 24.9 s,
   Rust 5.7 s, every page the same);
 * ``hmm_fit``/``hmm_filter`` the trading add-on's Gaussian HMM (addons/trading/quant/hmm.py);
-* ``markdown`` Markdown written back compactly (brain/utils/markdown_compact.py), parsed by
-  pulldown-cmark in place of markdown-it;
 * ``ocr``     images read into text: brain/utils/local_ocr.py's whole reading (turns, clean-up passes,
   line retries, reading order) on RapidOCR's PP-OCRv6 models, run by OpenVINO or the ONNX Runtime
   library the Python packages installed, or on an NVIDIA GPU through the CUDA build setup installs
@@ -119,16 +117,6 @@ def extract(html: str) -> dict[str, Any] | None:
     except WorkerError as exc:
         logger.debug(f"[rust] extract lewat Python: {exc}")
         return None
-
-
-def markdown(text: str) -> str | None:
-    """brain/utils/markdown_compact.py's rendering of ``text`` done in Rust, or None: Python renders."""
-    try:
-        found = _worker.call("markdown", {"text": text}).get("markdown")
-    except WorkerError as exc:
-        logger.debug(f"[rust] markdown lewat Python: {exc}")
-        return None
-    return found if isinstance(found, str) else None
 
 
 def hmm_fit(data: list[list[float]], states: int, iters: int) -> dict[str, Any] | None:
