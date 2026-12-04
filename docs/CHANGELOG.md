@@ -1,5 +1,9 @@
 # Catatan perubahan
 
+## 2026-12-04: penjaga perintah shell pindah ke Rust
+
+- **Penjaga perintah shell agent kini dihitung inti Rust.** Aturannya tidak berubah: hapus rekursif di luar folder kerja, menjalankan teks hasil unduhan, membaca kunci SSH atau file kredensial, kode inline yang menghapus folder home, dan shell root tetap ditolak; `sudo` untuk satu perintah dan installer yang dikenal tetap jalan. Jawabannya sama persis dengan versi Python pada 25.562 perintah uji, termasuk error untuk URL dengan host rusak. Perintah agent biasa dinilai 3,3 kali lebih cepat.
+
 ## 2026-12-04: pemindai kode berbahaya di Rust, supaya buatan AI tidak berlubang
 
 - **Harness kini memindai kode yang ditulisnya sendiri sebelum bilang selesai.** Pola berbahaya yang biasa ditinggalkan model murah (SQL/command injection, `eval`/`exec`, unpickling, `innerHTML` tanpa escape, rahasia dan API key ter-hardcode, kripto lemah, CORS terbuka, JWT lemah, SSRF, prototype pollution) dideteksi oleh inti Rust. Temuan high/critical di file yang diubah satu giliran menahan giliran itu sampai diperbaiki, atau baris yang sudah ditinjau dan aman diberi `# nosec`. Tujuannya: AI murah tidak menanam CVE atau pintu belakang di aplikasi buatannya.

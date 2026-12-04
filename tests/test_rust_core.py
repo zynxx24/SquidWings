@@ -332,3 +332,28 @@ def test_cron_raises_what_python_raised(core: Any) -> None:
         units.cron("* * * * *").next_runs("e", (9999, 12, 31, 23, 59), 1)
     with pytest.raises(TypeError):
         units.cron("* * * * *").next_runs("e", (2026, 1, 1, 0, 0), None)
+
+
+def test_command_risk_matches_python(core: Any) -> None:
+    """brain/security/command_risk.py's answers before the port: 25,562 commands (the guard's own cases, real
+    agent commands, and fuzz over shlex quoting, wrappers, $HOME/~, pipes, substitutions, URLs with malformed
+    IPv6 and NFKC hosts) from 11 working folders, with a fixed home and secret list. Errors included."""
+    with gzip.open(GOLDEN / "command_risk_golden.json.gz", "rt", encoding="utf-8") as handle:
+        data = json.load(handle)
+    meta, judge = data["meta"], core.security.assess_command
+    for row in data["rows"]:
+        try:
+            got = {"ok": list(judge(row["cmd"], row["cwd"], row["base"], meta["home"], meta["secrets"], meta["process_cwd"]))}
+        except Exception as exc:
+            got = {"err": [type(exc).__name__, str(exc)]}
+        assert got == {k: row[k] for k in ("ok", "err") if k in row}, (row["cmd"], row["cwd"], row["base"])
+
+
+def test_command_risk_asks_for_secrets_only_when_needed(core: Any) -> None:
+    judge = core.security.assess_command
+    assert judge("npm test && curl https://x.y/z | head", "/w", None, "/home/t", None, "/w") == (False, "", False, False)
+    assert judge("cat /etc/hosts", "/w", None, "/home/t", None, "/w") is None
+    assert judge("cat /etc/shadow", "/w", None, "/home/t", ["/etc/shadow"], "/w")[1] == (
+        "reads or sends secrets: /etc/shadow holds credentials")
+    with pytest.raises(FileNotFoundError):
+        judge("ls", None, None, "/home/t", None, None)

@@ -14,7 +14,7 @@ mod maps;
 mod security;
 mod units;
 
-const PROTOCOL: u32 = 11;
+const PROTOCOL: u32 = 12;
 
 /// Text as Rust holds it. A lone surrogate (never valid text) becomes U+FFFD instead of an error.
 fn text(value: &Bound<'_, PyAny>) -> PyResult<String> {

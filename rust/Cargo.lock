@@ -1864,6 +1864,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tiktoken-rs",
+ "unicode-normalization",
  "unicode-properties",
  "yaml-rust2",
 ]

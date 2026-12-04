@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 11
+PROTOCOL = 12
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -226,6 +226,8 @@ class Security(Protocol):
 
     def scan_text(self, text: str, suffix: str, rel: str) -> list[dict[str, Any]]: ...
     def scan_tree(self, root: str, min_sev: str = "low") -> dict[str, Any]: ...
+    def assess_command(self, command: str, cwd: str | None, workspace: str | None, home: str,
+                       secrets: list[str] | None, process_cwd: str | None) -> tuple[bool, str, bool, bool] | None: ...
 
 
 class Maps(Protocol):
