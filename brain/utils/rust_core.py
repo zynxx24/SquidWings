@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 16
+PROTOCOL = 17
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -235,6 +235,19 @@ class Classifier(Protocol):
     def is_continuation(self, text: str) -> bool: ...
 
 
+class Recovery(Protocol):
+    """The error catalog and matcher, and the model error words (rust/core/src/recovery.rs)."""
+
+    ACTIONS: tuple[str, ...]
+
+    def RecoveryCatalog(self, cases_dir: str) -> Any: ...  # noqa: N802 - a Rust class
+    def model_error_status(self, attribute: int | None, text: str) -> int: ...
+    def model_error_kind(self, text: str, status: int, type_name: str) -> str: ...
+    def model_error_explain(self, text: str, type_name: str, status: int, model_id: str, retry: int | None,
+                            window: int, known_fix: str | None) -> str: ...
+    def model_error_unknown(self, model_id: str) -> str: ...
+
+
 class Guard(Protocol):
     """brain/security/redactor.py and prompt_shield.py in Rust (rust/core/src/redactor.rs, prompt_shield.rs)."""
 
@@ -355,6 +368,7 @@ class Core(Protocol):
     guard: Guard
     maps: Maps
     pyre: Pyre
+    recovery: Recovery
     security: Security
     units: Units
     def load_adapters(self, folder: Path) -> dict[str, Adapter]: ...

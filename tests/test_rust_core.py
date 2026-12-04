@@ -590,3 +590,30 @@ def test_python_lower_and_upper(core: Any) -> None:
     for _ in range(20000):
         s = "".join(rng.choice(pool) for _ in range(rng.randint(1, 8)))
         assert p.str_lower(s) == s.lower(), repr(s)
+
+
+def test_recovery_and_model_errors_match_python() -> None:
+    """brain/harness/recovery (catalog matcher) and model_errors before the port: 6,913 error texts (every case's
+    example, mixes of them with noise, outputs long enough to be cut to head and tail, domain filters, retry-after
+    with Unicode digits) and 452 model exceptions (status attributes of every kind, retry_after, context windows)."""
+    from brain.harness import model_errors
+    from brain.harness.recovery import engine
+
+    with gzip.open(GOLDEN / "recovery_golden.json.gz", "rt", encoding="utf-8") as handle:
+        data = json.load(handle)
+    for row in data["diagnose"]:
+        d = engine.diagnose(row["t"], domains=tuple(row["d"]))
+        assert (None if d is None else [d.case.id, d.matched, d.retry_after]) == row["r"], row["t"][:80]
+
+    class Model:
+        def __init__(self, window: int) -> None:
+            self.context_window = window
+
+    for row in data["errors"]:
+        exc = type(row["n"], (Exception,), {})(row["m"])
+        for key, value in row["a"].items():
+            setattr(exc, key, value)
+        model = Model(row["w"]) if row["w"] is not None else None
+        assert model_errors.classify(exc) == row["kind"], row["m"][:80]
+        assert model_errors.explain(exc, "model-x", model) == row["text"], row["m"][:80]
+    assert model_errors.unknown_model("gpt-x") == data["unknown"]

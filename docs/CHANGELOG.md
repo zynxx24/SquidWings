@@ -1,5 +1,9 @@
 # Catatan perubahan
 
+## 2026-12-04: pengenal error dan pesan error model pindah ke Rust
+
+- **Pengenal error (katalog 610 kasus yang memberi tahu agent penyebab dan cara memperbaiki) dan pesan "model gagal" kini dihitung inti Rust**, 1,8 kali lebih cepat, dengan hasil sama persis pada 6.913 error uji dan 452 kegagalan model.
+
 ## 2026-12-04: pengenal jenis tugas pindah ke Rust
 
 - **Pengenal jenis tugas (kode, matematika, tugas sekolah, gambar, analisis) dan deteksi "lanjut" kini dihitung inti Rust**, 5,9 kali lebih cepat, dengan hasil sama persis pada 9.410 pesan uji. Model tetap dipanggil hanya untuk pesan yang ragu.

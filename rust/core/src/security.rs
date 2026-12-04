@@ -8,6 +8,7 @@
 //! writes with look-around are matched here as a base pattern plus a small hand check that reproduces the
 //! look-around exactly.
 
+use crate::pytext;
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -1139,38 +1140,6 @@ fn hits(test: &Test, line: &str) -> bool {
     }
 }
 
-/// Python `str.splitlines()`: splits on LF, CR, CRLF, VT, FF, FS, GS, RS, NEL, LS, PS; drops the breaks.
-fn splitlines(text: &str) -> Vec<&str> {
-    let is_break = |c: char| {
-        matches!(
-            c,
-            '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
-        )
-    };
-    let bytes = text.as_bytes();
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut i = 0;
-    while i < text.len() {
-        let c = text[i..].chars().next().unwrap();
-        if is_break(c) {
-            out.push(&text[start..i]);
-            // CRLF counts as one break.
-            if c == '\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
-                i += 1;
-            }
-            i += c.len_utf8();
-            start = i;
-        } else {
-            i += c.len_utf8();
-        }
-    }
-    if start < text.len() {
-        out.push(&text[start..]);
-    }
-    out
-}
-
 /// Python whitespace for strip(): Unicode White_Space plus the C0 separators \x1c-\x1f.
 fn py_space(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{1f}')
@@ -1187,7 +1156,7 @@ fn strip(s: &str) -> &str {
 /// Every finding in one file's text, in rule-then-line order (as the Python reference emits them).
 pub fn scan_text(text: &str, suffix: &str, rel: &str) -> Vec<Finding> {
     let mut out = Vec::new();
-    for (idx, line) in splitlines(text).into_iter().enumerate() {
+    for (idx, line) in pytext::splitlines(text).into_iter().enumerate() {
         if line.chars().count() > MAX_LINE_CHARS {
             continue;
         }
@@ -1369,8 +1338,8 @@ mod tests {
 
     #[test]
     fn splitlines_like_python() {
-        assert_eq!(splitlines("a\nb\r\nc\rd"), ["a", "b", "c", "d"]);
-        assert_eq!(splitlines("a\x0cb"), ["a", "b"]);
-        assert_eq!(splitlines("trailing\n").len(), 1);
+        assert_eq!(pytext::splitlines("a\nb\r\nc\rd"), ["a", "b", "c", "d"]);
+        assert_eq!(pytext::splitlines("a\x0cb"), ["a", "b"]);
+        assert_eq!(pytext::splitlines("trailing\n").len(), 1);
     }
 }

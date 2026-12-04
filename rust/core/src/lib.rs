@@ -9,6 +9,7 @@ pub mod pyre;
 mod pyre_tables;
 mod pystr_tables;
 pub mod pytext;
+pub mod recovery;
 pub mod redactor;
 pub mod relevance;
 pub mod security;

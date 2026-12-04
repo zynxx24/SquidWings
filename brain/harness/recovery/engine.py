@@ -1,9 +1,12 @@
-"""The catalog, the matcher and the safe automatic actions (see the package docstring)."""
+"""The catalog, the matcher and the safe automatic actions (see the package docstring).
+
+Loading the catalog and matching an error against its 600+ patterns are Rust (rust/core/src/recovery.rs, on the
+ported regex engine): the same case, stretch and wait as the old Python matcher on 6,913 errors
+(tests/eval_data/recovery_golden.json.gz). This file keeps what acts: retries, waits, folders, the journal."""
 
 from __future__ import annotations
 
 import asyncio
-import re
 import threading
 import time
 from collections import deque
@@ -12,9 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from brain.harness.guards import tool_failed
+from brain.utils import rust_core
 from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -26,8 +28,6 @@ MAX_AUTO_TRIES = 2
 MAX_WAIT_S = 30.0
 BACKOFF_S = (1.0, 3.0)
 JOURNAL_SIZE = 200
-HEAD_CHARS = 3_000
-TAIL_CHARS = 6_000
 SHELL_TOOLS = frozenset({"execute_command", "run_command", "shell", "terminal_run"})
 
 
@@ -35,7 +35,7 @@ SHELL_TOOLS = frozenset({"execute_command", "run_command", "shell", "terminal_ru
 class Case:
     id: str
     domain: str
-    pattern: re.Pattern[str]
+    pattern: str            # the regular expression (IGNORECASE), matched in Rust
     example: str
     action: str
     fix: str
@@ -56,33 +56,23 @@ class Diagnosis:
 
 _lock = threading.Lock()
 _catalog: list[Case] | None = None
+_matcher: Any = None
 _journal: deque[dict[str, Any]] = deque(maxlen=JOURNAL_SIZE)
 _counts: dict[str, int] = {}
 
 
-def _load() -> list[Case]:
-    cases: list[Case] = []
-    seen: set[str] = set()
-    for path in sorted(CASES_DIR.glob("*.yaml")):
-        domain = path.stem
-        for raw in yaml.safe_load(path.read_text(encoding="utf-8")) or []:
-            case_id = f"{domain}.{raw['id']}"
-            if case_id in seen:
-                raise ValueError(f"duplicate recovery case {case_id}")
-            if raw["act"] not in ACTIONS:
-                raise ValueError(f"{case_id}: unknown action {raw['act']}")
-            seen.add(case_id)
-            cases.append(Case(id=case_id, domain=domain, pattern=re.compile(raw["re"], re.IGNORECASE),
-                              example=str(raw["ex"]), action=raw["act"], fix=str(raw["fix"]),
-                              safe=bool(raw.get("safe", False))))
-    return cases
+def _load() -> tuple[list[Case], Any]:
+    matcher = rust_core.core().recovery.RecoveryCatalog(str(CASES_DIR))
+    cases = [Case(id=i, domain=d, pattern=p, example=e, action=a, fix=f, safe=sf)
+             for i, d, p, e, a, f, sf in matcher.cases()]
+    return cases, matcher
 
 
 def catalog() -> list[Case]:
-    global _catalog
+    global _catalog, _matcher
     with _lock:
         if _catalog is None:
-            _catalog = _load()
+            _catalog, _matcher = _load()
         return _catalog
 
 
@@ -98,32 +88,15 @@ def signature(error: BaseException | str, tool: str = "", command: str = "") -> 
     return f"{head} | {text}" if head else text
 
 
-_RETRY_AFTER = re.compile(r"retry[ _-]?after\D{0,12}(\d+(?:\.\d+)?)|try again in (\d+(?:\.\d+)?)\s*s", re.IGNORECASE)
-
-
 def diagnose(error: BaseException | str, tool: str = "", command: str = "", domains: tuple[str, ...] = ()) -> Diagnosis | None:
     """The case that fits best: the one whose pattern matches the longest stretch (more specific wins);
     on a tie the one listed first. None when no case knows this error."""
-    text = signature(error, tool, command)
-    if len(text) > HEAD_CHARS + TAIL_CHARS:   # errors sit at the top (npm ERR!) or the bottom (tracebacks)
-        text = text[:HEAD_CHARS] + "\n...\n" + text[-TAIL_CHARS:]
-    best: tuple[int, int, Case, str] | None = None
-    for order, case in enumerate(catalog()):
-        if domains and case.domain not in domains:
-            continue
-        # The longest stretch any alternative matches anywhere, not just the first match found.
-        found = max((m.group(0) for m in case.pattern.finditer(text)), key=len, default=None)
-        if not found:
-            continue
-        key = (len(found), -order)
-        if best is None or key > (best[0], best[1]):
-            best = (key[0], key[1], case, found)
-    if best is None:
+    cases = catalog()
+    found = _matcher.diagnose(signature(error, tool, command), list(domains))
+    if found is None:
         return None
-    wait = 0.0
-    if (m := _RETRY_AFTER.search(text)) is not None:
-        wait = float(m.group(1) or m.group(2))
-    return Diagnosis(case=best[2], matched=best[3], retry_after=min(MAX_WAIT_S, wait))
+    index, matched, wait = found
+    return Diagnosis(case=cases[index], matched=matched, retry_after=wait)
 
 
 def note_for_agent(diag: Diagnosis) -> str:
