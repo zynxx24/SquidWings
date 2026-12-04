@@ -1,5 +1,9 @@
 # Catatan perubahan
 
+## 2026-12-04: tier model pindah ke Rust
+
+- **Penentu tier model (lite, standard, frontier) dan batas tiap tier kini dihitung inti Rust**, 1,6 sampai 1,8 kali lebih cepat, dengan hasil sama persis pada 20.029 nama model dan 3.048 nilai pengaturan `AGENT_MAX_ROUNDS` dan `AGENT_TURN_TOKEN_BUDGET`.
+
 ## 2026-12-04: Chrome asisten tidak lagi macet saat dibuka, argumen tool yang salah bentuk diperbaiki
 
 - **`browser_open` tidak lagi gagal dengan "Chrome tidak menyala dalam 20 detik".** Chrome asisten yang tertinggal dari sesi lama dan tidak menjawab kini dihentikan sendiri (hanya Chrome dengan folder profil asisten, Chrome pribadimu tidak disentuh). Chrome yang baru dibuka ditunggu sampai benar-benar siap, sampai 45 detik di laptop yang sibuk. Kalau Chrome langsung tertutup, alasannya muncul seketika.

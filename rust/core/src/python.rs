@@ -12,6 +12,7 @@ use std::path::PathBuf;
 mod classifier;
 mod finance;
 mod guard;
+mod harness;
 mod maps;
 mod pyre;
 mod recovery;
@@ -19,7 +20,7 @@ mod security;
 mod time;
 mod units;
 
-const PROTOCOL: u32 = 20;
+const PROTOCOL: u32 = 21;
 
 /// Text as Rust holds it. A lone surrogate (never valid text) becomes U+FFFD instead of an error.
 fn text(value: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -1045,6 +1046,7 @@ fn squidwings_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_submodule(&maps::module(m.py())?)?;
     m.add_submodule(&pyre::module(m.py())?)?;
     m.add_submodule(&recovery::module(m.py())?)?;
+    m.add_submodule(&harness::module(m.py())?)?;
     m.add_submodule(&security::module(m.py())?)?;
     m.add_submodule(&time::module(m.py())?)?;
     m.add_submodule(&units::module(m.py())?)?;

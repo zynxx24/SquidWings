@@ -9,7 +9,7 @@ Lapisan yang membuat model murah terasa pintar dan menjaga prompt tetap hemat sa
 | (Rust) `rust/core/src/relevance.rs` | `TriggerWeights` (trigger yang jarang bobotnya besar, frasa panjang mengalahkan kata yang tumpang tindih) dan `Index` (BM25 dengan bobot per field). Sudah pindah ke Rust; dipanggil lewat `rust_core.core()` |
 | `briefing.py` | Skill, partner desain bergilir, dan catatan vault yang masuk prompt, dalam anggaran karakter per tier |
 | `tool_select.py` | Tool yang ditawarkan: yang disebut, yang dibutuhkan skill aktif, inti per jenis tugas, lalu toolbox yang cocok, dibatasi per tier |
-| `tiers.py` | Tier model (lite, standard, frontier) dan batasnya: jumlah tool, putaran, anggaran skill dan briefing |
+| `tiers.py` | Tier model (lite, standard, frontier) dan batasnya: jumlah tool, putaran, anggaran skill dan briefing. Pola, batas, dan pembacaan `AGENT_MAX_ROUNDS`/`AGENT_TURN_TOKEN_BUDGET` di Rust (`rust/core/src/tiers.rs`); file ini tinggal tipe `Tier` dan `Scaffold` |
 | `verifier.py`, `guards.py` | Memeriksa hasil, memutus loop, memperbaiki argumen tool |
 | `advisor.py` | Model kedua untuk konsultasi (hanya Auto) |
 | `playbooks.py` | Pelajaran dari chat lama yang relevan |

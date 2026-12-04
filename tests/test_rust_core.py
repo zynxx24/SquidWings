@@ -348,6 +348,59 @@ def test_policy_engine_matches_python() -> None:
         assert str(caught.value) == want
 
 
+def test_tiers_match_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """tiers.py's answers before the port: 20,029 model ids under the default patterns and four custom sets
+    (from models_config.yaml), AGENT_TURN_TOKEN_BUDGET and AGENT_MAX_ROUNDS for 3,048 values (Unicode digits,
+    underscores, spaces; "²" fails as int() does), and the scaffold of each tier."""
+    from brain.harness import tiers
+
+    with gzip.open(GOLDEN / "tiers_golden.json.gz", "rt", encoding="utf-8") as handle:
+        golden = json.load(handle)
+    harness = rust_core.core().harness
+    for case in golden["patterns"]:
+        config = tmp_path / "models_config.yaml"
+        # The golden ran each custom set on its own (no defaults merged in), so a missing list is empty here.
+        tiers_block = {"frontier": [], "lite": [], **case["patterns"]} if case["patterns"] else {}
+        config.write_text("harness:\n  tiers:\n" + "".join(f"    {json.dumps(k)}: {json.dumps(v)}\n"
+                                                         for k, v in tiers_block.items()) if tiers_block else "{}\n",
+                          encoding="utf-8")
+        found = harness.Tiers(str(config))
+        assert found.warning is None
+        assert [found.tier_for(m) for m in golden["ids"]] == case["tiers"], case["patterns"]
+    assert harness.Tiers(str(tmp_path / "missing.yaml")).warning, "a missing config is reported, defaults used"
+
+    for name, rows in (("AGENT_TURN_TOKEN_BUDGET", golden["budget"]), ("AGENT_MAX_ROUNDS", golden["rounds"])):
+        call = tiers.turn_token_budget if name == "AGENT_TURN_TOKEN_BUDGET" else tiers.rounds_override
+        for raw, want in zip(golden["env"], rows, strict=True):
+            if raw is None:
+                monkeypatch.delenv(name, raising=False)
+            else:
+                monkeypatch.setenv(name, raw)
+            try:
+                got = {"ok": call()}
+            except ValueError as exc:
+                got = {"error": "ValueError", "message": str(exc)}
+            assert got == want, (name, raw)
+        monkeypatch.delenv(name, raising=False)
+    assert [harness.env_int(raw, 120_000) for raw in golden["env"]] == golden["env_int"]
+
+    for raw, rows in golden["scaffolds"].items():
+        if raw == "None":
+            monkeypatch.delenv("AGENT_MAX_ROUNDS", raising=False)
+        else:
+            monkeypatch.setenv("AGENT_MAX_ROUNDS", raw)
+        for model, want in zip(["x-opus", "x-flash", "x-sonnet"], rows, strict=True):
+            scaffold = tiers.scaffold_for(model)
+            assert {"ok": [int(scaffold.tier), *list(scaffold.__dict__.values())[1:]]} == want, (raw, model)
+    monkeypatch.delenv("AGENT_MAX_ROUNDS", raising=False)
+    for name, value in golden["constants"].items():
+        assert getattr(tiers, name) == value, name
+    for tier, scaffold in tiers._SCAFFOLDS.items():
+        assert scaffold.tier is tier
+        want = (tiers._PROMPTS_DIR / scaffold.prompt_file).read_text(encoding="utf-8").strip() if scaffold.prompt_file else ""
+        assert tiers.protocol_text(scaffold) == want
+
+
 def test_taint_matches_python() -> None:
     """taint.py's answers before the port: 400 chats, 5,835 random steps (outside text read, user messages with
     and without a yes, commands as root, fetched installers and git push, labels)."""

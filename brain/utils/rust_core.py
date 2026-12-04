@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 20
+PROTOCOL = 21
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -253,6 +253,33 @@ class Time(Protocol):
     def parse_date(self, text_value: Any, timezone: Any, now: Any = None) -> str: ...
 
 
+class HarnessTiers(Protocol):
+    warning: str | None
+
+    def tier_for(self, model_id: str) -> int: ...
+
+
+ScaffoldRow = tuple[int, str, int | None, int, int, int, int, int, int, int, int]
+
+
+class HarnessCore(Protocol):
+    """The harness modules (rust/core/src/tiers.rs)."""
+
+    PROVIDER_CONTEXT_CHARS: int
+    TOOL_RESULT_CHARS: int
+    DEFAULT_TURN_TOKEN_BUDGET: int
+    BRIEFING_CHARS: int
+    SKILL_CHARS: int
+    UNLIMITED_ROUNDS: int
+
+    def Tiers(self, config: str) -> HarnessTiers: ...  # noqa: N802 - a Rust class
+    def tier_scaffold(self, tier: int, rounds: int | None = None) -> ScaffoldRow: ...
+    def turn_token_budget(self) -> int: ...
+    def rounds_override(self) -> int | None: ...
+    def protocol_text(self, folder: str, prompt_file: str) -> tuple[str, str | None]: ...
+    def env_int(self, raw: str | None, default: int) -> int: ...
+
+
 class Recovery(Protocol):
     """The error catalog and matcher, and the model error words (rust/core/src/recovery.rs)."""
 
@@ -416,6 +443,7 @@ class Core(Protocol):
     maps: Maps
     pyre: Pyre
     recovery: Recovery
+    harness: HarnessCore
     security: Security
     time: Time
     units: Units
