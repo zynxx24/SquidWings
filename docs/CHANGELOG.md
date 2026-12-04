@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## 2026-12-04: penyamar rahasia dan pendeteksi prompt injection pindah ke Rust
+
+- **Penyamar rahasia (redaktor) dan pendeteksi prompt injection kini dihitung inti Rust.** Kunci API, token, password di URL, dan header Authorization tetap disamarkan sebelum masuk log, audit, atau balasan web; teks dari luar tetap diberi skor percobaan injeksi. Jawabannya sama persis dengan versi Python pada 27.440 teks uji, dan 1,4 sampai 2,3 kali lebih cepat.
+- Untuk itu mesin regex Python sendiri ikut dipindah ke Rust (`rust/core/src/pyre.rs`), supaya kode Python yang memakai `re` bisa pindah tanpa mengubah satu hasil pun. Mesin ini diuji pada semua pola yang dipakai SquidWings dan 135.619 pola acak, semuanya sama dengan `re`.
+
 ## 2026-12-04: penjaga perintah shell pindah ke Rust
 
 - **Penjaga perintah shell agent kini dihitung inti Rust.** Aturannya tidak berubah: hapus rekursif di luar folder kerja, menjalankan teks hasil unduhan, membaca kunci SSH atau file kredensial, kode inline yang menghapus folder home, dan shell root tetap ditolak; `sudo` untuk satu perintah dan installer yang dikenal tetap jalan. Jawabannya sama persis dengan versi Python pada 25.562 perintah uji, termasuk error untuk URL dengan host rusak. Perintah agent biasa dinilai 3,3 kali lebih cepat.

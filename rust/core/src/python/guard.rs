@@ -1,0 +1,136 @@
+//! Python face of redactor.rs and prompt_shield.rs: secret scrubbing and prompt-injection scoring.
+
+use crate::{prompt_shield, redactor};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyMapping, PyString, PyTuple};
+
+fn scrubbed(text: &str, mask: &str, max_string: usize) -> PyResult<String> {
+    redactor::scrub(text, mask, max_string).map_err(|e| PyValueError::new_err(e.msg))
+}
+
+#[pyfunction]
+fn redact_scrub(text: &str, mask: &str, max_string: usize) -> PyResult<String> {
+    scrubbed(text, mask, max_string)
+}
+
+#[pyfunction]
+fn redact_contains(text: &str) -> bool {
+    redactor::contains_secret(text)
+}
+
+#[pyfunction]
+fn redact_find(text: &str) -> Vec<&'static str> {
+    redactor::find(text)
+}
+
+#[pyfunction]
+fn sensitive_key(key: &str) -> bool {
+    redactor::is_sensitive_key(key)
+}
+
+struct Limits<'a> {
+    mask: &'a str,
+    max_depth: usize,
+    max_items: usize,
+    max_string: usize,
+}
+
+/// `Redactor.scrub_obj`, walking the Python value in the same order with the same rules: a Mapping first,
+/// then a list or tuple, a str, bytes, None/bool/int/float, and anything else as `str(value)`. The exact
+/// built-in types are recognised directly (none of them can be a Mapping); anything else takes the full check.
+fn scrub_obj<'py>(value: &Bound<'py, PyAny>, depth: usize, limits: &Limits) -> PyResult<Bound<'py, PyAny>> {
+    let py = value.py();
+    if depth >= limits.max_depth {
+        return Ok(PyString::new(py, "<max-depth>").into_any());
+    }
+    if value.is_exact_instance_of::<PyString>() {
+        let s = value.cast::<PyString>()?;
+        return Ok(PyString::new(py, &scrubbed(&s.to_cow()?, limits.mask, limits.max_string)?).into_any());
+    }
+    if value.is_none()
+        || value.is_exact_instance_of::<PyBool>()
+        || value.is_exact_instance_of::<PyInt>()
+        || value.is_exact_instance_of::<PyFloat>()
+    {
+        return Ok(value.clone());
+    }
+    let exact_seq = value.is_exact_instance_of::<PyList>() || value.is_exact_instance_of::<PyTuple>();
+    if !exact_seq && (value.cast::<PyDict>().is_ok() || value.cast::<PyMapping>().is_ok()) {
+        let out = PyDict::new(py);
+        for item in value.call_method0("items")?.try_iter()? {
+            let (k, v): (Bound<'py, PyAny>, Bound<'py, PyAny>) = item?.extract()?;
+            let key = k.str()?.to_string();
+            let cleaned = if redactor::is_sensitive_key(&key) {
+                PyString::new(py, limits.mask).into_any()
+            } else {
+                scrub_obj(&v, depth + 1, limits)?
+            };
+            out.set_item(key, cleaned)?;
+        }
+        return Ok(out.into_any());
+    }
+    if exact_seq || value.cast::<PyList>().is_ok() || value.cast::<PyTuple>().is_ok() {
+        let mut items = Vec::new();
+        for (i, item) in value.try_iter()?.enumerate() {
+            if i >= limits.max_items {
+                break;
+            }
+            items.push(scrub_obj(&item?, depth + 1, limits)?);
+        }
+        return Ok(PyList::new(py, items)?.into_any());
+    }
+    if let Ok(s) = value.cast::<PyString>() {
+        return Ok(PyString::new(py, &scrubbed(&s.to_cow()?, limits.mask, limits.max_string)?).into_any());
+    }
+    if let Ok(b) = value.cast::<PyBytes>() {
+        let text = String::from_utf8_lossy(b.as_bytes()).into_owned();
+        return Ok(PyString::new(py, &scrubbed(&text, limits.mask, limits.max_string)?).into_any());
+    }
+    if value.cast::<PyBool>().is_ok() || value.cast::<PyInt>().is_ok() || value.cast::<PyFloat>().is_ok() {
+        return Ok(value.clone());
+    }
+    let text = value.str()?.to_string();
+    Ok(PyString::new(py, &scrubbed(&text, limits.mask, limits.max_string)?).into_any())
+}
+
+#[pyfunction]
+fn redact_obj<'py>(
+    value: &Bound<'py, PyAny>,
+    mask: &str,
+    max_depth: usize,
+    max_items: usize,
+    max_string: usize,
+) -> PyResult<Bound<'py, PyAny>> {
+    scrub_obj(value, 0, &Limits { mask, max_depth, max_items, max_string })
+}
+
+#[pyfunction]
+fn shield_inspect(text: &str) -> (f64, Vec<&'static str>) {
+    prompt_shield::inspect(text)
+}
+
+#[pyfunction]
+fn shield_normalise(text: &str) -> String {
+    prompt_shield::normalise(text)
+}
+
+/// The Unicode version of the Rust text tables, to compare with `unicodedata.unidata_version`.
+#[pyfunction]
+fn unicode_version() -> (u8, u8, u8) {
+    unicode_normalization::UNICODE_VERSION
+}
+
+pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
+    let m = PyModule::new(py, "guard")?;
+    m.add_function(wrap_pyfunction!(redact_scrub, &m)?)?;
+    m.add_function(wrap_pyfunction!(redact_contains, &m)?)?;
+    m.add_function(wrap_pyfunction!(redact_find, &m)?)?;
+    m.add_function(wrap_pyfunction!(redact_obj, &m)?)?;
+    m.add_function(wrap_pyfunction!(sensitive_key, &m)?)?;
+    m.add_function(wrap_pyfunction!(shield_inspect, &m)?)?;
+    m.add_function(wrap_pyfunction!(shield_normalise, &m)?)?;
+    m.add_function(wrap_pyfunction!(unicode_version, &m)?)?;
+    m.add("MASK", redactor::MASK)?;
+    Ok(m)
+}

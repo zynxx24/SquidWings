@@ -3,7 +3,11 @@
 
 pub mod command_risk;
 pub mod input;
+pub mod prompt_shield;
+pub mod pyre;
+mod pyre_tables;
 pub mod pytext;
+pub mod redactor;
 pub mod relevance;
 pub mod security;
 pub mod skills;
