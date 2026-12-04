@@ -26,8 +26,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from brain.security import policy_engine
 from brain.security.audit_chain import AuditChain, get_chain
-from brain.security.policy_engine import SHELL_TOOLS, Decision, PolicyEngine, PolicyResult
+from brain.security.policy_engine import Decision, PolicyEngine, PolicyResult
 from brain.security.prompt_shield import PromptShield
 from brain.security.redactor import Redactor
 
@@ -171,7 +172,7 @@ class Guard:
 
     def _check_command(self, tool_name: str, args: Mapping[str, Any]) -> GuardVerdict | None:
         """Refuse a shell command that wipes the home or system folders, runs fetched text, or touches secrets."""
-        if tool_name not in SHELL_TOOLS:
+        if tool_name not in policy_engine.SHELL_TOOLS:
             return None
         from brain.security import command_risk
         from brain.utils.workspace_context import get_active_workspace

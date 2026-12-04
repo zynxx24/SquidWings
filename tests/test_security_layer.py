@@ -107,36 +107,6 @@ class TestPolicyEngine(unittest.TestCase):
         prios = [r.priority for r in self.eng.rules]
         self.assertEqual(prios, sorted(prios, reverse=True))
 
-    def test_from_dict_roundtrip(self) -> None:
-        doc = {
-            "version": 1,
-            "default": "deny",
-            "rules": [
-                {
-                    "name": "allow_ls",
-                    "action": "allow",
-                    "priority": 50,
-                    "tools": ["execute_command"],
-                    "arg_patterns": {"command": "^ls"},
-                }
-            ],
-        }
-        eng = PolicyEngine.from_dict(doc)
-        self.assertIs(eng.evaluate("execute_command", {"command": "ls -l"}).decision, Decision.ALLOW)
-        self.assertIs(eng.evaluate("execute_command", {"command": "cat x"}).decision, Decision.DENY)
-
-    def test_yaml_policy_file(self) -> None:
-        path = Path(__file__).parent.parent / "brain" / "security" / "policy.yaml"
-        if not path.exists():
-            self.skipTest("policy.yaml missing")
-        try:
-            import yaml  # noqa: F401
-        except ImportError:
-            self.skipTest("PyYAML not installed")
-        eng = PolicyEngine.load(path)
-        self.assertGreater(len(eng.rules), 0)
-        self.assertIs(eng.evaluate("execute_command", {"command": PRIV_ESC}).decision, Decision.DENY)
-
 
 class TestRedactor(unittest.TestCase):
     def test_scrubs_openai_key(self) -> None:

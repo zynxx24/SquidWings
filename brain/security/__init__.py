@@ -32,7 +32,6 @@ from brain.security.headers import (
 )
 from brain.security.policy_engine import (
     Decision,
-    PolicyDenied,
     PolicyEngine,
     PolicyError,
     PolicyResult,
@@ -64,7 +63,6 @@ __all__ = [
     "build_csp",
     # policy
     "Decision",
-    "PolicyDenied",
     "PolicyEngine",
     "PolicyError",
     "PolicyResult",

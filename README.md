@@ -233,7 +233,6 @@ Pengaturan ada di tiga tempat. Yang di web langsung berlaku tanpa restart.
 | Web → **Tim agent → Kredensial** | Token Telegram, Brave/SearXNG, dan URL database |
 | `brain/config/models_config.yaml` | Batas konteks per model dan aturan routing tetap |
 | `brain/config/providers.yaml` | Beberapa endpoint sekaligus |
-| `brain/security/policy.yaml` | Aturan apa yang boleh dan tidak boleh dilakukan agent |
 
 <details>
 <summary><b>Variabel <code>.env</code> utama</b></summary>

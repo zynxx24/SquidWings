@@ -319,6 +319,35 @@ def test_cron_matches_python() -> None:
         assert json.dumps(out, allow_nan=True) == row["out"], row["args"]
 
 
+def test_policy_engine_matches_python() -> None:
+    """policy_engine.py's verdicts before the port: the built-in rules over 21,567 shell commands and 3,000 calls
+    with odd arguments (None, numbers, lists), custom rule sets in strict and default modes, bad patterns."""
+    from brain.security.policy_engine import Decision, PolicyEngine, PolicyError, Rule
+
+    with gzip.open(GOLDEN / "policy_golden.json.gz", "rt", encoding="utf-8") as handle:
+        golden = json.load(handle)
+
+    def verdict(engine: PolicyEngine, tool: str, args: dict[str, Any]) -> list[str]:
+        result = engine.evaluate(tool, args)
+        return [result.decision.value, result.rule, result.reason]
+
+    engine = PolicyEngine()
+    assert [[r.name, r.action.value, list(r.tools), dict(r.arg_patterns), r.reason, r.priority]
+            for r in engine.rules] == golden["baseline"]
+    for tool, args, want in golden["rows"]:
+        assert verdict(engine, tool, args) == want, (tool, args)
+    for case in golden["custom"]:
+        rules = [Rule(name=n, action=a, tools=tuple(t), arg_patterns=p, reason=r, priority=pr)
+                 for n, a, t, p, r, pr in case["rules"]]
+        custom = PolicyEngine(rules=rules, default=Decision(case["default"]), strict=case["strict"])
+        for tool, args, want in case["rows"]:
+            assert verdict(custom, tool, args) == want, (case["rules"], tool, args)
+    for name, pattern, want in golden["bad"]:
+        with pytest.raises(PolicyError) as caught:
+            Rule(name=name, action="deny", arg_patterns={"command": pattern})
+        assert str(caught.value) == want
+
+
 def test_taint_matches_python() -> None:
     """taint.py's answers before the port: 400 chats, 5,835 random steps (outside text read, user messages with
     and without a yes, commands as root, fetched installers and git push, labels)."""

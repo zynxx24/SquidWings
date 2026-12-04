@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## 2026-12-04: aturan tool agent pindah ke Rust
+
+- **Aturan yang memeriksa setiap panggilan tool (tolak root shell, hapus `/`, fork bomb, unggah rahasia, baca file kredensial, force push; tanya dulu untuk install paket) kini dihitung inti Rust**, dua kali lebih cepat, dengan hasil sama persis pada 24.567 panggilan uji.
+- File `brain/security/policy.yaml` dihapus. Aplikasi tidak pernah membacanya, dan isinya memblokir `sudo`, berlawanan dengan aturan yang berlaku.
+
 ## 2026-12-04: penjaga "konten dari luar" pindah ke Rust
 
 - **Penanda konten dari luar kini dihitung inti Rust.** Aturannya sama: setelah agent membaca web, video, atau halaman browser, perintah `sudo`, installer dari internet, dan `git push` menunggu jawaban "ya" dari pesanmu sendiri, satu "ya" untuk satu kali jalan. Hasilnya sama persis dengan versi Python pada 5.835 langkah uji.

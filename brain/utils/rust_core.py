@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 19
+PROTOCOL = 20
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -266,6 +266,16 @@ class Recovery(Protocol):
     def model_error_unknown(self, model_id: str) -> str: ...
 
 
+RuleSpec = tuple[str, str, list[str], list[tuple[str, str]], str, int]
+
+
+class Policy(Protocol):
+    """Allow / ask / deny rules for tool calls (rust/core/src/policy.rs)."""
+
+    def evaluate(self, tool_name: str, args: dict[str, Any]) -> tuple[str, str, str]: ...
+    def __len__(self) -> int: ...
+
+
 class TaintChat(Protocol):
     """One chat's outside-content taint (rust/core/src/taint.rs)."""
 
@@ -291,7 +301,12 @@ class Guard(Protocol):
     UNTRUSTED_TOOLS: frozenset[str]
     TAINT_TURNS: int
 
+    SHELL_TOOLS: tuple[str, ...]
+
     def TaintChat(self) -> TaintChat: ...  # noqa: N802
+    def Policy(self, rules: list[RuleSpec], default: str, strict: bool) -> Policy: ...  # noqa: N802
+    def policy_baseline(self) -> list[RuleSpec]: ...
+    def policy_check_rule(self, name: str, patterns: list[tuple[str, str]]) -> None: ...
     def taint_label(self, tool_name: str, text: str) -> str: ...
 
 

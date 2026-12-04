@@ -45,7 +45,7 @@ from brain.model.connection.api_client import APIClient
 from brain.model.connection.response_handler import ParsedResponse, ResponseHandler
 from brain.model.parser.tool_call_parser import ToolCallParser
 from brain.model.stream.stream_handler import StreamAggregator
-from brain.security.policy_engine import SHELL_TOOLS
+from brain.security import policy_engine
 from brain.utils.exceptions import ReasoningBudgetError, ToolError
 from brain.utils.logger import get_logger
 from tools.registry.tool_registry import WORKSPACE_TOOLS, ToolRegistry, is_read_only
@@ -939,7 +939,7 @@ class AgentLoop:
 
         # Outside text in this chat: commands that run as root, run fetched installers or push need the user's yes.
         resolved = self._tool_registry.resolve_name(tool_name)
-        if resolved in SHELL_TOOLS and isinstance(arguments, dict):
+        if resolved in policy_engine.SHELL_TOOLS and isinstance(arguments, dict):
             command = str(arguments.get("command") or arguments.get("answer") or "")
             if command.strip():
                 from brain.security import command_risk, taint

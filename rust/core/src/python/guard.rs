@@ -133,6 +133,10 @@ pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(unicode_version, &m)?)?;
     m.add_function(wrap_pyfunction!(taint_label, &m)?)?;
     m.add_class::<TaintChat>()?;
+    m.add_class::<Policy>()?;
+    m.add_function(wrap_pyfunction!(policy_baseline, &m)?)?;
+    m.add_function(wrap_pyfunction!(policy_check_rule, &m)?)?;
+    m.add("SHELL_TOOLS", pyo3::types::PyTuple::new(py, crate::policy::SHELL_TOOLS)?)?;
     m.add("UNTRUSTED_TOOLS", pyo3::types::PyFrozenSet::new(py, crate::taint::UNTRUSTED_TOOLS)?)?;
     m.add("TAINT_TURNS", crate::taint::TURNS)?;
     m.add("MASK", redactor::MASK)?;
@@ -176,4 +180,68 @@ impl TaintChat {
 #[pyfunction]
 fn taint_label(tool_name: &Bound<'_, PyString>, text: &Bound<'_, PyString>) -> String {
     crate::taint::label(&tool_name.to_string_lossy(), &text.to_string_lossy())
+}
+
+/// A rule as Python hands it over: (name, action, tools, [(argument, pattern)], reason, priority).
+type RuleSpec = (String, String, Vec<String>, Vec<(String, String)>, String, i64);
+
+fn rule_from(spec: RuleSpec) -> PyResult<crate::policy::Rule> {
+    let (name, action, tools, patterns, reason, priority) = spec;
+    let action = crate::policy::Decision::parse(&action)
+        .ok_or_else(|| PyValueError::new_err(format!("unknown decision {}", crate::pytext::repr(&action))))?;
+    crate::policy::Rule::new(&name, action, tools, patterns, &reason, priority).map_err(PyValueError::new_err)
+}
+
+/// The rule engine (policy.rs) over a fixed rule set.
+#[pyclass(name = "Policy", module = "squidwings_core.guard", frozen)]
+pub(super) struct Policy(crate::policy::Policy);
+
+#[pymethods]
+impl Policy {
+    #[new]
+    fn new(rules: Vec<RuleSpec>, default: &str, strict: bool) -> PyResult<Self> {
+        let rules = rules.into_iter().map(rule_from).collect::<PyResult<Vec<_>>>()?;
+        let default = crate::policy::Decision::parse(default)
+            .ok_or_else(|| PyValueError::new_err(format!("unknown decision {}", crate::pytext::repr(default))))?;
+        Ok(Policy(crate::policy::Policy::new(rules, default, strict)))
+    }
+
+    /// (decision, rule, reason) for a call; an argument is read as `str(args[name])` when present and not None.
+    fn evaluate(
+        &self,
+        tool_name: &Bound<'_, PyString>,
+        args: &Bound<'_, PyDict>,
+    ) -> PyResult<(&'static str, String, String)> {
+        let verdict = self.0.evaluate(&tool_name.to_string_lossy(), |key| -> PyResult<Option<String>> {
+            match args.get_item(key)? {
+                Some(value) if !value.is_none() => Ok(Some(value.str()?.to_string_lossy().into_owned())),
+                _ => Ok(None),
+            }
+        })?;
+        Ok((verdict.decision.value(), verdict.rule, verdict.reason))
+    }
+
+    fn __len__(&self) -> usize {
+        self.0.rules.len()
+    }
+}
+
+/// The built-in rules, highest priority first, as rule specs.
+#[pyfunction]
+fn policy_baseline() -> Vec<RuleSpec> {
+    crate::policy::baseline_rules()
+        .into_iter()
+        .map(|r| {
+            let patterns = r.patterns.into_iter().map(|(key, pattern, _)| (key, pattern)).collect();
+            (r.name, r.action.value().to_string(), r.tools, patterns, r.reason, r.priority)
+        })
+        .collect()
+}
+
+/// Checks a rule's patterns compile; raises ValueError with Python's message when one does not.
+#[pyfunction]
+fn policy_check_rule(name: &str, patterns: Vec<(String, String)>) -> PyResult<()> {
+    crate::policy::Rule::new(name, crate::policy::Decision::Allow, Vec::new(), patterns, "", 0)
+        .map(|_| ())
+        .map_err(PyValueError::new_err)
 }
