@@ -59,8 +59,21 @@ fn groups(pattern: &str, flags: u32) -> PyResult<usize> {
     Ok(compile(pattern, flags)?.groups)
 }
 
+/// `str.lower()` / `str.upper()` as pytext.rs reproduces them.
+#[pyfunction]
+fn str_lower(text: &str) -> String {
+    crate::pytext::lower(text)
+}
+
+#[pyfunction]
+fn str_upper(text: &str) -> String {
+    crate::pytext::upper(text)
+}
+
 pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "pyre")?;
+    m.add_function(wrap_pyfunction!(str_lower, &m)?)?;
+    m.add_function(wrap_pyfunction!(str_upper, &m)?)?;
     m.add_function(wrap_pyfunction!(search, &m)?)?;
     m.add_function(wrap_pyfunction!(match_, &m)?)?;
     m.add_function(wrap_pyfunction!(fullmatch, &m)?)?;

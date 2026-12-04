@@ -27,7 +27,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import skills
-from brain.classifier.continuation import continuation_hint, is_continuation_input
 from brain.classifier.intent_classifier import IntentClassifier
 from brain.classifier.llm_classifier import LLMIntentClassifier
 from brain.config.constants import TOKEN_BUFFER, ResponseStatus, TaskType
@@ -412,7 +411,7 @@ class Orchestrator:
         project: ProjectMemory | None = None
         workspace = get_active_workspace() or os.getenv("SQUIDWINGS_WORKSPACE", "").strip()
         streamed = False
-        is_continue_turn = is_continuation_input(user_input)
+        is_continue_turn = rust_core.core().classifier.is_continuation(user_input)
 
         # Wrapped so a fallback only resets the UI when there is something to clear.
         if on_content_chunk is not None:
@@ -540,7 +539,7 @@ class Orchestrator:
             elif is_continue_turn:
                 # A continuation nudge is too thin to stand alone: state the resume
                 # intent explicitly so the model does not ask "lanjut apa?".
-                augmented_input = f"{user_input}\n\n{continuation_hint()}"
+                augmented_input = f"{user_input}\n\n{rust_core.core().classifier.CONTINUATION_HINT}"
             if workspace_context:
                 augmented_input = f"{workspace_context}\n\n[USER REQUEST]\n{augmented_input}"
 

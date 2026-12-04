@@ -8,13 +8,12 @@ to classify user input into a TaskType.
 from __future__ import annotations
 
 import copy
-import re
+from typing import Any
 
-from brain.classifier.confidence_scorer import ClassificationResult, ConfidenceScorer
-from brain.classifier.keyword_rules import get_keyword_matches
+from brain.classifier import ClassificationResult
 from brain.classifier.llm_classifier import LLMIntentClassifier
-from brain.classifier.pattern_matcher import get_pattern_matches
 from brain.config.constants import CLASSIFICATION_CONFIDENCE_THRESHOLD, TaskType
+from brain.utils import rust_core
 from brain.utils.cache import cache
 from brain.utils.logger import get_logger
 
@@ -23,52 +22,34 @@ logger = get_logger(__name__)
 _LLM_CACHE = cache("classifier.llm", max_entries=512, ttl=3600)
 
 _CHITCHAT_MAX_WORDS = 3
-_MULTI_STEP_RE = re.compile(r"\b(?:dan juga|serta|kemudian|lalu|also|then|and also)\b", re.IGNORECASE)
-_COMPLEX_RE = re.compile(
-    r"\b(?:complex|kompleks|advanced|lanjutan|optimi[sz]e|optimasi|architecture|arsitektur|deep dive|mendalam)\b",
-    re.IGNORECASE,
-)
 
 
-# A page, app or slide is built in code, and "this picture" already exists: neither asks for a new image.
-_MADE_IN_CODE = re.compile(
-    r"(?<![a-z0-9])(?:landing\s*page|website|web|webapp|halaman|page|ui|ux|dashboard|css|html|svg|frontend|"
-    r"komponen|component|aplikasi|app|slide|slides|pptx|powerpoint|presentasi|figma|wireframe|mockup|template)"
-    r"(?![a-z0-9])"
-)
-_EXISTING_IMAGE = re.compile(
-    r"(?<![a-z0-9])(?:(?:gambar|foto|image|picture|screenshot|logo)(?:nya)?\s+(?:ini|itu|tersebut|this|that|saya|aku|ku)|"
-    r"di\s+(?:pdf|dokumen|file)|dari\s+(?:gambar|foto)|baca|read|edit|ubah|crop|resize|kompres|compress|"
-    r"hapus\s+background|remove\s+background|perbaiki|analisis|jelaskan)(?![a-z0-9])"
-)
+def _rules() -> Any:
+    return rust_core.core().classifier
+
+
+def _result(raw: tuple[str, float, list[tuple[str, float]], list[str]]) -> ClassificationResult:
+    task, confidence, scores, rules = raw
+    return ClassificationResult(TaskType(task), confidence, dict(scores), list(rules))
 
 
 def not_a_new_picture(text: str) -> bool:
     """True when an "image" request is really UI work or about a picture that already exists."""
-    lowered = text.lower()
-    return bool(_MADE_IN_CODE.search(lowered) or _EXISTING_IMAGE.search(lowered))
+    return bool(_rules().not_a_new_picture(text))
 
 
 def _second_choice(result: ClassificationResult) -> ClassificationResult:
     """The best other task type, or ACTIVITY (which has file tools) when there is none."""
-    others = {k: v for k, v in result.all_scores.items() if k != TaskType.GENERATE_IMG.value and v > 0}
-    if others:
-        best = max(others, key=lambda k: others[k])
-        task, confidence = TaskType(best), others[best]
-    else:
-        task, confidence = TaskType.ACTIVITY, result.confidence
-    return ClassificationResult(task, round(confidence, 3), result.all_scores,
-                                [*result.matched_rules, f"guard:not_a_new_picture->{task.value}"])
+    return _result(_rules().second_choice(result.task_type.value, result.confidence,
+                                          list(result.all_scores.items()), result.matched_rules))
 
 
 class IntentClassifier:
     """Classifies user input into a TaskType.
 
-    Pipeline:
-    1. Run keyword matching (fast, broad)
-    2. Run pattern matching (regex, specific)
-    3. Combine scores via ConfidenceScorer
-    4. If confidence < threshold → fallback to ACTIVITY
+    Pipeline (Rust, rust/core/src/classifier.rs): keyword matching, pattern matching, combined scores; an
+    "image" request that is really UI work or about an existing picture takes the second choice. Uncertain
+    messages may be refined by a model (``classify_async``).
 
     Usage:
         classifier = IntentClassifier()
@@ -84,7 +65,7 @@ class IntentClassifier:
         llm_classifier: LLMIntentClassifier | None = None,
     ) -> None:
         self.confidence_threshold = confidence_threshold
-        self.scorer = ConfidenceScorer(default_type=default_type)
+        self.default_type = default_type
         self._llm_classifier = llm_classifier
 
     def classify(self, user_input: str) -> ClassificationResult:
@@ -96,24 +77,7 @@ class IntentClassifier:
         Returns:
             ClassificationResult with task_type and confidence.
         """
-        if not user_input.strip():
-            return ClassificationResult(
-                task_type=TaskType.ACTIVITY,
-                confidence=0.0,
-                all_scores={},
-                matched_rules=["empty_input"],
-            )
-
-        # Step 1: Keyword matching
-        keyword_matches = get_keyword_matches(user_input)
-
-        # Step 2: Pattern matching
-        pattern_matches = get_pattern_matches(user_input)
-
-        # Step 3: Score and combine
-        result = self.scorer.score(keyword_matches, pattern_matches)
-        if result.task_type == TaskType.GENERATE_IMG and not_a_new_picture(user_input):
-            result = _second_choice(result)
+        result = _result(_rules().classify(user_input))
 
         # Step 4: Log and return
         logger.info(
@@ -204,26 +168,5 @@ class IntentClassifier:
 
     @staticmethod
     def estimate_difficulty(user_input: str) -> str:
-        """Estimate routing difficulty independently of intent detection."""
-        word_count = len(user_input.split())
-
-        # Whole words only: "terlalu" contains "lalu", "authentication" contains
-        # "then", and "deepseek" contains "deep". Each of those used to send a
-        # simple request to the most expensive model.
-        has_multiple_requirements = _MULTI_STEP_RE.search(user_input) is not None
-        has_code_block = "```" in user_input
-        has_complex_keywords = _COMPLEX_RE.search(user_input) is not None
-
-        if has_complex_keywords or word_count > 100 or (has_multiple_requirements and word_count > 30):
-            difficulty = "hard"
-        elif has_multiple_requirements or word_count > 30 or has_code_block:
-            difficulty = "medium"
-        else:
-            difficulty = "easy"
-
-        logger.debug(
-            f"[classifier] Difficulty: {difficulty} "
-            f"(words={word_count}, complex={has_complex_keywords})"
-        )
-
-        return difficulty
+        """Estimate routing difficulty (easy, medium, hard) independently of intent detection."""
+        return str(_rules().estimate_difficulty(user_input))

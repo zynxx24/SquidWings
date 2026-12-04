@@ -551,3 +551,42 @@ def test_scrub_obj_walks_like_python() -> None:
     assert r.scrub_obj({1: "one", 2.5: "two"}) == {"1": "one", "2.5": "two"}
     assert r.scrub_obj(("token=" + "a" * 30,)) == ["token=***REDACTED***"]
     assert r.scrub_obj(Odd()) == "Bearer ***REDACTED*** object"
+
+
+def test_classifier_matches_python(core: Any) -> None:
+    """brain/classifier (keyword rules, patterns, scoring, difficulty, "lanjut" detection) before the port: 9,410
+    texts (the intent and routing eval cases, keywords with Indonesian affixes and case changes, Unicode, long
+    texts), every output compared."""
+    with gzip.open(GOLDEN / "classifier_golden.json.gz", "rt", encoding="utf-8") as handle:
+        rows = json.load(handle)["rows"]
+    c = core.classifier
+    for row in rows:
+        t = row["t"]
+        task, conf, scores, rules = c.classify(t)
+        assert [task, conf, [list(x) for x in scores], rules] == [
+            row["task"], row["conf"], [list(x) for x in row["scores"]], row["rules"]], t[:80]
+        assert c.estimate_difficulty(t) == row["diff"], t[:80]
+        assert c.normalize_input(t) == row["norm"], t[:80]
+        assert c.is_continuation(t) == row["cont"], t[:80]
+        assert c.not_a_new_picture(t) == row["pic"], t[:80]
+        assert [list(x) for x in c.keyword_matches(t)] == row["kw"], t[:80]
+        assert [list(x) for x in c.pattern_matches(t)] == row["pat"], t[:80]
+
+
+def test_python_lower_and_upper(core: Any) -> None:
+    """str.lower / str.upper as Python 3.14 (Unicode 16) does them, final sigma included; Rust's std is newer."""
+    import random
+    import sys
+
+    p = core.pyre
+    for c in range(0, sys.maxunicode + 1, 7):
+        if 0xD800 <= c <= 0xDFFF:
+            continue
+        assert p.str_lower(chr(c)) == chr(c).lower() and p.str_upper(chr(c)) == chr(c).upper(), hex(c)
+    for c in (0xA7CE, 0xA7D2, 0xA7D4, 0x16EA0, 0x130, 0x1E9E, 0x3A3):  # differ in Unicode 17 / are special
+        assert p.str_lower(chr(c)) == chr(c).lower() and p.str_upper(chr(c)) == chr(c).upper(), hex(c)
+    rng = random.Random(7)
+    pool = ["Σ", "A", "a", "1", " ", "'", "́", "ͅ", "­", ".", "ß", "İ", "ǅ"]
+    for _ in range(20000):
+        s = "".join(rng.choice(pool) for _ in range(rng.randint(1, 8)))
+        assert p.str_lower(s) == s.lower(), repr(s)

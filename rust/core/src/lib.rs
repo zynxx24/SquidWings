@@ -1,11 +1,13 @@
 //! The SquidWings harness logic, ported from brain/ one module at a time (docs/RUST_MIGRATION.md,
 //! fase 11). Each module names the Python file it answers for and gives the same results.
 
+pub mod classifier;
 pub mod command_risk;
 pub mod input;
 pub mod prompt_shield;
 pub mod pyre;
 mod pyre_tables;
+mod pystr_tables;
 pub mod pytext;
 pub mod redactor;
 pub mod relevance;

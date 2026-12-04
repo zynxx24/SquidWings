@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from brain.classifier.continuation import continuation_hint
+from brain.utils import rust_core
 from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -495,7 +495,7 @@ class ProjectMemory:
         if cutoff:
             return f"{cutoff}\n\n[USER REQUEST]\n{user_input}"
         parts = [part for part in (self.summary(), self._last_response_context()) if part]
-        return "\n\n".join([*parts, f"[USER REQUEST]\n{user_input} {continuation_hint()}"])
+        return "\n\n".join([*parts, f"[USER REQUEST]\n{user_input} {rust_core.core().classifier.CONTINUATION_HINT}"])
 
     def _cutoff_context(self) -> str:
         data = _read_json(self._cutoff_path)

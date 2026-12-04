@@ -1,5 +1,9 @@
 # Catatan perubahan
 
+## 2026-12-04: pengenal jenis tugas pindah ke Rust
+
+- **Pengenal jenis tugas (kode, matematika, tugas sekolah, gambar, analisis) dan deteksi "lanjut" kini dihitung inti Rust**, 5,9 kali lebih cepat, dengan hasil sama persis pada 9.410 pesan uji. Model tetap dipanggil hanya untuk pesan yang ragu.
+
 ## 2026-12-04: penyamar rahasia dan pendeteksi prompt injection pindah ke Rust
 
 - **Penyamar rahasia (redaktor) dan pendeteksi prompt injection kini dihitung inti Rust.** Kunci API, token, password di URL, dan header Authorization tetap disamarkan sebelum masuk log, audit, atau balasan web; teks dari luar tetap diberi skor percobaan injeksi. Jawabannya sama persis dengan versi Python pada 27.440 teks uji, dan 1,4 sampai 2,3 kali lebih cepat.

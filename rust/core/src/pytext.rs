@@ -4,6 +4,7 @@
 //! `str.isalpha`, `str.isspace` and the `\w` of `re` (combining marks, U+001C to U+001F), so ported
 //! code that groups words or finds letters asks these instead.
 
+use crate::pystr_tables::{CASE_IGNORABLE, LOWER_FULL, SIGMA_CASED, UPPER_FULL};
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
 /// `str.isalpha` for one character: the letter categories (Lu, Ll, Lt, Lm, Lo).
@@ -258,6 +259,57 @@ pub fn parse_int(text: &str) -> Result<i64, String> {
         value = value.saturating_mul(10).saturating_add(i64::from(b - b'0'));
     }
     Ok(if negative { -value } else { value })
+}
+
+fn in_ranges(table: &[(u32, u32)], c: char) -> bool {
+    let c = c as u32;
+    let i = table.partition_point(|r| r.1 < c);
+    i < table.len() && table[i].0 <= c
+}
+
+fn push_mapped(out: &mut String, table: &[(u32, &[u32])], c: char) {
+    match table.binary_search_by_key(&(c as u32), |e| e.0) {
+        Ok(i) => out.extend(table[i].1.iter().filter_map(|&m| char::from_u32(m))),
+        Err(_) => out.push(c),
+    }
+}
+
+/// `str.lower()`: Python's full lowercase mapping (Unicode 16, not Rust's newer std tables), with CPython's
+/// final-sigma rule for U+03A3: ς when a cased letter comes before it (case-ignorable characters skipped) and
+/// none after it, else σ.
+pub fn lower(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    for (i, &c) in chars.iter().enumerate() {
+        if c != '\u{3a3}' {
+            push_mapped(&mut out, &LOWER_FULL, c);
+            continue;
+        }
+        let ignorable = |c: char| in_ranges(&CASE_IGNORABLE, c);
+        let cased = |c: char| in_ranges(&SIGMA_CASED, c);
+        let before = chars[..i].iter().rev().copied().find(|&c| !ignorable(c));
+        let mut fin = before.is_some_and(cased);
+        if fin && i + 1 < chars.len() {
+            fin = chars[i + 1..].iter().copied().find(|&c| !ignorable(c)).is_none_or(|c| !cased(c));
+        }
+        out.push(if fin { '\u{3c2}' } else { '\u{3c3}' });
+    }
+    out
+}
+
+/// `str.upper()`: Python's full uppercase mapping (Unicode 16).
+pub fn upper(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_uppercase();
+    }
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        push_mapped(&mut out, &UPPER_FULL, c);
+    }
+    out
 }
 
 #[cfg(test)]

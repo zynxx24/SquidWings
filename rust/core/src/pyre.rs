@@ -1414,6 +1414,62 @@ fn any_test(re: &Regex, tests: &[(u32, u32)], s: &[char], ptr: usize) -> bool {
     ptr < s.len() && tests.iter().any(|&(o, a)| single(re, o, a, s[ptr] as u32))
 }
 
+/// Collect the literal runs on the mandatory path of `items` and keep the longest in `best`. A literal whose
+/// case is folded (IGNORECASE on a cased character) breaks a run; zero-width items do not (the characters
+/// around them are still next to each other in the text).
+fn literal_runs(items: &[Item], flags: u32, run: &mut Vec<char>, best: &mut Vec<char>) {
+    fn flush(run: &mut Vec<char>, best: &mut Vec<char>) {
+        if run.len() > best.len() {
+            *best = run.clone();
+        }
+        run.clear();
+    }
+    for item in items {
+        match item {
+            Item::Literal(c) if flags & IGNORECASE == 0 || !iscased(*c) => match char::from_u32(*c) {
+                Some(ch) => run.push(ch),
+                None => flush(run, best),
+            },
+            Item::At(_) | Item::Assert { .. } | Item::AssertNot { .. } => {}
+            Item::Subpattern { add, del, p, .. } => {
+                flush(run, best);
+                literal_runs(p, (flags | add) & !del, run, best);
+                flush(run, best);
+            }
+            Item::Repeat { min, item, .. } if *min >= 1 => {
+                flush(run, best);
+                literal_runs(item, flags, run, best);
+                flush(run, best);
+            }
+            _ => flush(run, best),
+        }
+    }
+    flush(run, best);
+}
+
+/// Does `hay` contain `needle` as a run of characters?
+fn contains_run(hay: &[char], needle: &[char]) -> bool {
+    let Some((&first, rest)) = needle.split_first() else { return true };
+    if hay.len() < needle.len() {
+        return false;
+    }
+    let last = hay.len() - needle.len();
+    let mut i = 0;
+    while i <= last {
+        match hay[i..=last].iter().position(|&c| c == first) {
+            None => return false,
+            Some(k) => {
+                i += k;
+                if hay[i + 1..i + needle.len()] == *rest {
+                    return true;
+                }
+                i += 1;
+            }
+        }
+    }
+    false
+}
+
 /// One single-character opcode (as `SRE(count)` tests them) on the character `c`.
 fn single(re: &Regex, opcode: u32, arg: u32, c: u32) -> bool {
     match opcode {
@@ -1443,6 +1499,9 @@ pub struct Regex {
     /// when a match may be empty or start with a back-reference. A search skips positions no test accepts:
     /// a match cannot start there, so the answer is the same, found sooner.
     first: Option<Vec<(u32, u32)>>,
+    /// A run of characters every match must contain (the longest case-exact literal run on the pattern's
+    /// mandatory path). A search of text without it ends at once: no match can exist there.
+    required: Vec<char>,
     /// The zero-width position checks (`\b`, `^` ...) the pattern opens with: a search tests them before
     /// starting the matcher at a position. They have no side effects, so this only saves the attempt.
     lead_at: Vec<u32>,
@@ -1528,6 +1587,8 @@ impl Regex {
             }
             _ => None,
         };
+        let mut required = Vec::new();
+        literal_runs(&items, flags, &mut Vec::new(), &mut required);
         let mut tail_first = vec![None; c.code.len()];
         for &p in &c.repeat_ones {
             tail_first[p] = code_first(&c.code, p + c.code[p] as usize).map(Vec::into_boxed_slice);
@@ -1542,6 +1603,7 @@ impl Regex {
             code: c.code,
             sets: c.sets,
             first,
+            required,
             lead_at,
             tail_first,
             groups: state.groups() - 1,
@@ -1565,7 +1627,7 @@ impl Regex {
     fn search_state(&self, st: &mut State) -> bool {
         let end = st.s.len();
         let mut ptr = st.start;
-        if ptr > end {
+        if ptr > end || !contains_run(&st.s[ptr..], &self.required) {
             return false;
         }
         let s = st.s;

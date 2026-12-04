@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from brain.classifier.confidence_scorer import ClassificationResult
+from brain.classifier import ClassificationResult
 from brain.config.constants import TaskType
 from brain.model.connection.response_handler import ResponseHandler
 from brain.utils.logger import get_logger

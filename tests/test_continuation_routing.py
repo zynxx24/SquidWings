@@ -9,11 +9,19 @@ work. These tests pin both halves of the fix: the detector, and the routing.
 
 import pytest
 
-from brain.classifier.continuation import (
-    continuation_hint,
-    is_continuation_input,
-    normalize_input,
-)
+from brain.utils import rust_core
+
+
+def is_continuation_input(text: str) -> bool:
+    return bool(rust_core.core().classifier.is_continuation(text))
+
+
+def normalize_input(text: str) -> str:
+    return str(rust_core.core().classifier.normalize_input(text))
+
+
+def continuation_hint() -> str:
+    return str(rust_core.core().classifier.CONTINUATION_HINT)
 
 
 @pytest.mark.parametrize(

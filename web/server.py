@@ -39,7 +39,6 @@ from brain.agent import session_stack
 from brain.agent.orchestrator import Orchestrator
 from brain.agent.team_orchestrator import TeamOrchestrator, TeamStore
 from brain.browser import session as browser_session
-from brain.classifier.continuation import is_continuation_input
 from brain.config.settings import get_settings
 from brain.model.router.groups import group_of, provider_labels
 from brain.model.settings.model_picker import is_chat_model
@@ -61,6 +60,7 @@ from brain.utils import (
     local_ocr,
     preview,
     quick_actions,
+    rust_core,
     rust_worker,
     shared_files,
     web_terminal,
@@ -118,8 +118,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # than its sources.
     rust_worker.warm()
     # The in-process Rust core (brain/ ported to Rust, fase 11) likewise.
-    from brain.utils import rust_core
-
     rust_core.warm()
     # The recovery catalog (600+ patterns) compiles off the loop, so the first failed tool call does not wait for it.
     from brain.harness import recovery
@@ -1955,7 +1953,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
             # A bare "lanjutkan" carries no intent of its own: keep it on the
             # model that produced the previous answer so the thread of the
             # truncated work is not lost to a fresh routing decision.
-            is_continue = is_continuation_input(message)
+            is_continue = rust_core.core().classifier.is_continuation(message)
             if is_continue and override in (None, default_model_id()):
                 resume_model = orch.conversation_store.get_last_used_model(session_id)
                 if resume_model and orch.registry.get(resume_model):
