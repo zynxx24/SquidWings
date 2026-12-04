@@ -19,12 +19,16 @@ from tools.local_ops.path_guard import PathGuardError, resolve_workspace
 
 logger = get_logger(__name__)
 
+# Files with no extension but these names are scanned (their pseudo-suffix is the name itself).
+SPECIAL_NAMES = {"Dockerfile", "Containerfile"}
 # Files the scanner understands (matches CODE_EXTS in rust/core/src/security.rs).
 SCANNED_SUFFIXES = {
     ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue", ".php", ".rb", ".go", ".java",
     ".html", ".htm", ".ejs", ".erb", ".twig", ".tpl", ".svelte", ".astro",
     ".env", ".yml", ".yaml", ".json", ".ini", ".conf", ".cfg", ".toml", ".sh", ".sql",
-}
+    ".cs", ".rs", ".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".hh", ".kt", ".kts", ".swift",
+    ".scala", ".dart", ".ex", ".exs", ".pl", ".pm", ".rake", ".tf", ".tfvars",
+} | SPECIAL_NAMES
 # The classes that are almost always a real vulnerability or a backdoor: the gate blocks on these so a
 # cheap model cannot ship them. The rest (medium/low) are leads the on-demand scan and redhat skill cover.
 SEVERITIES = ("critical", "high", "medium", "low")
@@ -43,7 +47,11 @@ def _auto() -> bool:
 
 
 def _suffix(path: Path) -> str:
-    return ".blade" if path.name.endswith(".blade.php") else path.suffix.lower()
+    if path.name.endswith(".blade.php"):
+        return ".blade"
+    if path.name in SPECIAL_NAMES:
+        return path.name
+    return path.suffix.lower()
 
 
 def scan_workspace(root: Path, min_sev: str = "low") -> dict[str, Any]:

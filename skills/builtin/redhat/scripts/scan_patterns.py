@@ -33,11 +33,16 @@ SKIP_DIRS = {
     ".next", ".nuxt", "out", "coverage", ".cache", "site-packages", "bower_components", ".tox",
     "migrations",  # generated ORM SQL is noisy and not a user-input path
 }
+# A file with no extension but one of these names is scanned (its pseudo-suffix is the name itself).
+SPECIAL_NAMES = {"Dockerfile", "Containerfile"}
 CODE_EXTS = {
     ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue", ".php", ".rb", ".go", ".java",
     ".html", ".htm", ".ejs", ".erb", ".twig", ".tpl", ".blade", ".svelte", ".astro",
     ".env", ".yml", ".yaml", ".json", ".ini", ".conf", ".cfg", ".toml", ".sh", ".sql",
-}
+    # more languages the harness builds in, so the scan is not web-only
+    ".cs", ".rs", ".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".hh", ".kt", ".kts", ".swift",
+    ".scala", ".dart", ".ex", ".exs", ".pl", ".pm", ".rake", ".tf", ".tfvars",
+} | SPECIAL_NAMES
 MAX_FILE_BYTES = 2_000_000
 MAX_LINE_CHARS = 2_000          # a longer line is a minified bundle: skip, do not ReDoS on it
 _PLACEHOLDER = re.compile(
@@ -50,6 +55,15 @@ PY = {".py"}
 JS = {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue", ".svelte", ".astro"}
 PHP = {".php", ".blade"}
 WEB = JS | {".html", ".htm", ".ejs", ".erb", ".twig", ".tpl", ".vue"}
+GO = {".go"}
+RUBY = {".rb", ".erb", ".rake"}
+JAVA = {".java"}
+CSHARP = {".cs"}
+RUSTLANG = {".rs"}
+CFAM = {".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".hh"}
+TF = {".tf", ".tfvars"}
+YAMLX = {".yml", ".yaml"}
+DOCKER = set(SPECIAL_NAMES)
 
 
 @dataclass(frozen=True)
@@ -250,6 +264,136 @@ RULES: tuple[Rule, ...] = (
     _rule("hs256-static-secret", "JWT HS256 with literal secret", "high",
           r"""(?:HS256|sign).*["'](?:secret|mysecret|password|changeme|jwtsecret|key)["']""",
           "An HS256 JWT signed with a literal/common secret is forgeable. Load a long random secret from env; rotate."),
+    # ── Go ──────────────────────────────────────────────────────────────────────
+    _rule("go-exec-shell", "Go exec a shell", "high",
+          r"""exec\.Command(?:Context)?\s*\(\s*(?:\w+\s*,\s*)?["'](?:sh|bash|/bin/sh|/bin/bash|cmd|powershell)\b""",
+          "exec.Command with a shell runs a command string: injection if any part is user data. Pass the program and args directly.",
+          exts=GO),
+    _rule("go-sql-sprintf", "Go SQL built with Sprintf", "high",
+          r"""(?:Query|QueryRow|Exec|QueryContext|ExecContext)\s*\([^)]*fmt\.Sprintf\s*\(""",
+          "A query assembled with fmt.Sprintf interpolates data into SQL. Use placeholders ($1, ?) and args.", exts=GO),
+    _rule("go-tls-insecure", "Go TLS verification off", "high", r"InsecureSkipVerify\s*:\s*true",
+          "InsecureSkipVerify:true accepts any TLS certificate. Remove it.", exts=GO),
+    _rule("go-weak-hash", "Go weak hash", "medium", r"\b(?:md5|sha1)\.(?:New|Sum)\s*\(",
+          "MD5/SHA1 is broken for passwords or signatures. Use bcrypt/argon2 (passwords) or sha256+ (integrity).", exts=GO),
+    _rule("go-template-html", "Go template.HTML", "medium", r"\btemplate\.HTML\s*\(",
+          "template.HTML marks a string as safe HTML, skipping escaping. Never wrap user data in it.", exts=GO),
+    # ── Ruby / Rails ──────────────────────────────────────────────────────────────
+    _rule("ruby-shell", "Ruby shell execution", "high",
+          r"""%x[\(\[{!/]|`[^`]*#\{|(?:^|[^.\w])system\s*\(\s*["'][^"']*#\{""",
+          "Backticks, %x, or system() with string interpolation run a shell. Use an argument array.", exts=RUBY),
+    _rule("ruby-yaml-load", "Ruby YAML.load", "high", r"\bYAML\.load\s*\(",
+          "YAML.load can build arbitrary objects (deserialization RCE). Use YAML.safe_load.", exts=RUBY),
+    _rule("ruby-marshal", "Ruby Marshal.load", "high", r"\bMarshal\.load\s*\(",
+          "Marshal.load on untrusted bytes is RCE. Use JSON.", exts=RUBY),
+    _rule("ruby-html-safe", "Rails html_safe / raw", "medium", r"\.html_safe\b|\braw\s*\(",
+          "html_safe and raw() skip HTML escaping. Never wrap user content in them.", exts=RUBY),
+    _rule("ruby-send-params", "Ruby send() on params", "high", r"\.(?:send|public_send)\s*\(\s*params\b",
+          "Calling send() with a user-chosen method name lets a request invoke any method. Allowlist the names.", exts=RUBY),
+    _rule("ruby-constantize", "Ruby constantize", "medium", r"\.constantize\b|\.const_get\s*\(",
+          "constantize/const_get from input can instantiate arbitrary classes. Map to an allowlist.", exts=RUBY),
+    # ── Java ──────────────────────────────────────────────────────────────────────
+    _rule("java-exec", "Java Runtime.exec / ProcessBuilder", "high",
+          r"Runtime\.getRuntime\(\)\s*\.\s*exec\s*\(|new\s+ProcessBuilder\s*\(",
+          "Running a command string with request data is command injection. Pass an argument list and validate input.", exts=JAVA),
+    _rule("java-deserialize", "Java native deserialization", "critical",
+          r"new\s+ObjectInputStream\s*\(|\.readObject\s*\(\s*\)",
+          "Deserializing untrusted bytes with ObjectInputStream is RCE. Use a data format (JSON) or a safe allowlist filter.", exts=JAVA),
+    _rule("java-weak-hash", "Java weak hash", "medium",
+          r"""MessageDigest\.getInstance\s*\(\s*["'](?:MD5|SHA-?1)["']""",
+          "MD5/SHA1 is broken. Use SHA-256+ for integrity, bcrypt/argon2 for passwords.", exts=JAVA),
+    _rule("java-trust-all", "Java trusts all certificates", "high",
+          r"TrustAllCerts|trustAllCerts|checkServerTrusted\s*\([^)]*\)\s*(?:throws\s+\w+\s*)?\{\s*\}",
+          "A TrustManager that accepts every certificate disables TLS. Remove it.", exts=JAVA),
+    _rule("java-spring-cors-star", "Spring CORS origin *", "high",
+          r"""@CrossOrigin\s*\(\s*(?:origins\s*=\s*)?["']\*["']|allowedOrigins\s*\(\s*["']\*["']""",
+          "Origin * with Spring lets any site call the API. Allowlist origins explicitly.", exts=JAVA),
+    # ── C# / .NET ─────────────────────────────────────────────────────────────────
+    _rule("csharp-sql", "C# SQL built from strings", "high",
+          r"""new\s+SqlCommand\s*\(\s*(?:\$"|"[^"]*"\s*\+)""",
+          "SqlCommand built by interpolation/concatenation is injection. Use parameters (cmd.Parameters.Add).", exts=CSHARP),
+    _rule("csharp-process", "C# Process.Start", "high", r"\bProcess\.Start\s*\(",
+          "Process.Start with request data is command injection. Use ProcessStartInfo with an argument list.", exts=CSHARP),
+    _rule("csharp-deserialize", "C# unsafe deserializer", "critical",
+          r"\b(?:BinaryFormatter|LosFormatter|NetDataContractSerializer|ObjectStateFormatter|SoapFormatter)\b",
+          "These .NET deserializers run code from attacker data (RCE). Use System.Text.Json.", exts=CSHARP),
+    _rule("csharp-weak-rand", "C# System.Random for a secret", "medium",
+          r"""(?:token|otp|reset|session|password|key)[^=\n]*=\s*new\s+Random\s*\(""",
+          "System.Random is predictable. Use RandomNumberGenerator for tokens.", exts=CSHARP),
+    _rule("csharp-tls-accept-all", "C# accepts all TLS certs", "high",
+          r"ServerCertificateValidationCallback\s*(?:\+?=)|CertificateValidationCallback\s*=\s*delegate",
+          "A certificate callback that returns true accepts any TLS certificate. Remove it.", exts=CSHARP),
+    # ── Rust ──────────────────────────────────────────────────────────────────────
+    _rule("rust-cmd-shell", "Rust Command spawns a shell", "high",
+          r"""Command::new\s*\(\s*["'](?:sh|bash|/bin/sh|/bin/bash|cmd|powershell)["']""",
+          "Running a shell with interpolated input is command injection. Pass the program and args directly.", exts=RUSTLANG),
+    _rule("rust-sql-format", "Rust SQL built with format!", "high",
+          r"(?:query|execute)\s*\(\s*&?format!\s*\(",
+          "A query built with format! interpolates into SQL. Use the driver's bind parameters.", exts=RUSTLANG),
+    # ── C / C++ ───────────────────────────────────────────────────────────────────
+    _rule("c-unsafe-str", "Unsafe C string function", "high",
+          r"\b(?:strcpy|strcat|gets|sprintf|vsprintf|scanf|stpcpy)\s*\(",
+          "These write without a length bound: buffer overflow. Use the n-variants (strncpy, snprintf) or safer APIs.", exts=CFAM),
+    _rule("c-system", "C system/popen", "high", r"\b(?:system|popen|execlp|execvp)\s*\(",
+          "Running a shell with input is command injection. Use execve with a fixed path and argument array.", exts=CFAM),
+    # ── Dockerfile ────────────────────────────────────────────────────────────────
+    _rule("docker-pipe-sh", "Dockerfile pipes a download to a shell", "high",
+          r"(?:curl|wget)\b[^|]*\|\s*(?:sudo\s+)?(?:bash|sh)\b",
+          "Piping a fetched script straight into a shell runs unverified code at build time. Download, check a hash, then run.",
+          exts=DOCKER),
+    _rule("docker-from-latest", "Dockerfile FROM :latest / untagged", "low",
+          r"^\s*FROM\s+\S+:latest\b", "An unpinned base image is not reproducible and can change under you. Pin a digest.",
+          exts=DOCKER),
+    _rule("docker-add-remote", "Dockerfile ADD from a URL", "medium", r"^\s*ADD\s+https?://",
+          "ADD from a URL fetches unverified content. Use curl/wget with a checked hash, or COPY a vendored file.", exts=DOCKER),
+    # ── Terraform ─────────────────────────────────────────────────────────────────
+    _rule("tf-open-cidr", "Terraform open to 0.0.0.0/0", "high",
+          r"""cidr_blocks\s*=\s*\[?\s*["']0\.0\.0\.0/0["']""",
+          "A security group open to 0.0.0.0/0 exposes the port to the whole internet. Restrict the CIDR.", exts=TF),
+    _rule("tf-public-acl", "Terraform public bucket ACL", "high",
+          r"""acl\s*=\s*["']public-read(?:-write)?["']""",
+          "A public-read(-write) bucket exposes (or lets anyone write) its objects. Keep it private; use signed URLs.", exts=TF),
+    # ── Kubernetes / compose ──────────────────────────────────────────────────────
+    _rule("k8s-privileged", "Privileged container", "high", r"privileged\s*:\s*true",
+          "A privileged container can escape to the host. Drop it; grant only the capabilities needed.", exts=YAMLX),
+    _rule("k8s-host-namespace", "Container shares a host namespace", "high",
+          r"host(?:Network|PID|IPC)\s*:\s*true",
+          "hostNetwork/hostPID/hostIPC break isolation from the node. Remove unless truly required.", exts=YAMLX),
+    _rule("k8s-run-as-root", "Container runs as root", "medium", r"runAsUser\s*:\s*0\b",
+          "runAsUser:0 runs as root inside the container. Use a non-root uid and runAsNonRoot:true.", exts=YAMLX),
+    # ── GitHub Actions ────────────────────────────────────────────────────────────
+    _rule("gha-script-injection", "GitHub Actions script injection", "high",
+          r"\$\{\{\s*github\.event\.(?:issue|pull_request|comment|review|discussion|head_ref)\b[^}]*\}\}",
+          "Interpolating github.event text into a run step is shell injection. Pass it through an env var and quote it.", exts=YAMLX),
+    _rule("gha-pr-target", "GitHub Actions pull_request_target", "medium", r"\bpull_request_target\b",
+          "pull_request_target runs with repo secrets on a fork's PR. Never check out and run untrusted PR code under it.", exts=YAMLX),
+    # ── backdoors / obfuscated RCE ────────────────────────────────────────────────
+    _rule("reverse-shell", "Reverse shell", "critical",
+          r">&\s*/dev/tcp/|/dev/tcp/\d{1,3}\.|\bnc\s+(?:-\w+\s+)*-e\b|\bncat\s+[^|\n]*--exec\b",
+          "A /dev/tcp or nc -e reverse shell is a backdoor. Remove it.", flags=0),
+    _rule("encoded-eval", "Eval of decoded data", "critical",
+          r"(?:eval|exec)\s*\(\s*(?:base64_decode|atob|Buffer\.from|codecs\.decode|gzinflate|str_rot13)\s*\(",
+          "Running code decoded from base64/rot13 at runtime hides a payload: a classic backdoor. Remove it.", exts=PY | JS | PHP),
+    _rule("php-superglobal-exec", "PHP runs a request value", "critical",
+          r"(?:eval|assert|system|passthru|shell_exec|exec|popen|proc_open)\s*\(\s*\$_(?:GET|POST|REQUEST|COOKIE|SERVER)\b",
+          "Executing a request parameter is a webshell. Remove it; never run request data.", exts=PHP),
+    _rule("magic-auth-literal", "Auth compared to a hardcoded value", "high",
+          r"""(?:password|passwd|pwd|secret|token|api[_-]?key|auth|otp)\s*(?:==|===)\s*["'][^"']{3,}["']""",
+          "Comparing a credential to a literal is a hardcoded/backdoor check. Verify against a hashed, per-user secret.",
+          exts=PY | JS | PHP | GO | RUBY | JAVA | CSHARP),
+    # ── more secrets / keys ───────────────────────────────────────────────────────
+    _rule("gcp-service-account", "GCP service account key", "high", r'"type"\s*:\s*"service_account"',
+          "A Google service-account key file in the tree. Remove it, rotate the key, read credentials from the environment."),
+    _rule("db-url-creds", "DB URL with inline password", "high",
+          r"(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|mssql|mariadb)://[^:/\s]+:([^@/\s]{3,})@",
+          "A database URL with an inline password is a committed credential. Use the environment; rotate it.", kind="secret"),
+    _rule("npm-token", "npm token in source", "high", r"npm_[A-Za-z0-9]{36}",
+          "An npm automation token in the tree. Revoke it.", flags=0),
+    _rule("telegram-bot-token", "Telegram bot token", "high", r"\b\d{8,10}:AA[A-Za-z0-9_-]{32,}\b",
+          "A Telegram bot token in the tree. Revoke it via BotFather.", flags=0),
+    _rule("jwt-hardcoded", "Hardcoded JWT", "medium",
+          r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}",
+          "A literal JWT in source is a live token (and leaks its claims). Remove it; issue tokens at runtime.", flags=0),
 )
 
 
@@ -259,13 +403,22 @@ def _severity_filter(name: str) -> set[str]:
     return {s for s in SEVERITIES if _RANK[s] <= _RANK[name]}
 
 
+def _pseudo_suffix(path: Path) -> str:
+    """The suffix a rule matches on: the file name for the special no-extension files, else the extension."""
+    if path.name.endswith(".blade.php"):
+        return ".blade"
+    if path.name in SPECIAL_NAMES:
+        return path.name
+    return path.suffix.lower()
+
+
 def iter_files(root: Path):
     for path in sorted(root.rglob("*")):
         if any(part in SKIP_DIRS for part in path.parts):
             continue
         if not path.is_file():
             continue
-        suffix = ".blade" if path.name.endswith(".blade.php") else path.suffix.lower()
+        suffix = _pseudo_suffix(path)
         if suffix not in CODE_EXTS:
             continue
         try:
@@ -320,7 +473,7 @@ def main() -> int:
     wanted = _severity_filter(args.min)
     findings: list[dict] = []
     if root.is_file():
-        suffix = ".blade" if root.name.endswith(".blade.php") else root.suffix.lower()
+        suffix = _pseudo_suffix(root)
         findings = scan_file(root, suffix, root.parent)
     else:
         for path, suffix in iter_files(root):
