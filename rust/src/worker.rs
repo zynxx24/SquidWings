@@ -17,10 +17,10 @@ use base64::Engine as _;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{fsearch, office, webextract};
+use crate::{doc, fsearch, office, webextract};
 
 /// Checked by Python at start: a stale binary after an update is not used.
-pub const PROTOCOL: u64 = 1;
+pub const PROTOCOL: u64 = 2;
 
 /// One request line at most this long (a 100 MB document as base64 fits).
 const MAX_REQUEST_BYTES: usize = 160 << 20;
@@ -202,7 +202,8 @@ fn encoded(value: &impl serde::Serialize) -> Result<String, (String, bool)> {
 fn handle(request: &Request) -> Result<String, (String, bool)> {
     match request.op.as_str() {
         "hello" => encoded(
-            &json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf_text", "ocr", "hmm_fit", "hmm_filter"]}),
+            &json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf_text", "ocr", "hmm_fit", "hmm_filter",
+                                                 "doc_outline", "doc_search", "doc_read", "doc_extract", "doc_table"]}),
         ),
         "ocr" => ocr_images(&request.args),
         "hmm_fit" => {
@@ -253,6 +254,7 @@ fn handle(request: &Request) -> Result<String, (String, bool)> {
             let markdown = office::to_markdown(&data, suffix).map_err(|err| (err, false))?;
             encoded(&json!({"markdown": markdown}))
         }
+        op if doc::OPS_NAMES.contains(&op) => encoded(&doc::handle(op, &request.args).map_err(|err| (err, false))?),
         other => Err((format!("op tidak dikenal: {other}"), true)),
     }
 }

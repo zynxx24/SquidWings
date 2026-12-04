@@ -806,9 +806,8 @@ def _env_int(name: str, default: int) -> int:
 
 
 MAX_UPLOAD_BYTES = _env_int("MAX_UPLOAD_MB", 20) * 1024 * 1024
-MAX_UPLOAD_CHARS = _env_int("MAX_UPLOAD_CHARS", 120_000)
-# What goes into the message. A longer document is fitted to this with its headings kept, and the
-# whole text waits in the chat's folder for the agent to read on demand.
+# What goes into the message. A longer document is fitted to this with its outline and headings kept,
+# and the whole text waits in the chat's folder for the doc_* tools to search (tools/toolbox/document_tools.py).
 UPLOAD_INLINE_CHARS = _env_int("UPLOAD_INLINE_CHARS", 30_000)
 MAX_CHAT_IMAGES = _env_int("MAX_CHAT_IMAGES", 4)
 IMAGE_MAX_SIDE = _env_int("IMAGE_MAX_SIDE", 1536)
@@ -931,11 +930,13 @@ def _upload_payload(name: str, ext: str, data: bytes, session: str) -> dict[str,
     stem = Path(name).stem[:80]
     # The original goes into the chat's folder too: a ZIP is checked, unpacked and scanned, a skill installed.
     intake_note = ""
+    received = None
     if folder is not None:
         from brain.utils import intake
 
         received = intake.accept(folder.parent, name, data)
         intake_note = received.note
+        stem = Path(received.saved).stem[:80]   # "laporan (2)": a second upload never overwrites the first
         if ext == ".zip":
             return {"name": name, "pages": 0, "scanned": False, "markdown": f"[Unggahan] {intake_note}",
                     "chars": len(intake_note), "total_chars": len(intake_note), "truncated": False, "images": 0,
@@ -950,7 +951,7 @@ def _upload_payload(name: str, ext: str, data: bytes, session: str) -> dict[str,
         found = Extracted(found.markdown, images=[ExtractedImage(f"gambar{ext}", data)])
         found.images[0].text = _image_text(data)
         found.markdown = "\n\n".join(part for part in (found.markdown, found.images[0].text) if part)
-    full = compact_markdown(found.markdown.strip())[:MAX_UPLOAD_CHARS]
+    full = compact_markdown(found.markdown.strip())
     fitted = fit_markdown(full, UPLOAD_INLINE_CHARS)
     result: dict[str, Any] = {
         "name": name, "pages": found.pages, "scanned": found.scanned, "markdown": fitted, "chars": len(fitted),
@@ -959,13 +960,32 @@ def _upload_payload(name: str, ext: str, data: bytes, session: str) -> dict[str,
     }
     if folder and full:
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / f"{stem}.md").write_text(full, encoding="utf-8")
-        save_images(found, folder / f"{stem}_img")
-        result["saved"] = f"uploads/{stem}.md"
+        if received is not None and ext in _PLAIN_EXTS:
+            # A text file is searched and quoted as it came, from the copy intake kept.
+            text_path, result["saved"] = folder.parent / received.saved, received.saved
+        else:
+            text_path, result["saved"] = folder / f"{stem}.md", f"uploads/{stem}.md"
+            text_path.write_text(full, encoding="utf-8")
+            save_images(found, folder / f"{stem}_img")
+        if len(full) > UPLOAD_INLINE_CHARS:
+            _point_to_the_whole(result, full, text_path, folder.parent)
     if intake_note:
         result["intake"] = intake_note
         result["markdown"] = f"{result['markdown']}\n\n[Unggahan] {intake_note}"
     return result
+
+
+def _point_to_the_whole(result: dict[str, Any], full: str, text_path: Path, workspace: Path) -> None:
+    """A document too long for the message: its outline and how to fetch the asked part, then its start.
+    The doc_* tools are unlocked for the chat, so the next question is answered from the whole file."""
+    from brain.utils import session_settings
+    from tools.toolbox import document_tools
+
+    note = document_tools.outline_note(text_path, result["saved"])
+    budget = max(UPLOAD_INLINE_CHARS - len(note), UPLOAD_INLINE_CHARS // 3)
+    result["markdown"] = f"{note}\n\n{fit_markdown(full, budget)}"
+    result["chars"] = len(result["markdown"])
+    session_settings.unlock_tools(workspace, list(document_tools.TOOLS))
 
 
 def _convert_to_markdown(name: str, data: bytes) -> str:
@@ -1030,7 +1050,7 @@ def _upload_summary(name: str, result: dict[str, Any]) -> str:
     if result.get("ocr_failed"):
         parts.append(f"{result['ocr_failed']} gambar belum terbaca")
     if result.get("truncated"):
-        parts.append("teks lengkap tersimpan, AI membukanya saat perlu")
+        parts.append("teks lengkap tersimpan, AI mencari bagian yang diminta di seluruh file")
     return ", ".join(parts)
 
 

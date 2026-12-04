@@ -23,6 +23,12 @@ from pathlib import Path
 from brain.config import paths
 from brain.security import file_scan
 
+# From this size a file is searched, not read from the top (tools/toolbox/document_tools.py).
+LARGE_DOCUMENT_BYTES = 1_000_000
+SEARCHABLE_SUFFIXES = frozenset({".txt", ".md", ".markdown", ".csv", ".tsv", ".log", ".json", ".jsonl", ".xml",
+                                 ".html", ".htm", ".sql", ".pdf", ".docx", ".pptx", ".odt", ".epub", ".xlsx", ".xlsm",
+                                 ".xls", ".ods"})
+
 
 @dataclass
 class Intake:
@@ -60,6 +66,9 @@ def accept(folder: Path, name: str, data: bytes) -> Intake:
         report = file_scan.Report()
         file_scan.scan_file(original, saved, report)
         lines = [f"File disimpan: {saved} ({len(data):,} byte)."]
+        if len(data) > LARGE_DOCUMENT_BYTES and original.suffix.lower() in SEARCHABLE_SUFFIXES:
+            lines.append("File besar: ambil bagian yang diminta dengan doc_search, doc_read, doc_extract, atau "
+                         "doc_table pada path itu, bukan dengan membacanya dari awal.")
         if report.findings:
             lines.append(("PERINGATAN, jangan dijalankan sebelum dicek: " if report.blocked else "Catatan pemindaian: ")
                          + "; ".join(f.text() for f in report.findings[:6]))

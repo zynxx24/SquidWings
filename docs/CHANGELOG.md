@@ -1,5 +1,18 @@
 # Catatan perubahan
 
+## 2026-12-05: asisten dokumen besar, data yang diambil sesuai yang diminta
+
+- **Perbaikan: file besar yang diunggah tidak lagi dipotong.** Sebelumnya teks unggahan hanya disimpan 120.000 karakter pertama, jadi dari file teks 70 MB AI cuma melihat 0,16% awalnya dan menjawab dari bagian yang salah. Sekarang seluruh file disimpan apa adanya, dan pesan ke AI berisi kerangka dokumen (judul BAB, Pasal, dan bagian beserta nomor barisnya) dengan petunjuk mengambil bagian yang diminta.
+- **Lima tool baru untuk dokumen besar** (sampai 500 MB; teks, CSV, log, Markdown, PDF, Word, PowerPoint, Excel), langsung aktif setelah file besar diunggah:
+  - `doc_search`: cari jawaban di seluruh file dengan kata-kata pertanyaan (diurutkan dari yang paling cocok), frasa persis, atau pola;
+  - `doc_read`: baca rentang baris atau satu bagian utuh ("Pasal 9", "BAB III");
+  - `doc_extract`: ambil semua email, nomor HP, tanggal, nominal Rp, NIK, NPWP, persen, URL, atau pola sendiri, sekali per nilai dengan jumlah dan barisnya, dan bisa disimpan ke CSV;
+  - `doc_table`: saring, kelompokkan, jumlahkan, rata-ratakan, dan urutkan tabel CSV atau sheet Excel ("total per cabang bulan Desember"), angka "Rp 1.250.000" dan tanggal 14/03/2026 dibaca sebagai nilai, hasil bisa disimpan ke CSV;
+  - `doc_outline`: peta dokumen.
+- Mesinnya ditulis dalam Rust (`rust/src/doc.rs`) dan menyimpan dokumen di memori worker. Diukur pada file teks 70 MB (351 ribu baris) dan CSV 70 MB (1,15 juta baris) di laptop ini: unggah 1,1 detik, cari 0,03 detik (jawaban di baris 200.685 jadi urutan pertama), baca bagian 0,004 detik, ambil 4 jenis data 0,14 detik, rekap per cabang 0,47 detik pada panggilan pertama dan 0,13 detik setelahnya.
+- `read_file` kini bisa membaca rentang baris mana pun dari file teks di atas 512 KB; sebelumnya selalu menjawab "file terlalu besar", walaupun diminta rentangnya.
+- Unggahan kedua dengan nama yang sama tidak lagi menimpa teks unggahan pertama, dan file Markdown yang diunggah tidak lagi ditimpa versi yang dipadatkan.
+
 ## 2026-12-05: OSINT menjawab dalam 2 detik, tanpa Python
 
 - **`username_search` dan `darkweb_search` sekarang menjawab paling lama 2 detik.** Sebelumnya 500 situs makan 10 sampai 30 detik. Diukur di laptop ini (username `torvalds`, 500 situs): panggilan pertama 1,9 detik dengan 87 akun ditemukan; situs yang belum selesai diteruskan di latar, dan panggilan berikutnya untuk username yang sama keluar dalam 0,1 detik dengan hasil lengkap (102 akun). Situs yang belum selesai disebut "belum selesai", tidak pernah dianggap tidak ada.

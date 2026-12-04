@@ -27,6 +27,7 @@ logger = get_logger(__name__)
 
 # Max text preview size
 MAX_PREVIEW_BYTES = 512_000  # 512KB
+LARGE_FILE_LINES = 200       # lines shown from a larger file when no range is asked for
 DOCUMENT_EXTENSIONS = DOCUMENT_SUFFIXES
 MAX_DOCUMENT_BYTES = 50 * 1024 * 1024
 MAX_DOCUMENT_CHARS = 2_000_000  # whole documents; the provider context is the only limit
@@ -213,8 +214,10 @@ def read_file(
             "total_lines": 0,
         }
 
-    # Too large
     if size > MAX_PREVIEW_BYTES:
+        large = _read_large(path, ext, size, start_line, end_line)
+        if large is not None:
+            return large
         return {
             "success": True,
             "file_path": str(path),
@@ -284,6 +287,45 @@ def read_file(
         "shown_start": shown_start,
         "shown_end": shown_end,
     }
+
+
+def _read_large(
+    path: Path, ext: str, size: int, start_line: int | None, end_line: int | None
+) -> dict[str, Any] | None:
+    """A text file too large to send whole: the lines asked for, exactly (a range), or its start and the way
+    to find the rest (no range). The Rust worker keeps the file in memory, so the next range is instant.
+    None when the worker cannot answer."""
+    from brain.utils import rust_worker
+    from brain.utils.native_worker import WorkerError
+
+    first = max(1, start_line or 1)
+    last = end_line or (first + LARGE_FILE_LINES - 1)
+    try:
+        part = rust_worker.document("doc_read", {"path": str(path), "start_line": first, "end_line": last,
+                                                 "numbered": False})
+    except WorkerError as exc:
+        logger.info(f"[read_file] {path.name}: Rust tidak menjawab ({exc})")
+        return None
+    result: dict[str, Any] = {
+        "success": True,
+        "file_path": str(path),
+        "file_name": path.name,
+        "extension": ext,
+        "file_size": size,
+        "file_size_human": _format_size(size),
+        "is_text": True,
+        "content": part.get("text", ""),
+        "total_lines": part.get("total_lines", 0),
+        "shown_start": part.get("first_line", first),
+        "shown_end": part.get("last_line", first),
+    }
+    if part.get("more"):
+        result["note"] = part["more"]
+    if start_line is None and end_line is None:
+        result["note"] = (f"File besar ({_format_size(size)}): ini hanya awalnya. Cari bagian yang diminta dengan "
+                          "doc_search, baca bab atau baris dengan doc_read, ambil data dengan doc_extract atau "
+                          "doc_table, atau baca rentang lain dengan start_line dan end_line.")
+    return result
 
 
 def list_directory(

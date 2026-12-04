@@ -38,7 +38,7 @@ fn trim(rows: &mut Vec<Vec<String>>) {
     }
 }
 
-fn value(data: &Data) -> String {
+pub(crate) fn value(data: &Data) -> String {
     match data {
         Data::Empty => String::new(),
         Data::String(text) => text.clone(),

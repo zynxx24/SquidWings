@@ -4,7 +4,7 @@
 
 mod docx;
 mod pptx;
-mod sheet;
+pub(crate) mod sheet;
 
 use std::collections::HashMap;
 use std::io::{Cursor, Read};

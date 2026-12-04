@@ -8,6 +8,7 @@
 //! `squidwings ocr-read <onnxruntime library> <model folder> <image>` reads one image (OpenVINO when
 //! `OPENVINO_C_LIB` names its C library), for a quick look or a benchmark.
 
+mod doc;
 mod fsearch;
 mod hmm;
 mod ocr;

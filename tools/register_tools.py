@@ -101,7 +101,8 @@ def register_all_tools(registry: ToolRegistry | None = None) -> ToolRegistry:
             "Read the contents of a file. Returns the text content "
             "for text files, or metadata for binary files. "
             "Supports optional line range (start_line, end_line) "
-            "for reading specific sections of large files."
+            "for reading specific sections of large files. To find something in a large "
+            "file, use doc_search (and doc_read, doc_extract, doc_table) instead of reading it from the top."
         ),
         parameters=[
             ToolParameter(

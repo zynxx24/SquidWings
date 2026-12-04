@@ -18,6 +18,9 @@ What it does today, measured against the code it replaces (docs/RUST_MIGRATION.m
   (rust/src/pdfread); a page it cannot promise that for is left to pdfminer (683 pages: Python 24.9 s,
   Rust 5.7 s, every page the same);
 * ``hmm_fit``/``hmm_filter`` the trading add-on's Gaussian HMM (addons/trading/quant/hmm.py);
+* ``doc_*``   large documents (rust/src/doc.rs): outline, ranked search, lines or a section, emails, phones,
+  dates and amounts, and filters, groups and sums over a CSV or a sheet; a 70 MB file answers in under half a
+  second, kept in the worker's memory for the next question (tools/toolbox/document_tools.py);
 * ``ocr``     images read into text: brain/utils/local_ocr.py's whole reading (turns, clean-up passes,
   line retries, reading order) on RapidOCR's PP-OCRv6 models, run by OpenVINO or the ONNX Runtime
   library the Python packages installed, or on an NVIDIA GPU through the CUDA build setup installs
@@ -41,9 +44,11 @@ from brain.utils.native_worker import ROOT, NativeWorker, Spec, WorkerError, exe
 logger = get_logger(__name__)
 
 RUST_DIR = ROOT / "rust"
-PROTOCOL = 1
+PROTOCOL = 2
 OFFICE_SUFFIXES = frozenset({".xlsx", ".xlsm", ".xls", ".ods", ".docx", ".pptx"})
 OFFICE_TIMEOUT_S = 120.0
+# A 500 MB file read cold; a 70 MB one takes a quarter of a second.
+DOCUMENT_TIMEOUT_S = 30.0
 
 
 def _sources() -> Iterator[Path]:
@@ -98,6 +103,11 @@ def office_markdown(data: bytes, suffix: str) -> str | None:
         return None
     markdown = result.get("markdown")
     return markdown if isinstance(markdown, str) else None
+
+
+def document(op: str, args: dict[str, Any]) -> dict[str, Any]:
+    """One ``doc_*`` operation on a file. Raises WorkerError when Rust cannot answer (the message says why)."""
+    return _worker.call(op, args, timeout=DOCUMENT_TIMEOUT_S)
 
 
 def search(args: dict[str, Any]) -> dict[str, Any] | None:

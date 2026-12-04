@@ -38,7 +38,7 @@ def test_sending_the_message_reads_the_file_in_place(client: TestClient) -> None
     live = live_turns.LiveTurn(session_id="s1")
     message = f'<file name="catatan.txt" pending="{token}"></file>\n\nRingkas ya'
     filled, images = asyncio.run(server._read_pending(live, "s1", message))
-    assert filled.startswith('<file name="catatan.txt" saved="uploads/catatan.md">\nRapat jam 9')
+    assert filled.startswith('<file name="catatan.txt" saved="uploads/catatan.txt">\nRapat jam 9')
     assert filled.endswith("Ringkas ya") and images == []
     steps = [item["text"] for item in live.log if item.get("kind") == "status"]
     assert steps[0] == "Membaca catatan.txt" and steps[1].startswith("catatan.txt: ")
