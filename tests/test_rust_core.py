@@ -549,7 +549,9 @@ def test_taint_matches_python() -> None:
 
     with gzip.open(GOLDEN / "taint_golden.json.gz", "rt", encoding="utf-8") as handle:
         golden = json.load(handle)
-    assert sorted(taint.UNTRUSTED_TOOLS) == golden["untrusted"] and golden["turns"] == taint.TURNS
+    # Tools added after the port that bring outside text in.
+    added = ["darkweb_search"]
+    assert sorted(taint.UNTRUSTED_TOOLS) == sorted(golden["untrusted"] + added) and golden["turns"] == taint.TURNS
     for i, ops in enumerate(golden["sessions"]):
         session = f"golden-{i}"
         taint.forget(session)

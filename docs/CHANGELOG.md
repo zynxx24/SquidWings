@@ -1,5 +1,13 @@
 # Catatan perubahan
 
+## 2026-12-05: add-on OSINT, skill ExifTool, dan worker Rust yang tidak lagi mati 10 menit
+
+- **Add-on baru `osint`** (mati bawaan; `python main.py addon install osint`). Tool `username_search` mengecek satu username di sampai 3000 situs populer dengan cara Maigret, dan memisahkan akun yang ditemukan, yang tidak ada, dan situs yang tidak bisa dicek (diblokir, captcha, timeout). Tool `darkweb_search` mencari situs .onion lewat indeks Ahmia tanpa Tor. Mesinnya ditulis dalam Rust: 500 situs selesai sekitar 10 sampai 30 detik.
+- **Database situs Maigret ikut upstream seperti skill dari GitHub**, dengan pengaturan yang sama (`SKILL_SOURCES_UPDATE_HOURS`, `SKILL_SOURCES_AUTO_APPROVE`). Database baru diperiksa dulu (JSON sah, minimal 1000 situs, tidak menyusut lebih dari separuh) sebelum dipakai, dan setiap perpindahan dicatat: `python main.py addon history osint`, `addon update osint`, `addon approve osint`.
+- Hasil `darkweb_search` ditandai sebagai teks dari luar, jadi perintah berisiko setelahnya menunggu persetujuan seperti hasil `web_read`.
+- **Skill bawaan `exiftool`**: baca lokasi GPS, kamera, dan tanggal dari foto; hapus metadata sebelum dibagikan; geser tanggal yang salah; ganti nama dan susun file per tanggal; metadata PDF dan dokumen Office. ExifTool perlu dipasang sekali (`sudo apt install libimage-exiftool-perl`).
+- **Perbaikan: worker Rust tidak lagi mati 10 menit setelah build ulang.** Permintaan yang datang tepat saat build selesai dulu memulai worker baru yang langsung dihentikan oleh akhir build, lalu dikira versi binary tidak cocok. Sekarang akhir build hanya menghentikan worker dari binary lama, dan worker yang berhenti sebelum menjawab dicoba lagi pada permintaan berikutnya.
+
 ## 2026-12-04: pemadat Markdown pindah ke inti Rust
 
 - **Pemadat Markdown (dipakai setiap upload, baca file, dan halaman web) kini dihitung inti Rust**, di atas port parser markdown-it-py yang sama persis token demi token. Teks pendek, yang paling sering, sekitar 7 kali lebih cepat dari sebelumnya; dokumen besar 1,1 sampai 1,7 kali lebih cepat dari jalur worker Rust lama, dan 5 sampai 18 kali lebih cepat dari Python. Hasilnya sama persis dengan versi Python pada 1.609 dokumen uji, ditambah 239.146 dokumen acak.

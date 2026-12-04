@@ -2149,6 +2149,17 @@ def _addon_cmd(action: str, names: list[str]) -> int:
     ``addon remove <name>`` (switch off; files and data stay)."""
     from addons import manager
 
+    if action not in ("list", "install", "enable", "remove"):
+        code = 0
+        for name in names or []:
+            ok, lines = manager.run_command(name, action)
+            for line in lines:
+                console.print(f"  {escape(line)}" if ok else f"[red]✗ {name}: {escape(line)}[/red]")
+            code = code or (0 if ok else 1)
+        if not names:
+            console.print(f"[red]Sebutkan add-on-nya, misalnya: python main.py addon {action} osint[/red]")
+            return 1
+        return code
     if action == "list" or not names:
         for item in manager.status():
             state = "[green]aktif[/green]" if item["on"] else "[dim]mati[/dim]"
@@ -2377,7 +2388,9 @@ Examples:
     addon_parser = subparsers.add_parser(
         "addon", help="Add-ons (trading, studio): list, install and switch on, or switch off",
     )
-    addon_parser.add_argument("action", nargs="?", choices=["list", "install", "enable", "remove"], default="list")
+    addon_parser.add_argument("action", nargs="?", default="list",
+                              choices=["list", "install", "enable", "remove", "update", "approve", "history"],
+                              help="update, approve, history: perintah milik add-on itu (misalnya osint)")
     addon_parser.add_argument("names", nargs="*", help="Which add-ons, e.g. trading studio")
 
     # reach command: Agent Reach (YouTube subtitles, Reddit, X, GitHub issues...), updated daily with the other tools
@@ -2457,6 +2470,9 @@ Examples:
 
         skill_sources.start_background()
         if args.command != "web":   # the web server starts its own in its lifespan
+            from addons import manager as _addons
+
+            _addons.start_background()
             from brain.config.settings import get_settings as _settings
             from tools.code_intel import tool_updates
 

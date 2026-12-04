@@ -83,6 +83,8 @@ if command -v cargo >/dev/null 2>&1; then
     run_check "Rust clippy" bash -c 'cd rust && cargo clippy --release --locked --workspace --all-targets --quiet -- -D warnings'
     run_check "Rust clippy (core Python)" bash -c 'cd rust && PYO3_PYTHON="$0" cargo clippy --release --locked -p squidwings-core --features python --quiet -- -D warnings' "$PYTHON"
     run_check "Rust test" bash -c 'cd rust && cargo test --release --locked --workspace --quiet'
+    # Add-on crates build outside the checkout (the disk budget below).
+    run_check "Rust add-on osint" bash -c 'cd addons/osint/rust && export CARGO_TARGET_DIR="${TMPDIR:-/tmp}/squidwings-osint-target" && cargo fmt --check && cargo clippy --release --locked --all-targets --quiet -- -D warnings && cargo test --release --locked --quiet'
 else
     echo
     echo "SKIP: Rust belum terpasang, pemeriksaan rust/ dilewati (pasang dari https://rustup.rs)."

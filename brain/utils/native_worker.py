@@ -178,6 +178,7 @@ class NativeWorker:
 
         def run() -> bool:
             started = time.monotonic()
+            old = self._proc
             scratch = Path(tempfile.mkdtemp(prefix=f"squidwings-{self.tag}-build-")) if self.spec.scratch_env else None
             env = _build_env()
             if self.spec.build_env is not None:
@@ -209,7 +210,7 @@ class NativeWorker:
             if self.stale():      # a no-op build leaves the old file: mark it current
                 self.spec.binary.touch()
             logger.info(f"[{self.tag}] worker {self.spec.label} dibangun dalam {time.monotonic() - started:.1f} detik")
-            self.stop()   # an older worker still running is replaced on the next call
+            self._retire(old)   # the worker on the old binary goes; the next call starts the new one
             return True
 
         if wait:
@@ -269,7 +270,7 @@ class NativeWorker:
             if self._proc is proc:
                 self._proc = None
         for event, slot in list(self._pending.values()):
-            slot.append({"ok": False, "error": f"worker {self.spec.label} berhenti"})
+            slot.append({"ok": False, "error": f"worker {self.spec.label} berhenti", "ended": True})
             event.set()
         self._pending.clear()
         if proc.wait() not in (0, None):
@@ -283,6 +284,19 @@ class NativeWorker:
     def stop(self) -> None:
         with self._lock:
             proc, self._proc = self._proc, None
+        self._close(proc)
+
+    def _retire(self, old: subprocess.Popen[bytes] | None) -> None:
+        """Stop the worker that ran the previous binary. One a caller started from the new binary while the
+        build was ending keeps running: stopping it cut its handshake short."""
+        with self._lock:
+            if old is None or self._proc is not old:
+                return
+            self._proc = None
+        self._close(old)
+
+    @staticmethod
+    def _close(proc: subprocess.Popen[bytes] | None) -> None:
         if proc is not None and proc.poll() is None:
             try:
                 assert proc.stdin is not None
@@ -302,6 +316,9 @@ class NativeWorker:
             raise WorkerError("belum tersedia")
         if fresh:
             hello = self._send(proc, "hello", {}, 10.0)
+            if hello.get("ended"):
+                # It ended before answering (stopped, crashed): the next call starts it again.
+                raise WorkerError(str(hello.get("error") or "berhenti"))
             if (hello.get("result") or {}).get("protocol") != self.spec.protocol:
                 self._resting_until = time.monotonic() + REST_AFTER_CRASHES_S
                 self.stop()
@@ -331,7 +348,7 @@ class NativeWorker:
         if not event.wait(timeout):
             self._pending.pop(request_id, None)
             raise WorkerError(f"{op} lebih dari {timeout:.0f} detik")
-        return slot[0] if slot else {"ok": False, "error": "tanpa jawaban"}
+        return slot[0] if slot else {"ok": False, "error": "tanpa jawaban", "ended": True}
 
 
 def _build_env() -> dict[str, str]:

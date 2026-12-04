@@ -149,6 +149,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     from skills import sources as skill_sources
 
     skill_sources.start_background()
+    # Add-ons with their own upstream data (the OSINT add-on's site database) follow it the same way.
+    from addons import manager as addon_manager
+
+    addon_manager.start_background()
     # Teams validate models against the registry, which is empty until the first
     # sync. In the background: a slow provider must not delay startup.
     sync_task = asyncio.create_task(_startup_sync())

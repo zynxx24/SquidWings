@@ -125,4 +125,50 @@ def remove(name: str) -> dict[str, Any]:
     return {"ok": True, "name": name, "on": edition.addon_enabled(name)}
 
 
-__all__ = ["install", "remove", "status", "missing_programs", "os_key"]
+def _hook(target: str) -> Any:
+    import importlib
+
+    module_name, _, func_name = target.partition(":")
+    return getattr(importlib.import_module(module_name), func_name)
+
+
+def start_background() -> list[str]:
+    """Start the background job (addon.json "background") of every add-on that is on, e.g. the OSINT add-on's
+    site database following upstream. Returns the names started; one that fails is logged and skipped."""
+    from brain.utils.logger import get_logger
+
+    started = []
+    for name in edition.names():
+        target = edition.manifest(name).get("background")
+        if not target or not edition.addon_enabled(name):
+            continue
+        try:
+            if _hook(str(target))() is not False:
+                started.append(name)
+        except Exception as exc:  # noqa: BLE001 - an add-on's job must not stop the app
+            get_logger(__name__).warning(f"[addon] tugas latar {name} tidak jalan: {exc}")
+    return started
+
+
+def commands(name: str) -> dict[str, str]:
+    """The add-on's own commands (addon.json "commands": name -> module:function returning lines)."""
+    found = edition.manifest(name).get("commands")
+    return {str(k): str(v) for k, v in found.items()} if isinstance(found, dict) else {}
+
+
+def run_command(name: str, command: str) -> tuple[bool, list[str]]:
+    """``python main.py addon <command> <name>``. Never raises: a failure comes back as its message."""
+    target = commands(name).get(command)
+    if target is None:
+        known = ", ".join(sorted(commands(name))) or "tidak ada"
+        return False, [f"add-on '{name}' tidak punya perintah '{command}' (yang ada: {known})"]
+    if not edition.addon_enabled(name):
+        return False, [f"add-on '{name}' belum aktif: python main.py addon install {name}"]
+    try:
+        lines = _hook(target)()
+    except Exception as exc:  # noqa: BLE001 - the user reads what failed
+        return False, [str(exc)[-2000:]]
+    return True, [str(line) for line in lines or []]
+
+
+__all__ = ["commands", "install", "remove", "run_command", "start_background", "status", "missing_programs", "os_key"]

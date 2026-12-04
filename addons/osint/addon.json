@@ -1,0 +1,45 @@
+{
+  "name": "osint",
+  "title": "OSINT",
+  "description": "Cari jejak digital: satu username dicek di 15.700+ situs dengan cara Maigret (akun ditemukan, tidak ada, atau tidak bisa dicek), dan cari situs .onion lewat indeks Ahmia tanpa Tor. Mesinnya osint (Rust); database situs dari Maigret (MIT).",
+  "files": [
+    "addons/osint/service.py",
+    "addons/osint/tools/osint_tools.py",
+    "addons/osint/rust/Cargo.toml",
+    "addons/osint/rust/Cargo.lock",
+    "addons/osint/rust/src/main.rs",
+    "addons/osint/rust/src/check.rs",
+    "addons/osint/rust/src/sites.rs",
+    "addons/osint/rust/src/ahmia.rs",
+    "addons/osint/rust/src/http.rs",
+    "addons/osint/rust/src/common_errors.rs",
+    "addons/osint/rust/src/update.rs",
+    "addons/osint/data/maigret_sites.json.gz",
+    "addons/osint/data/MAIGRET_LICENSE",
+    "addons/osint/skills/osint/SKILL.md",
+    "addons/osint/README.md"
+  ],
+  "programs": [],
+  "manual": {
+    "windows": [
+      "Pasang Rust dari https://rustup.rs, lalu jalankan lagi: python main.py addon install osint.",
+      "Untuk membuka alamat .onion dari hasil darkweb_search, pasang Tor Browser dari https://www.torproject.org."
+    ],
+    "linux": [
+      "Pasang Rust (cargo) dari https://rustup.rs, lalu jalankan lagi: python main.py addon install osint.",
+      "Untuk membuka alamat .onion dari hasil darkweb_search, pasang Tor Browser (sudo apt install torbrowser-launcher)."
+    ],
+    "macos": [
+      "Pasang Rust (cargo) dari https://rustup.rs, lalu jalankan lagi: python main.py addon install osint.",
+      "Untuk membuka alamat .onion dari hasil darkweb_search, pasang Tor Browser (brew install --cask tor-browser)."
+    ]
+  },
+  "start": "Tanya di chat, misalnya: cari akun dengan username budi_s, atau cari situs onion tentang kebocoran data",
+  "post_install": "addons.osint.service:install",
+  "background": "addons.osint.service:start_background",
+  "commands": {
+    "update": "addons.osint.service:update_command",
+    "approve": "addons.osint.service:approve_command",
+    "history": "addons.osint.service:history_command"
+  }
+}

@@ -139,3 +139,98 @@ def test_a_lock_left_by_a_process_that_died_is_taken_over(tmp_path: Path) -> Non
     lock.write_text(gone)
     native_worker.NativeWorker(spec).build(wait=True)
     assert not lock.exists()
+
+
+def _script(path: Path, body: str) -> Path:
+    import sys
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!{sys.executable}\nimport json, os, sys, time\n{body}")
+    path.chmod(0o755)
+    return path
+
+
+_ANSWER = (
+    "for line in sys.stdin:\n"
+    "    request = json.loads(line)\n"
+    "    print(json.dumps({'id': request['id'], 'ok': True, 'result': {'protocol': 1}}), flush=True)\n"
+)
+
+
+@pytest.mark.skipif(not native_worker.sys.platform.startswith("linux"), reason="scripts as programs")
+def test_a_worker_that_ends_before_hello_is_started_again_not_rested(tmp_path: Path) -> None:
+    source = tmp_path / "main.src"
+    source.write_text("x")
+    marker = tmp_path / "first-run-done"
+    _script(tmp_path / "bin" / "worker", f"marker = {str(marker)!r}\nif not os.path.exists(marker):\n"
+            "    open(marker, 'w').close()\n    sys.exit(0)\n" + _ANSWER)
+    worker = native_worker.NativeWorker(_spec(tmp_path, source))
+    try:
+        with pytest.raises(native_worker.WorkerError, match="berhenti"):
+            worker.call("hello", {})
+        assert worker.call("hello", {}) == {"protocol": 1}, "a stop during the handshake rested the worker"
+    finally:
+        worker.stop()
+
+
+@pytest.mark.skipif(not native_worker.sys.platform.startswith("linux"), reason="scripts as programs")
+def test_the_end_of_a_build_keeps_a_worker_started_from_the_new_binary(tmp_path: Path) -> None:
+    """A caller that starts the new binary while the build is ending keeps its worker (it was stopped
+    mid-handshake, taken for a version mismatch, and Rust stayed off for ten minutes)."""
+    import os
+    import time
+
+    source = tmp_path / "main.src"
+    source.write_text("x")
+    binary = _script(tmp_path / "bin" / "worker", _ANSWER)
+    os.utime(binary, (time.time() - 60, time.time() - 60))
+    go = tmp_path / "go"
+    # The build writes the new binary in place, then holds until the test says go.
+    builder = _script(tmp_path / "tools" / "builder", (
+        f"os.utime({str(binary)!r})\n"
+        f"until = time.time() + 20\nwhile not os.path.exists({str(go)!r}) and time.time() < until:\n"
+        "    time.sleep(0.05)\n"))
+    worker = native_worker.NativeWorker(native_worker.Spec(
+        label="Tes", env="SQUIDWINGS_TES_WORKER", protocol=1, folder=tmp_path, binary=binary,
+        toolchain=str(builder), build_args=(), sources=lambda: [source], install_hint="-",
+    ))
+    try:
+        assert worker.stale()
+        assert worker.build(wait=False) is False
+        deadline = time.monotonic() + 10
+        while worker.stale() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert worker.call("hello", {}) == {"protocol": 1}
+        started = worker._proc
+        go.touch()
+        for thread in threading.enumerate():
+            if thread.name == "tes-build":
+                thread.join(timeout=20)
+        assert worker._proc is started and started is not None and started.poll() is None
+        assert worker.call("hello", {}) == {"protocol": 1}
+    finally:
+        worker.stop()
+
+
+@pytest.mark.skipif(not native_worker.sys.platform.startswith("linux"), reason="scripts as programs")
+def test_the_end_of_a_build_stops_the_worker_on_the_old_binary(tmp_path: Path) -> None:
+    import os
+    import time
+
+    source = tmp_path / "main.src"
+    source.write_text("x")
+    binary = _script(tmp_path / "bin" / "worker", _ANSWER)
+    worker = native_worker.NativeWorker(_spec(tmp_path, source))
+    try:
+        assert worker.call("hello", {}) == {"protocol": 1}
+        old = worker._proc
+        assert old is not None
+        now = time.time()
+        os.utime(binary, (now - 60, now - 60))
+        os.utime(source, (now - 30, now - 30))
+        assert worker.stale()
+        assert worker.build(wait=True) is True
+        assert old.wait(timeout=5) == 0 and worker._proc is None
+        assert not worker.stale()
+    finally:
+        worker.stop()

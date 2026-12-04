@@ -1,0 +1,25 @@
+# The OSINT add-on's engine (addons/osint): one username across thousands of sites, checked the way
+# Maigret checks them, and .onion search through Ahmia. `python main.py addon install osint` builds it
+# into addons/osint/bin (addons/osint/service.py).
+[package]
+name = "squidwings-osint"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "osint"
+path = "src/main.rs"
+
+[dependencies]
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+# Python's `re` (pyre) for Maigret's regexCheck patterns, which are written for Python.
+squidwings-core = { path = "../../../rust/core" }
+ureq = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

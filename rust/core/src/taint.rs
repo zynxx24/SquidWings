@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 
 /// Tools whose results bring outside text in.
-pub const UNTRUSTED_TOOLS: [&str; 20] = [
+pub const UNTRUSTED_TOOLS: [&str; 21] = [
     "web_read",
     "web_search",
     "web_research",
@@ -33,6 +33,8 @@ pub const UNTRUSTED_TOOLS: [&str; 20] = [
     "browser_back",
     "browser_upload",
     "browser_login",
+    // the OSINT add-on: titles and snippets of .onion pages from Ahmia's index
+    "darkweb_search",
 ];
 /// The turn that read outside text, and the next one.
 pub const TURNS: i64 = 2;
