@@ -202,6 +202,25 @@ Tiap modul mengikuti langkah yang sama:
 | 3. Jaringan | `model/connection/*`, `model/stream/*`, `browser/cdp.py`, `agent/telegram_connector.py` | |
 | 4. Otak | `harness/guards.py`, `verifier.py`, `tool_select.py`, `autopilot.py`, `agent/agent_loop.py`, `orchestrator.py`, `team_*`; terakhir binary `squidwings agent` menggantikan `main.py` | |
 
+### Fase 12: nol Python (permintaan pemilik 2026-12-04)
+
+Pemilik: "No python di proyek ini, all in semua rust. Ga boleh ada python 1 pun." Ini melanjutkan fase 11 sampai habis: setiap file `.py` milik proyek pindah ke Rust, lalu `.venv`, `requirements*.txt` dan pytest ikut hilang. Caranya tetap sama: jawaban Python direkam ke golden sebelum filenya dihapus, Rust harus sama persis dan tidak boleh lebih lambat, satu commit per modul. Aplikasi harus tetap jalan setiap hari selama pemindahan, jadi urutannya dari bawah ke atas, dan prosesnya baru dibalik (binary Rust jadi tuan rumah, Python tidak dimuat lagi) setelah lapisan paling atas pindah.
+
+Sisa per 2026-12-04 (baris Python, di luar tes): `brain/utils` 14.6k, `tools` 20.0k, `addons/trading` 14.9k, `brain/agent` 9.9k, `brain/model` 6.1k, `skills` 6.6k (termasuk 25 skrip skill bawaan), `brain/security` 3.5k, `web` 3.5k, `addons/studio` 3.6k, `main.py` 2.6k, `brain/harness` 2.3k, `brain/memory` 2.2k, `brain/browser` 1.3k, `brain/config` 1.1k, `scripts` 1.0k, sisanya kecil. Tes Python 29k baris.
+
+Urutan:
+
+1. **Logika murni yang tersisa**: `security/` (taint, path_jail, headers, access_gate, policy_engine, web_access, file_scan, guard, rate_guard, audit_chain, sandbox), `harness/` (tiers, divergence, design_check, playbooks, briefing, autopilot, tool_select, verifier, guards), `agent/telegram_format`, `utils/` yang murni (cli_formatter, chat_widgets, helpers, extract), `config/`, `system_prompt`, `skills/` (sources, installer, connect, mcp_server), bagian murni `tools/`.
+2. **State dan file**: `memory/`, `conversation_store`, `utils/cache`, `utils/datastore`, `model/router/store`.
+3. **Jaringan**: klien model (`model/connection`, `model/stream`), Chrome (`browser/cdp`), Telegram, pencarian web. Butuh tumpukan HTTP async (tokio, reqwest) di Rust.
+4. **Otak**: `agent_loop`, `orchestrator`, tim agent.
+5. **Tuan rumah**: server web (`web/`, FastAPI) ke Rust (axum) di belakang gateway Go yang sudah ada, `main.py` jadi subperintah binary `squidwings` (`web`, `chat`, `tunnel`, `addon`, `skills`), `scripts/*.py` jadi subperintah juga.
+6. **Machine learning dan add-on**: OCR (model ONNX lewat `ort`/OpenVINO dari Rust), suara ke teks (whisper lewat binding Rust), trading (model torch dipindah ke `candle`, dengan pemeriksaan bahwa prediksi model yang sama keluar sama), Studio, Wi-Fi, IDE.
+7. **Skrip di dalam skill bawaan** (`skills/builtin/*/scripts/*.py`, 25 file, dijalankan agent menurut `SKILL.md`): jadi subperintah `squidwings`, dan `SKILL.md`-nya diubah. Klon skill GitHub (`skills/.sources/`, di-ignore git, bukan kode proyek ini) tetap apa adanya: itu isi repositori orang lain.
+8. **Tes**: pytest diganti `cargo test` yang membaca golden yang sama; lalu `.venv` dan `requirements*.txt` dihapus.
+
+Status per modul ada di tabel lapis di atas.
+
 ### `input/` (selesai 2026-12-03)
 
 Sepuluh file Python pindah ke `rust/core/src/input/` dan dihapus. Token dihitung dengan `tiktoken-rs` (encoding cl100k_base yang sama), dan hasilnya sama persis dengan tiktoken pada teks repo, Unicode, dan token khusus. Teks yang memuat token khusus (`<|endoftext|>` dan sejenisnya, yang ditolak tiktoken) diperkirakan dari panjangnya, seperti dulu. Jawaban Python tersimpan di `tests/eval_data/input_golden.json.gz` (64 KB): hitungan per model, pemangkas, ranking, penanda cache, anggaran, dan batas token.
