@@ -20,6 +20,7 @@ import contextlib
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -29,7 +30,7 @@ from typing import Any
 
 from brain.utils import shared_files
 from brain.utils.logger import get_logger
-from brain.utils.platform_compat import kill_tree, new_group_kwargs
+from brain.utils.platform_compat import kill_tree, new_group_kwargs, process_alive
 from brain.utils.workspace_context import get_active_session, session_workspace
 
 from . import cdp, logins
@@ -38,7 +39,8 @@ from .profiles import Profile, agent_dir, chrome_binary
 logger = get_logger(__name__)
 
 MAX_BROWSERS = 3            # Chrome windows open at once; the least recently used one closes first
-START_SECONDS = 20.0
+# The first start of a new profile (components, first-run work) on a busy laptop can take half a minute.
+START_SECONDS = 45.0
 LOAD_SECONDS = 25.0
 SETTLE_SECONDS = 0.8
 MAX_ELEMENTS = 160
@@ -155,24 +157,65 @@ def _has_screen() -> bool:
     return bool(os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"))
 
 
-async def _port_file(folder: Path, after: float) -> int | None:
+def _port_of(folder: Path, after: float = 0.0) -> int | None:
+    """The DevTools port Chrome wrote into the profile folder (only a file written since ``after``)."""
     path = folder / "DevToolsActivePort"
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + START_SECONDS
-    while loop.time() < deadline:
-        with contextlib.suppress(OSError, ValueError):
-            if path.stat().st_mtime >= after - 1:
-                return int(path.read_text(encoding="utf-8").splitlines()[0])
-        await asyncio.sleep(0.2)
+    with contextlib.suppress(OSError, ValueError, IndexError):
+        if path.stat().st_mtime >= after - 1:
+            return int(path.read_text(encoding="utf-8").splitlines()[0])
     return None
 
 
-async def _alive(port: int) -> bool:
+async def _alive(port: int, timeout: float = 5.0) -> bool:
     try:
-        await cdp.targets(port)
+        await cdp.targets(port, timeout)
         return True
     except (OSError, ValueError):
         return False
+
+
+async def _ready(port: int, seconds: float) -> bool:
+    """Wait until Chrome's DevTools answers: a profile starting for the first time is slow to."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + seconds
+    while True:
+        if await _alive(port, timeout=2.0):
+            return True
+        if loop.time() >= deadline:
+            return False
+        await asyncio.sleep(0.3)
+
+
+def _lock_holder(folder: Path) -> int | None:
+    """The assistant's Chrome that holds ``folder`` (its SingletonLock names host and pid), while it runs.
+
+    Only a process started with this very ``--user-data-dir`` counts, so the user's own Chrome is never touched.
+    Where that cannot be confirmed (no /proc), None."""
+    try:
+        target = os.readlink(folder / "SingletonLock")
+    except OSError:
+        return None
+    host, _, pid_text = target.rpartition("-")
+    if host != socket.gethostname() or not pid_text.isdigit():
+        return None
+    pid = int(pid_text)
+    if not process_alive(pid):
+        return None
+    try:
+        command = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return None
+    return pid if f"--user-data-dir={folder}".encode() in command else None
+
+
+async def _free(folder: Path, pid: int) -> None:
+    """Stop the assistant's Chrome ``pid`` that holds ``folder`` and does not answer, and wait until it is gone."""
+    logger.warning(f"[browser] Chrome {pid} holds {folder.name} and does not answer; stopping it")
+    kill_tree(pid)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 5.0
+    while process_alive(pid) and loop.time() < deadline:
+        await asyncio.sleep(0.1)
 
 
 async def _start(session: str, profile: Profile) -> Browser:
@@ -183,12 +226,17 @@ async def _start(session: str, profile: Profile) -> Browser:
     folder.mkdir(parents=True, exist_ok=True)
     with contextlib.suppress(OSError):
         os.chmod(folder, 0o700)
-    # A Chrome left from an earlier run of the app still holds this folder: use it instead of a second one.
-    with contextlib.suppress(OSError, ValueError):
-        old = int((folder / "DevToolsActivePort").read_text(encoding="utf-8").splitlines()[0])
-        if await _alive(old):
-            return Browser(session, profile, old, None, not _has_screen())
     headless = not _has_screen()
+    # A Chrome left from an earlier run of the app still holds this folder: use it instead of a second one,
+    # or stop it when it no longer answers (a second Chrome on the same folder only hands over to it and exits).
+    old = _port_of(folder)
+    if old is not None and await _alive(old):
+        return Browser(session, profile, old, None, headless)
+    holder = _lock_holder(folder)
+    if holder is not None:
+        if old is not None and await _ready(old, 10.0):
+            return Browser(session, profile, old, None, headless)
+        await _free(folder, holder)
     args = [binary, f"--user-data-dir={folder}", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
             "--no-first-run", "--no-default-browser-check", "--window-size=1280,900", "about:blank"]
     if headless:
@@ -196,12 +244,22 @@ async def _start(session: str, profile: Profile) -> Browser:
     started = time.time()
     process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                **new_group_kwargs())
-    port = await _port_file(folder, started)
-    if port is None:
-        with contextlib.suppress(OSError):
-            kill_tree(process.pid)
-        raise BrowserError("Chrome tidak menyala dalam 20 detik. Tutup jendela Chrome asisten yang macet lalu coba lagi.")
-    return Browser(session, profile, port, process, headless)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + START_SECONDS
+    port = None
+    while port is None and loop.time() < deadline and process.poll() is None:
+        port = _port_of(folder, started)
+        if port is None:
+            await asyncio.sleep(0.2)
+    if port is not None and await _ready(port, max(1.0, deadline - loop.time())):
+        return Browser(session, profile, port, process, headless)
+    with contextlib.suppress(OSError):
+        kill_tree(process.pid)
+    if process.poll() is not None and port is None:
+        raise BrowserError("Chrome langsung tertutup lagi: profil asisten ini sedang dipakai jendela Chrome lain yang "
+                           "tidak bisa dihentikan dari sini. Tutup jendela Chrome asisten itu, lalu coba lagi.")
+    raise BrowserError(f"Chrome tidak siap dalam {int(START_SECONDS)} detik (laptop mungkin sedang sibuk). Coba lagi "
+                       "sebentar lagi; kalau tetap gagal, tutup jendela Chrome asisten yang macet.")
 
 
 async def browser_for(profile: Profile, session: str = "") -> Browser:
@@ -213,6 +271,13 @@ async def browser_for(profile: Profile, session: str = "") -> Browser:
         if current and await _alive(current.port):
             current.used = time.time()
             return current
+        if current and current.process and current.process.poll() is None:
+            # Our own Chrome, still running but slow to answer (busy, or still starting): give it time before
+            # treating it as gone, and stop it when it stays silent, so the next one gets the folder.
+            if await _ready(current.port, 15.0):
+                current.used = time.time()
+                return current
+            _stop(current)
         _browsers.pop(key, None)
         while len(_browsers) >= MAX_BROWSERS:
             oldest = min(_browsers, key=lambda k: _browsers[k].used)

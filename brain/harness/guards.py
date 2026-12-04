@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import re
 from collections import deque
@@ -30,17 +31,28 @@ _FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
 
 
 def repair_json_arguments(raw: Any) -> dict[str, Any] | None:
-    """Best-effort parse of malformed tool arguments. None if beyond repair."""
+    """Best-effort parse of malformed tool arguments. None if beyond repair.
+
+    Some models send ``null`` for a tool without arguments, or wrap the object in a one-item list."""
+    if raw is None:
+        return {}
     if isinstance(raw, dict):
         if set(raw) in ({"_raw"}, {"raw"}):  # markers the parsers leave on bad JSON
             return repair_json_arguments(next(iter(raw.values())))
         return raw
+    if isinstance(raw, list) and len(raw) == 1:
+        return repair_json_arguments(raw[0])
     if not isinstance(raw, str):
         return None
 
     text = _FENCE.sub("", raw.strip()).strip()
     if not text:
         return {}
+    if text.startswith('"'):  # the object sent as a JSON string inside a JSON string
+        with contextlib.suppress(json.JSONDecodeError):
+            inner = json.loads(text)
+            if isinstance(inner, str):
+                return repair_json_arguments(inner)
     start, end = text.find("{"), text.rfind("}")
     if start == -1 or end <= start:
         return None
@@ -53,6 +65,23 @@ def repair_json_arguments(raw: Any) -> dict[str, Any] | None:
         except (ValueError, SyntaxError):
             return None
     return parsed if isinstance(parsed, dict) else None
+
+
+def bare_value_arguments(raw: Any, schema: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A bare value (``"app/x.php"`` instead of ``{"path": "app/x.php"}``) for a tool with one required parameter
+    becomes that parameter. None when the tool has no single parameter to give it to."""
+    if isinstance(raw, list) and len(raw) == 1:
+        raw = raw[0]
+    if not isinstance(raw, str | int | float) or isinstance(raw, bool) or not schema:
+        return None
+    if isinstance(raw, str):
+        raw = raw.strip()
+        if not raw:
+            return None
+    props = schema.get("properties") or {}
+    required = [name for name in schema.get("required") or [] if name in props]
+    names = required if len(required) == 1 else list(props) if len(props) == 1 else []
+    return {names[0]: raw} if names else None
 
 
 _TRUE = {"true", "yes", "ya", "y", "1", "on", "benar", "iya"}

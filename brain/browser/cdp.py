@@ -34,13 +34,13 @@ class Target:
     parent: str = ""
 
 
-def _get(port: int, path: str) -> Any:
-    with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as response:
+def _get(port: int, path: str, timeout: float = 5.0) -> Any:
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
-async def targets(port: int) -> list[Target]:
-    rows = await asyncio.to_thread(_get, port, "/json/list")
+async def targets(port: int, timeout: float = 5.0) -> list[Target]:
+    rows = await asyncio.to_thread(_get, port, "/json/list", timeout)
     return [Target(r.get("id", ""), r.get("type", ""), r.get("url", ""), r.get("title", ""), r.get("webSocketDebuggerUrl", ""),
                    r.get("parentId", "")) for r in rows if r.get("webSocketDebuggerUrl")]
 

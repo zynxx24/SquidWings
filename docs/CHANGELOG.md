@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## 2026-12-04: Chrome asisten tidak lagi macet saat dibuka, argumen tool yang salah bentuk diperbaiki
+
+- **`browser_open` tidak lagi gagal dengan "Chrome tidak menyala dalam 20 detik".** Chrome asisten yang tertinggal dari sesi lama dan tidak menjawab kini dihentikan sendiri (hanya Chrome dengan folder profil asisten, Chrome pribadimu tidak disentuh). Chrome yang baru dibuka ditunggu sampai benar-benar siap, sampai 45 detik di laptop yang sibuk. Kalau Chrome langsung tertutup, alasannya muncul seketika.
+- **Model yang mengirim argumen tool dalam bentuk lain tidak lagi gagal dengan "Arguments must be a single JSON object".** `null` dibaca sebagai tanpa argumen, objek di dalam list atau di dalam string dibuka, dan nilai polos (misalnya path saja) dipasang ke satu-satunya parameter wajib tool itu.
+
 ## 2026-12-04: aturan tool agent pindah ke Rust
 
 - **Aturan yang memeriksa setiap panggilan tool (tolak root shell, hapus `/`, fork bomb, unggah rahasia, baca file kredensial, force push; tanya dulu untuk install paket) kini dihitung inti Rust**, dua kali lebih cepat, dengan hasil sama persis pada 24.567 panggilan uji.

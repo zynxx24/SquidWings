@@ -228,3 +228,100 @@ def test_the_login_form_api_masks_and_refuses_other_sites(home: Path) -> None:
                           headers={"content-type": "application/x-www-form-urlencoded"})
     assert as_form.status_code == 415
     assert client.delete(f"/api/browser/logins/{listed[0]['id']}").status_code == 200
+
+
+_FAKE_CHROME = r'''#!/usr/bin/env python3
+import http.server, os, pathlib, socket, sys, time
+folder = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--user-data-dir="))
+sock = socket.socket()
+sock.bind(("127.0.0.1", 0))
+sock.listen()
+port = sock.getsockname()[1]
+pathlib.Path(folder, "DevToolsActivePort").write_text(f"{port}\n/devtools/browser/x")
+time.sleep(float(os.environ.get("FAKE_CHROME_DELAY", "0")))   # connections wait in the backlog, like a busy Chrome
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b"[]"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+server = http.server.HTTPServer(("127.0.0.1", port), Handler, bind_and_activate=False)
+server.socket = sock
+server.serve_forever()
+'''
+
+
+def _fake_chrome(tmp_path: Path) -> str:
+    script = tmp_path / "fake-chrome"
+    script.write_text(_FAKE_CHROME.replace("#!/usr/bin/env python3", f"#!{os.sys.executable}"), encoding="utf-8")
+    script.chmod(0o755)
+    return str(script)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process handling")
+def test_a_chrome_slow_to_answer_is_waited_for_not_given_up_on(home: Path, monkeypatch: pytest.MonkeyPatch,
+                                                             loopback_only: None) -> None:
+    """The first start of a new profile on a busy laptop: DevTools takes longer than one 5-second request."""
+    monkeypatch.setattr(session, "chrome_binary", lambda: _fake_chrome(home))
+    monkeypatch.setenv("FAKE_CHROME_DELAY", "2.5")
+    profile = profiles.profiles()[0]
+    browser = asyncio.run(session._start("s-slow", profile))
+    try:
+        assert asyncio.run(session._alive(browser.port, timeout=0.5)), "handed over only once DevTools answers"
+        assert browser.process is not None and browser.process.poll() is None
+    finally:
+        session._stop(browser)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process handling")
+def test_a_chrome_that_exits_at_once_fails_fast_with_a_reason(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(session, "chrome_binary", lambda: "/bin/true")
+    started = time.monotonic()
+    with pytest.raises(session.BrowserError, match="langsung tertutup"):
+        asyncio.run(session._start("s-exit", profiles.profiles()[0]))
+    assert time.monotonic() - started < 5, "an exited Chrome is not waited for"
+
+
+@pytest.mark.skipif(not Path("/proc/self/cmdline").exists(), reason="needs /proc")
+def test_a_stuck_assistant_chrome_holding_the_profile_is_stopped(home: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                loopback_only: None) -> None:
+    """A Chrome left from an earlier run holds the profile and never answers: it is stopped, the new one starts.
+    A process that is not the assistant's (another --user-data-dir) is never touched."""
+    import socket
+    import subprocess
+    import sys
+
+    profile = profiles.profiles()[0]
+    folder = profiles.agent_dir(profile)
+    folder.mkdir(parents=True, exist_ok=True)
+    stuck = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", f"--user-data-dir={folder}"],
+                             start_new_session=True)
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "--user-data-dir=/somewhere/else"],
+                             start_new_session=True)
+    try:
+        (folder / "SingletonLock").symlink_to(f"{socket.gethostname()}-{other.pid}")
+        assert session._lock_holder(folder) is None, "the user's own Chrome is never a holder"
+        (folder / "SingletonLock").unlink()
+        (folder / "SingletonLock").symlink_to(f"{socket.gethostname()}-{stuck.pid}")
+        assert session._lock_holder(folder) == stuck.pid
+        monkeypatch.setattr(session, "chrome_binary", lambda: _fake_chrome(home))
+        browser = asyncio.run(session._start("s-stuck", profile))
+        try:
+            assert stuck.wait(timeout=5) is not None, "the stuck Chrome was stopped"
+            assert other.poll() is None, "another process was left alone"
+            assert asyncio.run(session._alive(browser.port))
+        finally:
+            session._stop(browser)
+    finally:
+        for proc in (stuck, other):
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()

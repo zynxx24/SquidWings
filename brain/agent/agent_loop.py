@@ -33,6 +33,7 @@ from brain.harness import Harness
 from brain.harness.advisor import ask_advisor
 from brain.harness.guards import (
     LoopGuard,
+    bare_value_arguments,
     clip_text,
     compact_messages,
     normalize_arguments,
@@ -903,15 +904,20 @@ class AgentLoop:
                     "error": f"Tool '{tool_name}' is disabled in this environment.",
                     "tool_name": tool_name,
                 }
+            schema = harness.parameters.get(resolved_name)
             repaired = repair_json_arguments(arguments)
             if repaired is None:
+                repaired = bare_value_arguments(arguments, schema)
+            if repaired is None:
+                logger.info(f"[agent_loop] {tool_name}: arguments are not an object: {str(arguments)[:200]!r}")
                 return {
                     "success": False,
-                    "error": "Arguments must be a single JSON object.",
+                    "error": "Arguments must be a single JSON object, for example {\"path\": \"app/x.php\"}.",
                     "tool_name": tool_name,
                 }
+            if repaired is not arguments:
+                harness.stats.repairs += 1
             arguments = repaired
-            schema = harness.parameters.get(resolved_name)
             if schema:
                 arguments, problem, was_repaired = normalize_arguments(arguments, schema)
                 harness.stats.repairs += int(was_repaired)

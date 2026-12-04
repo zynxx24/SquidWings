@@ -177,10 +177,28 @@ def test_disabled_tools_are_never_offered() -> None:
         ({"_raw": '{"a": 1,}'}, {"a": 1}),
         ("not json", None),
         ("[1, 2]", None),
+        (None, {}),
+        ([{"path": "a.php"}], {"path": "a.php"}),
+        ('"{\\"path\\": \\"a.php\\"}"', {"path": "a.php"}),
+        ([{"a": 1}, {"b": 2}], None),
+        (5, None),
     ],
 )
 def test_repair_json_arguments(raw: Any, expected: Any) -> None:
     assert repair_json_arguments(raw) == expected
+
+
+def test_a_bare_value_goes_to_the_one_parameter() -> None:
+    from brain.harness.guards import bare_value_arguments
+
+    one = {"properties": {"path": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["path"]}
+    assert bare_value_arguments("app/x.php", one) == {"path": "app/x.php"}
+    assert bare_value_arguments(["app/x.php"], one) == {"path": "app/x.php"}
+    two = {"properties": {"a": {}, "b": {}}, "required": ["a", "b"]}
+    assert bare_value_arguments("x", two) is None, "no guessing between two parameters"
+    assert bare_value_arguments("  ", one) is None
+    assert bare_value_arguments(True, one) is None
+    assert bare_value_arguments("x", None) is None
 
 
 SCHEMA = {
