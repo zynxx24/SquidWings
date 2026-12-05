@@ -157,8 +157,7 @@
 
   function renderHead(lab) {
     const pill = $("lab-pill");
-    if (lab.running && lab.waiting) { pill.textContent = "Menunggu data baru"; pill.className = "pill warn"; }
-    else if (lab.running) { pill.textContent = "Melatih"; pill.className = "pill demo lab-live"; }
+    if (lab.running) { pill.textContent = "Melatih"; pill.className = "pill demo lab-live"; }
     else if (lab.has_model) { pill.textContent = "Berhenti · model siap"; pill.className = "pill off"; }
     else { pill.textContent = "Belum ada model"; pill.className = "pill off"; }
     const params = lab.params ? ` · ${(lab.params / 1e6).toFixed(1)}M parameter` : "";
@@ -171,7 +170,7 @@
     $("lab-save").disabled = !lab.running;
     $("lab-fresh").disabled = lab.running || Boolean(lab.other_running);
     if (lab.other_running) note(`Ukuran ${lab.other_running.size} sedang dilatih (PID ${lab.other_running.pid}). Satu trainer sekaligus: hentikan dulu untuk melatih ${lab.size}.`, "warn");
-    else if (lab.running && lab.waiting) note("Sudah mentok di data yang ada. Ia lanjut sendiri begitu ada satu hari bar M5 baru, atau tekan Segarkan LR.", "");
+    else if (lab.running && lab.restarts) note(`Sudah ${lab.restarts} kali mentok lalu mulai lagi dari versi terbaik dengan LR penuh. Latihan tidak berhenti walau pasar tutup.`, "");
     else note("");
   }
 

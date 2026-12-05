@@ -902,7 +902,7 @@ def candle_settings(body: CandleSettingsIn) -> dict[str, Any]:
 
 @router.post("/candle/control", dependencies=[Depends(guard)])
 def candle_control(body: CandleControlIn) -> dict[str, Any]:
-    """reset_lr: full learning rate again (wakes a run waiting for data); save: write best.pt after this epoch."""
+    """reset_lr: full learning rate again; save: write best.pt after this epoch."""
     from addons.trading.quant import candle_view
 
     try:

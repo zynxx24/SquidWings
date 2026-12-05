@@ -22,7 +22,9 @@ Fast epochs: an epoch is one pass over every training bar (each bar scored once)
 timeframes come in as features), so an epoch takes seconds and a run can do thousands. Against memorising 60k bars:
 mirrored samples (up becomes down, high becomes low: twice the data), noise on the inputs, dropout, an averaged (EMA)
 copy of the weights for the exam, the best kept apart; ``patience`` epochs without a better exam send it back to the
-best at half the learning rate, and when that stops helping it waits for a day of new bars instead of memorising.
+best at half the learning rate, and when that stops helping it starts again from the best at the full rate (a warm
+restart: a new path, while the best only changes when the exam improves). So it keeps learning on a closed market too,
+on the bars up to the last one; new bars join every 15 minutes.
 
     .venv/bin/python -m addons.trading.quant.candle_lm train --fresh       # from zero; until stopped (Ctrl+C or kill saves)
     .venv/bin/python -m addons.trading.quant.candle_lm train               # carry on from best.pt (the most accurate version)
@@ -71,8 +73,6 @@ BAND_EDGE = 0.98             # the 10% and 90% guesses this much closer than no 
 SKIP = 16                    # the first bars of a window have too little behind them to be scored
 MIRROR_NEGATE = [0, 1, 2, 3, 11, 12, 13, 14, 15, 16, 18]   # features that flip sign when up becomes down
 SYNC_EVERY_S = 900
-WAIT_CHECK_S = 900
-NEW_BARS_TO_RESUME = 288     # a day of new bars wakes a run that was waiting
 # Benchmark 2026-11-22 (Core 5 120U, base): 2 threads 1.05 s/step, 3-4 = 1.3-1.6 (E-cores drag), 10 = 0.85.
 # The user keeps all-but-two cores; --threads 2 or CANDLE_LM_THREADS=2 is the light choice.
 DEFAULT_THREADS = max(1, (os.cpu_count() or 2) - 2)
@@ -110,7 +110,7 @@ class Config:
     input_noise: float = 0.05
     mirror: float = 0.5             # share of the training samples shown mirrored
     patience: int = 25              # epochs without a better exam before going back to the best at half the rate
-    min_lr_scale: float = 1 / 32    # below this the run waits for new bars
+    min_lr_scale: float = 1 / 32    # below this the run starts again from the best at the full rate
     val_fraction: float = 0.10
 
 
@@ -195,8 +195,8 @@ def write_settings(folder: Path, values: dict[str, Any]) -> None:
 
 
 def send_control(folder: Path, cmd: str) -> None:
-    """Ask a running trainer to do something after its current epoch: reset_lr (full rate again, wakes a waiting run)
-    or save (write best.pt now)."""
+    """Ask a running trainer to do something after its current epoch: reset_lr (full rate again) or save (write
+    best.pt now)."""
     if cmd not in ("reset_lr", "save"):
         raise ValueError("perintah: reset_lr atau save")
     folder.mkdir(parents=True, exist_ok=True)
@@ -677,7 +677,7 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
     model = CandleGPT(cfg, data.stats)
     ema = AveragedModel(model, avg_fn=_ema_fn(cfg.ema_decay), use_buffers=True)
     opt = _optimizer(model, cfg)
-    step, epoch, best, lr_scale, bad, waiting = 0, 0, float("inf"), 1.0, 0, False
+    step, epoch, best, lr_scale, bad, restarts = 0, 0, float("inf"), 1.0, 0, 0
     best_state: dict[str, torch.Tensor] | None = None
     best_exam: dict[str, Any] | None = None
     best_at = (0, 0)                                                 # epoch and step of the best version
@@ -692,7 +692,7 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
             run = json.loads((folder / "status.json").read_text(encoding="utf-8"))
         epoch = int(run.get("epoch") or state.get("epoch") or 0)
         step = int(run.get("step") or state.get("step") or 0)
-        lr_scale, waiting = float(run.get("lr_scale") or 1.0), bool(run.get("waiting"))
+        lr_scale, restarts = float(run.get("lr_scale") or 1.0), int(run.get("restarts") or 0)
         best_at = (int(state.get("epoch") or 0), int(state.get("step") or 0))
     rng = np.random.default_rng(seed + epoch)
     if compile_model is None:
@@ -738,27 +738,6 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
             probe.load_state_dict(best_state)
             best = evaluate(probe, data)["loss"]
 
-    def wait_for_bars() -> bool:
-        """Sleep until a day of new bars arrives (True) or the run is stopped (False)."""
-        print(f"[candle_lm] sudah mentok di data ini: menunggu minimal {NEW_BARS_TO_RESUME} bar baru "
-              f"(cek tiap {WAIT_CHECK_S // 60} menit)", flush=True)
-        while not stop["now"] and time.time() < deadline:
-            for _ in range(max(1, WAIT_CHECK_S // 5)):
-                if stop["now"] or time.time() >= deadline:
-                    return False
-                if (folder / "control.json").exists():
-                    break
-                time.sleep(5)
-            if (folder / "control.json").exists():                   # the lab page asked it to go on now
-                return True
-            with contextlib.suppress(Exception):
-                new_bars, _ = _load_bars(name, sync=True)
-                if len(new_bars) - data.n >= NEW_BARS_TO_RESUME:
-                    print(f"[candle_lm] {len(new_bars) - data.n} bar baru: belajar lagi", flush=True)
-                    rebase(new_bars)
-                    return True
-        return False
-
     if best_state is None:                                           # from zero: the starting point is the first best
         best_exam = evaluate(ema.module, data)
         best, best_dirty = best_exam["loss"], True
@@ -766,15 +745,7 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
         print(f"[candle_lm] epoch 0 (titik mulai): {best_exam['verdict']}", flush=True)
     model.train()
     while not stop["now"] and time.time() < deadline and (epochs <= 0 or epoch - start_epoch < epochs):
-        if waiting:
-            if not wait_for_bars():
-                break
-            waiting, lr_scale, bad = False, 0.5, 0
-            if best_state is not None:
-                model.load_state_dict(best_state)
-                ema.module.load_state_dict(best_state)
-            opt = _optimizer(model, cfg)
-        elif time.time() - synced_at > SYNC_EVERY_S:
+        if time.time() - synced_at > SYNC_EVERY_S:
             synced_at = time.time()
             with contextlib.suppress(Exception):
                 new_bars, rep = _load_bars(name, sync=True)
@@ -822,11 +793,12 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
             ema.module.load_state_dict(best_state)
             opt = _optimizer(model, cfg)
             note = f" | kembali ke versi terbaik, LR x{lr_scale:g}"
-            if lr_scale < cfg.min_lr_scale:
-                waiting, note = True, " | mentok: tunggu data baru"
+            if lr_scale < cfg.min_lr_scale:                         # stuck at the slowest rate: a new path from the best
+                lr_scale, restarts = 1.0, restarts + 1
+                note = f" | mentok: mulai lagi dari versi terbaik dengan LR penuh (ke-{restarts})"
         cmd = _take_control(folder)
         if cmd == "reset_lr":
-            lr_scale, bad, waiting = 1.0, 0, False
+            lr_scale, bad = 1.0, 0
             note += " | LR kembali penuh (dari panel)"
         elif cmd == "save" and best_exam is not None:
             best_dirty, best_saved_at = True, 0.0
@@ -845,14 +817,14 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
                **{k: v for k, v in exam.items() if k != "per_candle"}, "best": improved, "at": time.strftime("%Y-%m-%d %H:%M:%S")}
         with open(folder / "log.jsonl", "a", encoding="utf-8") as out:
             out.write(json.dumps({**row, **({"per_candle": exam["per_candle"]} if improved else {})}) + "\n")
-        if best_dirty and best_exam is not None and (time.time() - best_saved_at > SAVE_BEST_EVERY_S or waiting or note):
+        if best_dirty and best_exam is not None and (time.time() - best_saved_at > SAVE_BEST_EVERY_S or note):
             save_best(best_exam)
             best_dirty, best_saved_at = False, time.time()
         (folder / "status.json").write_text(json.dumps({**row, "per_candle": exam["per_candle"],
                                                         "best_score": (best_exam or {}).get("score"), "best_loss": round(best, 5),
                                                         "base": "boost" if use_base else "none",
                                                         "best_exam": best_exam, "params": n_params(model), "size": size,
-                                                        "lr_scale": lr_scale, "waiting": waiting, "running": True,
+                                                        "lr_scale": lr_scale, "restarts": restarts, "running": True,
                                                         "config": asdict(cfg), "threads": threads, "pid": os.getpid(),
                                                         "started_at": started_at, "steps_per_epoch": len(data.epoch(np.random.default_rng(0))),
                                                         "best_at": {"epoch": best_at[0], "step": best_at[1]},
@@ -972,8 +944,9 @@ def main() -> None:
     if a.json or "per_candle" not in st:
         print(json.dumps(st, indent=1, ensure_ascii=False))
         return
-    state = "menunggu data baru" if st.get("waiting") else "jalan" if st.get("running") else "berhenti"
-    print(f"epoch {st['epoch']} ({state}) | ujian terbaik: error {st.get('best_score', 0):.2%} dari tanpa otak")
+    state = "jalan" if st.get("running") else "berhenti"
+    print(f"epoch {st['epoch']} ({state}, mulai ulang {st.get('restarts') or 0} kali) | ujian terbaik: error total "
+          f"{st.get('best_loss', 0):.2%} dari tanpa otak, tengah {st.get('best_score', 0):.2%}")
     best = st.get("best_exam") or st
     print(f"versi terbaik: {best.get('verdict')}")
     _print_exam(best)

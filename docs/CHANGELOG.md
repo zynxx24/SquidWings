@@ -8,6 +8,7 @@
 - **GPT kini mulai dari model Rust** dan hanya belajar koreksinya, jadi sejak epoch pertama nilainya sudah setara model Rust dan hanya diganti bila lebih baik. Checkpoint GPT lama perlu **Mulai dari nol**.
 - **Lebih cepat:** forecast di panel 17,7 ms lalu 0,5 ms (GPT `base` dulu 166 ms).
 - Perbaikan: ujian GPT kini ikut menilai bar M5 paling baru; sebelumnya sampai setengah jendela terakhir terlewat.
+- **Latihan GPT tidak berhenti lagi saat pasar tutup.** Dulu, setelah mentok, ia menunggu satu hari bar baru. Sekarang ia mulai lagi dari versi terbaiknya dengan LR penuh dan terus belajar pada bar sampai data terakhir. Versi terbaik tetap hanya diganti bila ujiannya lebih baik, dan bar baru ikut masuk tiap 15 menit. Panel dan lab menunjukkan sudah berapa kali ia mulai lagi.
 
 ## 2026-12-06: model 3D dalam satu panggilan, dan kit game 3D
 

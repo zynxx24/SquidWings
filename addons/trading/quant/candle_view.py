@@ -290,14 +290,14 @@ def training_status(symbol: str = "XAUUSD") -> dict[str, Any]:
         st = candle_boost.status(instrument)
         exam = st.get("exam")
         return {"instrument": instrument, "size": BOOST, "running": bool(pids), "pids": pids, "epoch": None,
-                "waiting": False, "best_score": (exam or {}).get("score"), "best_exam": exam,
+                "restarts": None, "best_score": (exam or {}).get("score"), "best_exam": exam,
                 "band_score": (exam or {}).get("band_score"), "walk_forward": st.get("walk_forward") or [],
                 "walk_forward_line": candle_boost.walk_forward_line(st),
                 "last": {"score": (exam or {}).get("score"), "seconds": st.get("wall_seconds"), "at": st.get("at")},
                 "params": None, "trees": st.get("kept"), "data": data, "has_model": candle_boost.model_path(instrument).exists()}
     st = candle_lm.status(instrument, size)
     return {"instrument": instrument, "size": size, "running": bool(pids), "pids": pids,
-            "epoch": st.get("epoch"), "waiting": bool(st.get("waiting")) and bool(pids), "best_score": st.get("best_score"),
+            "epoch": st.get("epoch"), "restarts": st.get("restarts"), "best_score": st.get("best_score"),
             "best_exam": st.get("best_exam"), "last": {k: st.get(k) for k in ("epoch", "score", "train_ratio", "seconds", "at")},
             "band_score": (st.get("best_exam") or {}).get("band_score"),
             "params": st.get("params"), "data": data, "has_model": (candle_lm.run_dir(instrument, size) / "best.pt").exists()}
@@ -445,7 +445,7 @@ def lab_status(symbol: str = "XAUUSD", size: str | None = None) -> dict[str, Any
     return {
         "instrument": instrument, "size": size, "arch": candle_lm.ARCH,
         "running": this_running, "other_running": None if this_running or not running else running,
-        "waiting": bool(st.get("waiting")) and this_running, "pid": running["pid"] if this_running and running else None,
+        "restarts": st.get("restarts"), "pid": running["pid"] if this_running and running else None,
         "process": process_stats(running["pid"]) if this_running and running else None, "machine": _machine(),
         "epoch": st.get("epoch"), "step": st.get("step"), "lr": st.get("lr"), "lr_scale": st.get("lr_scale"),
         "seconds": st.get("seconds"), "steps_per_epoch": st.get("steps_per_epoch"), "at": st.get("at"),

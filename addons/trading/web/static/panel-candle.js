@@ -44,8 +44,7 @@
 
   function renderStatus(st) {
     const pill = $("cl-pill");
-    if (st.running && st.waiting) { pill.textContent = "tunggu data baru"; pill.className = "pill warn"; }
-    else if (st.running) { pill.textContent = "melatih"; pill.className = "pill demo"; }
+    if (st.running) { pill.textContent = "melatih"; pill.className = "pill demo"; }
     else if (st.has_model) { pill.textContent = "siap"; pill.className = "pill off"; }
     else { pill.textContent = "belum ada model"; pill.className = "pill off"; }
     const exam = st.best_exam || {};
@@ -55,7 +54,7 @@
     const band = st.band_score ?? exam.band_score;
     const fast = st.size === "boost";
     const parts = [h("div", { class: "anstats" },
-      stat("Status", st.running ? (st.waiting ? "menunggu bar baru" : "melatih") : "berhenti"),
+      stat("Status", st.running ? "melatih" : "berhenti"),
       stat(fast ? "Latih" : "Epoch", fast ? (st.last && st.last.seconds ? `${num(st.last.seconds, 0)} dtk` : "–") : (st.epoch ?? "–")),
       stat("Error tengah vs tanpa otak", score ? pct(score * 100, 2) : "–", score && score < 1 ? "pos" : ""),
       stat("Pita 10-90% vs tanpa otak", band ? pct(band * 100, 2) : "–", band && band < 1 ? "pos" : ""),
@@ -64,8 +63,8 @@
       stat("Rentang", data.days ? `${Math.round(data.days)} hari` : "–"))];
     if (exam.verdict) parts.push(h("p", { class: exam.edge || exam.band_edge ? "pos" : "hint" }, exam.verdict));
     if (st.walk_forward_line) parts.push(h("p", { class: "hint" }, `Diuji ${st.walk_forward_line}.`));
-    if (st.running && st.waiting) {
-      parts.push(h("p", { class: "hint" }, "Sudah mentok di data yang ada. Ia lanjut sendiri begitu ada satu hari bar M5 baru."));
+    if (st.restarts) {
+      parts.push(h("p", { class: "hint" }, `Mentok ${st.restarts} kali, lalu mulai lagi dari versi terbaik dengan LR penuh. Versi terbaik hanya diganti bila ujiannya lebih baik, dan bar baru ikut masuk tiap 15 menit.`));
     }
     $("cl-train").replaceChildren(...parts);
     $("cl-start").hidden = st.running;

@@ -315,3 +315,29 @@ def test_a_short_run_takes_saved_settings(tmp_path, monkeypatch):
     assert (folder / "best.pt").exists() and st["base"] == "none"
     assert st["best_loss"] <= 1.0, "the best is never worse than where the run started (no brain here)"
     assert len((folder / "log.jsonl").read_text().splitlines()) == 2
+
+
+def test_a_run_that_gets_stuck_starts_again_from_its_best_instead_of_waiting_for_new_bars(tmp_path, monkeypatch):
+    """No new bars (a closed market) and no better exam: every second epoch halves the rate below its floor, and the
+    run goes on from its best at the full rate instead of stopping."""
+    import json
+
+    rng = np.random.default_rng(2)
+    n = 3000
+    close = 2000 + np.cumsum(rng.normal(0, 1, n))
+    o = np.r_[close[0], close[:-1]]
+    bars = np.column_stack([np.arange(n) * 300.0, o, np.maximum(o, close) + 1, np.minimum(o, close) - 1, close, np.ones(n)])
+    real = candle_lm.evaluate
+    monkeypatch.setattr(candle_lm, "evaluate", lambda model, data: {**real(model, data), "loss": 1.0})
+    monkeypatch.setattr(candle_lm, "RUNS", tmp_path)
+    monkeypatch.setattr(candle_lm, "_load_bars", lambda name, sync: (bars, {}))
+    monkeypatch.setattr(candle_lm, "_go_light", lambda threads: 2)
+    monkeypatch.setattr(candle_lm, "_rust_start", lambda name: None)
+    folder = candle_lm.run_dir("XAUUSD", "fast")
+    candle_lm.write_settings(folder, {"batch": 16, "ctx": 64, "d_model": 64, "layers": 1, "heads": 2, "patience": 1,
+                                      "min_lr_scale": 0.5})
+    candle_lm.train("XAUUSD", "fast", epochs=4, fresh=True, compile_model=False)
+    st = json.loads((folder / "status.json").read_text())
+    rows = [json.loads(line) for line in (folder / "log.jsonl").read_text().splitlines()]
+    assert st["epoch"] == 4 and len(rows) == 4 and st["restarts"] == 2 and st["lr_scale"] == 1.0
+    assert "waiting" not in st
