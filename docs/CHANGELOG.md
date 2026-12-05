@@ -1,5 +1,13 @@
 # Catatan perubahan
 
+## 2026-12-05: tabel di dalam PDF bisa disaring dan direkap
+
+- **`doc_table` kini membaca tabel di dalam PDF, Word, PowerPoint, dan Markdown**, tidak lagi hanya CSV dan Excel. Sebelumnya, tabel dari PDF yang diunggah ditolak dengan pesan "bukan tabel", lalu `table_inspect` gagal dengan error pandas, sehingga datanya tidak bisa direkap (misalnya murid per pembimbing). Tabel yang terpotong per halaman dibaca sebagai satu tabel (214 baris dari 8 halaman), baris judul di atas header dikenali sebagai judul, dan tabel lain di dokumen yang sama dipilih dengan `table=2`. `doc_outline` mendaftar semua tabelnya.
+- **Sel gabungan bisa diisi ke bawah** dengan `fill_down`. Di PDF dan Excel, nama pembimbing yang mencakup beberapa murid hanya tertulis di baris pertamanya. Kalau kolom seperti itu ditemukan, jawabannya menyarankan `fill_down`, jadi rekap per pembimbing menghitung semua muridnya, tidak cuma baris pertama.
+- Baris tanda tangan atau catatan yang melintang di dalam tabel tidak ikut dihitung sebagai data. Baris itu ditampilkan terpisah beserta nomor barisnya.
+- Pesan error lebih jujur. Kalau mesin dokumen sudah menjawab bahwa file itu tidak berisi tabel, model tidak lagi disuruh menjalankan `./linux.sh`. `table_inspect` pada PDF atau Markdown mengarahkan ke `doc_table`.
+- Tabel pertama dibaca sekitar 57 ms, pertanyaan berikutnya sekitar 3 ms.
+
 ## 2026-12-05: model murah lebih jarang gagal memanggil tool, skill baru untuk Rust
 
 - **Tool call yang ditulis model sebagai teks kini terbaca dari 15 format** (sebelumnya 3). Yang baru: Qwen dan Hermes (`<tool_call>`), Qwen3-Coder, GLM, Mistral dan Devstral (`[TOOL_CALLS]`), Llama 3 dan 4, Kimi K2, DeepSeek V3, R1 dan V3.1 (token aslinya), Gemma (`tool_code`), format yang meniru Claude, serta objek JSON atau panggilan gaya Python yang menyebut nama tool. Sebelumnya model seperti ini menulis "saya cari dulu" beserta panggilannya, lalu berhenti, karena panggilan itu dianggap teks biasa. Contoh format di dalam blok kode tidak ikut dijalankan, dan objek JSON hanya dihitung kalau namanya tool yang memang ditawarkan. Diuji pada 3.842 jawaban biasa: tidak ada satu pun yang salah dibaca sebagai panggilan.

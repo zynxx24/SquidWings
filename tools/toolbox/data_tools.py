@@ -22,6 +22,9 @@ group("data", "Tables and structured data",
       "xml, toml, sqlite, database, db, sql, pivot, group by, rekap, rekapitulasi, filter data, urutkan data")
 
 _MAX_ROWS_OUT = 200
+# Files whose tables sit inside a text: doc_table reads them, pandas would split the prose into broken rows.
+_DOCUMENT_SUFFIXES = frozenset({".pdf", ".docx", ".doc", ".pptx", ".ppt", ".odt", ".rtf", ".md", ".markdown",
+                                ".html", ".htm"})
 
 
 def _frame(path: str | None, text: str | None, workspace_path: str | None, sheet: str | int | None = None) -> Any:
@@ -38,6 +41,9 @@ def _frame(path: str | None, text: str | None, workspace_path: str | None, sheet
         raise ValueError("give path (a file in the workspace) or text (CSV or JSON)")
     file = _files.source(path, workspace_path)
     ext = file.suffix.lower()
+    if ext in _DOCUMENT_SUFFIXES:
+        raise ValueError(f"{path} is a document, not a table file. Read the tables inside it with doc_table (the same "
+                         "path; table=2 for its second table; save= writes a CSV that table_inspect opens).")
     if ext in (".xlsx", ".xlsm", ".xls"):
         return pd.read_excel(file, sheet_name=sheet if sheet not in (None, "") else 0)
     if ext == ".json":

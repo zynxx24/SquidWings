@@ -21,7 +21,7 @@ from brain.config import paths
 from brain.utils import rust_worker
 from brain.utils.extract import DOCUMENT_SUFFIXES, extract
 from brain.utils.markdown_compact import compact_markdown
-from brain.utils.native_worker import WorkerError
+from brain.utils.native_worker import WorkerError, WorkerRefusedError
 from tools.local_ops.path_guard import resolve_inside
 
 from . import _files
@@ -81,6 +81,8 @@ def text_file(target: Path) -> Path:
 def _ask(op: str, target: Path, read: Path, args: dict[str, Any], workspace_path: str | None) -> dict[str, Any]:
     try:
         answer = rust_worker.document(op, {"path": str(read), **args})
+    except WorkerRefusedError as exc:
+        return {"ok": False, "error": str(exc)}
     except WorkerError as exc:
         return {"ok": False, "error": f"Mesin dokumen (Rust) tidak menjawab: {exc}. Jalankan ./linux.sh agar "
                                       "programnya dibangun, lalu coba lagi."}
@@ -181,12 +183,15 @@ async def doc_extract(path: str, kinds: list[str] | None = None, pattern: str = 
     return _saved(await _run("doc_extract", path, args, workspace_path), workspace_path)
 
 
-@spec("doc_table", "Query a large table file (CSV, TSV, ; or | separated text, or an Excel/ODS sheet) of any size: "
+@spec("doc_table", "Query a table of any size: a table file (CSV, TSV, ; or | separated text), an Excel/ODS sheet, "
+      "or a table inside a PDF, Word, PowerPoint or Markdown document (a table split over pages is read as one; "
+      "table=2 picks the document's second table, doc_outline lists them). "
       "filters [{column, op, value}] with op = != > >= < <= contains not_contains starts_with ends_with in empty "
       "not_empty (numbers like 'Rp 1.250.000' and dates like 14/03/2026 compare as values); select columns; "
       "group_by columns with aggregate [{column, op}] where op is count, count_distinct, sum, avg, min or max; "
       "order_by a column (or an aggregate column such as 'sum(Total)') with desc; save writes every result row "
-      "to a CSV. Rows show the line they came from in the column 'baris'.",
+      "to a CSV; fill_down fills the empty cells of merged cells (a PDF or a sheet keeps their value in the first "
+      "row only). Rows show the line they came from in the column 'baris'.",
       "dokumen", [
           _PATH,
           param("filters", "list", "Conditions, all must hold: [{\"column\": \"Cabang\", \"op\": \"=\", "
@@ -200,15 +205,21 @@ async def doc_extract(path: str, kinds: list[str] | None = None, pattern: str = 
           param("limit", "int", "Rows to show (up to 1000; save keeps all)", required=False, default=50),
           param("sheet", "str", "Sheet name of a workbook (the first when empty)", required=False, default=""),
           param("save", "str", "CSV file for every result row, e.g. hasil/denpasar.csv", required=False, default=""),
-      ], keywords="filter tabel, saring data, total per, jumlah per, rekap, group by, pivot, rata-rata, terbesar",
+          param("table", "int", "Which table of a document, from 1", required=False, default=1),
+          param("fill_down", "list", "Columns whose empty cells take the value above them (merged cells)",
+                required=False, default=[]),
+      ], keywords="filter tabel, saring data, total per, jumlah per, rekap, group by, pivot, rata-rata, terbesar, "
+      "tabel di pdf, tabel pdf, tabel dokumen, sel gabungan",
       workspace=True)
 async def doc_table(path: str, filters: list[dict[str, Any]] | None = None, select: list[str] | None = None,
                     group_by: list[str] | None = None, aggregate: list[dict[str, Any]] | None = None,
                     order_by: str = "", desc: bool = False, limit: int = 50, sheet: str = "", save: str = "",
+                    table: int = 1, fill_down: list[str] | None = None,
                     workspace_path: str | None = None) -> dict[str, Any]:
     args = {"filters": list(filters or []), "select": list(select or []), "group_by": list(group_by or []),
             "aggregate": list(aggregate or []), "order_by": order_by, "desc": bool(desc), "limit": int(limit),
-            "sheet": sheet, "save": _save(save, workspace_path)}
+            "sheet": sheet, "save": _save(save, workspace_path), "table": max(1, int(table)),
+            "fill_down": list(fill_down or [])}
     return _saved(await _run("doc_table", path, args, workspace_path, table=True), workspace_path)
 
 
@@ -231,6 +242,10 @@ def outline_note(path: Path, relative: str) -> str:
     table = found.get("table")
     if table:
         lines.append(f"Tabel: {_count(table.get('rows'))} baris, kolom: {', '.join(table.get('columns', []))}.")
+    for each in found.get("tables") or []:
+        title = f" {each['title']}," if each.get("title") else ""
+        lines.append(f"Tabel {each.get('table')} (doc_table table={each.get('table')}):{title} "
+                     f"{_count(each.get('rows'))} baris, kolom: {', '.join(each.get('columns', []))}.")
     headings = found.get("headings") or []
     if headings:
         lines.append("Kerangka (baris: judul):")

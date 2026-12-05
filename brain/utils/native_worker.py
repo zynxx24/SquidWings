@@ -43,6 +43,11 @@ class WorkerError(RuntimeError):
     """The worker could not answer this call. The caller runs the Python code instead."""
 
 
+class WorkerRefusedError(WorkerError):
+    """The worker answered, and the answer is that the request cannot be done (a file that is not a table,
+    a column that is not there): the message says why, and running the worker again will not change it."""
+
+
 @dataclass(frozen=True)
 class Spec:
     """What differs between the Go and the Rust worker."""
@@ -327,7 +332,8 @@ class NativeWorker:
             proc._sq_checked = True  # type: ignore[attr-defined]
         answer = self._send(proc, op, args, timeout)
         if not answer.get("ok"):
-            raise WorkerError(str(answer.get("error") or "gagal"))
+            error = str(answer.get("error") or "gagal")
+            raise WorkerError(error) if answer.get("ended") else WorkerRefusedError(error)
         result = answer.get("result")
         return result if isinstance(result, dict) else {}
 

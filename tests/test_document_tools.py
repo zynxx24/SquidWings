@@ -18,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from brain.utils import intake, rust_worker, session_settings
-from tools.toolbox import document_tools
+from tools.toolbox import data_tools, document_tools
 from tools.toolbox.catalog import CATALOG
 from tools.upload_file.read_file_tool import read_file
 from web import pending_uploads, server
@@ -157,6 +157,62 @@ def test_a_document_is_searched_through_its_text(tmp_path):
     found = _call("doc_search", tmp_path, path="kontrak.docx", query="denda keterlambatan")
     assert found["ok"] and "2% per hari" in found["hits"][0]["text"] and found["file"] == "kontrak.docx"
     assert "text_of" in found
+
+
+# A PDF's tables as an upload's text holds them: a title row over the header, one block a page under the
+# page's heading, a merged column filled in its first row only, a signature row, and a second, narrower table.
+PDF_TEXT = """## Halaman 1
+|DAFTAR PESERTA MAGANG 2026||||
+|-|-|-|-|
+|No|Nama|Tempat|Pembimbing|
+|1|Ayu|Hotel Kenanga|Bu Sari, S.Pd|
+|2|Budi|Hotel Kenanga||
+|3|Citra|Kafe Melati||
+
+![halaman 1](gambar/p1-1.jpg)
+Kop surat sekolah
+
+## Halaman 2
+|4|Dewa|Kafe Melati|Pak Oka, S.T|
+|-|-|-|-|
+|5|Eka|Toko Cempaka||
+|6|Fajar|Toko Cempaka||
+|Badung, 1 Desember 2026 Kepala Sekolah||||
+
+## Halaman 3
+|1|Bu Sari, S.Pd|2|Hotel Kenanga|Kafe Melati|
+|-|-|-|-|-|
+|2|Pak Oka, S.T|1|Toko Cempaka||
+"""
+
+
+def test_the_tables_inside_a_pdf_are_read_across_its_pages(tmp_path):
+    """The bug: a PDF upload's table was "not a table" to doc_table, and the error told the model to rebuild
+    the program; table_inspect then split the Markdown into broken CSV rows."""
+    (tmp_path / "peserta.pdf").write_bytes(b"%PDF-1.4 placeholder")
+    (tmp_path / "peserta.md").write_text(PDF_TEXT, encoding="utf-8")
+    people = _call("doc_table", tmp_path, path="peserta.pdf")
+    assert people["title"] == "DAFTAR PESERTA MAGANG 2026" and people["rows_total"] == 6
+    assert people["columns_in_file"] == ["No", "Nama", "Tempat", "Pembimbing"]
+    assert [row[2] for row in people["rows"]] == ["Ayu", "Budi", "Citra", "Dewa", "Eka", "Fajar"]
+    assert [t["rows"] for t in people["tables_in_file"]] == [6, 2]
+    assert "Kepala Sekolah" in people["notes"][0]["text"], "a signature row is not a record"
+    assert "fill_down" in people["hint"]
+    per_mentor = _call("doc_table", tmp_path, path="peserta.pdf", group_by=["pembimbing"], fill_down=["Pembimbing"])
+    assert per_mentor["rows"] == [["Bu Sari, S.Pd", 3], ["Pak Oka, S.T", 3]]
+    visits = _call("doc_table", tmp_path, path="peserta.pdf", table=2, filters=[
+        {"column": "kolom 3", "op": ">=", "value": 2}])
+    assert visits["rows"] == [[20, "1", "Bu Sari, S.Pd", "2", "Hotel Kenanga", "Kafe Melati"]]
+    missing = _call("doc_table", tmp_path, path="peserta.pdf", table=3)
+    assert not missing["ok"] and "2 tabel" in missing["error"] and "linux.sh" not in missing["error"]
+    outline = _call("doc_outline", tmp_path, path="peserta.pdf")
+    assert [t["columns"][1] for t in outline["tables"]] == ["Nama", "kolom 2"] and "table" not in outline
+    assert "Tabel 2 (doc_table table=2)" in document_tools.outline_note(tmp_path / "peserta.md", "peserta.md")
+    (tmp_path / "catatan.txt").write_text("hanya teks\nbiasa\n", encoding="utf-8")
+    prose = _call("doc_table", tmp_path, path="catatan.txt")
+    assert not prose["ok"] and "tidak berisi tabel" in prose["error"] and "linux.sh" not in prose["error"]
+    with pytest.raises(ValueError, match="doc_table"):
+        data_tools.table_inspect(path="peserta.md", workspace_path=str(tmp_path))
 
 
 def test_paths_stay_inside_the_workspace_and_bad_input_is_explained(tmp_path):

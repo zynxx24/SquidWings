@@ -50,7 +50,8 @@ pub struct Doc {
     /// Passages as (first line, end line), lines counted from 0, end not included.
     passages: Vec<(usize, usize)>,
     headings: OnceLock<Vec<Heading>>,
-    table: OnceLock<Result<Table, String>>,
+    /// Its tables: the one a table file is, or the Markdown tables a document's text holds.
+    tables: OnceLock<Result<Vec<Table>, String>>,
 }
 
 #[derive(Clone)]
@@ -192,7 +193,7 @@ impl Doc {
         }
         let folded = fold_parallel(&text);
         let passages = passages(&text, &lines);
-        Doc { text, folded, lines, passages, headings: OnceLock::new(), table: OnceLock::new() }
+        Doc { text, folded, lines, passages, headings: OnceLock::new(), tables: OnceLock::new() }
     }
 
     fn line_of(&self, offset: usize) -> usize {
@@ -231,8 +232,8 @@ impl Doc {
     }
 
     fn cost(&self) -> usize {
-        let table = match self.table.get() {
-            Some(Ok(table)) => table.cost(),
+        let table = match self.tables.get() {
+            Some(Ok(tables)) => tables.iter().map(Table::cost).sum(),
             _ => 0,
         };
         self.text.len() + self.folded.len() + self.lines.len() * 8 + self.passages.len() * 16 + table
@@ -534,7 +535,9 @@ pub fn outline(doc: &Doc) -> Value {
             headings.len() - MAX_HEADINGS_SHOWN
         ));
     }
-    if let Some(delimiter) = delimiter(doc) {
+    if !has_markdown_table(doc)
+        && let Some(delimiter) = delimiter(doc)
+    {
         answer["table"] = json!({
             "delimiter": (delimiter as char).to_string(),
             "columns": split_record(doc.line(0), delimiter),
@@ -968,6 +971,15 @@ fn field(text: &str) -> String {
 /// A table with every cell in one string: about the size of its text, however many rows it has.
 pub struct Table {
     pub columns: Vec<String>,
+    /// The words over a document's table ("DATA MURID ... 2026/2027"); empty for a table file.
+    pub title: String,
+    /// Rows of a document's table that hold one cell across the table (a note, a signature): kept out of the
+    /// rows, with their line.
+    pub notes: Vec<(u32, String)>,
+    /// Empty cells per column.
+    empty: Vec<u32>,
+    /// A sheet or a document's table, where a merged cell keeps its value in its first row only.
+    merges: bool,
     cells: String,
     /// Where each cell ends in `cells`.
     ends: Vec<u32>,
@@ -979,7 +991,17 @@ pub struct Table {
 
 impl Table {
     fn new(columns: Vec<String>) -> Table {
-        Table { columns, cells: String::new(), ends: Vec::new(), rows: Vec::new(), origin: Vec::new() }
+        Table {
+            columns,
+            title: String::new(),
+            notes: Vec::new(),
+            empty: Vec::new(),
+            merges: false,
+            cells: String::new(),
+            ends: Vec::new(),
+            rows: Vec::new(),
+            origin: Vec::new(),
+        }
     }
 
     fn len(&self) -> usize {
@@ -992,8 +1014,49 @@ impl Table {
     }
 
     fn push_cell(&mut self, cell: &str) {
-        self.cells.push_str(cell.trim());
+        let cell = cell.trim();
+        if cell.is_empty() {
+            let column = self.ends.len() - self.rows.last().map_or(0, |&first| first as usize);
+            if self.empty.len() <= column {
+                self.empty.resize(column + 1, 0);
+            }
+            self.empty[column] += 1;
+        }
+        self.cells.push_str(cell);
         self.ends.push(self.cells.len() as u32);
+    }
+
+    /// The cells of one row.
+    fn width(&self, row: usize) -> usize {
+        let last = self.rows.get(row + 1).map_or(self.ends.len(), |&next| next as usize);
+        last - self.rows[row] as usize
+    }
+
+    /// The table with the empty cells of `columns` holding the value above them: a merged cell spread over
+    /// the rows it covers.
+    fn filled_down(&self, columns: &[usize]) -> Table {
+        let mut out = Table::new(self.columns.clone());
+        out.merges = self.merges;
+        let reach = columns.iter().max().map_or(0, |&at| at + 1);
+        let mut above: Vec<Option<usize>> = vec![None; reach];
+        for row in 0..self.len() {
+            out.start_row(self.origin[row] as usize);
+            for column in 0..self.width(row).max(reach) {
+                let cell = self.cell(row, column);
+                if !columns.contains(&column) {
+                    out.push_cell(cell);
+                } else if cell.is_empty() {
+                    let from = above.get(column).copied().flatten();
+                    out.push_cell(from.map_or("", |from| self.cell(from, column)));
+                } else {
+                    if let Some(slot) = above.get_mut(column) {
+                        *slot = Some(row);
+                    }
+                    out.push_cell(cell);
+                }
+            }
+        }
+        out
     }
 
     pub fn cell(&self, row: usize, column: usize) -> &str {
@@ -1008,7 +1071,8 @@ impl Table {
     }
 
     fn cost(&self) -> usize {
-        self.cells.len() + self.ends.len() * 4 + self.rows.len() * 8
+        let notes: usize = self.notes.iter().map(|(_, note)| note.len() + 8).sum();
+        self.cells.len() + self.ends.len() * 4 + self.rows.len() * 8 + self.title.len() + notes
     }
 
     /// Appends one record of a delimited line (quotes as in RFC 4180).
@@ -1047,9 +1111,21 @@ pub fn split_record(line: &str, delimiter: u8) -> Vec<String> {
     (0..table.ends.len()).map(|i| table.cell(0, i).to_string()).collect()
 }
 
+/// The tables of a text: the Markdown tables of a document (a PDF, Word or PowerPoint file's text), or the
+/// whole file when it is a delimited table.
+fn tables_from_text(doc: &Doc) -> Result<Vec<Table>, String> {
+    if has_markdown_table(doc) {
+        return Ok(markdown_tables(doc));
+    }
+    let delimiter = delimiter(doc).ok_or(
+        "file ini tidak berisi tabel: bukan CSV, TSV, atau kolom dipisah ; atau |, dan tidak ada tabel Markdown \
+         (baris |...| dengan garis |---|) di dalamnya",
+    )?;
+    Ok(vec![delimited(doc, delimiter)])
+}
+
 /// A delimited text as a table: the first line names the columns; a quoted field may span lines.
-fn table_from_text(doc: &Doc) -> Result<Table, String> {
-    let delimiter = delimiter(doc).ok_or("file ini bukan tabel (CSV, TSV, atau kolom dipisah ; atau |)")?;
+fn delimited(doc: &Doc, delimiter: u8) -> Table {
     let mut table = Table::new(split_record(doc.line(0), delimiter));
     let mut field = String::new();
     let mut line = 1;
@@ -1073,7 +1149,155 @@ fn table_from_text(doc: &Doc) -> Result<Table, String> {
         }
         table.push_record(&record, delimiter, start + 1, &mut field);
     }
-    Ok(table)
+    table
+}
+
+// ── Markdown tables in a document ────────────────────────────────────
+
+/// A table this wide or wider has notes: a row with one cell filled across it is a title, a note or a
+/// signature, not a record.
+const NOTE_WIDTH: usize = 3;
+
+fn is_markdown_row(line: &str) -> bool {
+    line.trim_start().starts_with('|')
+}
+
+/// The cells of a Markdown table row `|a|b|`: the outer pipes dropped, `\|` kept as a pipe in the cell.
+fn markdown_cells(line: &str) -> Vec<String> {
+    let inner = line.trim();
+    let inner = inner.strip_prefix('|').unwrap_or(inner);
+    let mut cells = Vec::new();
+    let mut cell = String::new();
+    let mut chars = inner.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => {
+                cell.push('|');
+                chars.next();
+            }
+            '|' => cells.push(std::mem::take(&mut cell).trim().to_string()),
+            c => cell.push(c),
+        }
+    }
+    // A row that lost its closing pipe still has its last cell.
+    if !cell.trim().is_empty() {
+        cells.push(cell.trim().to_string());
+    }
+    cells
+}
+
+/// The rule under a Markdown table's header: `|---|:---:|`, `|-|-|`.
+fn is_markdown_rule(line: &str) -> bool {
+    if !is_markdown_row(line) {
+        return false;
+    }
+    let cells = markdown_cells(line);
+    !cells.is_empty()
+        && cells.iter().all(|cell| {
+            let dashes = cell.trim_start_matches(':').trim_end_matches(':');
+            !dashes.is_empty() && dashes.bytes().all(|b| b == b'-')
+        })
+}
+
+/// Whether the text holds a Markdown table: a row with the rule right under it.
+fn has_markdown_table(doc: &Doc) -> bool {
+    (1..doc.lines.len()).into_par_iter().any(|line| {
+        let row = doc.line(line - 1);
+        is_markdown_row(row) && !is_markdown_rule(row) && is_markdown_rule(doc.line(line))
+    })
+}
+
+fn filled(cells: &[String]) -> usize {
+    cells.iter().filter(|cell| !cell.is_empty()).count()
+}
+
+/// A header names the columns: most of its cells are filled, and with words, not numbers.
+fn is_header(cells: &[String]) -> bool {
+    let full = filled(cells);
+    full >= 2 && full * 2 >= cells.len() && cells.iter().all(|cell| cell.is_empty() || number(cell).is_none())
+}
+
+/// Every Markdown table of a document. A PDF's table goes on over its pages as one block a page, each under
+/// the page's heading: a block as wide as the table before it, opening with a record or with that table's
+/// header again, carries it on.
+fn markdown_tables(doc: &Doc) -> Vec<Table> {
+    let mut tables: Vec<Table> = Vec::new();
+    let mut block: Vec<(usize, Vec<String>)> = Vec::new();
+    let mut ruled = false;
+    for line in 0..=doc.lines.len() {
+        let text = if line < doc.lines.len() { doc.line(line) } else { "" };
+        if is_markdown_row(text) {
+            if is_markdown_rule(text) {
+                ruled = true;
+            } else {
+                block.push((line, markdown_cells(text)));
+            }
+            continue;
+        }
+        if ruled && !block.is_empty() {
+            add_block(&mut tables, std::mem::take(&mut block));
+        }
+        block.clear();
+        ruled = false;
+    }
+    tables
+}
+
+fn add_block(tables: &mut Vec<Table>, block: Vec<(usize, Vec<String>)>) {
+    let width = block.iter().map(|(_, cells)| cells.len()).max().unwrap_or(0);
+    if width < 2 {
+        return;
+    }
+    let rows: Vec<(usize, Vec<String>)> = block
+        .into_iter()
+        .map(|(line, mut cells)| {
+            cells.resize(width, String::new());
+            (line, cells)
+        })
+        .collect();
+    // Rows over the header with one cell across the table are its title.
+    let mut at = 0;
+    let mut title: Vec<&str> = Vec::new();
+    while at < rows.len() && width >= NOTE_WIDTH && filled(&rows[at].1) <= 1 {
+        title.extend(rows[at].1.iter().filter(|cell| !cell.is_empty()).map(String::as_str));
+        at += 1;
+    }
+    let title = title.join(" ");
+    let header = rows.get(at).is_some_and(|(_, cells)| is_header(cells));
+    let goes_on = tables.last().is_some_and(|last| {
+        last.columns.len() == width
+            && (title.is_empty() || title == last.title)
+            && (!header || rows[at].1 == last.columns)
+    });
+    if !goes_on {
+        let columns = (0..width)
+            .map(|i| match &rows.get(at) {
+                Some((_, cells)) if header && !cells[i].is_empty() => cells[i].clone(),
+                _ => format!("kolom {}", i + 1),
+            })
+            .collect();
+        let mut table = Table::new(columns);
+        table.title = title;
+        table.merges = true;
+        tables.push(table);
+    }
+    let Some(table) = tables.last_mut() else { return };
+    let first = at + usize::from(header);
+    for (line, cells) in rows.iter().skip(first) {
+        match filled(cells) {
+            0 => continue,
+            1 if width >= NOTE_WIDTH => {
+                let note = cells.iter().find(|cell| !cell.is_empty()).cloned().unwrap_or_default();
+                table.notes.push((*line as u32 + 1, note));
+            }
+            _ => {
+                table.start_row(line + 1);
+                for cell in cells {
+                    table.push_cell(cell);
+                }
+            }
+        }
+    }
 }
 
 /// A sheet of an Excel or OpenDocument workbook (the first, or the one named), kept like a document.
@@ -1109,6 +1333,7 @@ fn workbook(path: &Path, sheet: &str) -> Result<(Arc<Table>, bool), String> {
         }
     };
     let mut table = Table::new(columns);
+    table.merges = true;
     for (index, row) in rows {
         if row.iter().all(|c| matches!(c, calamine::Data::Empty)) {
             continue;
@@ -1274,6 +1499,12 @@ pub struct TableArgs {
     /// Write every resulting row here as CSV.
     #[serde(default)]
     pub save: String,
+    /// Which table of a document, from 1 (0 is the first too).
+    #[serde(default)]
+    pub table: usize,
+    /// Columns whose empty cells take the value above them: merged cells, kept in their first row only.
+    #[serde(default)]
+    pub fill_down: Vec<String>,
 }
 
 fn fifty() -> usize {
@@ -1471,6 +1702,53 @@ fn write_csv(path: &str, header: &[String], rows: impl Iterator<Item = Vec<Strin
 }
 
 pub fn query(table: &Table, args: &TableArgs) -> Result<Value, String> {
+    let filled;
+    let table = if args.fill_down.is_empty() {
+        table
+    } else {
+        let columns: Vec<usize> = args.fill_down.iter().map(|name| column(table, name)).collect::<Result<_, _>>()?;
+        filled = table.filled_down(&columns);
+        &filled
+    };
+    let mut answer = answer_of(table, args)?;
+    if args.fill_down.is_empty()
+        && let Some(hint) = merged_hint(table)
+    {
+        answer["hint"] = json!(hint);
+    }
+    Ok(answer)
+}
+
+/// Columns empty in many rows yet filled in some, in a sheet or a document's table: most likely merged
+/// cells, whose value sits in the first row they cover.
+fn merged_hint(table: &Table) -> Option<String> {
+    let rows = table.len();
+    if !table.merges || rows < 6 {
+        return None;
+    }
+    let sparse: Vec<(&str, usize)> = table
+        .empty
+        .iter()
+        .enumerate()
+        .map(|(at, &empty)| (at, empty as usize))
+        .filter(|&(at, empty)| at < table.columns.len() && empty * 3 > rows && empty + 2 <= rows)
+        .map(|(at, empty)| (table.columns[at].as_str(), empty))
+        .collect();
+    if sparse.is_empty() {
+        return None;
+    }
+    let counted: Vec<String> =
+        sparse.iter().map(|(name, empty)| format!("{name} (kosong di {empty} dari {rows} baris)")).collect();
+    let names: Vec<String> = sparse.iter().map(|(name, _)| format!("\"{name}\"")).collect();
+    Some(format!(
+        "Kolom {} sering kosong. Kalau itu sel gabungan (di PDF atau Excel isinya hanya ada di baris pertama \
+         kelompoknya), ulangi dengan fill_down: [{}] supaya baris di bawahnya ikut terisi.",
+        counted.join(", "),
+        names.join(", ")
+    ))
+}
+
+fn answer_of(table: &Table, args: &TableArgs) -> Result<Value, String> {
     let tests: Vec<Test> = args.filters.iter().map(|c| Test::new(table, c)).collect::<Result<_, _>>()?;
     let matched: Vec<usize> = (0..table.len())
         .into_par_iter()
@@ -1586,7 +1864,39 @@ pub fn query(table: &Table, args: &TableArgs) -> Result<Value, String> {
     Ok(answer)
 }
 
-/// The table of a file: a workbook's sheet, or a delimited text (parsed once and kept with it).
+/// The tables of a text, parsed once and kept with it.
+fn tables_of<'a>(path: &Path, doc: &'a Arc<Doc>) -> Result<&'a [Table], String> {
+    let mut fresh = false;
+    let parsed = doc.tables.get_or_init(|| {
+        fresh = true;
+        tables_from_text(doc)
+    });
+    // The tables were just parsed: count them against the memory budget now.
+    if fresh
+        && let Ok(mut kept_docs) = docs().lock()
+        && let Ok(key) = key_of(path)
+    {
+        keep(&mut kept_docs, key, doc, Doc::cost, KEEP_BYTES);
+    }
+    parsed.as_deref().map_err(Clone::clone)
+}
+
+/// One table of a document in a few words, to pick it by its number.
+fn table_summary(number: usize, table: &Table) -> Value {
+    let lines = match (table.origin.first(), table.origin.last()) {
+        (Some(first), Some(last)) => format!("{first}-{last}"),
+        _ => String::new(),
+    };
+    json!({
+        "table": number,
+        "title": clip(&table.title, 160),
+        "columns": table.columns,
+        "rows": table.len(),
+        "lines": lines,
+    })
+}
+
+/// The table of a file: a workbook's sheet, a delimited text, or one of the Markdown tables of a document.
 pub fn table_query(path: &Path, args: &TableArgs) -> Result<(Value, bool), String> {
     let suffix = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
     if matches!(suffix.as_str(), "xlsx" | "xlsm" | "xls" | "xlsb" | "ods") {
@@ -1594,16 +1904,26 @@ pub fn table_query(path: &Path, args: &TableArgs) -> Result<(Value, bool), Strin
         return Ok((query(&table, args)?, kept));
     }
     let (doc, kept) = open(path)?;
-    let parsed = doc.table.get_or_init(|| table_from_text(&doc));
-    let answer = match parsed {
-        Ok(table) => query(table, args)?,
-        Err(err) => return Err(err.clone()),
-    };
-    // The table was just parsed: count it against the memory budget now.
-    if let Ok(mut kept_docs) = docs().lock()
-        && let Ok(key) = key_of(path)
-    {
-        keep(&mut kept_docs, key, &doc, Doc::cost, KEEP_BYTES);
+    let tables = tables_of(path, &doc)?;
+    let pick = args.table.max(1);
+    let table = tables
+        .get(pick - 1)
+        .ok_or_else(|| format!("tabel {pick} tidak ada: file ini berisi {} tabel (lihat doc_outline)", tables.len()))?;
+    let mut answer = query(table, args)?;
+    if !table.title.is_empty() {
+        answer["title"] = json!(clip(&table.title, 300));
+    }
+    if tables.len() > 1 {
+        answer["table"] = json!(pick);
+        answer["tables_in_file"] =
+            json!(tables.iter().enumerate().map(|(i, t)| table_summary(i + 1, t)).collect::<Vec<_>>());
+    }
+    if !table.notes.is_empty() {
+        let notes: Vec<Value> =
+            table.notes.iter().take(10).map(|(line, note)| json!({"baris": line, "text": clip(note, 300)})).collect();
+        answer["notes"] = json!(notes);
+        answer["notes_why"] =
+            json!("baris di dalam tabel yang hanya berisi satu sel melintang (catatan, tanda tangan); bukan data");
     }
     Ok((answer, kept))
 }
@@ -1635,7 +1955,16 @@ pub fn handle(op: &str, args: &Value) -> Result<Value, String> {
         _ => {
             let (doc, kept) = open(&path)?;
             let answer = match op {
-                "doc_outline" => outline(&doc),
+                "doc_outline" => {
+                    let mut answer = outline(&doc);
+                    if has_markdown_table(&doc)
+                        && let Ok(tables) = tables_of(&path, &doc)
+                    {
+                        answer["tables"] =
+                            json!(tables.iter().enumerate().map(|(i, t)| table_summary(i + 1, t)).collect::<Vec<_>>());
+                    }
+                    answer
+                }
                 "doc_search" => search(&doc, &parsed(args, "doc_search")?)?,
                 "doc_read" => {
                     let title = args.get("section").and_then(Value::as_str).unwrap_or_default();
@@ -1834,7 +2163,7 @@ mod tests {
         let d =
             doc("Tanggal;Cabang;Produk;Nilai\n2026-01-02;Denpasar;Kopi;Rp 1.000.000\n2026-01-03;Badung;Teh;250.000\n\
                      2026-02-04;Denpasar;\"Teh; hijau\nmelati\";Rp 2.500.000\n\n2026-03-05;Gianyar;Kopi;750.000\n");
-        table_from_text(&d).expect("table")
+        tables_from_text(&d).expect("table").remove(0)
     }
 
     #[test]
@@ -1910,6 +2239,68 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    /// A PDF's table as the upload's text holds it: a title row over the header, the table going on over
+    /// the pages under each page's heading, merged cells filled in their first row only, a signature row
+    /// inside the table, and a second table without a header.
+    fn pdf_text() -> Doc {
+        let mut text =
+            String::from("## Halaman 1\n|DAFTAR PESERTA MAGANG 2026||||\n|-|-|-|-|\n|No|Nama|Tempat|Pembimbing|\n");
+        text.push_str("|1|Ayu|Hotel Kenanga|Bu Sari, S.Pd|\n|2|Budi|Hotel Kenanga||\n|3|Citra|Kafe Melati||\n");
+        text.push_str("\nKolom yang terpotong\n\n![halaman 1](gambar.jpg)\n\n## Halaman 2\n");
+        text.push_str("|4|Dewa|Kafe Melati|Pak Oka, S.T|\n|-|-|-|-|\n|5|Eka|Toko A \\| B||\n|6|Fajar|Toko C||\n");
+        text.push_str("|7|Gita|Toko C||\n|Badung, 1 Desember 2026 Kepala Sekolah||||\n\n## Halaman 3\n");
+        text.push_str("|No|Nama|Tempat|Pembimbing|\n|---|---|---|---|\n|8|Hana|Toko D|Bu Rina|\n\n## Halaman 4\n");
+        text.push_str("|1|Bu Sari, S.Pd|2|Hotel Kenanga|Kafe Melati|\n|-|-|-|-|-|\n|2|Pak Oka, S.T|1|Toko C||\n");
+        doc(&text)
+    }
+
+    #[test]
+    fn a_documents_tables_are_read_across_its_pages() {
+        let d = pdf_text();
+        assert!(has_markdown_table(&d) && delimiter(&d).is_none());
+        let tables = tables_from_text(&d).expect("tables");
+        assert_eq!(tables.len(), 2, "pages 1 to 3 hold one table, page 4 another");
+        let people = &tables[0];
+        assert_eq!(people.title, "DAFTAR PESERTA MAGANG 2026");
+        assert_eq!(people.columns, ["No", "Nama", "Tempat", "Pembimbing"]);
+        let names: Vec<&str> = (0..people.len()).map(|row| people.cell(row, 1)).collect();
+        assert_eq!(names, ["Ayu", "Budi", "Citra", "Dewa", "Eka", "Fajar", "Gita", "Hana"]);
+        assert_eq!(people.cell(4, 2), "Toko A | B", "an escaped pipe stays in its cell");
+        assert_eq!(people.origin[3], 14, "rows cite their line in the text");
+        assert_eq!(people.notes, [(19, "Badung, 1 Desember 2026 Kepala Sekolah".to_string())]);
+        let plan = &tables[1];
+        assert_eq!(plan.columns, ["kolom 1", "kolom 2", "kolom 3", "kolom 4", "kolom 5"], "no header: numbered");
+        assert_eq!((plan.len(), plan.cell(0, 1)), (2, "Bu Sari, S.Pd"));
+
+        let grouped =
+            query(people, &TableArgs { group_by: vec!["pembimbing".into()], limit: 10, ..Default::default() })
+                .expect("groups");
+        assert_eq!(grouped["rows"][1], json!(["", 5]), "merged cells left empty");
+        let hint = grouped["hint"].as_str().expect("a hint about merged cells");
+        assert!(hint.contains("Pembimbing (kosong di 5 dari 8 baris)") && hint.contains("fill_down"), "{hint}");
+        let merged = query(
+            people,
+            &TableArgs {
+                group_by: vec!["Pembimbing".into()],
+                fill_down: vec!["Pembimbing".into()],
+                limit: 10,
+                ..Default::default()
+            },
+        )
+        .expect("groups");
+        assert_eq!(merged["rows"], json!([["Bu Sari, S.Pd", 3], ["Pak Oka, S.T", 4], ["Bu Rina", 1]]));
+        assert!(merged.get("hint").is_none());
+        assert!(query(people, &TableArgs { fill_down: vec!["Guru".into()], ..Default::default() }).is_err());
+
+        let file = doc("|Nama|Nilai|\n|:---|---:|\n|Ayu|90|\n|Budi|85|\n");
+        let tables = tables_from_text(&file).expect("a Markdown file");
+        assert_eq!((tables[0].columns.clone(), tables[0].len()), (vec!["Nama".to_string(), "Nilai".to_string()], 2));
+        assert!(tables_from_text(&doc("judul\nhanya teks\n| bukan tabel |\n")).is_err());
+        let sheet = tables_from_text(&doc("a|b|c\n1|2|3\n4|5|6\n")).expect("a | separated file");
+        assert_eq!(sheet[0].columns, ["a", "b", "c"]);
+        assert!(merged_hint(&sheet[0]).is_none(), "a table file has no merged cells");
     }
 
     #[test]
