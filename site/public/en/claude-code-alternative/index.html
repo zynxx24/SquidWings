@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open-Source Alternative to Claude Code and Cursor</title>
+<meta name="description" content="SquidWings as an alternative to Claude Code and Cursor: an open-source coding agent with the model of your choice, including cheap and local models.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="canonical" href="https://squidwings.pages.dev/en/claude-code-alternative/">
+<link rel="alternate" hreflang="id" href="https://squidwings.pages.dev/alternatif-claude-code/">
+<link rel="alternate" hreflang="en" href="https://squidwings.pages.dev/en/claude-code-alternative/">
+<link rel="alternate" hreflang="x-default" href="https://squidwings.pages.dev/alternatif-claude-code/">
+<meta name="theme-color" content="#0E1517">
+<meta name="author" content="zynxx24">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="SquidWings">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="id_ID">
+<meta property="og:title" content="Open-Source Alternative to Claude Code and Cursor">
+<meta property="og:description" content="SquidWings as an alternative to Claude Code and Cursor: an open-source coding agent with the model of your choice, including cheap and local models.">
+<meta property="og:url" content="https://squidwings.pages.dev/en/claude-code-alternative/">
+<meta property="og:image" content="https://squidwings.pages.dev/og-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SquidWings, an open-source AI agent for the terminal and web, with Go, Python and Rust layers">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Open-Source Alternative to Claude Code and Cursor">
+<meta name="twitter:description" content="SquidWings as an alternative to Claude Code and Cursor: an open-source coding agent with the model of your choice, including cheap and local models.">
+<meta name="twitter:image" content="https://squidwings.pages.dev/og-en.png">
+<link rel="preload" href="/fonts/ibm-plex-mono-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/ibm-plex-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://squidwings.pages.dev/en/claude-code-alternative/#artikel",
+      "headline": "An open-source alternative to Claude Code and Cursor",
+      "description": "SquidWings as an alternative to Claude Code and Cursor: an open-source coding agent with the model of your choice, including cheap and local models.",
+      "inLanguage": "en",
+      "url": "https://squidwings.pages.dev/en/claude-code-alternative/",
+      "mainEntityOfPage": "https://squidwings.pages.dev/en/claude-code-alternative/",
+      "image": "https://squidwings.pages.dev/og-en.png",
+      "datePublished": "2026-12-05",
+      "dateModified": "2026-12-05",
+      "author": {
+        "@type": "Person",
+        "name": "zynxx24",
+        "url": "https://github.com/zynxx24"
+      },
+      "about": {
+        "@id": "https://squidwings.pages.dev/#app"
+      },
+      "isPartOf": {
+        "@id": "https://squidwings.pages.dev/#website"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Home",
+          "item": "https://squidwings.pages.dev/en/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Claude Code alternative",
+          "item": "https://squidwings.pages.dev/en/claude-code-alternative/"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://squidwings.pages.dev/en/claude-code-alternative/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Can SquidWings use Claude models?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Add a Claude-compatible provider (https://api.anthropic.com) on the Router page, or use an OpenAI-compatible router that offers Claude."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is SquidWings free?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Every feature is released under AGPL-3.0. The only cost is API use at the provider you pick."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can it run without the internet?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes, with local models in Ollama or LM Studio. Web research and automatic updates still need the internet."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#isi">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/en/" aria-label="SquidWings, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0d7a6f"/><path d="M16 6c-4 0-7 3-7 7 0 3 2 5 3 6l-3 7m7-20c4 0 7 3 7 7 0 3-2 5-3 6l3 7m-7-13v13" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      SquidWings
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a class="sec" href="/en/#preview">Preview</a>
+      <a class="sec" href="/en/install/">Install</a>
+      <a class="sec" href="/en/usage/">Usage</a>
+      <a class="sec" href="/en/#faq">FAQ</a>
+      <a class="gh" href="https://github.com/zynxx24/SquidWings">GitHub</a>
+      <a class="lang" href="/alternatif-claude-code/" hreflang="id" lang="id">ID</a>
+    </nav>
+  </div>
+</header>
+
+<main id="isi">
+  <section class="doc-head" aria-labelledby="judul">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol><li><a href="/en/">Home</a></li><li aria-current="page">Claude Code alternative</li></ol>
+      </nav>
+      <p class="label">Topic · Claude Code alternative</p>
+      <h1 id="judul">An open-source alternative to Claude Code and Cursor</h1>
+      <p class="lead">Claude Code is made by Anthropic and uses Claude models. Cursor is a code editor with AI. SquidWings does similar work, but its code is open and you pick the model yourself.</p>
+      <p class="doc-meta">Updated 5 December 2026 · <a href="https://github.com/zynxx24/SquidWings#readme">Source: the README on GitHub</a></p>
+    </div>
+  </section>
+
+  <div class="doc">
+    <div class="wrap">
+      <nav class="toc" aria-label="On this page">
+        <p class="label">On this page</p>
+        <ol>
+          <li><a href="#when">When you need an alternative</a></li>
+          <li><a href="#same">What is the same</a></li>
+          <li><a href="#different">What is different</a></li>
+          <li><a href="#know">Good to know</a></li>
+          <li><a href="#together">Use them together</a></li>
+          <li><a href="#faq">Common questions</a></li>
+        </ol>
+      </nav>
+      <article>
+        <section id="when" aria-labelledby="when-judul">
+          <h2 id="when-judul"><span>01</span>When you need an alternative</h2>
+        <ul class="points">
+          <li>You want to pick the model and provider yourself, including cheap or local ones.</li>
+          <li>Your budget is tight, or you want to see and cap token use yourself.</li>
+          <li>You need a web UI, phone access or a Telegram bot, not only a terminal or an editor.</li>
+          <li>You want code you can read, change and run on your own machine.</li>
+        </ul>
+        </section>
+        <section id="same" aria-labelledby="same-judul">
+          <h2 id="same-judul"><span>02</span>What is the same</h2>
+        <p>The SquidWings coding agent reads and edits files, runs commands and tests, then checks the result before it answers. It has skills for fixing bugs, adding features, systematic debugging and TDD, some of them taken from skill repositories the Claude Code community uses too, such as obra/superpowers and anthropics/skills.</p>
+        </section>
+        <section id="different" aria-labelledby="different-judul">
+          <h2 id="different-judul"><span>03</span>What is different</h2>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col"></th><th scope="col">SquidWings</th></tr></thead>
+          <tbody>
+            <tr><td>Models</td><td>Any OpenAI- or Claude-compatible endpoint: Claude, GPT, Gemini, DeepSeek, Qwen, Llama, or local models</td></tr>
+            <tr><td>License</td><td>Open source, AGPL-3.0, every feature free</td></tr>
+            <tr><td>Interfaces</td><td>Terminal, web UI, a Terminal panel in the browser, phone access, Telegram bot</td></tr>
+            <tr><td>Beyond code</td><td>Web research with sources, documents and OCR, Word/slides/Excel, video, agent teams</td></tr>
+            <tr><td>Language</td><td>Interface and guides in Indonesian and English</td></tr>
+            <tr><td>Cheap models</td><td>A harness built for cheap models. See <a href="/en/agent-harness/">agent harness</a></td></tr>
+          </tbody>
+          </table>
+        </div>
+        </section>
+        <section id="know" aria-labelledby="know-judul">
+          <h2 id="know-judul"><span>04</span>Good to know</h2>
+        <ul class="points">
+          <li>SquidWings is not a code editor. There is no inline autocomplete while you type, as in Cursor.</li>
+          <li>Cheap models are still weaker than the best models on very hard tasks. The harness covers common mistakes; it does not close the gap in ability.</li>
+          <li>You run and update it yourself on your own machine.</li>
+        </ul>
+        </section>
+        <section id="together" aria-labelledby="together-judul">
+          <h2 id="together-judul"><span>05</span>Use them together</h2>
+        <p>If you keep using Claude Code, the active SquidWings skills can be linked into <code>~/.claude/skills</code> (<code>python main.py skills link</code>), so the same guides are available in both tools.</p>
+        </section>
+        <section id="faq" aria-labelledby="faq-judul">
+          <h2 id="faq-judul"><span>06</span>Common questions</h2>
+        <div class="faq">
+          <details>
+            <summary>Can SquidWings use Claude models?</summary>
+            <p>Yes. Add a Claude-compatible provider (https://api.anthropic.com) on the Router page, or use an OpenAI-compatible router that offers Claude.</p>
+          </details>
+          <details>
+            <summary>Is SquidWings free?</summary>
+            <p>Yes. Every feature is released under AGPL-3.0. The only cost is API use at the provider you pick.</p>
+          </details>
+          <details>
+            <summary>Can it run without the internet?</summary>
+            <p>Yes, with local models in Ollama or LM Studio. Web research and automatic updates still need the internet.</p>
+          </details>
+        </div>
+        </section>
+        <p class="next">Ready to try it? Follow the <a href="/en/install/">install guide</a>. Read also: <a href="/en/ai-agent/">AI agents</a>, <a href="/en/agent-harness/">agent harness</a>, <a href="/en/cheap-ai/">cheap AI</a>, <a href="/en/local-ai/">local AI</a>.</p>
+      </article>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>SquidWings, open source under AGPL-3.0.</p>
+    <ul>
+      <li><a href="/en/install/">Install</a></li>
+      <li><a href="/en/usage/">Usage</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings">GitHub</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/issues">Report a bug</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/blob/main/docs/CHANGELOG.md">Changelog</a></li>
+      <li><a href="/alternatif-claude-code/" hreflang="id" lang="id">Bahasa Indonesia</a></li>
+    </ul>
+    <ul class="foot-topics" aria-label="Topics">
+      <li><a href="/en/ai-agent/">AI agents</a></li>
+      <li><a href="/en/agent-harness/">Agent harness</a></li>
+      <li><a href="/en/cheap-ai/">Cheap AI</a></li>
+      <li><a href="/en/claude-code-alternative/" aria-current="page">Claude Code alternative</a></li>
+      <li><a href="/en/local-ai/">Local AI</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>

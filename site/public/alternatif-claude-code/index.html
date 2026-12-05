@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alternatif Claude Code dan Cursor yang Open-Source</title>
+<meta name="description" content="SquidWings sebagai alternatif Claude Code dan Cursor: agent coding open-source dengan model pilihanmu sendiri, termasuk model murah dan lokal.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="canonical" href="https://squidwings.pages.dev/alternatif-claude-code/">
+<link rel="alternate" hreflang="id" href="https://squidwings.pages.dev/alternatif-claude-code/">
+<link rel="alternate" hreflang="en" href="https://squidwings.pages.dev/en/claude-code-alternative/">
+<link rel="alternate" hreflang="x-default" href="https://squidwings.pages.dev/alternatif-claude-code/">
+<meta name="theme-color" content="#0E1517">
+<meta name="author" content="zynxx24">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="SquidWings">
+<meta property="og:locale" content="id_ID">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:title" content="Alternatif Claude Code dan Cursor yang Open-Source">
+<meta property="og:description" content="SquidWings sebagai alternatif Claude Code dan Cursor: agent coding open-source dengan model pilihanmu sendiri, termasuk model murah dan lokal.">
+<meta property="og:url" content="https://squidwings.pages.dev/alternatif-claude-code/">
+<meta property="og:image" content="https://squidwings.pages.dev/og-id.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SquidWings, agent AI open-source untuk terminal dan web, dengan lapisan Go, Python, dan Rust">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Alternatif Claude Code dan Cursor yang Open-Source">
+<meta name="twitter:description" content="SquidWings sebagai alternatif Claude Code dan Cursor: agent coding open-source dengan model pilihanmu sendiri, termasuk model murah dan lokal.">
+<meta name="twitter:image" content="https://squidwings.pages.dev/og-id.png">
+<link rel="preload" href="/fonts/ibm-plex-mono-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/ibm-plex-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://squidwings.pages.dev/alternatif-claude-code/#artikel",
+      "headline": "Alternatif Claude Code dan Cursor yang open-source",
+      "description": "SquidWings sebagai alternatif Claude Code dan Cursor: agent coding open-source dengan model pilihanmu sendiri, termasuk model murah dan lokal.",
+      "inLanguage": "id",
+      "url": "https://squidwings.pages.dev/alternatif-claude-code/",
+      "mainEntityOfPage": "https://squidwings.pages.dev/alternatif-claude-code/",
+      "image": "https://squidwings.pages.dev/og-id.png",
+      "datePublished": "2026-12-05",
+      "dateModified": "2026-12-05",
+      "author": {
+        "@type": "Person",
+        "name": "zynxx24",
+        "url": "https://github.com/zynxx24"
+      },
+      "about": {
+        "@id": "https://squidwings.pages.dev/#app"
+      },
+      "isPartOf": {
+        "@id": "https://squidwings.pages.dev/#website"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Beranda",
+          "item": "https://squidwings.pages.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Alternatif Claude Code",
+          "item": "https://squidwings.pages.dev/alternatif-claude-code/"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://squidwings.pages.dev/alternatif-claude-code/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Apakah SquidWings bisa memakai model Claude?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Bisa. Tambahkan provider Claude-compatible (https://api.anthropic.com) di halaman Router, atau pakai router yang kompatibel OpenAI yang menyediakan Claude."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Apakah SquidWings gratis seperti alternatif open-source lain?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Ya. Semua fitur dirilis di bawah AGPL-3.0. Biaya yang ada hanya pemakaian API dari provider yang kamu pilih."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Bisa jalan tanpa internet?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Bisa dengan model lokal di Ollama atau LM Studio. Riset web dan pembaruan otomatis tetap butuh internet."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="SquidWings, beranda">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0d7a6f"/><path d="M16 6c-4 0-7 3-7 7 0 3 2 5 3 6l-3 7m7-20c4 0 7 3 7 7 0 3-2 5-3 6l3 7m-7-13v13" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      SquidWings
+    </a>
+    <nav class="nav" aria-label="Utama">
+      <a class="sec" href="/#pratinjau">Pratinjau</a>
+      <a class="sec" href="/cara-pasang/">Cara pasang</a>
+      <a class="sec" href="/cara-pakai/">Cara pakai</a>
+      <a class="sec" href="/#faq">FAQ</a>
+      <a class="gh" href="https://github.com/zynxx24/SquidWings">GitHub</a>
+      <a class="lang" href="/en/claude-code-alternative/" hreflang="en" lang="en">EN</a>
+    </nav>
+  </div>
+</header>
+
+<main id="isi">
+  <section class="doc-head" aria-labelledby="judul">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol><li><a href="/">Beranda</a></li><li aria-current="page">Alternatif Claude Code</li></ol>
+      </nav>
+      <p class="label">Topik · Alternatif Claude Code</p>
+      <h1 id="judul">Alternatif Claude Code dan Cursor yang open-source</h1>
+      <p class="lead">Claude Code buatan Anthropic dan memakai model Claude. Cursor adalah editor kode dengan AI. SquidWings mengerjakan hal yang mirip, tapi kodenya terbuka dan modelnya kamu pilih sendiri.</p>
+      <p class="doc-meta">Diperbarui 5 Desember 2026 · <a href="https://github.com/zynxx24/SquidWings#readme">Sumber: README di GitHub</a></p>
+    </div>
+  </section>
+
+  <div class="doc">
+    <div class="wrap">
+      <nav class="toc" aria-label="Isi halaman">
+        <p class="label">Isi halaman</p>
+        <ol>
+          <li><a href="#kapan">Kapan perlu alternatif</a></li>
+          <li><a href="#sama">Yang sama</a></li>
+          <li><a href="#beda">Yang berbeda</a></li>
+          <li><a href="#belum">Yang perlu kamu tahu</a></li>
+          <li><a href="#bersama">Bisa dipakai bersama</a></li>
+          <li><a href="#faq">Pertanyaan umum</a></li>
+        </ol>
+      </nav>
+      <article>
+        <section id="kapan" aria-labelledby="kapan-judul">
+          <h2 id="kapan-judul"><span>01</span>Kapan perlu alternatif</h2>
+        <ul class="points">
+          <li>Kamu ingin memilih model dan provider sendiri, termasuk yang murah atau jalan lokal.</li>
+          <li>Anggaran terbatas, atau ingin melihat dan membatasi pemakaian token sendiri.</li>
+          <li>Kamu butuh Web UI, akses dari HP, atau bot Telegram, bukan hanya terminal atau editor.</li>
+          <li>Kamu ingin kode yang bisa dibaca, diubah, dan dijalankan di komputer sendiri.</li>
+        </ul>
+        </section>
+        <section id="sama" aria-labelledby="sama-judul">
+          <h2 id="sama-judul"><span>02</span>Yang sama</h2>
+        <p>Agent coding SquidWings membaca dan mengubah file, menjalankan perintah dan tes, lalu memeriksa hasilnya sebelum menjawab. Ia punya skill untuk memperbaiki bug, menambah fitur, debugging sistematis, dan TDD, sebagian diambil dari repo skill yang juga dipakai komunitas Claude Code, seperti obra/superpowers dan anthropics/skills.</p>
+        </section>
+        <section id="beda" aria-labelledby="beda-judul">
+          <h2 id="beda-judul"><span>03</span>Yang berbeda</h2>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col"></th><th scope="col">SquidWings</th></tr></thead>
+          <tbody>
+            <tr><td>Model</td><td>Endpoint apa pun yang kompatibel OpenAI atau Claude: Claude, GPT, Gemini, DeepSeek, Qwen, Llama, atau model lokal</td></tr>
+            <tr><td>Lisensi</td><td>Open-source, AGPL-3.0, semua fitur gratis</td></tr>
+            <tr><td>Antarmuka</td><td>Terminal, Web UI, panel Terminal di browser, akses dari HP, bot Telegram</td></tr>
+            <tr><td>Di luar coding</td><td>Riset web dengan sumber, dokumen dan OCR, Word/slide/Excel, video, tim agent</td></tr>
+            <tr><td>Bahasa</td><td>Antarmuka dan panduan berbahasa Indonesia, juga Inggris</td></tr>
+            <tr><td>Model murah</td><td>Harness yang dibuat untuk model murah. Lihat <a href="/harness-ai/">harness AI</a></td></tr>
+          </tbody>
+          </table>
+        </div>
+        </section>
+        <section id="belum" aria-labelledby="belum-judul">
+          <h2 id="belum-judul"><span>04</span>Yang perlu kamu tahu</h2>
+        <ul class="points">
+          <li>SquidWings bukan editor kode. Tidak ada saran kode otomatis saat mengetik seperti di Cursor.</li>
+          <li>Model murah tetap lebih lemah dari model terbaik untuk tugas yang sangat sulit. Harness menutup kesalahan umum, bukan menyamakan kemampuan.</li>
+          <li>Kamu menjalankan dan memperbaruinya sendiri di komputermu.</li>
+        </ul>
+        </section>
+        <section id="bersama" aria-labelledby="bersama-judul">
+          <h2 id="bersama-judul"><span>05</span>Bisa dipakai bersama</h2>
+        <p>Kalau kamu tetap memakai Claude Code, skill aktif SquidWings bisa ditautkan ke <code>~/.claude/skills</code> (<code>python main.py skills link</code>), jadi panduan yang sama tersedia di kedua alat.</p>
+        </section>
+        <section id="faq" aria-labelledby="faq-judul">
+          <h2 id="faq-judul"><span>06</span>Pertanyaan umum</h2>
+        <div class="faq">
+          <details>
+            <summary>Apakah SquidWings bisa memakai model Claude?</summary>
+            <p>Bisa. Tambahkan provider Claude-compatible (https://api.anthropic.com) di halaman Router, atau pakai router yang kompatibel OpenAI yang menyediakan Claude.</p>
+          </details>
+          <details>
+            <summary>Apakah SquidWings gratis seperti alternatif open-source lain?</summary>
+            <p>Ya. Semua fitur dirilis di bawah AGPL-3.0. Biaya yang ada hanya pemakaian API dari provider yang kamu pilih.</p>
+          </details>
+          <details>
+            <summary>Bisa jalan tanpa internet?</summary>
+            <p>Bisa dengan model lokal di Ollama atau LM Studio. Riset web dan pembaruan otomatis tetap butuh internet.</p>
+          </details>
+        </div>
+        </section>
+        <p class="next">Siap mencoba? Ikuti <a href="/cara-pasang/">panduan memasang</a>. Baca juga: <a href="/agent-ai/">agent AI</a>, <a href="/harness-ai/">harness AI</a>, <a href="/ai-murah/">AI murah</a>, <a href="/ai-lokal/">AI lokal</a>.</p>
+      </article>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>SquidWings, open source di bawah AGPL-3.0.</p>
+    <ul>
+      <li><a href="/cara-pasang/">Cara pasang</a></li>
+      <li><a href="/cara-pakai/">Cara pakai</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings">GitHub</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/issues">Laporkan bug</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/blob/main/docs/CHANGELOG.md">Catatan perubahan</a></li>
+      <li><a href="/en/claude-code-alternative/" hreflang="en" lang="en">English</a></li>
+    </ul>
+    <ul class="foot-topics" aria-label="Topik">
+      <li><a href="/agent-ai/">Agent AI</a></li>
+      <li><a href="/harness-ai/">Harness AI</a></li>
+      <li><a href="/ai-murah/">AI murah</a></li>
+      <li><a href="/alternatif-claude-code/" aria-current="page">Alternatif Claude Code</a></li>
+      <li><a href="/ai-lokal/">AI lokal</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>

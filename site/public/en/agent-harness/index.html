@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Harness: How Cheap AI Models Do Real Work</title>
+<meta name="description" content="What an AI agent harness is, why cheap models need one, and what the SquidWings harness checks at every step of the agent.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="canonical" href="https://squidwings.pages.dev/en/agent-harness/">
+<link rel="alternate" hreflang="id" href="https://squidwings.pages.dev/harness-ai/">
+<link rel="alternate" hreflang="en" href="https://squidwings.pages.dev/en/agent-harness/">
+<link rel="alternate" hreflang="x-default" href="https://squidwings.pages.dev/harness-ai/">
+<meta name="theme-color" content="#0E1517">
+<meta name="author" content="zynxx24">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="SquidWings">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="id_ID">
+<meta property="og:title" content="Agent Harness: How Cheap AI Models Do Real Work">
+<meta property="og:description" content="What an AI agent harness is, why cheap models need one, and what the SquidWings harness checks at every step of the agent.">
+<meta property="og:url" content="https://squidwings.pages.dev/en/agent-harness/">
+<meta property="og:image" content="https://squidwings.pages.dev/og-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SquidWings, an open-source AI agent for the terminal and web, with Go, Python and Rust layers">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Agent Harness: How Cheap AI Models Do Real Work">
+<meta name="twitter:description" content="What an AI agent harness is, why cheap models need one, and what the SquidWings harness checks at every step of the agent.">
+<meta name="twitter:image" content="https://squidwings.pages.dev/og-en.png">
+<link rel="preload" href="/fonts/ibm-plex-mono-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/ibm-plex-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://squidwings.pages.dev/en/agent-harness/#artikel",
+      "headline": "Agent harness: making cheap models work correctly",
+      "description": "What an AI agent harness is, why cheap models need one, and what the SquidWings harness checks at every step of the agent.",
+      "inLanguage": "en",
+      "url": "https://squidwings.pages.dev/en/agent-harness/",
+      "mainEntityOfPage": "https://squidwings.pages.dev/en/agent-harness/",
+      "image": "https://squidwings.pages.dev/og-en.png",
+      "datePublished": "2026-12-05",
+      "dateModified": "2026-12-05",
+      "author": {
+        "@type": "Person",
+        "name": "zynxx24",
+        "url": "https://github.com/zynxx24"
+      },
+      "about": {
+        "@id": "https://squidwings.pages.dev/#app"
+      },
+      "isPartOf": {
+        "@id": "https://squidwings.pages.dev/#website"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Home",
+          "item": "https://squidwings.pages.dev/en/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Agent harness",
+          "item": "https://squidwings.pages.dev/en/agent-harness/"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://squidwings.pages.dev/en/agent-harness/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is an agent harness?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The program around a language model that offers tools, runs the tools the model calls, checks the results, and decides when the work is done. Without a harness, a model can only write text."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does a harness make a cheap model as smart as an expensive one?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. It covers the mistakes cheap models make most, such as tool call format, broken arguments, loops and skipped checks. Truly hard tasks still need a strong model, and Auto mode moves up a tier for them."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which models does it work with?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Any OpenAI-compatible endpoint, including routers such as OpenRouter and local models in Ollama. Models without native tool calling can still use tools through their reply text."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#isi">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/en/" aria-label="SquidWings, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0d7a6f"/><path d="M16 6c-4 0-7 3-7 7 0 3 2 5 3 6l-3 7m7-20c4 0 7 3 7 7 0 3-2 5-3 6l3 7m-7-13v13" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      SquidWings
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a class="sec" href="/en/#preview">Preview</a>
+      <a class="sec" href="/en/install/">Install</a>
+      <a class="sec" href="/en/usage/">Usage</a>
+      <a class="sec" href="/en/#faq">FAQ</a>
+      <a class="gh" href="https://github.com/zynxx24/SquidWings">GitHub</a>
+      <a class="lang" href="/harness-ai/" hreflang="id" lang="id">ID</a>
+    </nav>
+  </div>
+</header>
+
+<main id="isi">
+  <section class="doc-head" aria-labelledby="judul">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol><li><a href="/en/">Home</a></li><li aria-current="page">Agent harness</li></ol>
+      </nav>
+      <p class="label">Topic · Agent harness</p>
+      <h1 id="judul">Agent harness: making cheap models work correctly</h1>
+      <p class="lead">The same model can fail or succeed depending on what surrounds it. A harness is the layer around the model that picks tools, checks every step, and fixes common mistakes before they turn into problems.</p>
+      <p class="doc-meta">Updated 5 December 2026 · <a href="https://github.com/zynxx24/SquidWings#readme">Source: the README on GitHub</a></p>
+    </div>
+  </section>
+
+  <div class="doc">
+    <div class="wrap">
+      <nav class="toc" aria-label="On this page">
+        <p class="label">On this page</p>
+        <ol>
+          <li><a href="#what">What a harness is</a></li>
+          <li><a href="#why">Why cheap models need one</a></li>
+          <li><a href="#inside">What the SquidWings harness does</a></li>
+          <li><a href="#pick">Your pick is never swapped behind your back</a></li>
+          <li><a href="#tested">Tested, not promised</a></li>
+          <li><a href="#faq">Common questions</a></li>
+        </ol>
+      </nav>
+      <article>
+        <section id="what" aria-labelledby="what-judul">
+          <h2 id="what-judul"><span>01</span>What a harness is</h2>
+        <p>A language model only writes text. For it to work, a program has to offer tools, run the tools the model calls, send the results back, and decide when the job is done. That program is the harness, or agent harness.</p>
+        <p>A thin harness leaves all the discipline to the model. A thick harness moves that discipline into code: rules that always run, however smart the model is.</p>
+        </section>
+        <section id="why" aria-labelledby="why-judul">
+          <h2 id="why-judul"><span>02</span>Why cheap models need one</h2>
+        <ul class="points">
+          <li>The tool call has the wrong format, or is written inside plain text.</li>
+          <li>Broken arguments: “5” for a number, “a, b” for a list, “1.250.000” for 1250000, a misspelt tool name.</li>
+          <li>Forgetting to check, then claiming success while the tests fail.</li>
+          <li>Repeating the same step over and over.</li>
+          <li>Doing sums or conversions in its head, and getting them wrong.</li>
+        </ul>
+        </section>
+        <section id="inside" aria-labelledby="inside-judul">
+          <h2 id="inside-judul"><span>03</span>What the SquidWings harness does</h2>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col">Part</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>Model tiers</td><td>Models are lite, standard or frontier. Cheap tiers are watched more closely and get fewer, shorter tools and guides</td></tr>
+            <tr><td>Tool picker</td><td>Only relevant tools are offered, so the schemas stay cheap in tokens. More than 140 toolbox tools stay hidden until needed</td></tr>
+            <tr><td>Tool call reader</td><td>Tool calls written in the reply text are read in the formats of DeepSeek, Kimi, Mistral, Llama, Qwen, GLM and Gemma, and broken arguments are repaired</td></tr>
+            <tr><td>Verifier</td><td>Checks files and tests before an answer is accepted</td></tr>
+            <tr><td>Loop breaker</td><td>Spots repeated steps and stops them</td></tr>
+            <tr><td>Recovery</td><td>A catalogue of 600+ error cases: retried when safe, given a fix hint, or asked of the user when only they can solve it</td></tr>
+            <tr><td>Tier up</td><td>In Auto mode, the turn after a failed turn uses a stronger tier</td></tr>
+          </tbody>
+          </table>
+        </div>
+        </section>
+        <section id="pick" aria-labelledby="pick-judul">
+          <h2 id="pick-judul"><span>04</span>Your pick is never swapped behind your back</h2>
+        <p>When you lock a model, the harness uses it as it is. When that model fails, the chat explains why (key refused, no credit, rate limit, context too long, timeout) and does not quietly move to another model. Moving up a tier only happens in Auto mode, and the reason shows in the chat.</p>
+        </section>
+        <section id="tested" aria-labelledby="tested-judul">
+          <h2 id="tested-judul"><span>05</span>Tested, not promised</h2>
+        <p>The harness is held by more than 3,000 offline tests, including a per-prompt routing accuracy check (<code>python -m tests.routing_eval</code>). Parts moved to Rust are checked until they answer exactly like the Python version. The code is open on <a href="https://github.com/zynxx24/SquidWings/tree/main/brain/harness">GitHub</a>.</p>
+        </section>
+        <section id="faq" aria-labelledby="faq-judul">
+          <h2 id="faq-judul"><span>06</span>Common questions</h2>
+        <div class="faq">
+          <details>
+            <summary>What is an agent harness?</summary>
+            <p>The program around a language model that offers tools, runs the tools the model calls, checks the results, and decides when the work is done. Without a harness, a model can only write text.</p>
+          </details>
+          <details>
+            <summary>Does a harness make a cheap model as smart as an expensive one?</summary>
+            <p>No. It covers the mistakes cheap models make most, such as tool call format, broken arguments, loops and skipped checks. Truly hard tasks still need a strong model, and Auto mode moves up a tier for them.</p>
+          </details>
+          <details>
+            <summary>Which models does it work with?</summary>
+            <p>Any OpenAI-compatible endpoint, including routers such as OpenRouter and local models in Ollama. Models without native tool calling can still use tools through their reply text.</p>
+          </details>
+        </div>
+        </section>
+        <p class="next">Ready to try it? Follow the <a href="/en/install/">install guide</a>. Read also: <a href="/en/ai-agent/">AI agents</a>, <a href="/en/cheap-ai/">cheap AI</a>, <a href="/en/claude-code-alternative/">Claude Code alternative</a>, <a href="/en/local-ai/">local AI</a>.</p>
+      </article>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>SquidWings, open source under AGPL-3.0.</p>
+    <ul>
+      <li><a href="/en/install/">Install</a></li>
+      <li><a href="/en/usage/">Usage</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings">GitHub</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/issues">Report a bug</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/blob/main/docs/CHANGELOG.md">Changelog</a></li>
+      <li><a href="/harness-ai/" hreflang="id" lang="id">Bahasa Indonesia</a></li>
+    </ul>
+    <ul class="foot-topics" aria-label="Topics">
+      <li><a href="/en/ai-agent/">AI agents</a></li>
+      <li><a href="/en/agent-harness/" aria-current="page">Agent harness</a></li>
+      <li><a href="/en/cheap-ai/">Cheap AI</a></li>
+      <li><a href="/en/claude-code-alternative/">Claude Code alternative</a></li>
+      <li><a href="/en/local-ai/">Local AI</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>

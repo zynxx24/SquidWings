@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness AI: Cara Membuat Model Murah Bekerja Benar</title>
+<meta name="description" content="Apa itu harness AI (agent harness), kenapa model murah butuh harness, dan apa saja yang diperiksa harness SquidWings di setiap langkah agent.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="canonical" href="https://squidwings.pages.dev/harness-ai/">
+<link rel="alternate" hreflang="id" href="https://squidwings.pages.dev/harness-ai/">
+<link rel="alternate" hreflang="en" href="https://squidwings.pages.dev/en/agent-harness/">
+<link rel="alternate" hreflang="x-default" href="https://squidwings.pages.dev/harness-ai/">
+<meta name="theme-color" content="#0E1517">
+<meta name="author" content="zynxx24">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="SquidWings">
+<meta property="og:locale" content="id_ID">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:title" content="Harness AI: Cara Membuat Model Murah Bekerja Benar">
+<meta property="og:description" content="Apa itu harness AI (agent harness), kenapa model murah butuh harness, dan apa saja yang diperiksa harness SquidWings di setiap langkah agent.">
+<meta property="og:url" content="https://squidwings.pages.dev/harness-ai/">
+<meta property="og:image" content="https://squidwings.pages.dev/og-id.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SquidWings, agent AI open-source untuk terminal dan web, dengan lapisan Go, Python, dan Rust">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Harness AI: Cara Membuat Model Murah Bekerja Benar">
+<meta name="twitter:description" content="Apa itu harness AI (agent harness), kenapa model murah butuh harness, dan apa saja yang diperiksa harness SquidWings di setiap langkah agent.">
+<meta name="twitter:image" content="https://squidwings.pages.dev/og-id.png">
+<link rel="preload" href="/fonts/ibm-plex-mono-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/ibm-plex-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://squidwings.pages.dev/harness-ai/#artikel",
+      "headline": "Harness AI: membuat model murah bekerja dengan benar",
+      "description": "Apa itu harness AI (agent harness), kenapa model murah butuh harness, dan apa saja yang diperiksa harness SquidWings di setiap langkah agent.",
+      "inLanguage": "id",
+      "url": "https://squidwings.pages.dev/harness-ai/",
+      "mainEntityOfPage": "https://squidwings.pages.dev/harness-ai/",
+      "image": "https://squidwings.pages.dev/og-id.png",
+      "datePublished": "2026-12-05",
+      "dateModified": "2026-12-05",
+      "author": {
+        "@type": "Person",
+        "name": "zynxx24",
+        "url": "https://github.com/zynxx24"
+      },
+      "about": {
+        "@id": "https://squidwings.pages.dev/#app"
+      },
+      "isPartOf": {
+        "@id": "https://squidwings.pages.dev/#website"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Beranda",
+          "item": "https://squidwings.pages.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Harness AI",
+          "item": "https://squidwings.pages.dev/harness-ai/"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://squidwings.pages.dev/harness-ai/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Apa itu agent harness?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Program di sekitar model bahasa yang menawarkan tool, menjalankan tool yang dipanggil model, memeriksa hasilnya, dan memutuskan kapan pekerjaan selesai. Tanpa harness, model hanya bisa menulis teks."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Apakah harness membuat model murah sepintar model mahal?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Tidak. Harness menutup kesalahan yang paling sering dibuat model murah, seperti format tool call, argumen rusak, loop, dan lupa mengecek. Tugas yang memang sulit tetap butuh model kuat, dan mode Auto naik tier untuk itu."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Bisa dipakai dengan model apa saja?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Endpoint apa pun yang kompatibel dengan OpenAI, termasuk router seperti OpenRouter dan model lokal di Ollama. Model tanpa dukungan tool calling tetap bisa memakai tool lewat teks balasannya."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="SquidWings, beranda">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0d7a6f"/><path d="M16 6c-4 0-7 3-7 7 0 3 2 5 3 6l-3 7m7-20c4 0 7 3 7 7 0 3-2 5-3 6l3 7m-7-13v13" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      SquidWings
+    </a>
+    <nav class="nav" aria-label="Utama">
+      <a class="sec" href="/#pratinjau">Pratinjau</a>
+      <a class="sec" href="/cara-pasang/">Cara pasang</a>
+      <a class="sec" href="/cara-pakai/">Cara pakai</a>
+      <a class="sec" href="/#faq">FAQ</a>
+      <a class="gh" href="https://github.com/zynxx24/SquidWings">GitHub</a>
+      <a class="lang" href="/en/agent-harness/" hreflang="en" lang="en">EN</a>
+    </nav>
+  </div>
+</header>
+
+<main id="isi">
+  <section class="doc-head" aria-labelledby="judul">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol><li><a href="/">Beranda</a></li><li aria-current="page">Harness AI</li></ol>
+      </nav>
+      <p class="label">Topik · Harness AI</p>
+      <h1 id="judul">Harness AI: membuat model murah bekerja dengan benar</h1>
+      <p class="lead">Model yang sama bisa gagal atau berhasil tergantung apa yang mengelilinginya. Harness adalah lapisan di sekitar model yang memilih tool, memeriksa setiap langkah, dan memperbaiki kesalahan umum sebelum jadi masalah.</p>
+      <p class="doc-meta">Diperbarui 5 Desember 2026 · <a href="https://github.com/zynxx24/SquidWings#readme">Sumber: README di GitHub</a></p>
+    </div>
+  </section>
+
+  <div class="doc">
+    <div class="wrap">
+      <nav class="toc" aria-label="Isi halaman">
+        <p class="label">Isi halaman</p>
+        <ol>
+          <li><a href="#apa">Apa itu harness</a></li>
+          <li><a href="#kenapa">Kenapa model murah butuh harness</a></li>
+          <li><a href="#isi">Yang dilakukan harness SquidWings</a></li>
+          <li><a href="#pilihan">Model pilihanmu tidak diganti diam-diam</a></li>
+          <li><a href="#uji">Diuji, bukan dijanjikan</a></li>
+          <li><a href="#faq">Pertanyaan umum</a></li>
+        </ol>
+      </nav>
+      <article>
+        <section id="apa" aria-labelledby="apa-judul">
+          <h2 id="apa-judul"><span>01</span>Apa itu harness</h2>
+        <p>Model bahasa hanya menulis teks. Supaya ia bisa bekerja, perlu program yang menawarkan tool, menjalankan tool yang dipanggil model, mengirim hasilnya kembali, dan memutuskan kapan pekerjaan selesai. Program itu disebut harness, atau agent harness.</p>
+        <p>Harness yang tipis menyerahkan semua disiplin ke model. Harness yang tebal memindahkan disiplin itu ke kode: aturan yang selalu jalan, tidak peduli seberapa pintar modelnya.</p>
+        </section>
+        <section id="kenapa" aria-labelledby="kenapa-judul">
+          <h2 id="kenapa-judul"><span>02</span>Kenapa model murah butuh harness</h2>
+        <ul class="points">
+          <li>Format tool call salah atau ditulis di dalam teks biasa.</li>
+          <li>Argumen rusak: “5” untuk angka, “a, b” untuk daftar, “1.250.000” untuk 1250000, nama tool yang keliru.</li>
+          <li>Lupa mengecek hasil, lalu mengaku selesai padahal tesnya gagal.</li>
+          <li>Mengulang langkah yang sama terus-menerus.</li>
+          <li>Salah hitung atau salah konversi di kepala.</li>
+        </ul>
+        </section>
+        <section id="isi" aria-labelledby="isi-judul">
+          <h2 id="isi-judul"><span>03</span>Yang dilakukan harness SquidWings</h2>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col">Bagian</th><th scope="col">Gunanya</th></tr></thead>
+          <tbody>
+            <tr><td>Tier model</td><td>Model dibagi lite, standard, dan frontier. Tier murah diawasi lebih ketat dan diberi tool serta panduan yang lebih ringkas</td></tr>
+            <tr><td>Pemilih tool</td><td>Hanya tool yang relevan yang ditawarkan, jadi skemanya hemat token. Lebih dari 140 tool toolbox tersembunyi sampai dibutuhkan</td></tr>
+            <tr><td>Pembaca tool call</td><td>Tool call yang ditulis di teks balasan dibaca dalam format DeepSeek, Kimi, Mistral, Llama, Qwen, GLM, dan Gemma, dan argumen yang rusak diperbaiki</td></tr>
+            <tr><td>Verifier</td><td>Memeriksa file dan tes sebelum jawaban diterima</td></tr>
+            <tr><td>Pemutus loop</td><td>Mengenali langkah yang berulang dan menghentikannya</td></tr>
+            <tr><td>Pemulihan</td><td>Katalog lebih dari 600 kasus error: diulang bila aman, diberi petunjuk perbaikan, atau ditanyakan ke pengguna bila hanya dia yang bisa</td></tr>
+            <tr><td>Naik tier</td><td>Di mode Auto, giliran setelah giliran yang gagal memakai tier yang lebih kuat</td></tr>
+          </tbody>
+          </table>
+        </div>
+        </section>
+        <section id="pilihan" aria-labelledby="pilihan-judul">
+          <h2 id="pilihan-judul"><span>04</span>Model pilihanmu tidak diganti diam-diam</h2>
+        <p>Kalau kamu mengunci satu model, harness memakainya apa adanya. Saat model itu gagal, chat menjelaskan sebabnya (key ditolak, saldo habis, rate limit, konteks kepanjangan, timeout) dan tidak pindah ke model lain tanpa bilang. Naik tier hanya terjadi di mode Auto, dan alasannya tampil di chat.</p>
+        </section>
+        <section id="uji" aria-labelledby="uji-judul">
+          <h2 id="uji-judul"><span>05</span>Diuji, bukan dijanjikan</h2>
+        <p>Harness ini dijaga lebih dari 3.000 tes offline, termasuk tes akurasi routing per prompt (<code>python -m tests.routing_eval</code>). Bagian yang dipindah ke Rust dicek sampai jawabannya sama persis dengan versi Python. Kodenya terbuka di <a href="https://github.com/zynxx24/SquidWings/tree/main/brain/harness">GitHub</a>.</p>
+        </section>
+        <section id="faq" aria-labelledby="faq-judul">
+          <h2 id="faq-judul"><span>06</span>Pertanyaan umum</h2>
+        <div class="faq">
+          <details>
+            <summary>Apa itu agent harness?</summary>
+            <p>Program di sekitar model bahasa yang menawarkan tool, menjalankan tool yang dipanggil model, memeriksa hasilnya, dan memutuskan kapan pekerjaan selesai. Tanpa harness, model hanya bisa menulis teks.</p>
+          </details>
+          <details>
+            <summary>Apakah harness membuat model murah sepintar model mahal?</summary>
+            <p>Tidak. Harness menutup kesalahan yang paling sering dibuat model murah, seperti format tool call, argumen rusak, loop, dan lupa mengecek. Tugas yang memang sulit tetap butuh model kuat, dan mode Auto naik tier untuk itu.</p>
+          </details>
+          <details>
+            <summary>Bisa dipakai dengan model apa saja?</summary>
+            <p>Endpoint apa pun yang kompatibel dengan OpenAI, termasuk router seperti OpenRouter dan model lokal di Ollama. Model tanpa dukungan tool calling tetap bisa memakai tool lewat teks balasannya.</p>
+          </details>
+        </div>
+        </section>
+        <p class="next">Siap mencoba? Ikuti <a href="/cara-pasang/">panduan memasang</a>. Baca juga: <a href="/agent-ai/">agent AI</a>, <a href="/ai-murah/">AI murah</a>, <a href="/alternatif-claude-code/">alternatif Claude Code</a>, <a href="/ai-lokal/">AI lokal</a>.</p>
+      </article>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>SquidWings, open source di bawah AGPL-3.0.</p>
+    <ul>
+      <li><a href="/cara-pasang/">Cara pasang</a></li>
+      <li><a href="/cara-pakai/">Cara pakai</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings">GitHub</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/issues">Laporkan bug</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/blob/main/docs/CHANGELOG.md">Catatan perubahan</a></li>
+      <li><a href="/en/agent-harness/" hreflang="en" lang="en">English</a></li>
+    </ul>
+    <ul class="foot-topics" aria-label="Topik">
+      <li><a href="/agent-ai/">Agent AI</a></li>
+      <li><a href="/harness-ai/" aria-current="page">Harness AI</a></li>
+      <li><a href="/ai-murah/">AI murah</a></li>
+      <li><a href="/alternatif-claude-code/">Alternatif Claude Code</a></li>
+      <li><a href="/ai-lokal/">AI lokal</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>

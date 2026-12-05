@@ -18,7 +18,11 @@ import pytest
 SITE = Path(__file__).resolve().parents[1] / "site"
 PUBLIC = SITE / "public"
 # Each Indonesian page and its English twin: the hreflang pairs, the sitemap and the language links follow this.
-PAIRS = {"/": "/en/", "/cara-pasang/": "/en/install/", "/cara-pakai/": "/en/usage/"}
+PAIRS = {"/": "/en/", "/cara-pasang/": "/en/install/", "/cara-pakai/": "/en/usage/",
+         # topic pages: what people search for, each answered plainly with SquidWings as the example
+         "/agent-ai/": "/en/ai-agent/", "/harness-ai/": "/en/agent-harness/", "/ai-murah/": "/en/cheap-ai/",
+         "/alternatif-claude-code/": "/en/claude-code-alternative/", "/ai-lokal/": "/en/local-ai/"}
+TOPICS = {path for pair in list(PAIRS.items())[3:] for path in pair}
 PAGES = {path: PUBLIC / path.strip("/") / "index.html" for pair in PAIRS.items() for path in pair}
 HOME_GRAPH = {"WebSite", "SoftwareApplication", "SoftwareSourceCode"}
 GUIDE_GRAPH = {"TechArticle", "BreadcrumbList"}
@@ -121,7 +125,7 @@ def test_every_page_has_what_search_engines_and_link_previews_read(path: str) ->
     if path in {"/", "/en/"}:
         assert {node["@type"] for node in graph} == HOME_GRAPH
     else:
-        assert {node["@type"] for node in graph} == GUIDE_GRAPH
+        assert {node["@type"] for node in graph} == GUIDE_GRAPH | ({"FAQPage"} if path in TOPICS else set())
         crumbs = next(node for node in graph if node["@type"] == "BreadcrumbList")["itemListElement"]
         assert crumbs[-1]["item"] == canonical(p) and crumbs[0]["item"] == domain() + ("/" if p.lang == "id" else "/en/")
 
@@ -139,7 +143,7 @@ def test_one_domain_everywhere() -> None:
         for found in own.findall(file.read_text(encoding="utf-8")):
             host = urlparse(found).netloc
             if host.endswith(("github.com", "schema.org", "gnu.org", "openai.com", "openrouter.ai", "groq.com",
-                              "sitemaps.org", "w3.org", "go.dev", "rustup.rs")):
+                              "sitemaps.org", "w3.org", "go.dev", "rustup.rs", "ollama.com")):
                 continue
             assert found == domain(), f"{file.name}: {found}"
 
@@ -236,3 +240,27 @@ def test_the_uptime_check_watches_every_page_by_its_title() -> None:
     assert set(PAGES) <= set(watched)
     for path in PAGES:
         assert ("<title>" + page(path).title).startswith(watched[path]), path
+
+
+@pytest.mark.parametrize("path", sorted(TOPICS))
+def test_a_topic_page_marks_up_only_the_questions_it_shows(path: str) -> None:
+    """FAQPage data must match the visible questions word for word, and every topic links to all the others."""
+    html = PAGES[path].read_text(encoding="utf-8")
+    faq = next(node for node in json.loads("".join(page(path).ld))["@graph"] if node["@type"] == "FAQPage")
+    shown = [re.sub(r"<[^>]+>", "", q) for q in re.findall(r"<summary>(.*?)</summary>", html)]
+    assert [q["name"] for q in faq["mainEntity"]] == shown and len(shown) >= 3
+    same_lang = {p for p in TOPICS if p.startswith("/en/") == path.startswith("/en/")} - {path}
+    article = html[html.index("<article>"):html.index("</article>")]
+    assert all(f'href="{other}"' in article for other in same_lang), path
+
+
+def test_home_and_every_footer_link_the_topic_pages() -> None:
+    for path, file in PAGES.items():
+        html = file.read_text(encoding="utf-8")
+        foot = html[html.index('<footer class="foot">'):]
+        lang_topics = {p for p in TOPICS if p.startswith("/en/") == path.startswith("/en/")}
+        assert all(f'href="{topic}"' in foot for topic in lang_topics), path
+    for home in ("/", "/en/"):
+        html = PAGES[home].read_text(encoding="utf-8")
+        main = html[html.index("<main"):html.index("</main>")]
+        assert all(f'href="{t}"' in main for t in TOPICS if t.startswith("/en/") == (home == "/en/")), home

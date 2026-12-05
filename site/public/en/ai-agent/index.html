@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free Open-Source AI Agent for Terminal and Web</title>
+<meta name="description" content="What an AI agent is, how it differs from a chatbot, and how to run a free open-source AI agent for coding, research, documents and video on your laptop.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="canonical" href="https://squidwings.pages.dev/en/ai-agent/">
+<link rel="alternate" hreflang="id" href="https://squidwings.pages.dev/agent-ai/">
+<link rel="alternate" hreflang="en" href="https://squidwings.pages.dev/en/ai-agent/">
+<link rel="alternate" hreflang="x-default" href="https://squidwings.pages.dev/agent-ai/">
+<meta name="theme-color" content="#0E1517">
+<meta name="author" content="zynxx24">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="SquidWings">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="id_ID">
+<meta property="og:title" content="Free Open-Source AI Agent for Terminal and Web">
+<meta property="og:description" content="What an AI agent is, how it differs from a chatbot, and how to run a free open-source AI agent for coding, research, documents and video on your laptop.">
+<meta property="og:url" content="https://squidwings.pages.dev/en/ai-agent/">
+<meta property="og:image" content="https://squidwings.pages.dev/og-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SquidWings, an open-source AI agent for the terminal and web, with Go, Python and Rust layers">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Free Open-Source AI Agent for Terminal and Web">
+<meta name="twitter:description" content="What an AI agent is, how it differs from a chatbot, and how to run a free open-source AI agent for coding, research, documents and video on your laptop.">
+<meta name="twitter:image" content="https://squidwings.pages.dev/og-en.png">
+<link rel="preload" href="/fonts/ibm-plex-mono-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/ibm-plex-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://squidwings.pages.dev/en/ai-agent/#artikel",
+      "headline": "AI agents: what they are, and how to run one for free",
+      "description": "What an AI agent is, how it differs from a chatbot, and how to run a free open-source AI agent for coding, research, documents and video on your laptop.",
+      "inLanguage": "en",
+      "url": "https://squidwings.pages.dev/en/ai-agent/",
+      "mainEntityOfPage": "https://squidwings.pages.dev/en/ai-agent/",
+      "image": "https://squidwings.pages.dev/og-en.png",
+      "datePublished": "2026-12-05",
+      "dateModified": "2026-12-05",
+      "author": {
+        "@type": "Person",
+        "name": "zynxx24",
+        "url": "https://github.com/zynxx24"
+      },
+      "about": {
+        "@id": "https://squidwings.pages.dev/#app"
+      },
+      "isPartOf": {
+        "@id": "https://squidwings.pages.dev/#website"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Home",
+          "item": "https://squidwings.pages.dev/en/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "AI agent",
+          "item": "https://squidwings.pages.dev/en/ai-agent/"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://squidwings.pages.dev/en/ai-agent/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is the difference between an AI agent and a chatbot?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "A chatbot only replies with text. An AI agent uses tools, such as reading and writing files, running commands and searching the web, again and again until the task is done and it has checked the result."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is there a free AI agent?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "SquidWings is free and open source under AGPL-3.0, every feature. You only pay for API use at the model provider you pick, and local models through Ollama or LM Studio cost nothing in API fees."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it speak languages other than English?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. The interface and guides are in Indonesian and English, and the agent answers in the language you write in."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Do I need a powerful laptop?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No, not with a hosted model: the laptop only runs the agent. A local model needs about as much RAM as the size of its model file."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#isi">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/en/" aria-label="SquidWings, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0d7a6f"/><path d="M16 6c-4 0-7 3-7 7 0 3 2 5 3 6l-3 7m7-20c4 0 7 3 7 7 0 3-2 5-3 6l3 7m-7-13v13" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      SquidWings
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a class="sec" href="/en/#preview">Preview</a>
+      <a class="sec" href="/en/install/">Install</a>
+      <a class="sec" href="/en/usage/">Usage</a>
+      <a class="sec" href="/en/#faq">FAQ</a>
+      <a class="gh" href="https://github.com/zynxx24/SquidWings">GitHub</a>
+      <a class="lang" href="/agent-ai/" hreflang="id" lang="id">ID</a>
+    </nav>
+  </div>
+</header>
+
+<main id="isi">
+  <section class="doc-head" aria-labelledby="judul">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol><li><a href="/en/">Home</a></li><li aria-current="page">AI agent</li></ol>
+      </nav>
+      <p class="label">Topic · AI agent</p>
+      <h1 id="judul">AI agents: what they are, and how to run one for free</h1>
+      <p class="lead">A chatbot answers. An AI agent works: it opens files, runs commands, searches the web, then checks the result before it reports back. This page explains how, with SquidWings as a working example.</p>
+      <p class="doc-meta">Updated 5 December 2026 · <a href="https://github.com/zynxx24/SquidWings#readme">Source: the README on GitHub</a></p>
+    </div>
+  </section>
+
+  <div class="doc">
+    <div class="wrap">
+      <nav class="toc" aria-label="On this page">
+        <p class="label">On this page</p>
+        <ol>
+          <li><a href="#difference">How it differs from a chatbot</a></li>
+          <li><a href="#jobs">What it can do</a></li>
+          <li><a href="#turn">How one turn works</a></li>
+          <li><a href="#safe">An agent that stays safe</a></li>
+          <li><a href="#start">Start in three steps</a></li>
+          <li><a href="#faq">Common questions</a></li>
+        </ol>
+      </nav>
+      <article>
+        <section id="difference" aria-labelledby="difference-judul">
+          <h2 id="difference-judul"><span>01</span>How it differs from a chatbot</h2>
+        <p>A chatbot replies with text. An AI agent gets tools and may use them again and again within one task: read a file, write a file, run the tests, open a web page, calculate. After each step it looks at the result and decides the next one.</p>
+        <p>Take “fix the login bug, then run the tests”. A chatbot suggests code. An agent opens the file, changes the wrong line, runs the tests, reads the errors that are left, fixes those too, and only answers once the tests pass.</p>
+        </section>
+        <section id="jobs" aria-labelledby="jobs-judul">
+          <h2 id="jobs-judul"><span>02</span>What it can do</h2>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col">Work</th><th scope="col">Example</th></tr></thead>
+          <tbody>
+            <tr><td>Coding</td><td>Edits files, runs commands and tests in a sandbox, checks its own result</td></tr>
+            <tr><td>Web research</td><td>Searches, opens several pages, reads them, then answers with sources</td></tr>
+            <tr><td>Documents</td><td>Reads PDF, Word, PowerPoint, Excel and scans (local OCR); makes Word, slides, Excel, PDF</td></tr>
+            <tr><td>Video and audio</td><td>Summarises YouTube videos, subtitles recordings, renders videos from code to MP4</td></tr>
+            <tr><td>Repeated work</td><td>Agent teams on an n8n-style canvas: schedules, Telegram bots, databases</td></tr>
+          </tbody>
+          </table>
+        </div>
+        </section>
+        <section id="turn" aria-labelledby="turn-judul">
+          <h2 id="turn-judul"><span>03</span>How one turn works</h2>
+        <ol class="points">
+          <li>Read the request: the kind of task and how hard it is.</li>
+          <li>Pick a model. In Auto mode, the cheapest reliable one for that difficulty.</li>
+          <li>Offer only the relevant tools. Hundreds of others stay hidden until they are needed.</li>
+          <li>Work step by step, while the harness repairs broken arguments and breaks loops.</li>
+          <li>Check the result before answering. That checking layer is explained on the <a href="/en/agent-harness/">agent harness</a> page.</li>
+        </ol>
+        </section>
+        <section id="safe" aria-labelledby="safe-judul">
+          <h2 id="safe-judul"><span>04</span>An agent that stays safe</h2>
+        <p>An agent that can run commands has to be fenced in. In SquidWings, agent commands run in a sandbox (bubblewrap or Docker) with the network off by default, can only write to the chat's own folder, and are written to an audit log. Secrets such as API keys are masked before they reach the model. When the web is opened from outside without a sandbox, the tools that run commands are switched off.</p>
+        </section>
+        <section id="start" aria-labelledby="start-judul">
+          <h2 id="start-judul"><span>05</span>Start in three steps</h2>
+        <div class="cmd">
+          <div class="cmd-bar"><span>Terminal</span>
+            <span class="sr-status" role="status" aria-live="polite"></span>
+            <button class="copy" type="button" data-copy="agent-start" data-done="Copied" data-fail="Copy failed">Copy</button>
+          </div>
+<pre id="agent-start"><span class="prompt">$ </span>git clone https://github.com/zynxx24/SquidWings.git
+<span class="prompt">$ </span>cd SquidWings
+<span class="prompt">$ </span>./linux.sh setup   <span class="note"># Windows: windows.bat setup</span></pre>
+        </div>
+        <p>Then run <code>./linux.sh</code>, open <code>http://127.0.0.1:8080</code>, and connect a model on the Router page. The details are in the <a href="/en/install/">install guide</a>.</p>
+        </section>
+        <section id="faq" aria-labelledby="faq-judul">
+          <h2 id="faq-judul"><span>06</span>Common questions</h2>
+        <div class="faq">
+          <details>
+            <summary>What is the difference between an AI agent and a chatbot?</summary>
+            <p>A chatbot only replies with text. An AI agent uses tools, such as reading and writing files, running commands and searching the web, again and again until the task is done and it has checked the result.</p>
+          </details>
+          <details>
+            <summary>Is there a free AI agent?</summary>
+            <p>SquidWings is free and open source under AGPL-3.0, every feature. You only pay for API use at the model provider you pick, and local models through Ollama or LM Studio cost nothing in API fees.</p>
+          </details>
+          <details>
+            <summary>Does it speak languages other than English?</summary>
+            <p>Yes. The interface and guides are in Indonesian and English, and the agent answers in the language you write in.</p>
+          </details>
+          <details>
+            <summary>Do I need a powerful laptop?</summary>
+            <p>No, not with a hosted model: the laptop only runs the agent. A local model needs about as much RAM as the size of its model file.</p>
+          </details>
+        </div>
+        </section>
+        <p class="next">Ready to try it? Follow the <a href="/en/install/">install guide</a>. Read also: <a href="/en/agent-harness/">agent harness</a>, <a href="/en/cheap-ai/">cheap AI</a>, <a href="/en/claude-code-alternative/">Claude Code alternative</a>, <a href="/en/local-ai/">local AI</a>.</p>
+      </article>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>SquidWings, open source under AGPL-3.0.</p>
+    <ul>
+      <li><a href="/en/install/">Install</a></li>
+      <li><a href="/en/usage/">Usage</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings">GitHub</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/issues">Report a bug</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/blob/main/docs/CHANGELOG.md">Changelog</a></li>
+      <li><a href="/agent-ai/" hreflang="id" lang="id">Bahasa Indonesia</a></li>
+    </ul>
+    <ul class="foot-topics" aria-label="Topics">
+      <li><a href="/en/ai-agent/" aria-current="page">AI agents</a></li>
+      <li><a href="/en/agent-harness/">Agent harness</a></li>
+      <li><a href="/en/cheap-ai/">Cheap AI</a></li>
+      <li><a href="/en/claude-code-alternative/">Claude Code alternative</a></li>
+      <li><a href="/en/local-ai/">Local AI</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>

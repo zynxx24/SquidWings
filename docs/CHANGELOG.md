@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-12-05: halaman topik di situs, untuk pencarian umum
+
+- **Lima topik, masing-masing dalam bahasa Indonesia dan Inggris:** [agent AI](https://squidwings.pages.dev/agent-ai/), [harness AI](https://squidwings.pages.dev/harness-ai/), [AI murah](https://squidwings.pages.dev/ai-murah/), [alternatif Claude Code](https://squidwings.pages.dev/alternatif-claude-code/), dan [AI lokal](https://squidwings.pages.dev/ai-lokal/). Tiap halaman menjawab apa yang dicari orang dengan angka dari kode (610 kasus pemulihan, lebih dari 140 tool toolbox, anggaran 3 juta token per giliran), menyebut batasnya terus terang, dan membawa pertanyaan umum yang juga ditandai sebagai data `FAQPage`.
+- Beranda dan footer setiap halaman menaut ke kelima topik. Judul dan deskripsi beranda kini menyebut harness dan model murah. Sitemap, pemantau uptime, dan tes situs ikut diperbarui; Lighthouse 100 di keempat kategori.
+- Repo GitHub mendapat deskripsi dan topik baru (`agent-harness`, `claude-code-alternative`, `local-ai`, `llm-agent`, `rust`).
+
 ## 2026-12-05: situs pindah ke Cloudflare Pages (squidwings.pages.dev)
 
 - **Situsnya kini di https://squidwings.pages.dev.** Cloudflare Pages tidak membatasi bandwidth dan jumlah request untuk file statis, jadi situs tidak bisa dihentikan karena kuota seperti di paket Hobby Vercel, dan banjir bot ditahan perlindungan DDoS Cloudflare. Header keamanan dan cache pindah dari `vercel.json` ke `site/public/_headers`; alamat preview per-deploy (`<hash>.squidwings.pages.dev`) diberi `noindex` supaya tidak terindeks ganda.

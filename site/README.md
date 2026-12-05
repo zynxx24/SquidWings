@@ -9,6 +9,7 @@ Situsnya statis: HTML, CSS, dan sedikit JavaScript, tanpa build. Semua mesin pen
 | `public/index.html` | Halaman bahasa Indonesia (`/`) |
 | `public/en/index.html` | Halaman bahasa Inggris (`/en/`) |
 | `public/cara-pasang/`, `public/cara-pakai/` | Panduan memasang dan memakai. Pasangan Inggrisnya `public/en/install/` dan `public/en/usage/` |
+| `public/agent-ai/`, `harness-ai/`, `ai-murah/`, `alternatif-claude-code/`, `ai-lokal/` | Halaman topik untuk hal yang dicari orang (agent AI, harness, AI murah, alternatif Claude Code, AI lokal), masing-masing dengan pertanyaan umum (data FAQPage) dan link ke topik lain. Pasangan Inggrisnya di `public/en/ai-agent/`, `agent-harness/`, `cheap-ai/`, `claude-code-alternative/`, `local-ai/` |
 | `public/shots/` | Tangkapan layar asli untuk pratinjau (WebP, versi desktop 1280 dan 640 px, versi HP 600 px) |
 | `public/.well-known/security.txt` | Ke mana celah keamanan dilaporkan (laporan privat di GitHub). Perbarui `Expires` sebelum lewat; tes gagal kalau sudah lewat |
 | `public/style.css`, `public/site.js` | Tampilan dan tombol salin perintah. Halaman tetap utuh tanpa `site.js` |
@@ -20,7 +21,7 @@ Situsnya statis: HTML, CSS, dan sedikit JavaScript, tanpa build. Semua mesin pen
 | `public/404.html` | Halaman alamat yang tidak ada (`noindex`) |
 | `og.html` | Sumber gambar preview link |
 | `public/_headers` | Header keamanan dan cache untuk Cloudflare Pages (dibaca saat deploy, tidak ikut disajikan) |
-| `../.github/workflows/site-uptime.yml` | Cek setiap jam dari server GitHub: keenam halaman, header keamanan, sitemap |
+| `../.github/workflows/site-uptime.yml` | Cek setiap jam dari server GitHub: semua halaman (dikenali dari judulnya), header keamanan, sitemap |
 
 Tampilannya memakai arah desain `g06-5e6008` dari `style_pick` ("Tech precise, IBM Plex Mono / IBM Plex Serif, product sheet"): lembar spesifikasi dengan garis tipis dan garis keterangan, dial ENERGY 2, RHYTHM 2, MOTION 2.
 
@@ -88,6 +89,10 @@ curl -s -X POST https://api.indexnow.org/indexnow -H 'Content-Type: application/
 ```
 
 Setelah isi halaman berubah, perbarui `<lastmod>` di `sitemap.xml`.
+
+Halaman baru dan situs baru butuh waktu: Bing biasanya beberapa hari setelah IndexNow, Google beberapa hari sampai beberapa minggu setelah sitemap dikirim di Search Console. Kata umum seperti "agent AI" atau "AI murah" diperebutkan banyak situs besar, jadi peringkat di sana naik pelan, terutama dari link situs lain (repo GitHub, daftar awesome, artikel, forum). Nama "SquidWings" sendiri biasanya muncul paling dulu.
+
+Halaman topik menjawab satu pertanyaan yang dicari orang dengan jujur, memakai SquidWings sebagai contoh. Topik baru: satu pasang halaman (Indonesia dan Inggris) dengan judul 30 sampai 60 karakter, deskripsi 110 sampai 160 karakter, pertanyaan umum yang sama persis dengan data `FAQPage`-nya, link ke semua topik lain, lalu masuk `PAIRS`, `sitemap.xml`, footer setiap halaman, dan workflow uptime.
 
 ## Supaya tidak tiba-tiba mati
 

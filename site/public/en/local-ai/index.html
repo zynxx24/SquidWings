@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local AI: Run an AI Agent with Ollama or LM Studio</title>
+<meta name="description" content="How to run a local AI agent with Ollama or LM Studio: your data stays on the laptop, no API fees, and the steps to connect it to SquidWings.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="canonical" href="https://squidwings.pages.dev/en/local-ai/">
+<link rel="alternate" hreflang="id" href="https://squidwings.pages.dev/ai-lokal/">
+<link rel="alternate" hreflang="en" href="https://squidwings.pages.dev/en/local-ai/">
+<link rel="alternate" hreflang="x-default" href="https://squidwings.pages.dev/ai-lokal/">
+<meta name="theme-color" content="#0E1517">
+<meta name="author" content="zynxx24">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="SquidWings">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="id_ID">
+<meta property="og:title" content="Local AI: Run an AI Agent with Ollama or LM Studio">
+<meta property="og:description" content="How to run a local AI agent with Ollama or LM Studio: your data stays on the laptop, no API fees, and the steps to connect it to SquidWings.">
+<meta property="og:url" content="https://squidwings.pages.dev/en/local-ai/">
+<meta property="og:image" content="https://squidwings.pages.dev/og-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SquidWings, an open-source AI agent for the terminal and web, with Go, Python and Rust layers">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Local AI: Run an AI Agent with Ollama or LM Studio">
+<meta name="twitter:description" content="How to run a local AI agent with Ollama or LM Studio: your data stays on the laptop, no API fees, and the steps to connect it to SquidWings.">
+<meta name="twitter:image" content="https://squidwings.pages.dev/og-en.png">
+<link rel="preload" href="/fonts/ibm-plex-mono-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/ibm-plex-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://squidwings.pages.dev/en/local-ai/#artikel",
+      "headline": "Local AI with Ollama and LM Studio",
+      "description": "How to run a local AI agent with Ollama or LM Studio: your data stays on the laptop, no API fees, and the steps to connect it to SquidWings.",
+      "inLanguage": "en",
+      "url": "https://squidwings.pages.dev/en/local-ai/",
+      "mainEntityOfPage": "https://squidwings.pages.dev/en/local-ai/",
+      "image": "https://squidwings.pages.dev/og-en.png",
+      "datePublished": "2026-12-05",
+      "dateModified": "2026-12-05",
+      "author": {
+        "@type": "Person",
+        "name": "zynxx24",
+        "url": "https://github.com/zynxx24"
+      },
+      "about": {
+        "@id": "https://squidwings.pages.dev/#app"
+      },
+      "isPartOf": {
+        "@id": "https://squidwings.pages.dev/#website"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Home",
+          "item": "https://squidwings.pages.dev/en/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Local AI",
+          "item": "https://squidwings.pages.dev/en/local-ai/"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://squidwings.pages.dev/en/local-ai/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Can an AI agent run without the internet?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes, with a local model in Ollama or LM Studio. OCR and transcription are local too. Web research and automatic updates still need the internet."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which local model should I use?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Pick one that fits in your laptop's RAM and, if possible, supports tool calling. Start small, then move up a size if the results fall short."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I mix local and online models?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Add both on the Router page, then lock the local model for data that must not leave the laptop and use the others for the rest."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#isi">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/en/" aria-label="SquidWings, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0d7a6f"/><path d="M16 6c-4 0-7 3-7 7 0 3 2 5 3 6l-3 7m7-20c4 0 7 3 7 7 0 3-2 5-3 6l3 7m-7-13v13" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      SquidWings
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a class="sec" href="/en/#preview">Preview</a>
+      <a class="sec" href="/en/install/">Install</a>
+      <a class="sec" href="/en/usage/">Usage</a>
+      <a class="sec" href="/en/#faq">FAQ</a>
+      <a class="gh" href="https://github.com/zynxx24/SquidWings">GitHub</a>
+      <a class="lang" href="/ai-lokal/" hreflang="id" lang="id">ID</a>
+    </nav>
+  </div>
+</header>
+
+<main id="isi">
+  <section class="doc-head" aria-labelledby="judul">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol><li><a href="/en/">Home</a></li><li aria-current="page">Local AI</li></ol>
+      </nav>
+      <p class="label">Topic · Local AI</p>
+      <h1 id="judul">Local AI with Ollama and LM Studio</h1>
+      <p class="lead">AI models can run on your own laptop. Your data stays put, there is no API bill, and the agent keeps working when the internet drops. Here is how to connect one, and where the limits are.</p>
+      <p class="doc-meta">Updated 5 December 2026 · <a href="https://github.com/zynxx24/SquidWings#readme">Source: the README on GitHub</a></p>
+    </div>
+  </section>
+
+  <div class="doc">
+    <div class="wrap">
+      <nav class="toc" aria-label="On this page">
+        <p class="label">On this page</p>
+        <ol>
+          <li><a href="#why">Why run AI locally</a></li>
+          <li><a href="#ollama">Connect Ollama</a></li>
+          <li><a href="#lmstudio">Connect LM Studio</a></li>
+          <li><a href="#local">What is always local in SquidWings</a></li>
+          <li><a href="#limits">Honest limits</a></li>
+          <li><a href="#faq">Common questions</a></li>
+        </ol>
+      </nav>
+      <article>
+        <section id="why" aria-labelledby="why-judul">
+          <h2 id="why-judul"><span>01</span>Why run AI locally</h2>
+        <ul class="points">
+          <li>Privacy: documents and code are not sent to any server.</li>
+          <li>No API fees, however much you use it.</li>
+          <li>It keeps working offline, except for features that need the internet, such as web research.</li>
+        </ul>
+        </section>
+        <section id="ollama" aria-labelledby="ollama-judul">
+          <h2 id="ollama-judul"><span>02</span>Connect Ollama</h2>
+        <p>Install Ollama from <a href="https://ollama.com/download">ollama.com</a>, then pull a model from its <a href="https://ollama.com/library">library</a>:</p>
+        <div class="cmd">
+          <div class="cmd-bar"><span>Terminal</span></div>
+<pre><span class="prompt">$ </span>ollama pull &lt;model-name&gt;</pre>
+        </div>
+        <p>Then fill in <code>.env</code>, or add the same provider on the Router page:</p>
+        <div class="cmd">
+          <div class="cmd-bar"><span>.env</span></div>
+<pre>API_BASE_URL=http://localhost:11434/v1
+API_KEY=ollama</pre>
+        </div>
+        <p><code>API_KEY</code> must still be set, but any value works. Test it with <code>./linux.sh health</code>.</p>
+        </section>
+        <section id="lmstudio" aria-labelledby="lmstudio-judul">
+          <h2 id="lmstudio-judul"><span>03</span>Connect LM Studio</h2>
+        <p>In LM Studio, load a model and start its local server. The address is <code>http://localhost:1234/v1</code>; use it as <code>API_BASE_URL</code> with any <code>API_KEY</code>.</p>
+        </section>
+        <section id="local" aria-labelledby="local-judul">
+          <h2 id="local-judul"><span>04</span>What is always local in SquidWings</h2>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col">Feature</th><th scope="col">Runs with</th></tr></thead>
+          <tbody>
+            <tr><td>OCR for images and scanned PDFs</td><td>RapidOCR on the CPU, about 3 seconds a page</td></tr>
+            <tr><td>Speech and video transcription</td><td>faster-whisper</td></tr>
+            <tr><td>Reading Office files and PDFs</td><td>A Rust worker on your laptop</td></tr>
+            <tr><td>Chat data, memory and files</td><td>A data folder on your laptop, one folder per chat</td></tr>
+          </tbody>
+          </table>
+        </div>
+        </section>
+        <section id="limits" aria-labelledby="limits-judul">
+          <h2 id="limits-judul"><span>05</span>Honest limits</h2>
+        <ul class="points">
+          <li>Small local models are weaker at tool-heavy coding. The harness watches cheap tiers more closely, but it does not close the gap in ability. See <a href="/en/agent-harness/">agent harness</a>.</li>
+          <li>You need about as much RAM as the model file, plus room for the context.</li>
+          <li>Models without tool calling can still use tools: the harness reads tool calls from their reply text.</li>
+        </ul>
+        </section>
+        <section id="faq" aria-labelledby="faq-judul">
+          <h2 id="faq-judul"><span>06</span>Common questions</h2>
+        <div class="faq">
+          <details>
+            <summary>Can an AI agent run without the internet?</summary>
+            <p>Yes, with a local model in Ollama or LM Studio. OCR and transcription are local too. Web research and automatic updates still need the internet.</p>
+          </details>
+          <details>
+            <summary>Which local model should I use?</summary>
+            <p>Pick one that fits in your laptop's RAM and, if possible, supports tool calling. Start small, then move up a size if the results fall short.</p>
+          </details>
+          <details>
+            <summary>Can I mix local and online models?</summary>
+            <p>Yes. Add both on the Router page, then lock the local model for data that must not leave the laptop and use the others for the rest.</p>
+          </details>
+        </div>
+        </section>
+        <p class="next">Ready to try it? Follow the <a href="/en/install/">install guide</a>. Read also: <a href="/en/ai-agent/">AI agents</a>, <a href="/en/agent-harness/">agent harness</a>, <a href="/en/cheap-ai/">cheap AI</a>, <a href="/en/claude-code-alternative/">Claude Code alternative</a>.</p>
+      </article>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>SquidWings, open source under AGPL-3.0.</p>
+    <ul>
+      <li><a href="/en/install/">Install</a></li>
+      <li><a href="/en/usage/">Usage</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings">GitHub</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/issues">Report a bug</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/blob/main/docs/CHANGELOG.md">Changelog</a></li>
+      <li><a href="/ai-lokal/" hreflang="id" lang="id">Bahasa Indonesia</a></li>
+    </ul>
+    <ul class="foot-topics" aria-label="Topics">
+      <li><a href="/en/ai-agent/">AI agents</a></li>
+      <li><a href="/en/agent-harness/">Agent harness</a></li>
+      <li><a href="/en/cheap-ai/">Cheap AI</a></li>
+      <li><a href="/en/claude-code-alternative/">Claude Code alternative</a></li>
+      <li><a href="/en/local-ai/" aria-current="page">Local AI</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>
