@@ -260,6 +260,9 @@ PROGRAMS: tuple[Program, ...] = (
     Program("graphify", "graphify", "peta kode dan dokumen sebagai graf (skill graphify)",
             _probe_command("graphify", "--version"), (("uv", ("uv", "tool", "install", "graphifyy")),),
             "uv tool install graphifyy", optional=True),
+    Program("forma", "Forma", "model 3D dari kode: GLB, STL, 3MF, pratinjau PNG 4 sisi (skill forma)",
+            _probe_command("forma", "--version"), (("npm", ("npm", "install", "-g", "forma-3d@latest")),),
+            "npm install -g forma-3d", optional=True),
     Program("homebrew", "Homebrew", "pemasang program tanpa sudo untuk program sistem di atas (Linux dan macOS)",
             _probe_command("brew", "--version"), (), HOMEBREW_INSTALL, optional=True),
 )

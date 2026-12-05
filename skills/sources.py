@@ -535,9 +535,13 @@ def _catalog() -> tuple[dict[str, Any], dict[str, Any]]:
                 if (skill := _fallback(header, source)) is not None:
                     active.setdefault(skill.name, skill)
             continue
-        # Upstream files not named SKILL.md (graphify's skill.md) are read where the manifest says.
-        extra = [target for target, header in wanted.items() if header.get("file") and target.is_file()]
-        for path in [*_skill_files(source), *extra]:
+        # An active skill is read where the manifest says, also when the walk below cannot see it: a file not
+        # named SKILL.md (graphify's skill.md), or a SKILL.md outside the sparse paths (forma's sits at the
+        # repo root, beside the docs/ folder the clone is sparse on).
+        walked = _skill_files(source)
+        seen = {path.resolve() for path in walked}
+        extra = [target for target in wanted if target.is_file() and target not in seen]
+        for path in [*walked, *extra]:
             key = path.resolve()
             found = wanted.pop(key) if key in wanted else None
             try:

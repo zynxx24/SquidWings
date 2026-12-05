@@ -168,7 +168,7 @@ def test_status_lists_every_program_with_a_way_to_get_it() -> None:
     entries = {e["key"]: e for e in toolkit.status()}
     assert set(entries) == {"ffmpeg", "yt-dlp", "faster-whisper", "node", "deno", "hyperframes", "remotion", "cloudflared",
                             "tesseract", "pandoc", "imagemagick", "exiftool", "jq", "sqlite", "gh", "uipro", "aislop",
-                            "graphify", "homebrew"}
+                            "graphify", "forma", "homebrew"}
     assert set(toolkit.SYSTEM_PACKAGES.values()) <= set(entries), "every apt name maps to a program listed here"
     assert all(e.get("install") for e in entries.values() if not e["ready"])
 

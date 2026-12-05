@@ -126,3 +126,18 @@ async def test_program_install_takes_apt_names_and_reports_what_is_there(monkeyp
     done = await program_tools.program_install("tesseract-ocr")
     assert done["ok"] and done["results"][0]["note"] == "sudah terpasang"
     assert (await program_tools.program_install("nginx"))["ok"] is False
+
+
+def test_forma_installs_from_npm_runs_in_the_sandbox_and_stays_current():
+    """The forma skill needs its engine: program_install fetches it from npm, the sandbox sees it, and the
+    daily tool check upgrades it the way it upgrades aislop."""
+    import inspect
+
+    from brain.security import sandbox
+    from tools.code_intel import tool_updates
+
+    forma = toolkit.BY_KEY["forma"]
+    assert forma.installs == (("npm", ("npm", "install", "-g", "forma-3d@latest")),) and forma.optional
+    assert "forma" in sandbox._USER_TOOLS
+    assert tool_updates.FORMA_PACKAGE == "forma-3d"
+    assert 'latest_npm(FORMA_PACKAGE)' in inspect.getsource(tool_updates.run_check)

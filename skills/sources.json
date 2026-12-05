@@ -447,6 +447,28 @@
         }
       ],
       "commit": "e7538f369afc18acbd9bde2cdcb9b7a7be6d7978"
+    },
+    {
+      "repo": "wrong-nebula/forma",
+      "paths": [
+        "docs",
+        "examples/rigid-stack",
+        "grammar"
+      ],
+      "active": [
+        {
+          "name": "forma",
+          "path": ".",
+          "description": "Model 3D dari kode dalam hitungan milidetik dengan Forma (mesin Rust): objek, aset game, part mesin, ekspor GLB/STL/3MF dan pratinjau PNG, lalu dipakai di game three.js atau video animasi 3D.",
+          "triggers": "forma, forma-pipe, model 3d, 3d model, objek 3d, benda 3d, aset 3d, 3d asset, aset game, asset game, game asset, game 3d, 3d game, animasi 3d, 3d animation, video 3d, render 3d, 3d render, karakter 3d, glb, gltf, file stl, ekspor stl, export stl, 3mf, cetak 3d, print 3d, 3d print, 3d printing, model cad, desain cad, file cad, cad 3d, roda gigi, low poly, lowpoly, three.js, threejs, blender 3d, model blender",
+          "scope": "contextual",
+          "tasks": "code, activity, generate_img",
+          "tools": "load_skill, execute_command, file_write, file_patch, read_file, share_file, preview_url, program_install",
+          "requires": "forma",
+          "claude_code": false
+        }
+      ],
+      "commit": "ff3637984a91d93b14d64c7e2a4a284dd1e147cb"
     }
   ]
 }

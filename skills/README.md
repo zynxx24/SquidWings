@@ -38,7 +38,7 @@ fallback: true       # adapter tetap jalan walau repo belum ter-clone
 Tool mana yang dipakai di harness ini, kapan panduan aslinya berlaku, ...
 ```
 
-Sekarang ada adapter untuk Ponytail, Obsidian (markdown, canvas, bases), graphify, dan Google Maps.
+Sekarang ada adapter untuk Ponytail, Obsidian (markdown, canvas, bases), graphify, Google Maps, dan Forma (model 3D: alur ringkas untuk model murah, panduan upstream sekali `load_skill`).
 
 ## Rotasi desain
 

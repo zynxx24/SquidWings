@@ -19,11 +19,11 @@ group("programs", "Programs on this machine: check and install without sudo",
       "install, pasang, instal, belum terpasang, not installed, command not found, perintah tidak ditemukan, "
       "apt install, apt-get, sudo apt, brew install, winget, dependency, dependensi, program, aplikasi terminal, "
       "cloudflared, tunnel, tesseract, ocr, pandoc, imagemagick, exiftool, metadata foto, jq, sqlite, github cli, "
-      "uipro, aislop, graphify, ffmpeg, yt-dlp, node, deno")
+      "uipro, aislop, graphify, forma, ffmpeg, yt-dlp, node, deno")
 
 
 @spec("programs_status", "Every program the tools and skills use (ffmpeg, yt-dlp, whisper, Node, cloudflared, "
-      "Tesseract, Pandoc, ImageMagick, ExifTool, jq, SQLite, GitHub CLI, uipro, aislop, graphify, Homebrew): "
+      "Tesseract, Pandoc, ImageMagick, ExifTool, jq, SQLite, GitHub CLI, uipro, aislop, graphify, forma, Homebrew): "
       "installed or not, version, and how to install what is missing. Check it before saying a program is missing.",
       "programs", [], keywords="cek program, program apa saja, yang terpasang, versi program", lead=True)
 async def programs_status() -> dict[str, Any]:

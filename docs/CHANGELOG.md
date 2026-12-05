@@ -1,10 +1,18 @@
 # Catatan perubahan
 
+## 2026-12-05: Forma untuk model 3D, aset game, dan video 3D
+
+- **Skill baru dari GitHub: [wrong-nebula/forma](https://github.com/wrong-nebula/forma).** Agent bisa membuat model 3D dari skrip pendek: objek, part mesin, roda gigi, aset game low poly, file untuk dicetak (`.stl`, `.3mf`), `.glb` untuk game three.js atau video animasi 3D, pratinjau PNG empat sisi, dan gambar teknik SVG. Model robot empat part di uji coba selesai dalam 0,27 detik di laptop ini, termasuk di dalam sandbox.
+- **Disesuaikan untuk model murah** (`skills/adapters/forma.md`): langkah tetap (pasang, baca `forma spec` sekitar 500 token, satu skrip, `--strict`, cek ukuran dan `forma lint`), jalur per kebutuhan (cetak 3D, aset game, game browser, video), dan batas tiga percobaan sebelum melapor. Panduan lengkap upstream tetap sekali `load_skill(name="forma", file="SKILL.md")`. Skill ini tidur sampai permintaannya soal 3D; "jus blender", STL di C++, atau game tebak angka tidak membangunkannya.
+- **Ikut terbaru dengan sendirinya:** skill-nya mengikuti upstream harian seperti sumber skill lain (dipin, tercatat di `skills history`), dan mesin `forma` (npm `forma-3d`) ikut dicek pembaruannya oleh pemeriksa tool harian. `program_install("forma")` memasangnya tanpa sudo.
+- Perbaikan: skill aktif yang `SKILL.md`-nya ada di root repo kini terbaca walau clone-nya sparse pada folder lain. Sebelumnya skill seperti itu diam-diam hanya berjalan dengan adapternya.
+
 ## 2026-12-05: halaman topik di situs, untuk pencarian umum
 
 - **Lima topik, masing-masing dalam bahasa Indonesia dan Inggris:** [agent AI](https://squidwings.pages.dev/agent-ai/), [harness AI](https://squidwings.pages.dev/harness-ai/), [AI murah](https://squidwings.pages.dev/ai-murah/), [alternatif Claude Code](https://squidwings.pages.dev/alternatif-claude-code/), dan [AI lokal](https://squidwings.pages.dev/ai-lokal/). Tiap halaman menjawab apa yang dicari orang dengan angka dari kode (610 kasus pemulihan, lebih dari 140 tool toolbox, anggaran 3 juta token per giliran), menyebut batasnya terus terang, dan membawa pertanyaan umum yang juga ditandai sebagai data `FAQPage`.
 - Beranda dan footer setiap halaman menaut ke kelima topik. Judul dan deskripsi beranda kini menyebut harness dan model murah. Sitemap, pemantau uptime, dan tes situs ikut diperbarui; Lighthouse 100 di keempat kategori.
 - Repo GitHub mendapat deskripsi dan topik baru (`agent-harness`, `claude-code-alternative`, `local-ai`, `llm-agent`, `rust`).
+- Situs bisa diverifikasi di Google Search Console (properti Awalan URL) lewat file bukti `google883e5530b2a11ed9.html`. `_redirects` menyajikannya di alamat persisnya, karena Pages biasanya mengalihkan alamat `.html` dan Google tidak menerima pengalihan itu.
 
 ## 2026-12-05: situs pindah ke Cloudflare Pages (squidwings.pages.dev)
 

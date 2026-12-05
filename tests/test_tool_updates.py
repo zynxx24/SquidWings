@@ -54,7 +54,7 @@ def test_upgrades_only_the_tool_that_is_behind(tmp_path, monkeypatch):
     state = tmp_path / "tool_updates.json"
     monkeypatch.setattr(tool_updates, "latest_pypi", lambda *_: "0.9.99")
     monkeypatch.setattr(tool_updates, "latest_npm", lambda *_: "0.19.1")
-    versions = {"graphify": "0.9.91", "aislop": "0.19.1", "hyperframes": "0.19.1"}
+    versions = {"graphify": "0.9.91", "aislop": "0.19.1", "hyperframes": "0.19.1", "forma": "0.19.1"}
     monkeypatch.setattr(tool_updates, "installed_version", lambda cmd: versions[cmd])
     monkeypatch.setattr(tool_updates, "_ytdlp_version", lambda: "0.9.99")
     monkeypatch.setattr(tool_updates, "_motlab_version", lambda: "0.19.1")
@@ -70,7 +70,7 @@ def test_upgrades_only_the_tool_that_is_behind(tmp_path, monkeypatch):
     out = tool_updates.run_check(state, force=True, now=5.0)
     actions = {r["tool"]: r["action"] for r in out["results"]}
     assert actions == {"graphify": "upgraded", "aislop": "none", "yt-dlp": "none", "hyperframes": "none", "motlab": "none",
-                       "agent-reach": "not installed", "cloudflared": "not installed"}
+                       "forma": "none", "agent-reach": "not installed", "cloudflared": "not installed"}
     assert ran == [["uv", "tool", "upgrade", "graphifyy"]]
     assert json.loads(state.read_text(encoding="utf-8"))["checked_at"] == 5.0
 

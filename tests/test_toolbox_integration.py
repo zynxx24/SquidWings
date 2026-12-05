@@ -249,6 +249,35 @@ def test_google_maps_skill_is_dormant_until_its_context_appears():
         assert "google-maps" not in skills.woken(text)
 
 
+def test_forma_wakes_for_3d_work_and_nothing_else():
+    """wrong-nebula/forma: 3D models, game assets, 3D video. Words with other meanings (a kitchen blender,
+    C++'s STL, CAD as in Canadian dollars) do not wake it, and neither does a game with no 3D in it."""
+    import skills
+
+    for text in ("buatkan model 3d roda gigi 24 gigi untuk dicetak", "bikin game 3d sederhana pakai three.js",
+                 "buat video animasi 3d robot berjalan", "aset game low poly pohon dan batu", "ekspor stl buat dicetak"):
+        assert "forma" in skills.woken(text), text
+    for text in ("perbaiki bug login di api", "tambah animasi hover di tombol css", "jus blender buah",
+                 "buat game tebak angka di terminal python", "bandingkan harga cad gpu", "pakai stl vector di c++"):
+        assert "forma" not in skills.woken(text), text
+
+
+def test_forma_works_without_its_clone(monkeypatch, tmp_path):
+    """Offline or before the first clone, the adapter alone carries the workflow and the tools it needs."""
+    import skills
+    from skills import sources
+
+    monkeypatch.setattr(sources, "SOURCES_DIR", tmp_path / "empty")
+    sources.reload()
+    try:
+        forma = skills.load_all()["forma"]
+        assert "forma spec" in forma.body and "--strict" in forma.body and "WT=ok NM=0" in forma.body
+        assert {"execute_command", "file_write", "share_file", "program_install"} <= set(forma.tools)
+        assert forma.requires == ("forma",)
+    finally:
+        sources.reload()
+
+
 def test_an_awake_google_maps_skill_brings_its_tools(schemas, session):
     from brain.harness.briefing import skill_guidance
 

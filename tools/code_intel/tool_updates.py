@@ -13,6 +13,8 @@ the newest release and upgrades it when there is a newer one. It never blocks a 
 * Agent Reach, when installed: ``agent-reach update`` when GitHub has a newer release.
 * motlab (``@motlab/cli``), when installed: the motlab skills follow its releases, so an old engine
   would miss commands they use (``motlab working``). Its version is read from package.json.
+* forma (``forma-3d``), when installed: the forma skill follows wrong-nebula/forma daily (skills/sources.json),
+  so the engine follows its npm releases and the guide never names syntax the engine lacks.
 * cloudflared, when it is the copy fetched into ``~/.local/bin`` (brain/utils/release_fetch.py): the newest
   official build, kept only when its SHA-256 matches GitHub's. A running tunnel keeps the old file until it
   restarts. A cloudflared from a system package is the system's to update.
@@ -58,6 +60,7 @@ AISLOP_PACKAGE = "aislop"
 YTDLP_PACKAGE = "yt-dlp"
 HYPERFRAMES_PACKAGE = "hyperframes"
 MOTLAB_PACKAGE = "@motlab/cli"
+FORMA_PACKAGE = "forma-3d"
 
 _started = threading.Lock()
 _started_once = False
@@ -242,6 +245,8 @@ def run_check(state_path: Path, *, force: bool = False, now: float | None = None
         # The motlab skills in skills follow upstream releases; the engine has to keep up with them.
         _update_one("motlab", _motlab_version, latest_npm(MOTLAB_PACKAGE),
                     ["npm", "install", "-g", f"{MOTLAB_PACKAGE}@latest"]),
+        # The same for forma: its skill moves with upstream, the 3D engine has to keep up.
+        _update_one("forma", "forma", latest_npm(FORMA_PACKAGE), ["npm", "install", "-g", f"{FORMA_PACKAGE}@latest"]),
         # YouTube, Reddit, X and the other platforms change often; Agent Reach follows them.
         _update_agent_reach(),
         # Cloudflare changes the quick-tunnel protocol now and then; an old cloudflared stops getting links.

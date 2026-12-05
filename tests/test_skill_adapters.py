@@ -83,6 +83,38 @@ def test_an_upstream_file_with_another_name_is_found(world: Path):
     assert "UPSTREAM ODD FILE" in sources.active()["oddname"].body
 
 
+def test_an_active_skill_at_the_repo_root_is_read_beside_sparse_folders(tmp_path: Path,
+                                                                      monkeypatch: pytest.MonkeyPatch):
+    """wrong-nebula/forma keeps SKILL.md at the root and its guides in docs/: the clone is sparse on docs/,
+    yet the root skill the manifest names is read, with its guides, instead of falling back to the adapter."""
+    repo = tmp_path / "upstream"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "SKILL.md").write_text("---\nname: rooty\n---\nUPSTREAM ROOT BODY\n")
+    (repo / "docs" / "howto.md").write_text("# How to\n")
+    (repo / "assets").mkdir()
+    (repo / "assets" / "big.bin").write_bytes(b"0" * 100)
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+    manifest = tmp_path / "sources.json"
+    manifest.write_text(json.dumps({"sources": [{"repo": "someone/rooty", "url": str(repo), "paths": ["docs"],
+                                                  "active": [{"name": "rooty", "path": ".", "triggers": "rooty",
+                                                              "scope": "contextual"}]}]}), encoding="utf-8")
+    monkeypatch.setattr(sources, "MANIFEST", manifest)
+    monkeypatch.setattr(sources, "SOURCES_DIR", tmp_path / ".sources")
+    monkeypatch.setattr(adapters, "ADAPTERS_DIR", tmp_path / "no-adapters")
+    monkeypatch.setenv("CLAUDE_SKILLS_DIR", str(tmp_path / "claude-skills"))
+    sources.reload()
+    try:
+        sources.sync()
+        assert not (tmp_path / ".sources" / "someone__rooty" / "assets").exists(), "the clone stays sparse"
+        skill = sources.active()["rooty"]
+        assert "UPSTREAM ROOT BODY" in skill.body and "docs/howto.md" in skill.guides
+        assert "rooty" not in sources.stored()
+    finally:
+        sources.reload()
+
+
 def test_the_adapter_stands_in_while_the_clone_is_missing(world: Path):
     skill = sources.active()["ghost"]      # nobody/absent was never cloned
     assert skill.body == "GHOST WORKS OFFLINE" and skill.origin == "nobody/absent"
@@ -93,9 +125,10 @@ def test_the_adapter_stands_in_while_the_clone_is_missing(world: Path):
 def test_real_adapters_name_skills_listed_in_sources_json():
     listed = {a["name"] for s in json.loads(sources.MANIFEST.read_text())["sources"] for a in s.get("active", [])}
     found = adapters.all_adapters()
-    assert {"google-maps", "graphify", "ponytail", "obsidian-markdown"} <= set(found)
+    assert {"google-maps", "graphify", "ponytail", "obsidian-markdown", "forma"} <= set(found)
     assert set(found) <= listed, "an adapter for a skill nobody lists would never be used"
     assert found["google-maps"].fallback and found["graphify"].upstream == "guide"
+    assert found["forma"].fallback and found["forma"].upstream == "guide"
 
 
 def test_google_maps_works_without_its_clone(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

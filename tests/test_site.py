@@ -264,3 +264,12 @@ def test_home_and_every_footer_link_the_topic_pages() -> None:
         html = PAGES[home].read_text(encoding="utf-8")
         main = html[html.index("<main"):html.index("</main>")]
         assert all(f'href="{t}"' in main for t in TOPICS if t.startswith("/en/") == (home == "/en/")), home
+
+
+def test_the_search_console_proof_stays_and_is_served_at_its_exact_address() -> None:
+    """Google checks the file again now and then: without it the Search Console property loses its verification.
+    Pages answers a .html address with a 308 to the address without it, so _redirects serves this one as is."""
+    proof = PUBLIC / "google883e5530b2a11ed9.html"
+    assert proof.read_text(encoding="utf-8") == "google-site-verification: google883e5530b2a11ed9.html"
+    rules = (PUBLIC / "_redirects").read_text(encoding="utf-8").splitlines()
+    assert "/google883e5530b2a11ed9.html /google883e5530b2a11ed9 200" in rules

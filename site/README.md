@@ -20,6 +20,8 @@ Situsnya statis: HTML, CSS, dan sedikit JavaScript, tanpa build. Semua mesin pen
 | `public/favicon.*`, `public/apple-touch-icon.png` | Ikon tab dan layar utama HP |
 | `public/404.html` | Halaman alamat yang tidak ada (`noindex`) |
 | `og.html` | Sumber gambar preview link |
+| `public/google883e5530b2a11ed9.html` | Bukti kepemilikan untuk Google Search Console. Jangan dihapus: Google mengeceknya ulang, dan tanpa file ini propertinya lepas |
+| `public/_redirects` | Menyajikan file bukti Google di alamat persisnya (Pages biasanya mengalihkan alamat `.html` ke versi tanpa `.html`, dan Google tidak menerima itu) |
 | `public/_headers` | Header keamanan dan cache untuk Cloudflare Pages (dibaca saat deploy, tidak ikut disajikan) |
 | `../.github/workflows/site-uptime.yml` | Cek setiap jam dari server GitHub: semua halaman (dikenali dari judulnya), header keamanan, sitemap |
 
@@ -76,7 +78,7 @@ echo '{"outputDirectory":"public","redirects":[{"source":"/(.*)","destination":"
 | Mesin pencari | Caranya |
 |---|---|
 | Bing, Yandex, Seznam, Naver (lewat IndexNow) | Setelah situs berubah, kirim daftar halamannya. Bing juga memasok hasil DuckDuckGo, Yahoo, dan Ecosia. Perintahnya ada di bawah tabel ini. |
-| Google | Daftarkan situs di [Search Console](https://search.google.com/search-console) (butuh akun Google pemilik), lalu kirim `sitemap.xml`. Google juga menemukan situs ini lewat link di repo GitHub. |
+| Google | Properti [Search Console](https://search.google.com/search-console) jenis Awalan URL `https://squidwings.pages.dev/`, diverifikasi dengan file HTML di atas. Jenis Domain tidak bisa dipakai, karena DNS `pages.dev` milik Cloudflare. Setelah terverifikasi, kirim `sitemap.xml` di menu Peta Situs. |
 | Bing Webmaster Tools | Bisa mengimpor situs langsung dari Search Console. |
 
 Perintah IndexNow:

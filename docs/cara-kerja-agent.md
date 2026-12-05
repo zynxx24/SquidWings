@@ -43,7 +43,7 @@ Tiap repo memilih skill mana yang penting:
 | Aktif (`active` di manifest) | Masuk harness seperti skill bawaan, dengan header dari manifest (`triggers`, `scope`, `context`, `tasks`, `companion`). Semuanya kontekstual: tidur sampai permintaan cocok. Bila namanya sama dengan skill bawaan, yang bawaan dipakai |
 | Tersimpan (sisanya) | Ada di disk dan bisa dicari, tetapi tidak masuk daftar skill dan tidak pernah masuk prompt. `load_skill` membukanya dengan nama persis, dan nama yang tidak dikenal mendapat saran skill tersimpan yang mirip |
 
-Saat ini ada sembilan repo, dengan 27 skill aktif dan sisanya tersimpan:
+Saat ini ada 14 repo, dengan 35 skill aktif dan sisanya tersimpan:
 
 | Repo | Aktif |
 |---|---|
@@ -56,6 +56,11 @@ Saat ini ada sembilan repo, dengan 27 skill aktif dan sisanya tersimpan:
 | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | `impeccable` |
 | [addyosmani/web-quality-skills](https://github.com/addyosmani/web-quality-skills) | `web-quality-audit`, `seo`, `accessibility`, `performance` |
 | [thedotmack/claude-mem](https://github.com/thedotmack/claude-mem) | tidak ada; semua skill-nya tersimpan, karena SquidWings sudah punya memorinya sendiri |
+| [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | `ponytail`, `ponytail-review` |
+| [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills) | `obsidian-markdown`, `json-canvas`, `obsidian-bases` |
+| [safishamsi/graphify](https://github.com/safishamsi/graphify) | `graphify` |
+| [googlemaps/agent-skills](https://github.com/googlemaps/agent-skills) | `google-maps` |
+| [wrong-nebula/forma](https://github.com/wrong-nebula/forma) | `forma`: model 3D dari kode (objek, aset game, bahan video 3D). Clone-nya sparse (`docs`, `examples/rigid-stack`, `grammar`, plus file root seperti `SKILL.md`), sekitar 800 KB dari 21 MB. Mesinnya (`forma`, paket npm `forma-3d`) dipasang dengan `program_install("forma")` dan ikut diperbarui harian bersama skill-nya |
 
 **Handler pendukung.** Isi skill dari GitHub tidak pernah diubah. Yang menyesuaikan adalah harness saat menyerahkannya ke model:
 
