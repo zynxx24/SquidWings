@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from brain.config.constants import upload_limit_bytes
 from brain.config.settings import get_settings
 from brain.utils import rust_worker
 from brain.utils.logger import get_logger
@@ -36,7 +37,6 @@ logger = get_logger(__name__)
 _MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024  # 2 MB per file
 _MAX_SEARCH_HITS = 500
 _MAX_SEARCH_FILES = 5000
-_MAX_READ_BYTES = 5 * 1024 * 1024  # 5 MB for file_stat hashing
 
 
 # --------------------------------------------------------------------------- #
@@ -183,7 +183,7 @@ async def file_search(
         return _error(str(exc))
     max_hits = max(1, min(_MAX_SEARCH_HITS, int(max_hits)))
     max_files = max(1, min(_MAX_SEARCH_FILES, int(max_files)))
-    return await asyncio.to_thread(
+    found = await asyncio.to_thread(
         _file_search_sync,
         workspace,
         pattern,
@@ -193,6 +193,10 @@ async def file_search(
         max_hits,
         max_files,
     )
+    if found.get("skipped_large"):
+        found["note"] = (f"{found['skipped_large']} file di atas 2 MB tidak dibaca file_search; cari di dalam file besar "
+                         "dengan doc_search(path, query).")
+    return found
 
 
 # --------------------------------------------------------------------------- #
@@ -488,11 +492,11 @@ def _file_stat_sync(workspace: Path, path: str, compute_hash: bool) -> dict[str,
         "mode": oct(st.st_mode & 0o777),
     }
 
-    if compute_hash and target.is_file() and st.st_size <= _MAX_READ_BYTES:
+    if compute_hash and target.is_file() and st.st_size <= upload_limit_bytes():
         try:
             h = hashlib.sha256()
             with target.open("rb") as fh:
-                for chunk in iter(lambda: fh.read(65536), b""):
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
                     h.update(chunk)
             payload["sha256"] = h.hexdigest()
         except OSError as exc:

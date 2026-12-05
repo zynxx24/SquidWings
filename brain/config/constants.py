@@ -152,3 +152,23 @@ SYNTAX_CHECKABLE_EXTENSIONS: frozenset[str] = frozenset({
 
 # Models that are free tier (no cost)
 FREE_MODEL_SUFFIX: str = ":free"
+
+
+# One size limit for files that come in (web chat, Telegram through a local Bot API server) and for the tools that
+# read them afterwards, so a file that could be uploaded can always be read. MAX_UPLOAD_MB in .env changes it.
+DEFAULT_UPLOAD_MB = 100
+
+
+def upload_limit_mb() -> int:
+    """MAX_UPLOAD_MB, default 100; a value that is not a whole number keeps the default."""
+    import os
+
+    raw = os.environ.get("MAX_UPLOAD_MB", "").strip()
+    try:
+        return max(1, int(raw)) if raw else DEFAULT_UPLOAD_MB
+    except ValueError:
+        return DEFAULT_UPLOAD_MB
+
+
+def upload_limit_bytes() -> int:
+    return upload_limit_mb() * 1024 * 1024

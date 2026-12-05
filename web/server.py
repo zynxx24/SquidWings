@@ -39,6 +39,7 @@ from brain.agent import session_stack
 from brain.agent.orchestrator import Orchestrator
 from brain.agent.team_orchestrator import TeamOrchestrator, TeamStore
 from brain.browser import session as browser_session
+from brain.config.constants import upload_limit_bytes
 from brain.config.settings import get_settings
 from brain.model.router.groups import group_of, provider_labels
 from brain.model.settings.model_picker import is_chat_model
@@ -805,7 +806,7 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
-MAX_UPLOAD_BYTES = _env_int("MAX_UPLOAD_MB", 20) * 1024 * 1024
+MAX_UPLOAD_BYTES = upload_limit_bytes()   # MAX_UPLOAD_MB, default 100 (brain/config/constants.py)
 # What goes into the message. A longer document is fitted to this with its outline and headings kept,
 # and the whole text waits in the chat's folder for the doc_* tools to search (tools/toolbox/document_tools.py).
 UPLOAD_INLINE_CHARS = _env_int("UPLOAD_INLINE_CHARS", 30_000)
@@ -1019,7 +1020,8 @@ async def upload_file(request: Request, name: str = "file.txt", session: str = "
     if ext not in _DOC_EXTS:
         raise HTTPException(status_code=415, detail=f"File type '{ext or 'unknown'}' is not supported")
     too_large = HTTPException(
-        status_code=413, detail=f"File larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB"
+        status_code=413, detail=f"File lebih dari {MAX_UPLOAD_BYTES // (1024 * 1024)} MB. Batasnya diatur "
+                                f"MAX_UPLOAD_MB di .env (lalu jalankan ulang aplikasi)."
     )
     # Refuse before buffering: Content-Length can be absent or wrong, so the
     # running total below is what actually enforces the limit.

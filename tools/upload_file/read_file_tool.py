@@ -19,6 +19,7 @@ import mimetypes
 from pathlib import Path
 from typing import Any
 
+from brain.config.constants import upload_limit_bytes
 from brain.utils.extract import DOCUMENT_SUFFIXES, extract, save_images
 from brain.utils.logger import get_logger
 from brain.utils.markdown_compact import compact_markdown, fit_markdown
@@ -29,7 +30,6 @@ logger = get_logger(__name__)
 MAX_PREVIEW_BYTES = 512_000  # 512KB
 LARGE_FILE_LINES = 200       # lines shown from a larger file when no range is asked for
 DOCUMENT_EXTENSIONS = DOCUMENT_SUFFIXES
-MAX_DOCUMENT_BYTES = 50 * 1024 * 1024
 MAX_DOCUMENT_CHARS = 2_000_000  # whole documents; the provider context is the only limit
 MARKDOWN_EXTENSIONS = {".md", ".markdown"}
 COMPACT_MARKDOWN_ABOVE_CHARS = 6_000
@@ -58,7 +58,7 @@ def _read_document(
     path: Path, ext: str, size: int, start_line: int | None, end_line: int | None
 ) -> dict[str, Any] | None:
     """A document as compact Markdown with its images saved, or None if it cannot be read."""
-    if size > MAX_DOCUMENT_BYTES:
+    if size > upload_limit_bytes():
         return None
     try:
         markdown, images = _document_markdown(str(path), path.stat().st_mtime)

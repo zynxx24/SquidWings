@@ -6,6 +6,7 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+from brain.config.constants import upload_limit_bytes, upload_limit_mb
 from brain.config.settings import get_settings
 from brain.utils.extract import DOCUMENT_SUFFIXES, extract, save_images
 from brain.utils.logger import get_logger
@@ -20,7 +21,6 @@ logger = get_logger(__name__)
 
 OUTPUT_DIR = "extracted"
 MAX_FILES = 100
-MAX_FILE_BYTES = 50 * 1024 * 1024
 _SKIP_DIRS = {OUTPUT_DIR, "node_modules", "__pycache__", "graphify-out", "venv"}
 
 
@@ -41,8 +41,8 @@ def _extract_one(root: Path, path: Path) -> dict[str, Any]:
     target = root / OUTPUT_DIR / relative.with_suffix(relative.suffix + ".md")
     image_dir = target.with_name(f"{relative.name}_img")
     entry: dict[str, Any] = {"file": relative.as_posix(), "text": target.relative_to(root).as_posix()}
-    if path.stat().st_size > MAX_FILE_BYTES:
-        return {**entry, "error": "file is larger than 50 MB"}
+    if path.stat().st_size > upload_limit_bytes():
+        return {**entry, "error": f"file is larger than {upload_limit_mb()} MB (MAX_UPLOAD_MB)"}
     if target.exists() and target.stat().st_mtime >= path.stat().st_mtime:
         pictures = sorted(image_dir.iterdir()) if image_dir.is_dir() else []
         return {**entry, "images": [p.relative_to(root).as_posix() for p in pictures], "cached": True}

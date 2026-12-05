@@ -1252,8 +1252,12 @@
       try {
         const query = `name=${encodeURIComponent(file.name)}&session=${encodeURIComponent(S.session || '')}`;
         const response = await fetch(`/api/upload?${query}`, { method: 'POST', body: file });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || 'Unggah gagal');
+        // A proxy in front (the Cloudflare tunnel refuses bodies over 100 MB) answers with HTML, not JSON.
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 413 && !data.detail) {
+          throw new Error('File terlalu besar untuk link ini (link tunnel menerima paling besar 100 MB). Unggah dari jaringan lokal, atau kecilkan dan pecah filenya.');
+        }
+        if (!response.ok) throw new Error(data.detail || `Unggah gagal (HTTP ${response.status}). Coba lagi.`);
         // Only kept for now: it is read (text, images, OCR) when the message is sent.
         S.attachments.push(data);
       } catch (err) { toast(`${file.name}: ${err.message}`); }

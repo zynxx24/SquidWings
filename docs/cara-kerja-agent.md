@@ -111,8 +111,14 @@ Tiap tool mengembalikan `{"ok": false, "error", "usage"}` kalau argumennya salah
 
 | Batas | Nilai bawaan | Variabel |
 |---|---|---|
-| File yang diunggah pengguna | 20 MB | `MAX_UPLOAD_MB` |
+| File yang diunggah pengguna, dan file yang bisa dibaca `read_file`, `extract_files`, alat dokumen dan sheet, serta di-hash `file_stat` | 100 MB | `MAX_UPLOAD_MB` |
+| File yang dicari `doc_search`, `doc_read`, `doc_extract`, `doc_table` | 512 MB | tetap |
 | File yang dibagikan agent ke chat (dokumen, slide, sheet, PDF, video) | 500 MB | `SHARE_MAX_MB` |
 | Isi arsip ZIP yang dibaca | 100 MB | tetap |
+| Satu file yang dibaca `file_search` dan `replace_in_files` (alat kode) | 2 MB | tetap; file yang lebih besar dicari dengan `doc_search` |
+| File yang diimpor di halaman Data | 25 MB | tetap; tabel yang lebih besar ditanyakan lewat chat dengan `doc_table` |
+| Unggah lewat Telegram | 20 MB (server Bot API resmi), 2000 MB (server Bot API sendiri) | `TELEGRAM_API_URL` |
+
+Link tunnel Cloudflare (paket gratis) menolak satu permintaan di atas 100 MB, jadi `MAX_UPLOAD_MB` di atas 100 hanya berlaku dari jaringan lokal.
 
 File yang lebih besar dari `SHARE_MAX_MB` tetap tersimpan di folder sesi, tetapi tidak ditampilkan. Tool memberi `warning` supaya model mengecilkan atau memecah file itu.

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from brain.config.constants import upload_limit_bytes, upload_limit_mb
 from brain.config.settings import get_settings
 from brain.utils.workspace_context import get_active_workspace
 from tools.local_ops.path_guard import resolve_inside, resolve_workspace
 
-MAX_FILE_BYTES = 50 * 1024 * 1024
 _PROTECTED = {".git", ".agent_memory", ".vault"}
 
 
@@ -22,8 +22,9 @@ def source(path: str, workspace_path: str | None) -> Path:
     target = resolve_inside(root, path, must_exist=True)
     if not target.is_file():
         raise ValueError(f"{path} is not a file")
-    if target.stat().st_size > MAX_FILE_BYTES:
-        raise ValueError(f"{path} is larger than 50 MB")
+    if target.stat().st_size > upload_limit_bytes():
+        raise ValueError(f"{path} is larger than {upload_limit_mb()} MB (MAX_UPLOAD_MB); doc_search, doc_read and "
+                         "doc_table read files up to 512 MB")
     return target
 
 

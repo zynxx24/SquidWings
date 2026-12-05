@@ -175,3 +175,20 @@ def test_intake_points_large_files_to_the_search_tools(tmp_path):
     received = intake.accept(tmp_path, "arsip.txt", b"x" * (intake.LARGE_DOCUMENT_BYTES + 1))
     assert "doc_search" in received.note
     assert "doc_search" not in intake.accept(tmp_path, "kecil.txt", b"isi").note
+
+
+def test_one_upload_limit_for_the_upload_and_every_reader(tmp_path, monkeypatch):
+    from brain.config import constants
+    from tools.local_ops import local_ops_tool
+    from tools.toolbox import _files
+
+    monkeypatch.delenv("MAX_UPLOAD_MB", raising=False)
+    assert constants.upload_limit_mb() == 100 and constants.upload_limit_bytes() == 100 << 20
+    monkeypatch.setenv("MAX_UPLOAD_MB", "banyak")
+    assert constants.upload_limit_mb() == 100, "a value that is not a number keeps the default"
+    monkeypatch.setenv("MAX_UPLOAD_MB", "1")
+    (tmp_path / "besar.txt").write_text("kata kunci\n" + "x" * (2 << 20), encoding="utf-8")
+    with pytest.raises(ValueError, match="doc_search"):
+        _files.source("besar.txt", str(tmp_path))
+    found = asyncio.run(local_ops_tool.file_search("kunci", workspace_path=str(tmp_path)))
+    assert found["skipped_large"] == 1 and "doc_search" in found["note"]
