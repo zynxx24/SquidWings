@@ -1,0 +1,9 @@
+# Aset game Kumpulkan Kristal. Setiap part jadi satu objek di game.html, dicari menurut namanya.
+# Satuan meter, Z ke atas (di GLB jadi Y ke atas). Posisi di sini hanya supaya pratinjau rapi: game memusatkannya lagi.
+_kepala = box(0.62, 0.52, 0.46, z0=0.96) | bevel(vertical, 0.1, segs=2)
+player = box(0.9, 0.72, 1.0, z0=0) | bevel(vertical, 0.14, segs=2) | add(_kepala)
+  | mat("badan", color=(0.20, 0.62, 0.68), metallic=0.2, roughness=0.5)
+gem = cyl(0.3, 0.6, segs=6, z0=0) | bevel(top_rim, 0.12) | bevel(bottom_rim, 0.12) | move(2.2, 0, 0)
+  | mat("kristal", color=(0.98, 0.78, 0.30), emissive=(1.0, 0.72, 0.25), emissive_strength=1.6, metallic=0.1, roughness=0.25)
+rock = sphere(0.7) | decimate(ratio=0.12) | align_z0(0) | move(-2.4, 0, 0)
+  | mat("batu", color=(0.46, 0.42, 0.40), roughness=0.95)

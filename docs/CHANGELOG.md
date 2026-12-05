@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-12-06: model 3D dalam satu panggilan, dan kit game 3D
+
+- **Tool baru `model_3d`** (grup toolbox `model3d`): model murah cukup mengirim satu skrip Forma. Tool-nya menyimpan skrip, menjalankan Forma dengan `--strict`, lalu menjawab dengan angka: rapat atau tidak, ukuran dan volume per part, part yang menembus, melayang, atau terpisah. Pratinjau empat sisi dan file `.glb`, `.stl`, atau `.3mf` langsung tampil di chat. Format lain: `.obj`, `.step`, gambar teknik `.svg`. Pelat dengan dua lubang dan kenop selesai dalam 34 ms. Error skrip kembali dengan nomor barisnya, dan `load()` hanya boleh membaca file di folder chat. `model_3d_spec` memberi bahasanya sekali (sekitar 500 token).
+- **Kit `game-3d`:** game three.js kecil yang sudah lengkap dan bisa langsung dimainkan: keyboard (panah, WASD) dan stik sentuh di HP, kamera yang mengikuti pemain, kristal untuk dikumpulkan, batu yang menggelinding, nyawa, waktu, layar mulai, jeda, menang, kalah, dan main lagi. Asetnya (pemain, kristal, batu) dibuat dari `assets.forma` dengan `model_3d`, 14 KB. Agent tinggal mengubah `CONFIG` dan tiga fungsi aturan. Tanpa Forma, game tetap jalan dengan bentuk sederhana. Diuji di Chrome pada 360 px dan 1280 px: kristal terambil, stik sentuh menggerakkan pemain, jeda, waktu habis, dan main lagi berjalan tanpa error di console.
+- **Video 3D** kini lewat template three.js `motlab` yang sudah teruji: `.glb` dari `model_3d` dimuat di `template-three.html`.
+- Permintaan seperti "bikin game 3d kumpulkan koin" membangunkan `game-3d` dan `forma` bersama; game tebak angka di terminal tidak.
+
 ## 2026-12-05: Forma untuk model 3D, aset game, dan video 3D
 
 - **Skill baru dari GitHub: [wrong-nebula/forma](https://github.com/wrong-nebula/forma).** Agent bisa membuat model 3D dari skrip pendek: objek, part mesin, roda gigi, aset game low poly, file untuk dicetak (`.stl`, `.3mf`), `.glb` untuk game three.js atau video animasi 3D, pratinjau PNG empat sisi, dan gambar teknik SVG. Model robot empat part di uji coba selesai dalam 0,27 detik di laptop ini, termasuk di dalam sandbox.

@@ -87,7 +87,7 @@ Pengaturan: `SKILL_SOURCES=0` mematikan semuanya, `SKILL_SOURCES_UPDATE_HOURS` m
 
 ## Toolbox: tool tepat yang tersembunyi
 
-Model murah sering salah kalau menghitung atau mengonversi di kepala. `tools/toolbox/` berisi 127 tool kecil yang jawabannya pasti, dalam 16 grup:
+Model murah sering salah kalau menghitung atau mengonversi di kepala. `tools/toolbox/` berisi 180 tool kecil yang jawabannya pasti, dalam 24 grup. Contohnya:
 
 | Grup | Contoh tool |
 |---|---|
@@ -100,6 +100,7 @@ Model murah sering salah kalau menghitung atau mengonversi di kepala. `tools/too
 | `maps` | `gmaps_import`, `places_search`, `places_stats`, `places_export`, `geo_distance`, `maps_link`, `geocode`, `osm_nearby`, `gmaps_scrape` |
 | `office` | `doc_create` (Word dari Markdown: judul, daftar, tabel, gambar, nomor halaman, margin akademik), `slides_create` (PowerPoint 16:9 dengan catatan pembicara), `sheet_create` (Excel dengan format Rupiah, total, rumus; atau CSV), `office_to_pdf` (lewat LibreOffice). Ketiganya memakai 20 tema (warna, font, gaya judul, dekorasi slide) plus `formal`; tanpa `theme`, setiap file memakai tema yang belum dipakai di chat itu maupun di chat lain akhir-akhir ini |
 | `design` | `style_pick`: satu arah desain untuk web, slide, gambar, video, atau dokumen dari 31 arah di `input/styles/styles.yaml` (palet hex, Google Fonts, tata letak, motif, gerak, resep gambar, yang dihindari). Memilih yang cocok dengan subjek dan melewati arah yang dipakai chat-chat terakhir (`.agent_memory/style_history.json`), jadi dua permintaan yang sama tampil beda |
+| `model3d` | `model_3d`: satu skrip Forma jadi model 3D yang dicek (rapat, ukuran dan volume per part, part yang menembus atau melayang), pratinjau PNG empat sisi, dan file `.glb`, `.stl`, `.3mf`, `.obj`, `.step`, atau gambar teknik `.svg`, langsung tampil di chat. `model_3d_spec` memberi bahasanya (sekitar 500 token). Dipakai skill `forma` dan kit `game-3d` |
 | `voice` | `voice_list` (suara di akun ElevenLabs dan sisa kuota), `voice_speak` (teks jadi MP3 di workspace, misalnya voice-over video). Butuh ElevenLabs API key di tab Kredensial atau `ELEVENLABS_API_KEY`; tanpa itu keduanya menjelaskan cara menyambungkan |
 | `tradecalc`, `health`, `live` | `position_size`, `risk_reward`, `drawdown_stats`, `bmi_calc`, `weather`, `currency_convert`, `public_holidays`, `wiki_summary` |
 

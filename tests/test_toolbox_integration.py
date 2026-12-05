@@ -262,6 +262,15 @@ def test_forma_wakes_for_3d_work_and_nothing_else():
         assert "forma" not in skills.woken(text), text
 
 
+def test_a_3d_game_request_wakes_the_game_kit_with_forma():
+    import skills
+
+    assert skills.woken("bikin game 3d kumpulkan koin buat adikku")[:2] == ["game-3d", "forma"]
+    assert "game-3d" not in skills.woken("buat game tebak angka di terminal python")
+    kit = skills.load_all()["game-3d"]
+    assert kit.scope == "contextual" and {"model_3d", "preview_url", "terminal_run"} <= set(kit.tools)
+
+
 def test_forma_works_without_its_clone(monkeypatch, tmp_path):
     """Offline or before the first clone, the adapter alone carries the workflow and the tools it needs."""
     import skills
@@ -271,8 +280,9 @@ def test_forma_works_without_its_clone(monkeypatch, tmp_path):
     sources.reload()
     try:
         forma = skills.load_all()["forma"]
-        assert "forma spec" in forma.body and "--strict" in forma.body and "WT=ok NM=0" in forma.body
-        assert {"execute_command", "file_write", "share_file", "program_install"} <= set(forma.tools)
+        assert "model_3d(" in forma.body and "model_3d_spec()" in forma.body and "game-3d" in forma.body
+        assert "template-three.html" in forma.body, "3D video goes through motlab's tested three.js scene"
+        assert {"model_3d", "model_3d_spec", "execute_command", "share_file", "program_install"} <= set(forma.tools)
         assert forma.requires == ("forma",)
     finally:
         sources.reload()

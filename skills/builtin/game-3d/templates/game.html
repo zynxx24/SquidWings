@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kumpulkan Kristal</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg: #0e1726; --panel: #13233a; --text: #f2f5f7; --muted: #b7c4cf; --accent: #f5c44f; --line: #2b4360; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; touch-action: none; }
+  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; }
+  .hud { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 72px; display: flex; flex-wrap: wrap;
+    gap: 8px 16px; font-weight: 700; pointer-events: none; text-shadow: 0 1px 2px #000; }
+  .hud span { background: rgba(14, 23, 38, 0.72); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+  .panel { position: fixed; inset: 0; display: grid; place-content: center; gap: 14px; padding: 24px; text-align: center;
+    background: rgba(14, 23, 38, 0.86); }
+  .panel[hidden] { display: none; }
+  .panel h1, .panel h2 { margin: 0; font-size: clamp(28px, 6vw, 44px); line-height: 1.1; }
+  .panel p { margin: 0 auto; max-width: 34ch; color: var(--muted); }
+  button { font: inherit; font-weight: 700; min-height: 48px; padding: 0 22px; border-radius: 8px; border: 2px solid var(--accent);
+    background: var(--accent); color: #1b1404; cursor: pointer; }
+  button:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+  .jeda { position: fixed; top: max(10px, env(safe-area-inset-top)); right: 12px; width: 48px; padding: 0;
+    background: var(--panel); color: var(--text); border-color: var(--line); }
+  .stik { position: fixed; left: 24px; bottom: max(24px, env(safe-area-inset-bottom)); width: 128px; height: 128px;
+    border-radius: 50%; border: 2px solid var(--line); background: rgba(19, 35, 58, 0.55); display: none;
+    pointer-events: none; }   /* only a picture: the touch itself lands on the canvas below */
+  .stik .kenop { position: absolute; left: 39px; top: 39px; width: 50px; height: 50px; border-radius: 50%; background: var(--accent); }
+  @media (pointer: coarse) { .stik { display: block; } }
+</style>
+<!-- three.js comes from the CDN, so the page needs the network the first time it opens. -->
+<script type="importmap">{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+} }</script>
+</head>
+<body>
+<canvas id="layar" aria-label="Arena game"></canvas>
+<div class="hud" aria-live="polite"><span id="skor"></span><span id="nyawa"></span><span id="waktu"></span></div>
+<button id="tombol-jeda" class="jeda" type="button" aria-label="Jeda">II</button>
+<div id="stik" class="stik" aria-hidden="true"><div class="kenop"></div></div>
+
+<section id="layar-awal" class="panel" aria-labelledby="judul">
+  <h1 id="judul">Kumpulkan Kristal</h1>
+  <p id="aturan"></p>
+  <p>Gerak: panah atau WASD, atau stik di kiri bawah layar HP. Jeda: P atau Esc.</p>
+  <div><button id="mulai" type="button">Mulai</button></div>
+</section>
+<section id="layar-jeda" class="panel" aria-labelledby="judul-jeda" hidden>
+  <h2 id="judul-jeda">Jeda</h2>
+  <div><button id="lanjut" type="button">Lanjut</button></div>
+</section>
+<section id="layar-akhir" class="panel" aria-labelledby="hasil" hidden>
+  <h2 id="hasil"></h2>
+  <p id="ringkasan"></p>
+  <div><button id="ulang" type="button">Main lagi</button></div>
+</section>
+
+<script type="module">
+// A small, complete 3D game to change, not to start from scratch: models from Forma (models/assets.glb with parts
+// named player, gem, rock; build them with model_3d from assets.forma), a fixed-step loop, keyboard and touch input,
+// a follow camera, pickups, moving hazards, lives, a timer, start, pause, win and lose screens.
+// Change the game in CONFIG and in the three rule functions (collect, hit, finished). Everything else is the engine.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const CONFIG = {
+  arena: 14,            // half the width of the square field, in metres
+  gems: 12,             // crystals to collect to win
+  lives: 3,
+  seconds: 75,
+  playerSpeed: 7,       // metres per second
+  rocks: 5,
+  rockSpeed: 3.2,
+  hitPause: 1.4,        // seconds the player blinks after a hit and cannot be hit again
+  models: 'models/assets.glb',
+  colors: { sky: 0x0e1726, ground: 0x1d3b3a, grid: 0x2f5b57, player: 0x33a0ad, gem: 0xf5c44f, rock: 0x6e6763 },
+  text: {
+    rules: n => `Kumpulkan ${n} kristal sebelum waktu habis. Hindari batu yang menggelinding.`,
+    score: (got, all) => `Kristal ${got}/${all}`, lives: n => `Nyawa ${n}`, time: s => `${s} dtk`,
+    win: 'Menang!', lose: 'Belum berhasil',
+    summary: (got, all, s) => `${got} dari ${all} kristal, sisa waktu ${s} detik.`,
+  },
+};
+
+// ---- rules: the parts a new game changes most ----
+function collect(game) {           // the player touched a crystal
+  game.got += 1;
+  if (game.got >= CONFIG.gems) finish(true);
+}
+function hit(game) {               // a rock touched the player
+  game.lives -= 1;
+  game.safeUntil = game.clock + CONFIG.hitPause;
+  if (game.lives <= 0) finish(false);
+}
+function finished(game) {          // checked every step: the timer
+  if (game.clock >= CONFIG.seconds) finish(false);
+}
+
+// ---- engine ----
+const $ = id => document.getElementById(id);
+const canvas = $('layar');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(CONFIG.colors.sky);
+scene.fog = new THREE.Fog(CONFIG.colors.sky, CONFIG.arena * 1.6, CONFIG.arena * 3.2);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+scene.add(new THREE.HemisphereLight(0xdfefff, 0x1b2a2a, 1.4));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(8, 16, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -CONFIG.arena, right: CONFIG.arena, top: CONFIG.arena, bottom: -CONFIG.arena });
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(CONFIG.arena * 2, CONFIG.arena * 2),
+  new THREE.MeshStandardMaterial({ color: CONFIG.colors.ground, roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground, new THREE.GridHelper(CONFIG.arena * 2, CONFIG.arena, CONFIG.colors.grid, CONFIG.colors.grid));
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const keys = new Set();
+const stick = { x: 0, y: 0, id: null };
+let game = null;
+let state = 'awal';   // awal, main, jeda, akhir
+
+// A model part centred on the floor at the origin, whatever position it had in the Forma script.
+function grounded(part) {
+  const box = new THREE.Box3().setFromObject(part);
+  const centre = box.getCenter(new THREE.Vector3());
+  part.position.sub(new THREE.Vector3(centre.x, box.min.y, centre.z));
+  const holder = new THREE.Group();
+  holder.userData.baseY = part.position.y;
+  holder.add(part);
+  holder.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return holder;
+}
+const fallback = {
+  player: () => new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 0.6, 4, 12), new THREE.MeshStandardMaterial({ color: CONFIG.colors.player })),
+  gem: () => new THREE.Mesh(new THREE.OctahedronGeometry(0.35), new THREE.MeshStandardMaterial({ color: CONFIG.colors.gem, emissive: CONFIG.colors.gem, emissiveIntensity: 0.6 })),
+  rock: () => new THREE.Mesh(new THREE.DodecahedronGeometry(0.7), new THREE.MeshStandardMaterial({ color: CONFIG.colors.rock, flatShading: true })),
+};
+const models = {};
+async function loadModels() {
+  let found = null;
+  try {
+    found = (await new GLTFLoader().loadAsync(CONFIG.models)).scene;
+  } catch {
+    found = null;   // no models yet: the simple shapes below keep the game playable
+  }
+  // Every named part in the file becomes models.<name>(); the shapes above stand in for the three the game needs.
+  const names = new Set([...Object.keys(fallback), ...(found?.children ?? []).map(o => o.name).filter(Boolean)]);
+  for (const name of names) {
+    const part = found?.getObjectByName(name);
+    models[name] = () => grounded(part ? part.clone(true) : fallback[name]());
+  }
+}
+
+function radiusOf(object) {
+  const size = new THREE.Box3().setFromObject(object).getSize(new THREE.Vector3());
+  return Math.max(size.x, size.z) / 2;
+}
+function randomSpot(awayFrom, distance) {
+  for (;;) {
+    const spot = new THREE.Vector3((Math.random() * 2 - 1) * (CONFIG.arena - 1.5), 0, (Math.random() * 2 - 1) * (CONFIG.arena - 1.5));
+    if (!awayFrom || spot.distanceTo(awayFrom) > distance) return spot;
+  }
+}
+
+function newGame() {
+  if (game) for (const o of game.objects) scene.remove(o);
+  const player = models.player();
+  const gems = Array.from({ length: CONFIG.gems }, () => {
+    const gem = models.gem();
+    gem.position.copy(randomSpot(new THREE.Vector3(), 3));
+    return gem;
+  });
+  const rocks = Array.from({ length: CONFIG.rocks }, () => {
+    const rock = models.rock();
+    rock.position.copy(randomSpot(new THREE.Vector3(), 6));
+    const angle = Math.random() * Math.PI * 2;
+    rock.userData.velocity = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle)).multiplyScalar(CONFIG.rockSpeed);
+    return rock;
+  });
+  game = { player, gems, rocks, objects: [player, ...gems, ...rocks], got: 0, lives: CONFIG.lives, clock: 0, safeUntil: 0,
+           playerRadius: radiusOf(player), gemRadius: radiusOf(gems[0] ?? player), rockRadius: radiusOf(rocks[0] ?? player) };
+  scene.add(...game.objects);
+  camera.position.set(0, 13, 12);
+  hud();
+}
+
+function finish(won) {
+  state = 'akhir';
+  $('hasil').textContent = won ? CONFIG.text.win : CONFIG.text.lose;
+  $('ringkasan').textContent = CONFIG.text.summary(game.got, CONFIG.gems, Math.max(0, Math.ceil(CONFIG.seconds - game.clock)));
+  show('layar-akhir');
+}
+
+function step(dt) {
+  game.clock += dt;
+  const move = new THREE.Vector3(
+    (keys.has('ArrowRight') || keys.has('KeyD') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('KeyA') ? 1 : 0) + stick.x, 0,
+    (keys.has('ArrowDown') || keys.has('KeyS') ? 1 : 0) - (keys.has('ArrowUp') || keys.has('KeyW') ? 1 : 0) + stick.y);
+  if (move.lengthSq() > 1) move.normalize();
+  const p = game.player.position;
+  p.addScaledVector(move, CONFIG.playerSpeed * dt);
+  const edge = CONFIG.arena - game.playerRadius;
+  p.x = THREE.MathUtils.clamp(p.x, -edge, edge);
+  p.z = THREE.MathUtils.clamp(p.z, -edge, edge);
+  if (move.lengthSq() > 0.01) game.player.rotation.y = Math.atan2(move.x, move.z);
+
+  for (const gem of [...game.gems]) {
+    if (gem.position.distanceTo(p) < game.playerRadius + game.gemRadius) {
+      scene.remove(gem);
+      game.gems.splice(game.gems.indexOf(gem), 1);
+      collect(game);
+      if (state !== 'main') return;
+    }
+  }
+  for (const rock of game.rocks) {
+    const v = rock.userData.velocity, r = rock.position, limit = CONFIG.arena - game.rockRadius;
+    r.addScaledVector(v, dt);
+    if (Math.abs(r.x) > limit) { r.x = Math.sign(r.x) * limit; v.x *= -1; }
+    if (Math.abs(r.z) > limit) { r.z = Math.sign(r.z) * limit; v.z *= -1; }
+    rock.rotation.x += v.z * dt / Math.max(game.rockRadius, 0.1);
+    rock.rotation.z -= v.x * dt / Math.max(game.rockRadius, 0.1);
+    if (game.clock >= game.safeUntil && r.distanceTo(p) < game.playerRadius + game.rockRadius * 0.85) {
+      hit(game);
+      if (state !== 'main') return;
+    }
+  }
+  finished(game);
+  hud();
+}
+
+function draw() {
+  if (game) {
+    const t = game.clock;
+    for (const gem of game.gems) {
+      gem.rotation.y = t * 1.6;
+      if (!reduceMotion) gem.children[0].position.y = gem.userData.baseY + Math.sin(t * 3 + gem.position.x) * 0.12 + 0.12;
+    }
+    game.player.visible = t >= game.safeUntil || Math.floor(t * 12) % 2 === 0;
+    const target = game.player.position;
+    camera.position.lerp(new THREE.Vector3(target.x, 13, target.z + 12), reduceMotion ? 1 : 0.08);
+    camera.lookAt(target.x, 0, target.z);
+  }
+  renderer.render(scene, camera);
+}
+
+let shownTime = '';
+function hud() {
+  $('skor').textContent = CONFIG.text.score(game.got, CONFIG.gems);
+  $('nyawa').textContent = CONFIG.text.lives(game.lives);
+  const left = CONFIG.text.time(Math.max(0, Math.ceil(CONFIG.seconds - game.clock)));
+  if (left !== shownTime) { $('waktu').textContent = left; shownTime = left; }
+}
+
+function show(id) {
+  for (const panel of ['layar-awal', 'layar-jeda', 'layar-akhir']) $(panel).hidden = panel !== id;
+  const button = id && $(id).querySelector('button');
+  if (button) button.focus();
+}
+function start() { newGame(); state = 'main'; show(null); }
+function pause() { if (state === 'main') { state = 'jeda'; show('layar-jeda'); } }
+function resume() { if (state === 'jeda') { state = 'main'; show(null); } }
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+
+// ---- input ----
+addEventListener('keydown', e => {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  keys.add(e.code);
+  if (e.code === 'KeyP' || e.code === 'Escape') state === 'main' ? pause() : resume();
+  if (e.code === 'KeyR' && state === 'akhir') start();
+  if (e.code === 'Enter' && state === 'awal') start();
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => { keys.clear(); pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+const pad = $('stik'), knob = pad.firstElementChild;
+canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' || stick.id !== null) return;
+  stick.id = e.pointerId;
+  pad.style.left = `${e.clientX - 64}px`; pad.style.top = `${e.clientY - 64}px`; pad.style.bottom = 'auto';
+});
+addEventListener('pointermove', e => {
+  if (e.pointerId !== stick.id) return;
+  const box = pad.getBoundingClientRect();
+  const dx = e.clientX - (box.left + 64), dy = e.clientY - (box.top + 64), len = Math.hypot(dx, dy), max = 48;
+  const k = len > max ? max / len : 1;
+  stick.x = dx * k / max; stick.y = dy * k / max;
+  knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+});
+const release = e => { if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; knob.style.transform = ''; } };
+addEventListener('pointerup', release);
+addEventListener('pointercancel', release);
+$('mulai').addEventListener('click', start);
+$('ulang').addEventListener('click', start);
+$('lanjut').addEventListener('click', resume);
+$('tombol-jeda').addEventListener('click', () => (state === 'main' ? pause() : resume()));
+
+// ---- loop: fixed 60 steps a second, drawn every frame ----
+const STEP = 1 / 60;
+let last = performance.now(), spare = 0;
+function frame(now) {
+  spare += Math.min((now - last) / 1000, 0.1);
+  last = now;
+  while (state === 'main' && spare >= STEP) { step(STEP); spare -= STEP; }
+  if (state !== 'main') spare = 0;
+  draw();
+  requestAnimationFrame(frame);
+}
+
+$('aturan').textContent = CONFIG.text.rules(CONFIG.gems);
+addEventListener('resize', resize);
+resize();
+await loadModels();
+newGame();
+show('layar-awal');
+// Read-only snapshot for automated checks (Playwright): the game never reads it.
+window.gameState = () => ({ state, got: game.got, lives: game.lives, clock: game.clock, gemsLeft: game.gems.length,
+  x: game.player.position.x, z: game.player.position.z, gems: game.gems.map(g => [g.position.x, g.position.z]) });
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

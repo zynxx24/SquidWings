@@ -463,7 +463,7 @@
           "triggers": "forma, forma-pipe, model 3d, 3d model, objek 3d, benda 3d, aset 3d, 3d asset, aset game, asset game, game asset, game 3d, 3d game, animasi 3d, 3d animation, video 3d, render 3d, 3d render, karakter 3d, glb, gltf, file stl, ekspor stl, export stl, 3mf, cetak 3d, print 3d, 3d print, 3d printing, model cad, desain cad, file cad, cad 3d, roda gigi, low poly, lowpoly, three.js, threejs, blender 3d, model blender",
           "scope": "contextual",
           "tasks": "code, activity, generate_img",
-          "tools": "load_skill, execute_command, file_write, file_patch, read_file, share_file, preview_url, program_install",
+          "tools": "load_skill, model_3d, model_3d_spec, execute_command, file_write, file_patch, read_file, share_file, preview_url, program_install",
           "requires": "forma",
           "claude_code": false
         }
