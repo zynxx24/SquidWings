@@ -6,7 +6,12 @@ the current close in ATR, as three numbers each: the middle guess (median) and a
 How it learns: the loss is the error of the guess against the real value, divided by the error of the guess without a
 brain (the training data's own median for that candle). So the training number reads like the exam: 1.00 is "no better
 than not thinking", 0.95 is "5% closer". The middle guess uses the absolute error, the band the pinball loss of its
-quantile. The network starts exactly at the brainless guess and only learns the correction.
+quantile.
+
+Where it starts (ARCH 5): at the fast Rust model's guesses (``candle_boost``, trained in under a minute, kept in the run
+folder as ``base.json``). The network adds corrections to them and starts at exactly zero, so epoch 0 sits the exam with
+the Rust model's score, and the best version is only replaced by one with a lower exam ``loss`` (all three guesses).
+Without the Rust program it starts at the guess without a brain instead, as before.
 
 The exam per candle (the newest 10% of the bars, never trained on): ``closeness = 100% - error in ATR`` (100% exact, 0%
 off by one ATR, about $6 on gold M5, or more) next to the same score of the brainless guess, the error in dollars, how
@@ -24,7 +29,8 @@ best at half the learning rate, and when that stops helping it waits for a day o
     .venv/bin/python -m addons.trading.quant.candle_lm status              # the exam per candle
     .venv/bin/python -m addons.trading.quant.candle_lm forecast            # the next 12 candles from the newest bars
 
-Files: ``addons/trading/data/candle_lm/<INSTRUMENT>-<size>/`` (best.pt = only the most accurate version, log.jsonl, status.json).
+Files: ``addons/trading/data/candle_lm/<INSTRUMENT>-<size>/`` (best.pt = only the most accurate version, base.json = the
+Rust model it starts from, log.jsonl, status.json).
 """
 
 from __future__ import annotations
@@ -53,7 +59,7 @@ from torch.optim.swa_utils import AveragedModel
 from addons.trading.quant import m5store
 from brain.utils.platform_compat import lower_own_priority
 
-ARCH = 4                     # bump when a checkpoint of the previous design can no longer be loaded
+ARCH = 5                     # bump when a checkpoint of the previous design can no longer be loaded
 RUNS = Path(__file__).resolve().parents[1] / "data" / "candle_lm"
 ATR_N, H1, H4, DAY = 14, 12, 48, 288
 WARMUP_BARS = DAY + ATR_N + 2
@@ -61,6 +67,7 @@ N_FEATURES = 19
 CLIP = 10.0
 QUANTILES = (0.1, 0.5, 0.9)
 Q_WEIGHT = (0.5, 1.0, 0.5)
+BAND_EDGE = 0.98             # the 10% and 90% guesses this much closer than no brain: the band passed (rust/src/candle/exam.rs)
 SKIP = 16                    # the first bars of a window have too little behind them to be scored
 MIRROR_NEGATE = [0, 1, 2, 3, 11, 12, 13, 14, 15, 16, 18]   # features that flip sign when up becomes down
 SYNC_EVERY_S = 900
@@ -295,19 +302,33 @@ def future_moves(f: dict[str, np.ndarray], horizon: int) -> tuple[np.ndarray, np
     return raw.reshape(n, horizon * 3), atr * c
 
 
-def mirror(x: torch.Tensor, y: torch.Tensor, horizon: int) -> tuple[torch.Tensor, torch.Tensor]:
-    """Up becomes down: price moves flip sign and high and low swap places, in the features and in the targets."""
+def mirror(x: torch.Tensor, y: torch.Tensor, base: torch.Tensor, horizon: int
+           ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Up becomes down: price moves flip sign and high and low swap places, in the features, the targets and the
+    starting guesses (whose 10% and 90% swap too)."""
     xm = x.clone()
     xm[..., MIRROR_NEGATE] *= -1
     xm[..., [1, 2]] = xm[..., [2, 1]]
     ym = -y.view(*y.shape[:-1], horizon, 3)[..., [0, 2, 1]]
-    return xm, ym.reshape(y.shape)
+    bm = -base.view(*base.shape[:-2], horizon, 3, 3)[..., [0, 2, 1], :].flip(-1)
+    return xm, ym.reshape(y.shape), bm.reshape(base.shape)
+
+
+def brainless_stats(raw: np.ndarray) -> dict[str, list[float]]:
+    """The guess without a brain per target, from training rows only: median, its mean error, and the 10% and 90%."""
+    median = np.nanmedian(raw, axis=0)
+    return {"median": median.tolist(), "scale": np.nanmean(np.abs(raw - median), axis=0).tolist(),
+            "q10": np.nanquantile(raw, 0.1, axis=0).tolist(), "q90": np.nanquantile(raw, 0.9, axis=0).tolist()}
 
 
 class Dataset:
-    """Features, targets and the train/exam split of one instrument's M5 store."""
+    """Features, targets, starting guesses and the train/exam split of one instrument's M5 store.
 
-    def __init__(self, bars: np.ndarray, cfg: Config, stats: dict[str, list[float]] | None = None) -> None:
+    ``base`` [N, targets, 3] is where the network starts on each bar (the Rust model's guesses); without it, the
+    guess without a brain on every bar."""
+
+    def __init__(self, bars: np.ndarray, cfg: Config, stats: dict[str, list[float]] | None = None,
+                 base: np.ndarray | None = None) -> None:
         f = features(bars)
         self.cfg, self.n = cfg, len(bars)
         self.x = f["x"]
@@ -322,19 +343,22 @@ class Dataset:
         if self.train_end - self.start < cfg.ctx * 4:
             raise ValueError(f"terlalu sedikit bar ({self.n}) untuk ctx {cfg.ctx}")
         if stats is None:                                              # the brainless guess and its error, from training only
-            tr = raw[self.start:self.train_end]
-            median = np.nanmedian(tr, axis=0)
-            stats = {"median": median.tolist(), "scale": np.nanmean(np.abs(tr - median), axis=0).tolist()}
+            stats = brainless_stats(raw[self.start:self.train_end])
         self.stats = stats
+        if base is None:
+            base = np.broadcast_to(np.stack([stats["q10"], stats["median"], stats["q90"]], -1), (self.n, self.n_targets, 3))
+        self.base = np.ascontiguousarray(base, dtype=np.float32)
 
     def gather(self, starts: np.ndarray, masked_from: int | None = None, skip: int = 0
-               ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, np.ndarray]:
+               ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, np.ndarray]:
+        """Features, targets, which targets count, starting guesses [B, ctx, targets, 3], and the bar numbers."""
         idx = starts[:, None] + np.arange(self.cfg.ctx)[None, :]
         ok = self.valid[idx].copy()                                     # [B, ctx, targets]
         if masked_from is not None:                                     # no target may look into the exam
             ok &= idx[..., None] + self.offset[None, None, :] < masked_from
         ok[:, :skip] = False
-        return torch.from_numpy(self.x[idx]), torch.from_numpy(self.y[idx]), torch.from_numpy(ok), idx
+        return (torch.from_numpy(self.x[idx]), torch.from_numpy(self.y[idx]), torch.from_numpy(ok),
+                torch.from_numpy(self.base[idx]), idx)
 
     def epoch(self, rng: np.random.Generator) -> list[np.ndarray]:
         """Batches of window starts that score every training bar once, tiled from a random offset, shuffled."""
@@ -343,11 +367,15 @@ class Dataset:
         rng.shuffle(starts)
         return [starts[i:i + self.cfg.batch] for i in range(0, len(starts), self.cfg.batch)]
 
-    def val_windows(self) -> list[np.ndarray]:
-        """Windows whose newest half covers the exam once; the older half is context only."""
-        half = self.cfg.ctx // 2
-        starts = np.arange(self.val_start - half, self.n - self.cfg.ctx + 1, half)
-        return [starts[i:i + 64] for i in range(0, len(starts), 64)]
+    def val_windows(self) -> list[tuple[np.ndarray, np.ndarray]]:
+        """Windows whose newest half covers the exam once (the older half is context only), with the first bar each
+        one scores. A last window ends on the newest bar, so the newest bars are scored too, and only once."""
+        half, ctx = self.cfg.ctx // 2, self.cfg.ctx
+        starts = np.arange(self.val_start - half, self.n - ctx + 1, half)
+        if starts[-1] + ctx < self.n:
+            starts = np.append(starts, self.n - ctx)
+        scored_from = np.maximum(starts + half, np.r_[self.val_start, starts[:-1] + ctx])
+        return [(starts[i:i + 64], scored_from[i:i + 64]) for i in range(0, len(starts), 64)]
 
 
 # ── model ─────────────────────────────────────────────────────────────────────
@@ -394,13 +422,14 @@ class Block(nn.Module):
 
 
 class CandleGPT(nn.Module):
-    """Gives [B, n, targets, 3]: the 10%, 50% and 90% guesses of each target, in ATR from the current close."""
+    """Gives [B, n, targets, 3]: the 10%, 50% and 90% guesses of each target, in ATR from the current close, as
+    corrections (in brainless errors) added to the starting guesses ``base`` and put back in order."""
 
     # Buffers (register_buffer): typed here so the type checker knows they are tensors.
     cos: torch.Tensor
     sin: torch.Tensor
-    center: torch.Tensor
     scale: torch.Tensor
+    brainless: torch.Tensor
 
     def __init__(self, cfg: Config, stats: dict[str, list[float]]) -> None:
         super().__init__()
@@ -415,29 +444,27 @@ class CandleGPT(nn.Module):
         cos, sin = _rope(cfg.ctx, d // cfg.heads)
         self.register_buffer("cos", cos, persistent=False)
         self.register_buffer("sin", sin, persistent=False)
-        self.register_buffer("center", torch.tensor(stats["median"], dtype=torch.float32))
         self.register_buffer("scale", torch.tensor(stats["scale"], dtype=torch.float32))
+        self.register_buffer("brainless", torch.tensor(np.stack([stats["q10"], stats["median"], stats["q90"]], -1),
+                                                       dtype=torch.float32))
         for name, p in self.named_parameters():
             if p.dim() == 2:
                 std = 0.02 / math.sqrt(2 * cfg.layers) if name.endswith(("out.weight", "w2.weight")) else 0.02
                 nn.init.normal_(p, 0.0, std)
             elif name.endswith("bias"):
                 nn.init.zeros_(p)
-        nn.init.zeros_(self.head.weight)                    # start exactly at the brainless guess
-        with torch.no_grad():                               # with a band of about +-1.3 brainless errors
-            self.head.bias.view(self.targets, 3)[:, 0] = 0.5
-            self.head.bias.view(self.targets, 3)[:, 2] = 0.5
+        nn.init.zeros_(self.head.weight)                    # start exactly at the starting guesses
+        nn.init.zeros_(self.head.bias)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, base: torch.Tensor) -> torch.Tensor:
         b, n, _ = x.shape
         h = self.drop(self.inp(x))
         cos, sin = self.cos[:n], self.sin[:n]
         for block in self.blocks:
             h = block(h, cos, sin)
         out = self.head(self.norm(h)).view(b, n, self.targets, 3)
-        mid = out[..., 1]
-        q = torch.stack([mid - F.softplus(out[..., 0]), mid, mid + F.softplus(out[..., 2])], -1)
-        return self.center[:, None] + self.scale[:, None] * q
+        q: torch.Tensor = torch.sort(base + self.scale[:, None] * out, dim=-1).values
+        return q
 
 
 def n_params(model: nn.Module) -> int:
@@ -464,15 +491,24 @@ def evaluate(model: nn.Module, data: Dataset) -> dict[str, Any]:
     model.eval()
     hor, half, T = data.cfg.horizon, data.cfg.ctx // 2, data.n_targets  # noqa: N806
     base = torch.tensor(data.stats["median"], dtype=torch.float64)
+    brainless = torch.tensor(np.stack([data.stats["q10"], data.stats["median"], data.stats["q90"]], -1), dtype=torch.float64)
+    scale = torch.tensor(data.stats["scale"], dtype=torch.float64).clamp(min=1e-9)[:, None]
+    tau, weight = torch.tensor(QUANTILES, dtype=torch.float64), torch.tensor(Q_WEIGHT, dtype=torch.float64)
+    pins = {k: 0.0 for k in ("band", "band_b", "loss", "loss_b")}
     sums = {k: torch.zeros(T, dtype=torch.float64) for k in ("err", "err_b", "close", "close_b", "usd", "usd_b", "inband", "n")}
     per_k = {k: torch.zeros(hor, dtype=torch.float64) for k in ("iou", "iou_b", "hit", "dir_n", "ups", "n")}
-    for starts in data.val_windows():
-        x, y, ok, idx = data.gather(starts, skip=half)
-        ok &= torch.from_numpy(idx >= data.val_start)[..., None]
-        q = model(x).double()
+    for starts, scored_from in data.val_windows():
+        x, y, ok, start, idx = data.gather(starts, skip=half)
+        ok &= torch.from_numpy(idx >= scored_from[:, None])[..., None]
+        q = model(x, start).double()
         y = y.double()
         unit = torch.nan_to_num(torch.from_numpy(data.unit[idx]))[..., None]
         m = ok.double()
+        for key, guess in (("", q), ("_b", brainless)):           # pinball loss in brainless errors (rust/src/candle/exam.rs)
+            e = (y.unsqueeze(-1) - guess) / scale
+            pin = torch.maximum(tau * e, (tau - 1) * e)
+            pins["band" + key] += float(((pin[..., 0] + pin[..., 2]) * m).sum())
+            pins["loss" + key] += float(((pin * weight).sum(-1) * m).sum())
         err, err_b = (q[..., 1] - y).abs(), (base - y).abs()
         for key, value in (("err", err), ("err_b", err_b), ("close", (1 - err).clamp(min=0)), ("close_b", (1 - err_b).clamp(min=0)),
                            ("usd", err * unit), ("usd_b", err_b * unit), ("inband", ((q[..., 0] <= y) & (y <= q[..., 2])).double())):
@@ -513,13 +549,17 @@ def evaluate(model: nn.Module, data: Dataset) -> dict[str, Any]:
         })
     rel = float(sums["err"].sum() / sums["err_b"].sum())        # the model's error as a share of the brainless error
     edge = rel < 0.99 and per_candle[0]["gain_points"] > 0
+    band = pins["band"] / max(pins["band_b"], 1e-12)
+    band_edge = band <= BAND_EDGE
     lines = ", ".join(f"+{c['candle']}: {c['closeness']:.1f}% ({c['gain_points']:+.2f})" for c in per_candle[:3])
-    return {"score": round(rel, 5), "edge": edge,
+    return {"score": round(rel, 5), "edge": edge, "band_score": round(band, 5), "band_edge": band_edge,
+            "loss": round(pins["loss"] / max(pins["loss_b"], 1e-12), 5),
             "closeness_avg": round(float(np.mean([c["closeness"] for c in per_candle])), 3),
             "gain_avg_points": round(float(np.mean([c["gain_points"] for c in per_candle])), 3),
             "per_candle": per_candle, "exam_bars": int(sums["n"][0]),
             "verdict": (f"{'LEBIH DEKAT' if edge else 'belum lebih dekat'} dari tebakan tanpa otak: error {rel:.2%} "
-                        f"dari error tanpa otak; kedekatan {lines} poin vs tanpa otak")}
+                        f"dari error tanpa otak; kedekatan {lines} poin vs tanpa otak; pita 10-90%: {band:.2%} dari tanpa otak"
+                        f"{' (teruji)' if band_edge else ''}")}
 
 
 # ── training ──────────────────────────────────────────────────────────────────
@@ -560,6 +600,20 @@ def _ema_fn(decay: float) -> Any:
     return avg
 
 
+def _rust_start(instrument: str) -> Path | None:
+    """The fast Rust model a new run starts from, trained first when there is none; None when Rust is not available."""
+    from addons.trading.quant import candle_boost
+
+    path = candle_boost.model_path(instrument)
+    if not path.exists():
+        try:
+            candle_boost.train(instrument, sync=False)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            print(f"[candle_lm] model Rust tidak tersedia ({exc}): mulai dari tebakan tanpa otak", flush=True)
+            return None
+    return path
+
+
 def _print_exam(exam: dict[str, Any], every: int = 1) -> None:
     print("   candle | dekat   tanpa otak  selisih | error $ tanpa otak | range  tanpa otak | arah  mayoritas | pita80", flush=True)
     for c in exam["per_candle"][::every]:
@@ -596,18 +650,43 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
                           **(overrides or {}))
     _take_control(folder)                                            # a request left over from an earlier run
     bars, report = _load_bars(name, sync=True)
-    data = Dataset(bars, cfg, state["stats"] if state else None)
+    base_file = folder / "base.json"
+    if state is None:                                                # from zero: start at the current Rust model
+        base_file.unlink(missing_ok=True)
+        source = _rust_start(name)
+        if source is not None:
+            shutil.copyfile(source, base_file)
+    use_base = base_file.exists() if state is None else state.get("base") == "boost"
+    if use_base and not base_file.exists():
+        raise SystemExit(f"base.json hilang di {folder}: tambahkan --fresh untuk mulai ulang")
+
+    def start_guesses(new_bars: np.ndarray) -> np.ndarray | None:
+        from addons.trading.quant import candle_boost
+
+        return candle_boost.base_guesses(new_bars, base_file) if use_base else None
+
+    if state:
+        stats = state["stats"]
+    elif use_base:
+        from addons.trading.quant import candle_boost
+
+        stats = candle_boost.stats(base_file)
+    else:
+        stats = None
+    data = Dataset(bars, cfg, stats, start_guesses(bars))
     model = CandleGPT(cfg, data.stats)
     ema = AveragedModel(model, avg_fn=_ema_fn(cfg.ema_decay), use_buffers=True)
     opt = _optimizer(model, cfg)
     step, epoch, best, lr_scale, bad, waiting = 0, 0, float("inf"), 1.0, 0, False
     best_state: dict[str, torch.Tensor] | None = None
+    best_exam: dict[str, Any] | None = None
     best_at = (0, 0)                                                 # epoch and step of the best version
     if state:                                                        # resume from the most accurate version
         model.load_state_dict(state["model"])
         ema.module.load_state_dict(state["model"])
         best_state = {k: v.detach().clone() for k, v in state["model"].items()}
-        best = evaluate(ema.module, data)["score"]                   # scored again: the exam window moves with new bars
+        best_exam = evaluate(ema.module, data)                       # scored again: the exam window moves with new bars
+        best = best_exam["loss"]
         run: dict[str, Any] = {}
         with contextlib.suppress(OSError, ValueError):
             run = json.loads((folder / "status.json").read_text(encoding="utf-8"))
@@ -629,8 +708,8 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
     applied: list[str] = []
     print(f"[candle_lm] {name} {size}: {n_params(model) / 1e6:.2f}M parameter, ctx {cfg.ctx}, {data.n} bar M5 "
           f"({report.get('first')} .. {report.get('last')}), latih {data.train_end - data.start} bar, ujian {data.n - data.val_start} bar, "
-          f"{steps_per_epoch} langkah/epoch, {threads} thread; {'lanjut dari epoch ' + str(epoch) if state else 'mulai dari nol'}",
-          flush=True)
+          f"{steps_per_epoch} langkah/epoch, {threads} thread; {'lanjut dari epoch ' + str(epoch) if state else 'mulai dari nol'}, "
+          f"titik mulai: {'model Rust' if use_base else 'tebakan tanpa otak'}", flush=True)
 
     stop = {"now": False}
 
@@ -648,16 +727,16 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
 
     def save_best(exam: dict[str, Any]) -> None:
         _save(best_path, {"config": asdict(cfg), "stats": data.stats, "model": best_state, "epoch": best_at[0], "step": best_at[1],
-                          "exam": exam, "instrument": name, "bars": data.n})
+                          "exam": exam, "instrument": name, "bars": data.n, "base": "boost" if use_base else "none"})
 
     def rebase(new_bars: np.ndarray) -> None:
         """New bars move the exam to the newest 10%: score the best weights again so 'better' still means better."""
         nonlocal data, best
-        data = Dataset(new_bars, cfg, data.stats)
+        data = Dataset(new_bars, cfg, data.stats, start_guesses(new_bars))
         if best_state is not None:
             probe = copy.deepcopy(ema.module)
             probe.load_state_dict(best_state)
-            best = evaluate(probe, data)["score"]
+            best = evaluate(probe, data)["loss"]
 
     def wait_for_bars() -> bool:
         """Sleep until a day of new bars arrives (True) or the run is stopped (False)."""
@@ -680,7 +759,11 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
                     return True
         return False
 
-    best_exam: dict[str, Any] | None = None
+    if best_state is None:                                           # from zero: the starting point is the first best
+        best_exam = evaluate(ema.module, data)
+        best, best_dirty = best_exam["loss"], True
+        best_state = {k: v.detach().clone() for k, v in ema.module.state_dict().items()}
+        print(f"[candle_lm] epoch 0 (titik mulai): {best_exam['verdict']}", flush=True)
     model.train()
     while not stop["now"] and time.time() < deadline and (epochs <= 0 or epoch - start_epoch < epochs):
         if waiting:
@@ -704,15 +787,15 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
                 break
             for group in opt.param_groups:
                 group["lr"] = _lr(cfg, step, lr_scale)
-            x, y, ok, _ = data.gather(starts, data.train_end, skip=SKIP)
+            x, y, ok, start, _ = data.gather(starts, data.train_end, skip=SKIP)
             if cfg.mirror > 0:
                 flip = torch.rand(x.shape[0]) < cfg.mirror
                 if flip.any():
-                    xm, ym = mirror(x[flip], y[flip], cfg.horizon)
-                    x, y = x.clone(), y.clone()
-                    x[flip], y[flip] = xm, ym
+                    xm, ym, sm = mirror(x[flip], y[flip], start[flip], cfg.horizon)
+                    x, y, start = x.clone(), y.clone(), start.clone()
+                    x[flip], y[flip], start[flip] = xm, ym, sm
             x = x + cfg.input_noise * torch.randn_like(x)
-            loss, ratio = ratio_loss(forward(x), y, ok, model.scale)
+            loss, ratio = ratio_loss(forward(x, start), y, ok, model.scale)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -725,9 +808,9 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
             break
         epoch += 1
         exam = evaluate(ema.module, data)
-        improved = exam["score"] < best
+        improved = exam["loss"] < best                             # all three guesses, not only the middle one
         if improved:
-            best, bad, best_exam, best_dirty = exam["score"], 0, exam, True
+            best, bad, best_exam, best_dirty = exam["loss"], 0, exam, True
             best_at = (epoch, step)
             best_state = {k: v.detach().clone() for k, v in ema.module.state_dict().items()}
         else:
@@ -765,7 +848,9 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
         if best_dirty and best_exam is not None and (time.time() - best_saved_at > SAVE_BEST_EVERY_S or waiting or note):
             save_best(best_exam)
             best_dirty, best_saved_at = False, time.time()
-        (folder / "status.json").write_text(json.dumps({**row, "per_candle": exam["per_candle"], "best_score": round(best, 5),
+        (folder / "status.json").write_text(json.dumps({**row, "per_candle": exam["per_candle"],
+                                                        "best_score": (best_exam or {}).get("score"), "best_loss": round(best, 5),
+                                                        "base": "boost" if use_base else "none",
                                                         "best_exam": best_exam, "params": n_params(model), "size": size,
                                                         "lr_scale": lr_scale, "waiting": waiting, "running": True,
                                                         "config": asdict(cfg), "threads": threads, "pid": os.getpid(),
@@ -777,6 +862,7 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
                                                                   "start_epoch": start_epoch}}, indent=1),
                                             encoding="utf-8")
         print(f"[candle_lm] epoch {epoch} | latih: error {train_ratio:.2%} dari tanpa otak | ujian: {exam['score']:.2%}, "
+              f"pita {exam['band_score']:.2%}, total {exam['loss']:.2%}, "
               f"kedekatan {exam['closeness_avg']:.2f}% ({exam['gain_avg_points']:+.3f} poin)"
               f"{' ★ terbaik' if improved else ''}{note} [{row['seconds']:.1f}s]", flush=True)
         if (improved and epoch - last_table >= 20) or epoch % 100 == 0:
@@ -805,17 +891,6 @@ def load_model(symbol: str = "XAUUSD", size: str = "base") -> tuple[CandleGPT, d
     return model, state
 
 
-def _p_up(q10: float, q50: float, q90: float) -> float:
-    """P(move > 0) from three quantiles, the distribution taken as straight lines between them."""
-    pts = [(q10, 0.1), (q50, 0.5), (q90, 0.9)]
-    if q10 >= 0:
-        return 0.9 + 0.1 * min(1.0, q10 / max(q90 - q10, 1e-9))
-    if q90 <= 0:
-        return 0.1 * max(0.0, 1 + q90 / max(q90 - q10, 1e-9))
-    (a, pa), (b, pb) = (pts[0], pts[1]) if q50 > 0 else (pts[1], pts[2])
-    return 1 - (pa + (pb - pa) * (0 - a) / max(b - a, 1e-9))
-
-
 @torch.no_grad()
 def forecast(symbol: str = "XAUUSD", size: str = "base", sync: bool = True) -> dict[str, Any]:
     """The next ``horizon`` candles from the store's newest bars."""
@@ -828,35 +903,24 @@ def forecast(symbol: str = "XAUUSD", size: str = "base", sync: bool = True) -> d
 def predict(model: CandleGPT, state: dict[str, Any], bars: np.ndarray) -> dict[str, Any]:
     """The next ``horizon`` candles after ``bars`` ([N, 6] t,o,h,l,c,v M5, oldest first): the middle guess and the 10-90%
     band of each price, the same in ATR (``quantiles_atr``: per candle [close, high, low] x [10%, 50%, 90%]), and the exam."""
+    from addons.trading.quant import candle_boost
+
     cfg = model.cfg
     if len(bars) < cfg.ctx + WARMUP_BARS:
         raise ValueError(f"butuh {cfg.ctx + WARMUP_BARS} bar M5, baru ada {len(bars)}")
     tail = bars[-(cfg.ctx + WARMUP_BARS):]
     f = features(tail)
-    q = model(torch.from_numpy(f["x"][-cfg.ctx:]).unsqueeze(0))[0, -1].double()   # [targets, 3]
+    start = model.brainless.expand(1, cfg.ctx, -1, -1).clone()    # only the newest bar's start matters
+    if state.get("base") == "boost":
+        base_file = run_dir(str(state.get("instrument")), cfg.size) / "base.json"
+        found = candle_boost.guesses(base_file, tail)
+        start[0, -1] = torch.tensor(found["quantiles"], dtype=torch.float32)
+    q = model(torch.from_numpy(f["x"][-cfg.ctx:]).unsqueeze(0), start)[0, -1].double()   # [targets, 3]
     close = float(tail[-1, 4])
     prev = tail[-ATR_N - 1:-1, 4]
     atr = float((np.maximum(tail[-ATR_N:, 2], prev) - np.minimum(tail[-ATR_N:, 3], prev)).mean() / close)
-    price = lambda r: round(close * math.exp(float(r) * atr), 3)   # noqa: E731
-    exam = state.get("exam") or {}
-    scored = {c["candle"]: c for c in exam.get("per_candle", [])}
-    candles, open_ = [], close
-    for k in range(cfg.horizon):
-        c_q, h_q, l_q = q[k * 3], q[k * 3 + 1], q[k * 3 + 2]
-        c_ = price(c_q[1])
-        candles.append({"candle": k + 1, "time": int(tail[-1, 0]) + 300 * (k + 1), "open": open_,
-                        "high": max(price(h_q[1]), open_, c_), "low": min(price(l_q[1]), open_, c_), "close": c_,
-                        "close_p10_p90": [price(c_q[0]), price(c_q[2])], "high_p90": price(h_q[2]), "low_p10": price(l_q[0]),
-                        "p_up": round(_p_up(*(float(v) for v in c_q)), 3),
-                        "exam_closeness": scored.get(k + 1, {}).get("closeness"),
-                        "exam_no_brain": scored.get(k + 1, {}).get("closeness_no_brain")})
-        open_ = c_
-    return {"instrument": state.get("instrument"), "size": cfg.size, "epoch": state.get("epoch"),
-            "last_bar_time": int(tail[-1, 0]), "close": close, "atr_price": round(atr * close, 3), "candles": candles,
-            "quantiles_atr": [[[round(float(v), 4) for v in q[k * 3 + j]] for j in range(3)] for k in range(cfg.horizon)],
-            "exam": {k: exam.get(k) for k in ("score", "closeness_avg", "gain_avg_points", "edge", "verdict")},
-            "exam_per_candle": exam.get("per_candle", []),
-            "note": "Peluang, bukan kepastian. exam_closeness = seberapa dekat model ini di ujian untuk candle itu."}
+    return candle_boost.package(q.tolist(), int(tail[-1, 0]), close, atr, state.get("exam") or {},
+                                {"instrument": state.get("instrument"), "size": cfg.size, "epoch": state.get("epoch")})
 
 
 def status(symbol: str = "XAUUSD", size: str = "base") -> dict[str, Any]:

@@ -1,8 +1,9 @@
 """The candle model inside the trading system: its forecast on the live bars, the price scenarios it implies, the block
 the trading LLM reads, and the training process the panel starts and stops.
 
-The forecast (``candle_lm.predict``) is the next 12 M5 candles (one hour) as a middle guess with a 10-90% band. From
-it come scenarios, plans tied to a price, the way a trader writes them:
+The forecast is the next 12 M5 candles (one hour) as a middle guess with a 10-90% band, from whichever model did best
+in the exam (lowest ``loss``): the fast quantile model trained in Rust (``candle_boost``, size ``boost``) or a GPT size
+(``candle_lm``). From it come scenarios, plans tied to a price, the way a trader writes them:
 
 * ``reversal_buy``: if the price falls to the bottom of the model's 80% band for the hour (level A, where only one move
   in ten ends), buy; stop half an ATR below, target the model's middle guess for the end of the hour.
@@ -42,6 +43,11 @@ LOG = log_file("candle_lm.log")
 LEAN = 0.06               # a trend scenario needs the averaged chance of a higher close this far from 0.5
 REVERSAL_STOP_ATR = 0.5   # beyond the band's edge
 SIZES_ORDER = ("base", "fast", "large", "xl")
+BOOST = "boost"            # the fast Rust model (candle_boost)
+# A GPT keeps the version that scored best on its exam, so its exam is a little flattering; the Rust model sits it
+# once. A GPT is only picked over it when its exam loss is lower by more than this.
+PICKED_ON_EXAM = 0.002
+TRAINERS = (b"addons.trading.quant.candle_lm", b"addons.trading.quant.candle_boost")
 _lock = threading.Lock()
 _model: dict[str, Any] = {}
 _views: dict[tuple[str, float, float], dict[str, Any]] = {}
@@ -49,32 +55,50 @@ _grades: dict[tuple[str, float], tuple[int | None, float]] = {}
 
 
 # ── the model ───────────────────────────────────────────────────────────────
+def _model_file(instrument: str, size: str) -> Path:
+    from addons.trading.quant import candle_boost, candle_lm
+
+    return candle_boost.model_path(instrument) if size == BOOST else candle_lm.run_dir(instrument, size) / "best.pt"
+
+
 def pick_size(instrument: str) -> str | None:
-    """CANDLE_LM_SIZE when set, else the size with the best exam among models of the current design (old designs never run)."""
+    """CANDLE_LM_SIZE when set, else the model with the lowest exam ``loss`` (all three guesses against no brain) among
+    the fast Rust model and the GPT sizes of the current design (old designs never run)."""
     from addons.trading.quant import candle_lm
 
     wanted = os.getenv("CANDLE_LM_SIZE", "").strip()
     if wanted:
-        return wanted if (candle_lm.run_dir(instrument, wanted) / "best.pt").exists() else None
+        return wanted if _model_file(instrument, wanted).exists() else None
     found = []
-    for size in SIZES_ORDER:
-        path = candle_lm.run_dir(instrument, size) / "best.pt"
+    for size in (BOOST, *SIZES_ORDER):
+        path = _model_file(instrument, size)
         if path.exists():
             arch, score = _grade(path)
-            if arch == candle_lm.ARCH:
+            if size == BOOST:
                 found.append((score, size))
+            elif arch == candle_lm.ARCH:
+                found.append((score + PICKED_ON_EXAM, size))
     return min(found)[1] if found else None
 
 
 def _grade(path: Path) -> tuple[int | None, float]:
-    """(design, exam score) of a best.pt, read once per file version."""
-    key = (str(path), path.stat().st_mtime)
+    """(design, exam loss) of a model file, read once per file version. A GPT without ``loss`` (made before it was
+    measured) is graded by its middle-guess score."""
+    graded = path.parent / "status.json" if path.suffix == ".json" else path   # the Rust model's exam is written after it
+    key = (str(graded), graded.stat().st_mtime if graded.exists() else 0.0)
     if key not in _grades:
-        import torch
-
         try:
-            state = torch.load(path, map_location="cpu", mmap=True, weights_only=False)
-            _grades[key] = (state["config"].get("arch"), float((state.get("exam") or {}).get("score", float("inf"))))
+            if path.suffix == ".json":
+                from addons.trading.quant import candle_boost
+
+                exam = candle_boost.status(path.parent.name.rsplit("-", 1)[0]).get("exam") or {}
+                _grades[key] = (None, float(exam.get("loss", float("inf"))))
+            else:
+                import torch
+
+                state = torch.load(path, map_location="cpu", mmap=True, weights_only=False)
+                exam = state.get("exam") or {}
+                _grades[key] = (state["config"].get("arch"), float(exam.get("loss", exam.get("score", float("inf")))))
         except Exception:  # noqa: BLE001 - a broken file is simply not picked
             _grades[key] = (None, float("inf"))
     return _grades[key]
@@ -87,8 +111,10 @@ def _load(instrument: str) -> tuple[Any, dict[str, Any], float] | None:
     size = pick_size(instrument)
     if size is None:
         return None
-    path = candle_lm.run_dir(instrument, size) / "best.pt"
+    path = _model_file(instrument, size)
     mtime = path.stat().st_mtime
+    if size == BOOST:                                        # the Rust worker keeps it loaded
+        return BOOST, {}, mtime
     key = (instrument, size, mtime)
     with _lock:
         if _model.get("key") != key:
@@ -137,7 +163,13 @@ def view(symbol: str, bars: list[dict[str, float]] | None = None, *, price: floa
             from addons.trading.quant import candle_lm
 
             with _lock:                                      # one forward pass at a time on the shared model
-                cached = {"ok": True, "symbol": symbol, **candle_lm.predict(model, state, arr)}
+                if model == BOOST:
+                    from addons.trading.quant import candle_boost
+
+                    found = candle_boost.predict(arr, instrument)
+                else:
+                    found = candle_lm.predict(model, state, arr)
+                cached = {"ok": True, "symbol": symbol, **found}
                 _views.clear()
                 _views[key] = cached
         out = dict(cached)
@@ -164,8 +196,10 @@ def scenarios(fc: dict[str, Any], price: float | None = None) -> list[dict[str, 
     p_ups = [c["p_up"] for c in fc["candles"]]
     picks = [p_ups[i] for i in (2, 5, len(p_ups) - 1) if i < len(p_ups)]
     lean = (sum(picks) / len(picks) - 0.5) if picks else 0.0
-    edge = bool((fc.get("exam") or {}).get("edge"))
-    strength = "teruji" if edge else "lemah (model belum lebih dekat dari tebakan tanpa otak)"
+    exam = fc.get("exam") or {}
+    edge, band_edge = bool(exam.get("edge")), bool(exam.get("band_edge"))
+    # the reversals stand on the band, the trend entry on the direction: each is graded by its own part of the exam
+    graded = {"reversal_buy": band_edge, "reversal_sell": band_edge, "trend": edge}
     valid_until = int(fc["last_bar_time"]) + 300 * (len(q) + 1)
     hold_s = 300 * len(q)
     out: list[dict[str, Any]] = []
@@ -174,6 +208,8 @@ def scenarios(fc: dict[str, Any], price: float | None = None) -> list[dict[str, 
         risk, reward = abs(entry - stop), abs(target - entry)
         if risk <= 0 or reward <= 0 or (target - entry) * (1 if side == "buy" else -1) <= 0:
             return
+        strength = "teruji" if graded[kind] else ("lemah (arah model belum lebih dekat dari tebakan tanpa otak)" if kind == "trend"
+                                                  else "lemah (pita model belum lebih akurat dari tebakan tanpa otak)")
         out.append({"kind": kind, "side": side, "order": order, "entry": entry, "stop": stop, "target": target,
                     "rr": round(reward / risk, 2), "risk_atr": round(risk / atr_price, 2) if atr_price else None,
                     "valid_until": valid_until, "hold_s": hold_s, "why": why, "strength": strength})
@@ -206,7 +242,9 @@ def compact(v: dict[str, Any]) -> dict[str, Any] | None:
         return {k2: c[k2] for k2 in ("closeness", "closeness_no_brain", "direction_hit", "direction_majority", "band_80_hit")} if c else None
 
     return {
-        "exam": {"error_vs_no_brain": exam.get("score"), "edge": exam.get("edge"), "candle_1": scored(1), "candle_12": scored(12)},
+        "exam": {"model": v.get("size"), "error_vs_no_brain": exam.get("score"), "edge": exam.get("edge"),
+                 "band_error_vs_no_brain": exam.get("band_score"), "band_edge": exam.get("band_edge"),
+                 "walk_forward": v.get("walk_forward"), "candle_1": scored(1), "candle_12": scored(12)},
         "close": v["close"], "atr": v["atr_price"],
         "path": [{"candle": c["candle"], "close_mid": c["close"], "close_10_90": c["close_p10_p90"], "p_up": c["p_up"]}
                  for c in v["candles"] if c["candle"] in (1, 3, 6, 12)],
@@ -229,7 +267,7 @@ def trainer_pids() -> list[int]:
             continue
         with contextlib.suppress(OSError):
             args = (entry / "cmdline").read_bytes().split(b"\0")
-            if b"addons.trading.quant.candle_lm" in args and b"train" in args:
+            if any(t in args for t in TRAINERS) and b"train" in args:
                 found.append(int(entry.name))
     return sorted(found)
 
@@ -238,19 +276,31 @@ def training_status(symbol: str = "XAUUSD") -> dict[str, Any]:
     from addons.trading.quant import candle_lm
 
     instrument = m5store.instrument(symbol)
-    size = pick_size(instrument) or "base"
-    st = candle_lm.status(instrument, size)
+    size = pick_size(instrument) or BOOST
     pids = trainer_pids()
     store = {}
     with contextlib.suppress(OSError, ValueError):
         import json
 
         store = json.loads((m5store.STORE / f"{instrument}.json").read_text(encoding="utf-8"))
+    data = {k: store.get(k) for k in ("bars", "first", "last", "days")}
+    if size == BOOST:
+        from addons.trading.quant import candle_boost
+
+        st = candle_boost.status(instrument)
+        exam = st.get("exam")
+        return {"instrument": instrument, "size": BOOST, "running": bool(pids), "pids": pids, "epoch": None,
+                "waiting": False, "best_score": (exam or {}).get("score"), "best_exam": exam,
+                "band_score": (exam or {}).get("band_score"), "walk_forward": st.get("walk_forward") or [],
+                "walk_forward_line": candle_boost.walk_forward_line(st),
+                "last": {"score": (exam or {}).get("score"), "seconds": st.get("wall_seconds"), "at": st.get("at")},
+                "params": None, "trees": st.get("kept"), "data": data, "has_model": candle_boost.model_path(instrument).exists()}
+    st = candle_lm.status(instrument, size)
     return {"instrument": instrument, "size": size, "running": bool(pids), "pids": pids,
             "epoch": st.get("epoch"), "waiting": bool(st.get("waiting")) and bool(pids), "best_score": st.get("best_score"),
             "best_exam": st.get("best_exam"), "last": {k: st.get(k) for k in ("epoch", "score", "train_ratio", "seconds", "at")},
-            "params": st.get("params"), "data": {k: store.get(k) for k in ("bars", "first", "last", "days")},
-            "has_model": (candle_lm.run_dir(instrument, size) / "best.pt").exists()}
+            "band_score": (st.get("best_exam") or {}).get("band_score"),
+            "params": st.get("params"), "data": data, "has_model": (candle_lm.run_dir(instrument, size) / "best.pt").exists()}
 
 
 def start_training(size: str = "base", fresh: bool = False, symbol: str = "XAUUSD") -> dict[str, Any]:
@@ -260,11 +310,13 @@ def start_training(size: str = "base", fresh: bool = False, symbol: str = "XAUUS
     model settings it reads itself from settings.json in the run folder."""
     from addons.trading.quant import candle_lm
 
-    if size not in candle_lm.SIZES:
-        raise ValueError(f"ukuran: {', '.join(candle_lm.SIZES)}")
+    if size != BOOST and size not in candle_lm.SIZES:
+        raise ValueError(f"ukuran: {BOOST}, {', '.join(candle_lm.SIZES)}")
     if trainer_pids():
         raise RuntimeError("training sudah jalan")
     instrument = m5store.instrument(symbol)
+    if size == BOOST:                                         # under a minute: no settings, no checkpoint to carry on
+        return _spawn([sys.executable, "-m", "addons.trading.quant.candle_boost", "train", "--symbol", instrument], size, fresh)
     saved, _ = candle_lm.read_settings(candle_lm.run_dir(instrument, size))
     args = [sys.executable, "-m", "addons.trading.quant.candle_lm", "train", "--symbol", instrument, "--size", size]
     for key, flag in (("threads", "--threads"), ("hours", "--hours"), ("epochs", "--epochs")):
@@ -276,6 +328,10 @@ def start_training(size: str = "base", fresh: bool = False, symbol: str = "XAUUS
         args.append("--no-compile")
     if fresh:
         args.append("--fresh")
+    return _spawn(args, size, fresh)
+
+
+def _spawn(args: list[str], size: str, fresh: bool) -> dict[str, Any]:
     with open(LOG, "ab") as log:
         proc = subprocess.Popen(args, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 start_new_session=True, env={**os.environ, "PYTHONUNBUFFERED": "1"},
@@ -307,7 +363,8 @@ def trainer_runs() -> list[dict[str, Any]]:
         with contextlib.suppress(OSError):
             args = [a.decode(errors="replace") for a in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0") if a]
             opt = {args[i]: args[i + 1] for i in range(len(args) - 1) if args[i].startswith("--")}
-            runs.append({"pid": pid, "size": opt.get("--size", "base"), "symbol": opt.get("--symbol", "XAUUSD"),
+            size = BOOST if "addons.trading.quant.candle_boost" in args else opt.get("--size", "base")
+            runs.append({"pid": pid, "size": size, "symbol": opt.get("--symbol", "XAUUSD"),
                          "fresh": "--fresh" in args})
     return runs
 
@@ -363,6 +420,8 @@ def lab_status(symbol: str = "XAUUSD", size: str | None = None) -> dict[str, Any
     running = next((r for r in runs if m5store.instrument(r["symbol"]) == instrument), None)
     if size not in candle_lm.SIZES:
         size = running["size"] if running else (pick_size(instrument) or "base")
+    if size not in candle_lm.SIZES:                                  # the lab tunes the GPT; the Rust model has no knobs
+        size = "base"
     folder = candle_lm.run_dir(instrument, size)
     st = candle_lm.status(instrument, size)
     this_running = bool(running and running["size"] == size)

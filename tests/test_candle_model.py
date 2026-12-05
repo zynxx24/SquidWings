@@ -61,6 +61,9 @@ def test_flat_model_gives_limit_orders_at_the_band_edges_and_a_leaning_one_adds_
     assert buy["stop"] < buy["entry"] < buy["target"] and sell["target"] < sell["entry"] < sell["stop"]
     assert buy["entry"] == pytest.approx(100 * np.exp(-(0.4 + 0.5 * 12 ** 0.5) / 100), abs=1e-3)   # the 10% low over the hour
     assert "lemah" in buy["strength"]
+    banded = {s["kind"]: s for s in candle_view.scenarios({**forecast(0.6), "exam": {"edge": False, "band_edge": True}})}
+    assert banded["reversal_buy"]["strength"] == "teruji" and banded["reversal_sell"]["strength"] == "teruji"
+    assert "arah" in banded["trend"]["strength"], "a tested band says nothing about the direction"
     up = {s["kind"]: s for s in candle_view.scenarios(forecast(0.6), price=100.2)}
     assert up["trend"]["side"] == "buy" and up["trend"]["order"] == "market" and up["trend"]["entry"] == 100.2
     down = {s["kind"]: s for s in candle_view.scenarios(forecast(0.4))}
@@ -159,9 +162,54 @@ def test_predict_works_on_bars_from_any_source():
     assert first["close_p10_p90"][0] <= first["close"] <= first["close_p10_p90"][1]
     with pytest.raises(ValueError):
         candle_lm.predict(model, {}, bars[:100])
-    with torch.no_grad():                               # an untrained model sits exactly on the brainless guess
-        q = model(torch.from_numpy(data.x[-cfg.ctx:]).unsqueeze(0))[0, -1]
+    with torch.no_grad():                               # an untrained model sits exactly on its starting guesses
+        start = torch.from_numpy(data.base[-cfg.ctx:]).unsqueeze(0)
+        q = model(torch.from_numpy(data.x[-cfg.ctx:]).unsqueeze(0), start)[0, -1]
     assert torch.allclose(q[:, 1], torch.tensor(data.stats["median"], dtype=torch.float32))
+    assert torch.allclose(q, start[0, -1]), "without the Rust model the start is the guess without a brain"
+
+
+def test_the_exam_scores_every_exam_bar_once_up_to_the_newest():
+    rng = np.random.default_rng(3)
+    cfg = candle_lm.make_config("fast")
+    for n in (2000, 2017, 2040):                        # exam lengths that are and are not whole half windows
+        close = 2000 + np.cumsum(rng.normal(0, 1, n))
+        o = np.r_[close[0], close[:-1]]
+        bars = np.column_stack([np.arange(n) * 300.0, o, np.maximum(o, close) + 1, np.minimum(o, close) - 1, close, np.ones(n)])
+        data = candle_lm.Dataset(bars, cfg)
+        scored = np.concatenate([np.concatenate([np.arange(f, s + cfg.ctx) for s, f in zip(starts, first, strict=True)])
+                                 for starts, first in data.val_windows()])
+        assert sorted(scored.tolist()) == list(range(data.val_start, n)), n
+        with torch.no_grad():
+            exam = candle_lm.evaluate(candle_lm.CandleGPT(cfg, data.stats), data)
+        assert exam["exam_bars"] == int(data.valid[data.val_start:, 0].sum())
+        assert exam["score"] == pytest.approx(1.0) and exam["band_score"] == pytest.approx(1.0) and exam["loss"] == pytest.approx(1.0)
+
+
+def test_the_network_starts_on_any_given_guesses_and_keeps_them_in_order():
+    cfg = candle_lm.make_config("fast")
+    t = cfg.horizon * 3
+    stats = {"median": [0.0] * t, "scale": [1.0] * t, "q10": [-1.0] * t, "q90": [1.0] * t}
+    model = candle_lm.CandleGPT(cfg, stats).eval()
+    start = torch.randn(2, 8, t, 3).sort(-1).values
+    with torch.no_grad():
+        assert torch.equal(model(torch.randn(2, 8, candle_lm.N_FEATURES), start), start)
+        model.head.bias.fill_(3.0)                        # a big push still never lets 10% pass 50% or 50% pass 90%
+        q = model(torch.randn(2, 8, candle_lm.N_FEATURES), start)
+    assert bool((q[..., 0] <= q[..., 1]).all() and (q[..., 1] <= q[..., 2]).all())
+
+
+def test_mirroring_flips_the_starting_guesses_with_the_targets():
+    horizon = 2
+    x = torch.zeros(1, 1, candle_lm.N_FEATURES)
+    y = torch.tensor([[[1.0, 2.0, -0.5, 1.5, 3.0, -1.0]]])                     # close, high, low of candles 1 and 2
+    start = torch.tensor([[[[-1.0, 0.1, 1.0], [0.2, 0.8, 2.0], [-2.0, -0.7, -0.1],
+                            [-1.5, 0.2, 1.4], [0.3, 1.1, 2.5], [-2.6, -1.0, -0.2]]]])
+    _, ym, sm = candle_lm.mirror(x, y, start, horizon)
+    assert ym.tolist() == [[[-1.0, 0.5, -2.0, -1.5, 1.0, -3.0]]]               # high becomes minus the low
+    assert sm[0, 0, 0].tolist() == pytest.approx([-1.0, -0.1, 1.0])           # the close's 10% is minus its 90%
+    assert sm[0, 0, 1].tolist() == pytest.approx([0.1, 0.7, 2.0])             # the new high comes from minus the low
+    assert sm[0, 0, 2].tolist() == pytest.approx([-2.0, -0.8, -0.2])
 
 
 # ── lab: settings, control, live changes ─────────────────────────────────────
@@ -203,7 +251,8 @@ def test_live_settings_reach_the_running_model():
     from addons.trading.quant import candle_lm
 
     cfg = candle_lm.make_config("fast")
-    stats = {"median": [0.0] * (cfg.horizon * 3), "scale": [1.0] * (cfg.horizon * 3)}
+    t = cfg.horizon * 3
+    stats = {"median": [0.0] * t, "scale": [1.0] * t, "q10": [-1.0] * t, "q90": [1.0] * t}
     model = candle_lm.CandleGPT(cfg, stats)
     ema = AveragedModel(model, avg_fn=candle_lm._ema_fn(cfg.ema_decay))
     changed = candle_lm._apply_live(cfg, model, ema, {"lr": 0.0005, "dropout": 0.3, "batch": 16, "ema_decay": 0.995, "ctx": 999})
@@ -254,6 +303,7 @@ def test_a_short_run_takes_saved_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(candle_lm, "RUNS", tmp_path)
     monkeypatch.setattr(candle_lm, "_load_bars", lambda name, sync: (bars, {}))
     monkeypatch.setattr(candle_lm, "_go_light", lambda threads: 2)
+    monkeypatch.setattr(candle_lm, "_rust_start", lambda name: None)   # no Rust model: the brainless start
     folder = candle_lm.run_dir("XAUUSD", "fast")
     candle_lm.write_settings(folder, {"lr": 0.0007, "batch": 16, "ctx": 64, "d_model": 64, "layers": 1, "heads": 2})
     candle_lm.send_control(folder, "reset_lr")          # left over from before: dropped at start
@@ -262,5 +312,6 @@ def test_a_short_run_takes_saved_settings(tmp_path, monkeypatch):
     assert st["epoch"] == 2 and st["running"] is False
     assert st["config"]["lr"] == 0.0007 and st["config"]["ctx"] == 64 and st["config"]["batch"] == 16
     assert not (folder / "control.json").exists()
-    assert (folder / "best.pt").exists()
+    assert (folder / "best.pt").exists() and st["base"] == "none"
+    assert st["best_loss"] <= 1.0, "the best is never worse than where the run started (no brain here)"
     assert len((folder / "log.jsonl").read_text().splitlines()) == 2

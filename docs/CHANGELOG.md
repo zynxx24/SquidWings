@@ -1,5 +1,14 @@
 # Catatan perubahan
 
+## 2026-12-06: model candle cepat di Rust, pitanya teruji tiap bulan
+
+- **Model candle baru, dilatih di Rust dalam 41 detik** (ukuran `cepat (Rust)` di panel Model candle, kini bawaan). Ia menebak 12 candle M5 berikutnya dengan pita 10-90%, sama seperti GPT, dan tidak pernah lebih buruk dari tebakan tanpa otak: bagian yang tidak terbukti di data tahanan memakai tebakan tanpa otak.
+- **Diuji di lima bulan terpisah** (Juni sampai November 2026), tiap bulan dilatih hanya dari bar sebelumnya. Pitanya lebih akurat dari tanpa otak di 5 dari 5 bulan (95,7% sampai 97,7% dari error tanpa otak), dan tidak ada candle yang lebih buruk. Arahnya tetap tidak lebih baik dari menebak sisi mayoritas, dan panel mengatakannya: "Pita teruji, arah belum".
+- **Skenario mengikuti ujiannya:** level beli dan jual di tepi pita bertanda teruji bila pitanya lulus; entry tren hanya bila arahnya lulus. Analis LLM membaca hasil ujian pita dan walk-forward yang sama.
+- **GPT kini mulai dari model Rust** dan hanya belajar koreksinya, jadi sejak epoch pertama nilainya sudah setara model Rust dan hanya diganti bila lebih baik. Checkpoint GPT lama perlu **Mulai dari nol**.
+- **Lebih cepat:** forecast di panel 17,7 ms lalu 0,5 ms (GPT `base` dulu 166 ms).
+- Perbaikan: ujian GPT kini ikut menilai bar M5 paling baru; sebelumnya sampai setengah jendela terakhir terlewat.
+
 ## 2026-12-06: model 3D dalam satu panggilan, dan kit game 3D
 
 - **Tool baru `model_3d`** (grup toolbox `model3d`): model murah cukup mengirim satu skrip Forma. Tool-nya menyimpan skrip, menjalankan Forma dengan `--strict`, lalu menjawab dengan angka: rapat atau tidak, ukuran dan volume per part, part yang menembus, melayang, atau terpisah. Pratinjau empat sisi dan file `.glb`, `.stl`, atau `.3mf` langsung tampil di chat. Format lain: `.obj`, `.step`, gambar teknik `.svg`. Pelat dengan dua lubang dan kenop selesai dalam 34 ms. Error skrip kembali dengan nomor barisnya, dan `load()` hanya boleh membaca file di folder chat. `model_3d_spec` memberi bahasanya sekali (sekitar 500 token).

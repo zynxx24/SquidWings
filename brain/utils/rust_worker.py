@@ -18,6 +18,8 @@ What it does today, measured against the code it replaces (docs/RUST_MIGRATION.m
   (rust/src/pdfread); a page it cannot promise that for is left to pdfminer (683 pages: Python 24.9 s,
   Rust 5.7 s, every page the same);
 * ``hmm_fit``/``hmm_filter`` the trading add-on's Gaussian HMM (addons/trading/quant/hmm.py);
+* ``candle_predict`` the trading add-on's fast candle model (rust/src/candle, addons/trading/quant/candle_boost.py):
+  quantile trees trained by ``squidwings candle fit``, also the GPT candle model's starting guesses;
 * ``doc_*``   large documents (rust/src/doc.rs): outline, ranked search, lines or a section, emails, phones,
   dates and amounts, and filters, groups and sums over a CSV or a sheet; a 70 MB file answers in under half a
   second, kept in the worker's memory for the next question (tools/toolbox/document_tools.py);
@@ -151,6 +153,11 @@ def hmm_filter(model: dict[str, Any], data: list[list[float]]) -> list[list[floa
         logger.debug(f"[rust] hmm lewat Python: {exc}")
         return None
     return found if isinstance(found, list) else None
+
+
+def candle_predict(args: dict[str, Any], timeout: float) -> dict[str, Any]:
+    """addons/trading/quant/candle_boost.py's forecast (rust/src/candle). Raises WorkerError: there is no Python twin."""
+    return _worker.call("candle_predict", args, timeout=timeout)
 
 
 PDF_TIMEOUT_S = 120.0

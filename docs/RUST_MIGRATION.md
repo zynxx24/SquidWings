@@ -148,6 +148,27 @@ Diukur dulu: fitur (`features.compute`) 19 ms untuk 2.400 bar dan 102 ms untuk 1
 - **Whisper (fase 7), diukur:** narasi asli 33,5 detik (video `reports/video-redhat`, naskah sebagai kunci), model `base`, bahasa Indonesia. faster-whisper (CTranslate2, sekarang) 2,89 s dengan WER 24,6%; whisper.cpp (dasar `whisper-rs`) 2,90 s dengan 12 thread dan WER 27,9%. Sama cepat, kurang akurat, dan menambah syarat cmake serta compiler C++ untuk membangun worker. Tetap faster-whisper.
 - **Model candle trading (fase 9b), diukur:** forecast `base` (1,8 juta parameter) 166 ms dan `xl` (14,2 juta) 386 ms, termasuk menyiapkan data; inferensi sudah di C++ torch, jadi port ke crate `candle` tidak memberi percepatan berarti. Latihan tetap di torch. Fitur (`features.compute`, 19 ms) dan HMM versi numpy (`regime.py`) sudah cukup cepat.
 
+## Fase 9c: model candle cepat di Rust (2026-12-06)
+
+Fase 9b mengukur forecast GPT dan memutuskan torch tetap. Masalah yang lebih besar ternyata di hasilnya: GPT `base` (ARCH 4) hanya 0,24% lebih dekat dari tebakan tanpa otak, angka itu dipilih dari 188 kali ujian (jadi sedikit terlalu bagus), dan latihannya berjam-jam. Ujiannya juga hanya menilai tebakan tengah, padahal yang bisa ditebak di M5 emas adalah lebar gerak, bukan arahnya.
+
+- **Model baru `rust/src/candle`** (`squidwings candle fit`, op worker `candle_predict`, `addons/trading/quant/candle_boost.py`): pohon kuantil (histogram, kedalaman 3) untuk 12 candle kali close/high/low kali 10/50/90%. Fiturnya 19 fitur GPT ditambah 12 fitur volatilitas (rata-rata TR 3 sampai 288 bar, profil jam dan hari dari bar latih saja).
+- **Tidak pernah lebih buruk dari tanpa otak:** setiap model dicoba pada 15% bar latih terbaru yang ditahan. Pohonnya hanya dipakai bila menang di kedua paruh data tahanan itu, dengan bobot terbaik dari 0,25 sampai 1,25. Kalau tidak, tebakan tanpa otak yang dipakai. Tebakan tengah hanya untuk candle 1 sampai 3; lebih jauh dari itu sudah jalan acak.
+- **Diuji walk-forward:** empat bulan sebelumnya, masing-masing dilatih hanya dari bar yang lebih tua, ditambah ujian akhir yang sama dengan GPT (60.982 bar, 2026-01-14 .. 2026-11-20):
+
+| Periode | Error tengah | Pita 10-90% | Error total | Selisih candle 1 (poin) |
+|---|---|---|---|---|
+| 2026-06-19 .. 07-22 | 99,965% | 97,67% | 99,14% | +0,18 |
+| 2026-07-22 .. 08-20 | 99,959% | 96,77% | 98,84% | +0,23 |
+| 2026-08-20 .. 09-22 | 99,918% | 95,71% | 98,44% | +0,33 |
+| 2026-09-22 .. 10-22 | 99,940% | 96,51% | 98,74% | +0,23 |
+| 2026-10-22 .. 11-20 (ujian) | 99,933% | 96,49% | 98,73% | +0,20 |
+
+  Pitanya lebih akurat di 5 dari 5 periode, dan tidak satu pun dari 36 target lebih buruk dari tanpa otak di periode mana pun. Pita 80% kena 79,2 sampai 79,4% di ujian. Arah tidak punya keunggulan: arah yang tertebak sama dengan sisi mayoritas, dan begitulah ia dilaporkan.
+- **Waktu:** latihan penuh (5 periode, 108 model kecil, 76 dipakai) 41,5 detik di laptop ini pada nice 19; forecast dari worker 136 ms pertama kali (memuat model) lalu 3,5 ms, panel 17,7 ms lalu 0,5 ms dari cache (GPT `base` 166 ms); tebakan untuk 60.982 bar sekaligus 0,94 detik.
+- **GPT ARCH 5 mulai dari model ini:** tebakannya jadi titik awal, jaringan hanya menambah koreksi (dimulai dari nol), jadi epoch 0 mendapat nilai ujian yang sama persis (99,933%, 96,486%, 98,726% pada 6.066 bar). Versi terbaik hanya diganti bila error total ujiannya lebih kecil. Dua epoch ukuran `fast` 4,5 detik per epoch; error total 98,73% jadi 98,69%. Panel dan analis memakai model dengan error total terkecil; GPT harus menang lebih dari 0,002 karena nilainya dipilih dari banyak ujian.
+- Ujian GPT dulu melewatkan bar terbaru yang tidak muat satu langkah setengah jendela (19 bar di data ini). Kini jendela terakhir berakhir di bar terbaru, dan setiap bar ujian dinilai tepat sekali.
+
 ## Fase 6: harness, diukur per bagian (2026-12-02)
 
 | Bagian | Python | Keputusan |

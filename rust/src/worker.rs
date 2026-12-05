@@ -194,6 +194,51 @@ fn pixels(image: &Value) -> usize {
     size("width") * size("height")
 }
 
+/// The last model read, kept while its file is unchanged: a forecast then costs a few milliseconds.
+static CANDLE_MODEL: Mutex<Option<(std::path::PathBuf, std::time::SystemTime, Arc<crate::candle::Model>)>> =
+    Mutex::new(None);
+
+fn candle_model(path: &std::path::Path) -> Result<Arc<crate::candle::Model>, String> {
+    let modified =
+        std::fs::metadata(path).and_then(|m| m.modified()).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut cached = CANDLE_MODEL.lock().map_err(|_| "model candle terkunci".to_string())?;
+    if let Some((p, m, model)) = cached.as_ref()
+        && p == path
+        && *m == modified
+    {
+        return Ok(Arc::clone(model));
+    }
+    let model = Arc::new(crate::candle::load(path)?);
+    *cached = Some((path.to_path_buf(), modified, Arc::clone(&model)));
+    Ok(model)
+}
+
+/// `{"model": path, "bars": [[t, o, h, l, c, v], ...], "out": path?}`: the newest bar's 10/50/90% guesses per
+/// target, and with `out`, every bar's as little-endian f32 [bars][targets][3] in that file (the GPT's base).
+fn candle_predict(args: &Value) -> Result<String, (String, bool)> {
+    let path = args.get("model").and_then(Value::as_str).ok_or(("model tidak disebut".to_string(), false))?;
+    let rows: Vec<[f64; 6]> = serde_json::from_value(args.get("bars").cloned().unwrap_or_default())
+        .map_err(|err| (format!("bar candle salah: {err}"), false))?;
+    let model = candle_model(std::path::Path::new(path)).map_err(|err| (err, false))?;
+    let bars = crate::candle::features::Bars::from_rows(&rows);
+    let out = args.get("out").and_then(Value::as_str);
+    let found = crate::candle::forecast(&model, &bars, out.is_some()).map_err(|err| (err, false))?;
+    if let Some(out) = out {
+        let mut bytes = Vec::with_capacity(found.all.len() * model.horizon * 3 * 4);
+        for row in &found.all {
+            for q in row {
+                for v in q {
+                    bytes.extend_from_slice(&(*v as f32).to_le_bytes());
+                }
+            }
+        }
+        std::fs::write(out, bytes).map_err(|err| (format!("{out}: {err}"), false))?;
+    }
+    let last = found.all.last().cloned().unwrap_or_default();
+    encoded(&json!({"quantiles": last, "close": found.close, "unit": found.unit, "time": found.time,
+                    "bars": bars.len(), "horizon": model.horizon}))
+}
+
 fn encoded(value: &impl serde::Serialize) -> Result<String, (String, bool)> {
     serde_json::to_string(value).map_err(|err| (err.to_string(), false))
 }
@@ -202,7 +247,7 @@ fn encoded(value: &impl serde::Serialize) -> Result<String, (String, bool)> {
 fn handle(request: &Request) -> Result<String, (String, bool)> {
     match request.op.as_str() {
         "hello" => encoded(
-            &json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf_text", "ocr", "hmm_fit", "hmm_filter",
+            &json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf_text", "ocr", "hmm_fit", "hmm_filter", "candle_predict",
                                                  "doc_outline", "doc_search", "doc_read", "doc_extract", "doc_table"]}),
         ),
         "ocr" => ocr_images(&request.args),
@@ -213,6 +258,7 @@ fn handle(request: &Request) -> Result<String, (String, bool)> {
             let iters = request.args.get("iters").and_then(Value::as_u64).unwrap_or(25) as usize;
             encoded(&crate::hmm::Model::fit(&data, k, iters).map_err(|err| (err, false))?)
         }
+        "candle_predict" => candle_predict(&request.args),
         "hmm_filter" => {
             let model: crate::hmm::Model =
                 serde_json::from_value(request.args.get("model").cloned().unwrap_or_default())
