@@ -88,6 +88,8 @@ class NativeWorker:
         self._resting_until = 0.0
         self._building = False
         self._said: set[str] = set()
+        # Why the last build failed (the end of cargo's or go's message), for the launcher to show.
+        self.last_error = ""
 
     @property
     def tag(self) -> str:
@@ -201,7 +203,8 @@ class NativeWorker:
                 if done.returncode == 0 and scratch is not None:
                     self._install(scratch / self.spec.built)
             except (OSError, subprocess.SubprocessError) as exc:
-                logger.warning(f"[{self.tag}] build gagal: {type(exc).__name__}: {exc}")
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                logger.warning(f"[{self.tag}] build gagal: {self.last_error}")
                 return False
             finally:
                 if scratch is not None:
@@ -210,8 +213,10 @@ class NativeWorker:
                 with self._lock:
                     self._building = False
             if done.returncode != 0:
-                logger.warning(f"[{self.tag}] build gagal: {(done.stderr or done.stdout).strip()[-800:]}")
+                self.last_error = (done.stderr or done.stdout).strip()[-1500:]
+                logger.warning(f"[{self.tag}] build gagal: {self.last_error[-800:]}")
                 return False
+            self.last_error = ""
             if self.stale():      # a no-op build leaves the old file: mark it current
                 self.spec.binary.touch()
             logger.info(f"[{self.tag}] worker {self.spec.label} dibangun dalam {time.monotonic() - started:.1f} detik")
@@ -358,7 +363,9 @@ class NativeWorker:
 
 
 def _build_env() -> dict[str, str]:
-    jobs = str(max(1, (os.cpu_count() or 2) // 2))
+    """Half the cores, so a build behind a running app leaves the computer usable; a CARGO_BUILD_JOBS
+    already set (setup.py sets every core, the person is waiting for it) is kept."""
+    jobs = os.environ.get("CARGO_BUILD_JOBS") or str(max(1, (os.cpu_count() or 2) // 2))
     return {**os.environ, "CARGO_BUILD_JOBS": jobs, "GOMAXPROCS": jobs}
 
 

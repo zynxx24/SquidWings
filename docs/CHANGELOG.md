@@ -1,5 +1,13 @@
 # Catatan perubahan
 
+## 2026-12-05: setup dan launcher disesuaikan dengan migrasi ke Rust
+
+- **Setup kini menyiapkan semuanya sekaligus.** `./linux.sh setup` (Windows: `windows.bat setup`) memeriksa alat, membuat `.venv`, memasang paket, lalu langsung membangun inti Rust, worker Rust, dan gateway Go dengan semua core CPU. Dengan begitu start pertama tidak menunggu tiga menit tanpa kabar. Diukur di laptop ini: inti 51 detik dan worker 117 detik (sebelumnya 146 detik dengan setengah core). Di akhir ada ringkasan yang menyebut apa yang belum beres, atau cara mulai kalau semuanya siap.
+- **Perintah baru `check`** (`./linux.sh check`, `windows.bat check`). Perintah ini memeriksa Python, git, Rust (minimal 1.92, dibaca dari `rust-version` di `rust/Cargo.toml`), linker C atau Visual C++ Build Tools di Windows, Go (versi dari `go/go.mod`), dan ruang di folder sementara untuk build. Bagian yang sudah dibangun juga ditampilkan. Kalau ada yang kurang, perintah pemasangannya disebut sesuai sistem: apt, dnf, pacman, zypper, apk, Homebrew, atau winget. Perintah ini tetap jalan walau `.venv` belum ada.
+- **Tanpa Rust, launcher berhenti dengan petunjuk.** Sejak migrasi, inti harness ditulis dalam Rust. Dulu launcher tetap menyalakan aplikasi yang kemudian error di pemanggilan pertama. Sekarang ia berhenti dan menyebut yang perlu dipasang. Kalau build gagal, pesan dari cargo ditampilkan, bukan "lihat pesan di atas" tanpa pesan apa pun.
+- **Build yang lama tidak lagi diam.** Inti Rust dibangun paling dulu, dan selama build berjalan muncul keterangan setiap 20 detik beserta lama totalnya.
+- **Windows mencari Python 3.14, 3.13, atau 3.12 lewat `py`.** Sebelumnya `py -3` bisa memilih Python yang terlalu lama. `.venv` yang gagal dibuat di tengah jalan dihapus, supaya start berikutnya tidak mengira setup sudah selesai. Di Debian dan Ubuntu, pesannya menyebut paket `python3.X-venv`.
+
 ## 2026-12-05: tabel di dalam PDF bisa disaring dan direkap
 
 - **`doc_table` kini membaca tabel di dalam PDF, Word, PowerPoint, dan Markdown**, tidak lagi hanya CSV dan Excel. Sebelumnya, tabel dari PDF yang diunggah ditolak dengan pesan "bukan tabel", lalu `table_inspect` gagal dengan error pandas, sehingga datanya tidak bisa direkap (misalnya murid per pembimbing). Tabel yang terpotong per halaman dibaca sebagai satu tabel (214 baris dari 8 halaman), baris judul di atas header dikenali sebagai judul, dan tabel lain di dokumen yang sama dipilih dengan `table=2`. `doc_outline` mendaftar semua tabelnya.

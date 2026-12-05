@@ -86,6 +86,11 @@ def build(wait: bool = True) -> bool:
     return _worker.build(wait=wait)
 
 
+def last_error() -> str:
+    """Why the last build failed: the end of cargo's message, '' after a good build."""
+    return _worker.last_error
+
+
 def stale() -> bool:
     """True when the binary is missing or older than its sources (the launcher builds it before starting)."""
     return _worker.stale()

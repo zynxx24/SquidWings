@@ -34,26 +34,28 @@ Semua fitur gratis di bawah lisensi AGPL-3.0, termasuk panel trading MT4/MT5 dan
 
 ## 🚀 Mulai cepat
 
-Satu perintah, jalan di **Windows, macOS, dan Linux**. Yang perlu terpasang: Python 3.12+ dan **Rust** (`cargo`, dari https://rustup.rs). Harness sedang dipindah ke Rust modul demi modul (`docs/RUST_MIGRATION.md`, fase 11), jadi intinya (`rust/core`) wajib dan dibangun otomatis saat pertama jalan. Go tidak wajib.
+Satu perintah, jalan di **Windows, macOS, dan Linux**. Yang perlu terpasang: Python 3.12+, **Rust 1.92+** (`cargo`, dari https://rustup.rs) dengan linker C-nya (Linux: `build-essential` atau `gcc`, macOS: `xcode-select --install`, Windows: Visual C++ Build Tools), dan git. Harness sedang dipindah ke Rust modul demi modul (`docs/RUST_MIGRATION.md`, fase 11), jadi intinya (`rust/core`) wajib. Go 1.27+ tidak wajib, tapi membuat web lebih cepat. `./linux.sh check` (Windows: `windows.bat check`) memeriksa semuanya dan menyebut perintah pemasangannya untuk sistem Anda (apt, dnf, pacman, zypper, apk, Homebrew, atau winget).
 
 Pembagian bahasanya menurut tugas: **Rust** untuk logika berat (dokumen Office, teks PDF, pencarian file, halaman web, hitung token, peringkat relevansi, pembaca dan pemilih skill, alat keuangan dan format Indonesia), **Python** untuk machine learning dan agent, **Go** untuk web (gateway dan WebSocket). Setiap modul yang dipindah dibandingkan jawabannya dengan versi Python sampai sama persis, baru file Python-nya dihapus.
 
 ```bash
 git clone https://github.com/zynxx24/SquidWings.git
 cd SquidWings
-python scripts/setup.py     # bikin .venv dan pasang requirements (pakai uv kalau ada)
+./linux.sh setup            # Windows: windows.bat setup
 ```
+
+Setup memeriksa alat, membuat `.venv` dan memasang requirements (pakai uv kalau ada), lalu langsung membangun inti Rust, worker Rust, dan gateway Go dengan semua core CPU (sekitar 3 menit pertama kali), jadi start pertama tidak menunggu. `--check` hanya memeriksa, `--no-build` menyerahkan build ke start pertama, `--addon trading` sekalian memasang add-on. Kalau ada yang kurang, setup menyebut yang perlu dipasang; setelah memasangnya, jalankan `setup` lagi.
 
 Lalu jalankan, tanpa perlu mengaktifkan venv:
 
 | OS | Web | Web + link untuk HP | Chat terminal | Perintah lain |
 |---|---|---|---|---|
-| Linux, macOS | `./linux.sh` | `./linux.sh --tunnel` | `./linux.sh chat` | `./linux.sh addon list`, `./linux.sh doctor`, `./linux.sh web` (Python saja) |
-| Windows | `windows.bat` | `windows.bat --tunnel` | `windows.bat chat` | `windows.bat addon list`, `windows.bat web` |
+| Linux, macOS | `./linux.sh` | `./linux.sh --tunnel` | `./linux.sh chat` | `./linux.sh check`, `./linux.sh setup`, `./linux.sh tools`, `./linux.sh addon list`, `./linux.sh web` (Python saja) |
+| Windows | `windows.bat` | `windows.bat --tunnel` | `windows.bat chat` | `windows.bat check`, `windows.bat setup`, `windows.bat tools`, `windows.bat addon list`, `windows.bat web` |
 
 Web jalan lewat **gateway Go** (`docs/GO_MIGRATION.md`): Go menyajikan file halaman sendiri dengan gzip dan meneruskan sisanya ke Python. Halaman chat termuat sekitar 4 kali lebih cepat (diukur: 37 ms jadi 8 ms, 1.268 KB jadi 340 KB). Gateway dibangun otomatis bila Go terpasang; tanpa Go, server Python jalan sendiri dan launcher menyebutnya.
 
-`linux.sh` dan `windows.bat` memakai `.venv` sendiri, dan kalau `.venv` belum ada mereka menjalankan `scripts/setup.py` dulu (jadi langkah setup di atas juga boleh dilewati). Setiap kali web atau chat dinyalakan, launcher (`scripts/launch.py`) mematikan sesi SquidWings lama di port yang sama (termasuk layanan systemd yang menjalankannya), mengambil versi terbaru SquidWings dan skills dari GitHub, meng-compile gateway Go dan worker Rust, baru menjalankannya. Di komputer developer, tandai checkout-nya dengan `git config squidwings.dev true` supaya tidak ditarik dari GitHub. Opsi saja (`--tunnel`, `--port 9000`) adalah opsi gateway; `./linux.sh -h` menampilkan semuanya. `--tunnel` membuka link Cloudflare untuk HP ke gateway dan mengirimnya ke Telegram, atau memakai link tetap dari layanan `squidwings-tunnel` kalau layanan itu jalan (lihat [Link tetap untuk HP](#-link-tetap-untuk-hp)); aturan PIN akses sama seperti tanpa gateway (`REMOTE_PIN`). Perintah lain diteruskan ke `main.py`, dan `web` menjalankan server Python tanpa gateway.
+`linux.sh` dan `windows.bat` memakai `.venv` sendiri, dan kalau `.venv` belum ada mereka menjalankan `scripts/setup.py` dulu (jadi langkah setup di atas juga boleh dilewati). Setiap kali web atau chat dinyalakan, launcher (`scripts/launch.py`) mematikan sesi SquidWings lama di port yang sama (termasuk layanan systemd yang menjalankannya), mengambil versi terbaru SquidWings dan skills dari GitHub, meng-compile yang sumbernya berubah (inti Rust dulu, lalu gateway Go dan worker Rust, dengan keterangan waktu setiap 20 detik), baru menjalankannya. Kalau inti Rust tidak bisa dibangun (Rust belum terpasang, linker C tidak ada, build gagal), launcher berhenti dan menyebut penyebab serta perintah pemasangannya, bukan menyalakan aplikasi yang lalu error. Gagal membangun gateway atau worker hanya dilaporkan: web tetap jalan dengan versi yang ada. Di komputer developer, tandai checkout-nya dengan `git config squidwings.dev true` supaya tidak ditarik dari GitHub. Opsi saja (`--tunnel`, `--port 9000`) adalah opsi gateway; `./linux.sh -h` menampilkan semuanya. `--tunnel` membuka link Cloudflare untuk HP ke gateway dan mengirimnya ke Telegram, atau memakai link tetap dari layanan `squidwings-tunnel` kalau layanan itu jalan (lihat [Link tetap untuk HP](#-link-tetap-untuk-hp)); aturan PIN akses sama seperti tanpa gateway (`REMOTE_PIN`). Perintah lain diteruskan ke `main.py`, dan `web` menjalankan server Python tanpa gateway.
 
 Buka http://127.0.0.1:8080. Provider dan API key bisa diatur di halaman **Router**, atau salin `.env.example` ke `.env`.
 
@@ -188,7 +190,7 @@ SquidWings/
 ├── go/              web dalam Go: gateway (file halaman, gzip) di depan server Python
 ├── rust/            logika berat dalam Rust: worker (dokumen, PDF, cari file) dan core/ (harness yang dipindah)
 ├── addons/          fitur tambahan, mati bawaan: trading/, studio/, ide/, game/, wifi/
-├── scripts/         setup.py, check_all.sh, tunnel.sh, upgrade_python.sh
+├── scripts/         setup.py, launch.py, toolchain.py, check_all.sh, tunnel.sh, upgrade_python.sh
 ├── tests/           test suite offline
 └── docs/            panduan lengkap
 ```
@@ -453,7 +455,7 @@ Kalau SquidWings berguna, beri **bintang** di GitHub supaya lebih mudah ditemuka
 - **Home Wi-Fi:** monitor and manage your router remotely (connected devices and whether they are in use, live speed, blocking, Wi-Fi password and channel). Huawei ONTs with the `.asp` web UI only for now (tested on EG8145V5).
 - **Security:** sandboxed commands, policy engine, path jail, audit log, prompt-injection shield, and secret masking.
 
-Heavy logic is in Rust (`rust/`), the web gateway in Go (`go/`), machine learning and the agent in Python. A separate `python main.py tunnel` service keeps one Cloudflare link for your phone, so restarting or updating the app keeps the same URL. Runs on Windows, macOS, and Linux (`python scripts/setup.py`). Trading, the video Studio and home Wi-Fi are optional add-ons, off until `python main.py addon install <name>`. Every top-level folder has its own README. The interface and docs are in Indonesian. Quick start: see the commands [above](#-mulai-cepat).
+Heavy logic is in Rust (`rust/`), the web gateway in Go (`go/`), machine learning and the agent in Python. A separate `python main.py tunnel` service keeps one Cloudflare link for your phone, so restarting or updating the app keeps the same URL. Runs on Windows, macOS, and Linux (`./linux.sh setup` or `windows.bat setup` checks the tools, installs the packages and builds the Rust and Go parts). Trading, the video Studio and home Wi-Fi are optional add-ons, off until `python main.py addon install <name>`. Every top-level folder has its own README. The interface and docs are in Indonesian. Quick start: see the commands [above](#-mulai-cepat).
 
 ---
 

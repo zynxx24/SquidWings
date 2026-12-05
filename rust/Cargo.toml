@@ -3,6 +3,8 @@
 name = "squidwings"
 version = "0.1.0"
 edition = "2024"
+# The newest any locked crate needs (ort 2.0); scripts/toolchain.py reads it, tests/test_launch.py checks it.
+rust-version = "1.92"
 license = "AGPL-3.0-or-later"
 publish = false
 

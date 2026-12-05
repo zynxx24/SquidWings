@@ -580,6 +580,11 @@ def build(wait: bool = True) -> bool:
     return _builder.build(wait=wait)
 
 
+def last_error() -> str:
+    """Why the last build failed: the end of cargo's message, '' after a good build."""
+    return _builder.last_error
+
+
 def warm() -> None:
     """Start a background build at start-up when the library is missing or stale."""
     _builder.build()
