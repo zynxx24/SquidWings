@@ -168,6 +168,16 @@ Fase 9b mengukur forecast GPT dan memutuskan torch tetap. Masalah yang lebih bes
 - **Waktu:** latihan penuh (5 periode, 108 model kecil, 76 dipakai) 41,5 detik di laptop ini pada nice 19; forecast dari worker 136 ms pertama kali (memuat model) lalu 3,5 ms, panel 17,7 ms lalu 0,5 ms dari cache (GPT `base` 166 ms); tebakan untuk 60.982 bar sekaligus 0,94 detik.
 - **GPT ARCH 5 mulai dari model ini:** tebakannya jadi titik awal, jaringan hanya menambah koreksi (dimulai dari nol), jadi epoch 0 mendapat nilai ujian yang sama persis (99,933%, 96,486%, 98,726% pada 6.066 bar). Versi terbaik hanya diganti bila error total ujiannya lebih kecil. Dua epoch ukuran `fast` 4,5 detik per epoch; error total 98,73% jadi 98,69%. Panel dan analis memakai model dengan error total terkecil; GPT harus menang lebih dari 0,002 karena nilainya dipilih dari banyak ujian.
 - Ujian GPT dulu melewatkan bar terbaru yang tidak muat satu langkah setengah jendela (19 bar di data ini). Kini jendela terakhir berakhir di bar terbaru, dan setiap bar ujian dinilai tepat sekali.
+- **Ukuran besar (2026-12-06, permintaan pemilik: belajar lebih besar yang muat di laptop).** Profil `besar`: pohon sedalam 5 (dulu 3), 47 kolom (16 baru: tiga bar terakhir satu per satu, badan dan sumbu candle, volume tick dibanding biasanya pada jam itu, jarak ke high dan low hari ini, berapa banyak range harian yang terpakai, waktu sejak sesi buka, volatilitas 5 hari, volatilitas terealisasi), laju 0,05, dan empat model dirata-rata per tebakan. Kolom baru selalu di belakang, jadi model lama tetap terbaca. Diukur dengan walk-forward yang sama (5 periode), sambil GPT ikut berlatih di latar:
+
+| Rata-rata 5 periode | Error tengah | Pita | Error total | Waktu | Memori puncak | Ukuran |
+|---|---|---|---|---|---|---|
+| `cepat` | 99,943% | 96,628% | 98,779% | 71 s | 90 MB | 2,7 MB |
+| `cepat` + 47 kolom | 99,938% | 96,562% | 98,748% | 101 s | 90 MB | 3,0 MB |
+| `besar` | 99,934% | 96,468% | 98,711% | 704 s | 211 MB | 41 MB |
+
+  `besar` lebih baik dari `cepat` di 4 dari 5 periode (error total), dan tidak ada target yang lebih buruk dari tanpa otak di periode mana pun. Kenaikannya kecil (keunggulan atas tanpa otak 1,22% jadi 1,29%): batasnya jumlah data (61 ribu bar), bukan ukuran model. Forecast 4,3 ms setelah model dimuat (285 ms pertama kali); tebakan untuk semua bar, titik mulai GPT, 14 detik (dulu 1,1).
+- **Model lama hanya diganti bila kalah.** Latihan baru disimpan sebagai calon, lalu `squidwings candle score` menilai model yang tersimpan pada bar ujian calon dengan tebakan tanpa otak yang sama. Calon dipakai hanya bila error totalnya lebih kecil; kalau tidak, model lama tetap dan percobaannya dicatat (`last_try`).
 
 ## Fase 6: harness, diukur per bagian (2026-12-02)
 

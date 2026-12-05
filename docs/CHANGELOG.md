@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-12-06: model candle Rust ukuran besar
+
+- **Pilihan baru di panel Model candle: Rust besar** (kini bawaan). Pohonnya lebih dalam, membaca 47 ciri pasar (dulu 31): tiga bar terakhir, badan dan sumbu candle, volume dibanding biasanya pada jam itu, jarak ke high dan low hari ini, berapa banyak range harian sudah terpakai, waktu sejak sesi buka, dan volatilitas 5 hari. Empat model dirata-rata untuk tiap tebakan. Latihannya sekitar 12 menit dengan semua core pada prioritas terendah, memakai sekitar 210 MB memori.
+- **Diukur di lima bulan yang sama:** error total rata-rata 98,71% dari tanpa otak (Rust cepat 98,78%), lebih baik di 4 dari 5 bulan, pita lebih akurat, dan tidak ada candle yang lebih buruk dari tanpa otak. Kenaikannya kecil: yang paling membatasi adalah jumlah data, bukan ukuran model. Rust cepat (sekitar satu menit) tetap ada.
+- **Model lama hanya diganti kalau kalah.** Latihan baru diuji pada bar ujian yang sama dengan model yang sedang dipakai. Kalau tidak lebih baik, model lama tetap dipakai dan panel menulis hasil percobaannya.
+
 ## 2026-12-06: model candle cepat di Rust, pitanya teruji tiap bulan
 
 - **Model candle baru, dilatih di Rust dalam 41 detik** (ukuran `cepat (Rust)` di panel Model candle, kini bawaan). Ia menebak 12 candle M5 berikutnya dengan pita 10-90%, sama seperti GPT, dan tidak pernah lebih buruk dari tebakan tanpa otak: bagian yang tidak terbukti di data tahanan memakai tebakan tanpa otak.

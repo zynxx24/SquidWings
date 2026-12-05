@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::features::N_FEATURES;
+use super::features::{N_BASE, N_FEATURES};
 
 pub const MAX_BINS: usize = 64;
 
@@ -21,6 +21,8 @@ pub struct Params {
     pub colsample: f64,
     pub patience: usize,
     pub lambda: f64,
+    /// The trees may use the first `features` columns (the fast model: `N_BASE`).
+    pub features: usize,
 }
 
 impl Default for Params {
@@ -34,6 +36,7 @@ impl Default for Params {
             colsample: 0.8,
             patience: 30,
             lambda: 50.0,
+            features: N_BASE,
         }
     }
 }
@@ -247,7 +250,8 @@ pub fn fit(
                 sample.push(r as u32);
             }
         }
-        let features: Vec<usize> = (0..N_FEATURES).filter(|_| rng.unit() < params.colsample).collect();
+        let features: Vec<usize> =
+            (0..params.features.min(N_FEATURES)).filter(|_| rng.unit() < params.colsample).collect();
         let mut builder = Builder { binned, grad: &grad, params, features, nodes: Vec::new(), leaves: Vec::new() };
         builder.build(sample, 0);
         if builder.nodes.len() == 1 {

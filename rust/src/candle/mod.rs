@@ -10,6 +10,11 @@
 //! it has not seen.
 //!
 //! The train and exam split is candle_lm.Dataset's, so both models sit the same exam.
+//!
+//! Two sizes (`Setup::profile`): `cepat` (depth-3 trees on 31 columns, about 40 s on a laptop) and `besar`
+//! (depth-5 trees on all 47 columns, a slower rate, and several fits averaged per guess). An average of
+//! fits is stored as one booster: the mean of their starting values and every tree with its leaves divided
+//! by their number.
 
 pub mod exam;
 pub mod features;
@@ -55,6 +60,9 @@ pub struct Model {
     pub arch: u32,
     pub horizon: usize,
     pub profile: Vec<f64>,
+    /// The volume profile (empty in a model saved before it existed).
+    #[serde(default)]
+    pub vprofile: Vec<f64>,
     pub stats: Stats,
     pub boosters: Vec<[Booster; 3]>,
     /// The weight of the trees in each guess (0: the brainless guess alone).
@@ -90,18 +98,72 @@ impl Model {
 }
 
 pub struct Setup {
+    pub name: String,
     pub horizon: usize,
     pub ctx: usize,
     pub val_fraction: f64,
     pub folds: usize,
     pub params: Params,
+    /// Fits averaged per guess, each with its own sample of rows and columns.
+    pub bags: usize,
     pub seed: u64,
 }
 
 impl Default for Setup {
     fn default() -> Setup {
-        Setup { horizon: 12, ctx: 128, val_fraction: 0.10, folds: 4, params: Params::default(), seed: 0 }
+        Setup {
+            name: "cepat".into(),
+            horizon: 12,
+            ctx: 128,
+            val_fraction: 0.10,
+            folds: 4,
+            params: Params::default(),
+            bags: 1,
+            seed: 0,
+        }
     }
+}
+
+impl Setup {
+    /// `cepat` or `besar`.
+    pub fn profile(name: &str) -> Option<Setup> {
+        match name {
+            "cepat" => Some(Setup::default()),
+            "besar" => Some(Setup {
+                name: "besar".into(),
+                params: Params {
+                    rounds: 1000,
+                    rate: 0.05,
+                    depth: 5,
+                    min_leaf: 200,
+                    subsample: 0.7,
+                    colsample: 0.6,
+                    patience: 50,
+                    lambda: 50.0,
+                    features: N_FEATURES,
+                },
+                bags: 4,
+                ..Setup::default()
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// The average of several fits, as one booster.
+fn average(boosters: &[Booster]) -> Booster {
+    let k = boosters.len().max(1) as f64;
+    let mut out = Booster::constant(boosters.iter().map(|b| b.init).sum::<f64>() / k);
+    for booster in boosters {
+        for tree in &booster.trees {
+            let mut tree = tree.clone();
+            for node in tree.iter_mut().filter(|node| node.0 < 0) {
+                node.4 /= k;
+            }
+            out.trees.push(tree);
+        }
+    }
+    out
 }
 
 /// candle_lm.Dataset's split: (first trained bar, first exam bar, end of training).
@@ -133,7 +195,8 @@ fn train(bars: &Bars, data: &Prepared, train_end: usize, setup: &Setup) -> Model
         .filter(|&i| data.unit[i].is_finite() && data.y[i].iter().all(|v| v.is_finite()))
         .collect();
     let profile = features::profile(bars, &data.tr, WARMUP, train_end);
-    let x = features::features(bars, &profile);
+    let vprofile = features::volume_profile(bars, WARMUP, train_end);
+    let x = features::features(bars, &profile, &vprofile);
     let held_from = rows.get(rows.len() - (rows.len() as f64 * HELD_OUT) as usize).copied().unwrap_or(train_end);
     let fit_rows: Vec<usize> = rows.iter().copied().filter(|&r| r + horizon < held_from).collect();
     let held: Vec<usize> = rows.iter().copied().filter(|&r| r >= held_from).collect();
@@ -159,13 +222,25 @@ fn train(bars: &Bars, data: &Prepared, train_end: usize, setup: &Setup) -> Model
             if j == 1 && t / 3 >= MIDDLE_CANDLES {
                 return (Booster::constant(brainless), 0.0);
             }
-            let first = gbdt::fit(&binned, &y, &fit_rows, &held, tau, &setup.params, seed);
-            let weight = if first.rounds == 0 { 0.0 } else { blend_weight(&first.booster, &x, &y, &held, tau) };
+            let bag_seed = |k: usize| seed.wrapping_add((k as u64).wrapping_mul(0x9E37_79B9));
+            let firsts: Vec<gbdt::Fitted> = (0..setup.bags.max(1))
+                .map(|k| gbdt::fit(&binned, &y, &fit_rows, &held, tau, &setup.params, bag_seed(k)))
+                .collect();
+            let first = average(&firsts.iter().map(|f| f.booster.clone()).collect::<Vec<_>>());
+            let grown = firsts.iter().any(|f| f.rounds > 0);
+            let weight = if grown { blend_weight(&first, &x, &y, &held, tau) } else { 0.0 };
             if weight == 0.0 {
                 return (Booster::constant(brainless), 0.0);
             }
-            let again = Params { rounds: first.rounds, ..setup.params };
-            let mut booster = gbdt::fit(&binned, &y, &rows, &[], tau, &again, seed).booster;
+            let again: Vec<Booster> = firsts
+                .iter()
+                .enumerate()
+                .map(|(k, f)| {
+                    let params = Params { rounds: f.rounds, ..setup.params };
+                    gbdt::fit(&binned, &y, &rows, &[], tau, &params, bag_seed(k)).booster
+                })
+                .collect();
+            let mut booster = average(&again);
             for tree in &mut booster.trees {
                 for node in tree.iter_mut().filter(|node| node.0 < 0) {
                     node.4 *= weight; // init is the brainless quantile, so this blends the trees with it
@@ -184,6 +259,7 @@ fn train(bars: &Bars, data: &Prepared, train_end: usize, setup: &Setup) -> Model
         arch: ARCH,
         horizon,
         profile,
+        vprofile,
         stats,
         boosters,
         weights,
@@ -240,10 +316,24 @@ fn when(t: f64) -> String {
     format!("{year:04}-{month:02}-{day:02} {:02}:{:02}", rest / 3600, rest % 3600 / 60)
 }
 
-fn score(model: &Model, bars: &Bars, data: &Prepared, from: usize, to: usize) -> Value {
-    let x = features::features(bars, &model.profile);
+/// The exam of `model` on bars from..to, against the guess without a brain of `stats`.
+fn score_with(model: &Model, bars: &Bars, data: &Prepared, from: usize, to: usize, stats: &Stats) -> Value {
+    let x = features::features(bars, &model.profile, &model.vprofile);
     let rows: Vec<usize> = (from..to).collect();
-    exam::exam(&rows, |r| model.predict(&x[r]), &data.y, &data.unit, &model.stats, model.horizon)
+    exam::exam(&rows, |r| model.predict(&x[r]), &data.y, &data.unit, stats, model.horizon)
+}
+
+fn score(model: &Model, bars: &Bars, data: &Prepared, from: usize, to: usize) -> Value {
+    score_with(model, bars, data, from, to, &model.stats)
+}
+
+/// `model`'s exam on the bars a new fit of `bars` would be examined on, against `reference`'s guess without
+/// a brain: how a saved model and a new one are compared fairly.
+pub fn exam_on(model: &Model, bars: &Bars, reference: &Stats) -> Result<Value, String> {
+    let n = bars.len();
+    let (_, val_start, _) = split(n, Setup::default().ctx, Setup::default().val_fraction)
+        .ok_or_else(|| format!("terlalu sedikit bar ({n})"))?;
+    Ok(score_with(model, bars, &prepare(bars, model.horizon), val_start, n, reference))
 }
 
 /// Trains the model that sits the exam, after scoring the same recipe on `setup.folds` earlier periods of
@@ -272,7 +362,8 @@ pub fn fit(bars: &Bars, setup: &Setup) -> Result<Model, String> {
     model.trained = json!({
         "bars": n, "first": when(bars.t[0]), "last": when(bars.t[n - 1]), "train_end": when(bars.t[train_end - 1]),
         "exam_from": when(bars.t[val_start]), "seconds": (started.elapsed().as_secs_f64() * 100.0).round() / 100.0,
-        "params": format!("{:?}", setup.params), "features": N_FEATURES,
+        "params": format!("{:?}", setup.params), "features": setup.params.features.min(N_FEATURES),
+        "profile": setup.name, "bags": setup.bags,
     });
     Ok(model)
 }
@@ -301,7 +392,7 @@ pub fn forecast(model: &Model, bars: &Bars, every_bar: bool) -> Result<Forecast,
     if n < WARMUP + 1 {
         return Err(format!("butuh minimal {} bar M5, baru ada {n}", WARMUP + 1));
     }
-    let x = features::features(bars, &model.profile);
+    let x = features::features(bars, &model.profile, &model.vprofile);
     let data = prepare(bars, model.horizon);
     let all =
         if every_bar { x.par_iter().map(|row| model.predict(row)).collect() } else { vec![model.predict(&x[n - 1])] };
@@ -325,7 +416,9 @@ pub fn save(model: &Model, path: &Path) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// `squidwings candle fit <store.csv> <model.json> [--folds N] [--threads N] [--seed N]` and
+/// `squidwings candle fit <store.csv> <model.json> [--profile cepat|besar] [--folds N] [--threads N] [--seed N]
+/// [--depth N] [--rate X] [--rounds N] [--min-leaf N] [--bags N] [--features N] [--colsample X]`,
+/// `squidwings candle score <model.json> <store.csv> <reference.json>` and
 /// `squidwings candle predict <model.json> <store.csv>`: print JSON.
 fn flag<T: std::str::FromStr>(args: &[String], name: &str) -> Option<T> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok())
@@ -335,7 +428,19 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
     let flag_usize = |name: &str| flag::<usize>(args, name);
     let result = match args.first().map(String::as_str) {
         Some("fit") if args.len() >= 3 => {
-            let mut setup = Setup::default();
+            let name = flag::<String>(args, "--profile").unwrap_or_else(|| "cepat".into());
+            let Some(mut setup) = Setup::profile(&name) else {
+                eprintln!("profil tidak dikenal: {name} (cepat atau besar)");
+                return std::process::ExitCode::FAILURE;
+            };
+            let p = &mut setup.params;
+            p.depth = flag_usize("--depth").unwrap_or(p.depth);
+            p.rate = flag::<f64>(args, "--rate").unwrap_or(p.rate);
+            p.rounds = flag_usize("--rounds").unwrap_or(p.rounds);
+            p.min_leaf = flag_usize("--min-leaf").unwrap_or(p.min_leaf);
+            p.features = flag_usize("--features").unwrap_or(p.features).clamp(1, N_FEATURES);
+            p.colsample = flag::<f64>(args, "--colsample").unwrap_or(p.colsample);
+            setup.bags = flag_usize("--bags").unwrap_or(setup.bags).max(1);
             setup.folds = flag_usize("--folds").unwrap_or(setup.folds);
             setup.seed = flag::<u64>(args, "--seed").unwrap_or(0);
             let threads = flag_usize("--threads").unwrap_or(0);
@@ -347,6 +452,11 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
                 Ok(model.summary())
             })
         }
+        Some("score") if args.len() == 4 => load(Path::new(&args[1])).and_then(|model| {
+            let reference = load(Path::new(&args[3]))?;
+            let text = std::fs::read_to_string(&args[2]).map_err(|e| format!("{}: {e}", args[2]))?;
+            exam_on(&model, &Bars::read_csv(&text), &reference.stats)
+        }),
         Some("predict") if args.len() == 3 => load(Path::new(&args[1])).and_then(|model| {
             let text = std::fs::read_to_string(&args[2]).map_err(|e| format!("{}: {e}", args[2]))?;
             let started = Instant::now();
@@ -354,7 +464,8 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
             Ok(json!({"quantiles": found.all[0], "close": found.close, "unit": found.unit, "time": found.time,
                       "ms": started.elapsed().as_secs_f64() * 1000.0}))
         }),
-        _ => Err("pakai: squidwings candle fit <store.csv> <model.json> [--folds N] [--threads N] [--seed N] | \
+        _ => Err("pakai: squidwings candle fit <store.csv> <model.json> [--profile cepat|besar] [--folds N] \
+                  [--threads N] [--seed N] | squidwings candle score <model.json> <store.csv> <reference.json> | \
                   squidwings candle predict <model.json> <store.csv>"
             .into()),
     };
@@ -415,9 +526,33 @@ mod tests {
         assert!(band < 0.95, "the band must learn the rhythm: {band}");
         assert!(model.exam["score"].as_f64().unwrap_or(9.0) < 1.0);
         assert_eq!(model.walk_forward.len(), 2);
+        let again = exam_on(&model, &bars, &model.stats).expect("score");
+        assert_eq!(again["loss"], model.exam["loss"], "a saved model scored again sits the same exam");
         let back: Model = serde_json::from_str(&serde_json::to_string(&model).expect("save")).expect("load");
-        let x = features::features(&bars, &back.profile);
+        let x = features::features(&bars, &back.profile, &back.vprofile);
         assert_eq!(back.predict(&x[n - 1]), model.predict(&x[n - 1]), "a saved model forecasts the same");
+    }
+
+    #[test]
+    fn an_average_of_fits_predicts_the_mean_of_their_guesses() {
+        let leaf =
+            |v: f64| vec![gbdt::Node(0, 0.5, 1, 2, 0.0), gbdt::Node(-1, 0.0, 0, 0, v), gbdt::Node(-1, 0.0, 0, 0, -v)];
+        let a = Booster { init: 1.0, trees: vec![leaf(0.4), leaf(0.2)] };
+        let b = Booster { init: 3.0, trees: vec![leaf(-1.0)] };
+        let both = average(&[a.clone(), b.clone()]);
+        for x0 in [0.0f32, 1.0] {
+            let mut x = [0f32; N_FEATURES];
+            x[0] = x0;
+            assert!((both.predict(&x) - (a.predict(&x) + b.predict(&x)) / 2.0).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn the_two_sizes_are_known_by_name() {
+        let big = Setup::profile("besar").expect("besar");
+        assert!(big.bags > 1 && big.params.depth > Setup::default().params.depth && big.params.features == N_FEATURES);
+        assert_eq!(Setup::profile("cepat").map(|s| s.params.features), Some(features::N_BASE));
+        assert!(Setup::profile("raksasa").is_none());
     }
 
     fn gbdt_rng(seed: u64) -> gbdt::Rng {

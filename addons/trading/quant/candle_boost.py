@@ -1,4 +1,9 @@
-"""The fast candle model: quantile gradient-boosted trees in Rust (rust/src/candle), trained in under a minute.
+"""The Rust candle model: quantile gradient-boosted trees (rust/src/candle), in two sizes.
+
+``besar`` (the default): depth-5 trees on 47 columns, four fits averaged per guess, about 12 minutes on a laptop at
+the lowest priority, 41 MB. ``cepat``: depth-3 trees on 31 columns, about a minute, 3 MB. Measured 2026-12-06 on the
+XAUUSD M5 store (five walk-forward months): besar's total error averaged 98.71% of no brain against cepat's 98.78%,
+lower in 4 of 5 months, and no target worse than no brain in any month.
 
 It forecasts what the GPT candle model (candle_lm.py) forecasts, the 10%, 50% and 90% guesses of the next 12 M5
 candles' close, high and low in ATR, and sits the same exam on the same newest bars. Each of its 108 small models is
@@ -9,9 +14,13 @@ tell, it says what no brain says instead of inventing a direction.
 Training also scores the same recipe on the four months before the exam, each trained only on what came before it
 (``walk_forward``), so the panel shows whether the gain holds month after month and not on one lucky stretch.
 
+A new fit only replaces the saved model when it does better on the same exam bars, against the same guess without
+a brain (``squidwings candle score``); otherwise the saved one stays and the try is noted in ``status.json``.
+
 The GPT uses this model as its starting point (candle_lm ARCH 5): it learns corrections on top of these guesses.
 
     .venv/bin/python -m addons.trading.quant.candle_boost train          # sync the M5 store, train, exam, walk-forward
+    .venv/bin/python -m addons.trading.quant.candle_boost train --profile cepat   # the small one
     .venv/bin/python -m addons.trading.quant.candle_boost status         # the exam and each walk-forward month
     .venv/bin/python -m addons.trading.quant.candle_boost forecast       # the next 12 candles from the newest bars
 
@@ -43,7 +52,9 @@ HORIZON = 12
 WARMUP_BARS = 288 + 14 + 2        # candle_lm.WARMUP_BARS: bars before the first one with every feature
 TAIL_BARS = WARMUP_BARS + 300     # what a forecast reads
 FOLDS = 4
-TRAIN_TIMEOUT_S = 1800
+PROFILES = ("besar", "cepat")
+PROFILE = "besar"
+TRAIN_TIMEOUT_S = 3600
 
 
 def run_dir(instrument: str) -> Path:
@@ -67,8 +78,12 @@ def _binary() -> Path:
 
 
 # ── training ──────────────────────────────────────────────────────────────────
-def train(symbol: str = "XAUUSD", folds: int = FOLDS, threads: int = 0, sync: bool = True) -> dict[str, Any]:
-    """Sync the store, train in Rust at low priority, keep the model and its exam. Returns the summary."""
+def train(symbol: str = "XAUUSD", folds: int = FOLDS, threads: int = 0, sync: bool = True,
+          profile: str = PROFILE) -> dict[str, Any]:
+    """Sync the store, train in Rust at low priority, and keep the new model only when it beats the saved one on the
+    same exam. Returns the status (the new model's, or the saved one's with ``last_try``)."""
+    if profile not in PROFILES:
+        raise ValueError(f"profil: {', '.join(PROFILES)}")
     instrument = m5store.instrument(symbol)
     report = m5store.sync(instrument) if sync else {}
     store = m5store.STORE / f"{instrument}.csv"
@@ -77,26 +92,60 @@ def train(symbol: str = "XAUUSD", folds: int = FOLDS, threads: int = 0, sync: bo
     folder = run_dir(instrument)
     folder.mkdir(parents=True, exist_ok=True)
     started = time.time()
-    print(f"[candle_boost] {instrument}: latih di Rust ({folds} periode walk-forward + ujian)"
+    print(f"[candle_boost] {instrument}: latih model Rust {profile} ({folds} periode walk-forward + ujian)"
           f"{', data ' + str(report.get('first')) + ' .. ' + str(report.get('last')) if report else ''}", flush=True)
-    target = folder / "model.json"
-    args = [str(_binary()), "candle", "fit", str(store), str(target), "--folds", str(folds), "--threads", str(threads)]
-    done = subprocess.run(args, capture_output=True, text=True, timeout=TRAIN_TIMEOUT_S, check=False,
-                          **low_priority_kwargs(19))
-    if done.returncode != 0:
-        raise RuntimeError(f"latih Rust gagal: {(done.stderr or done.stdout).strip()[:500]}")
-    summary = json.loads(done.stdout)
-    status = {**summary, "size": SIZE, "instrument": instrument, "running": False,
-              "at": time.strftime("%Y-%m-%d %H:%M:%S"), "wall_seconds": round(time.time() - started, 2)}
-    _write_json(folder / "status.json", status)
+    binary, current, candidate = _binary(), folder / "model.json", folder / "model.candidate.json"
+    args = [str(binary), "candle", "fit", str(store), str(candidate), "--profile", profile, "--folds", str(folds),
+            "--threads", str(threads)]
+    try:
+        done = subprocess.run(args, capture_output=True, text=True, timeout=TRAIN_TIMEOUT_S, check=False,
+                              **low_priority_kwargs(19))
+        if done.returncode != 0:
+            raise RuntimeError(f"latih Rust gagal: {(done.stderr or done.stdout).strip()[:500]}")
+        summary = json.loads(done.stdout)
+        new_loss = float((summary.get("exam") or {}).get("loss", math.inf))
+        old_loss = _saved_loss(binary, current, store, candidate)
+        at, wall = time.strftime("%Y-%m-%d %H:%M:%S"), round(time.time() - started, 2)
+        kept_new = new_loss < old_loss
+        if kept_new:
+            candidate.replace(current)
+            result = {**summary, "size": SIZE, "profile": profile, "instrument": instrument, "running": False, "at": at,
+                      "wall_seconds": wall, "replaced_loss": None if math.isinf(old_loss) else old_loss}
+        else:
+            result = {**status(instrument), "last_try": {"at": at, "profile": profile, "loss": new_loss,
+                                                         "saved_loss": old_loss, "wall_seconds": wall}}
+    finally:
+        candidate.unlink(missing_ok=True)
+    _write_json(folder / "status.json", result)
     with open(folder / "log.jsonl", "a", encoding="utf-8") as log:
         exam = summary.get("exam") or {}
-        log.write(json.dumps({"at": status["at"], "bars": (summary.get("trained") or {}).get("bars"),
+        log.write(json.dumps({"at": at, "profile": profile, "kept": "baru" if kept_new else "lama", "saved_loss": old_loss,
+                              "bars": (summary.get("trained") or {}).get("bars"),
                               **{k: exam.get(k) for k in ("score", "band_score", "loss", "edge", "band_edge", "gain_avg_points")},
                               "walk_forward": [{k: w.get(k) for k in ("from", "to", "score", "band_score", "loss")}
                                                for w in summary.get("walk_forward") or []]}) + "\n")
-    _print_summary(status)
-    return status
+    if kept_new:
+        _print_summary(result)
+        if not math.isinf(old_loss):
+            print(f"[candle_boost] model lama diganti: error total {old_loss:.3%} jadi {new_loss:.3%} pada bar ujian yang sama",
+                  flush=True)
+    else:
+        print(f"[candle_boost] model lama tetap dipakai: error total {old_loss:.3%}, yang baru {new_loss:.3%} pada bar ujian "
+              "yang sama", flush=True)
+    return result
+
+
+def _saved_loss(binary: Path, current: Path, store: Path, candidate: Path) -> float:
+    """The saved model's total exam error on the candidate's exam bars, against the candidate's guess without a brain;
+    infinite when there is none or it can no longer be read (an older design), so the candidate takes its place."""
+    if not current.exists():
+        return math.inf
+    done = subprocess.run([str(binary), "candle", "score", str(current), str(store), str(candidate)], capture_output=True,
+                          text=True, timeout=TRAIN_TIMEOUT_S, check=False, **low_priority_kwargs(19))
+    if done.returncode != 0:
+        print(f"[candle_boost] model lama tidak terbaca ({(done.stderr or '').strip()[:200]}): diganti", flush=True)
+        return math.inf
+    return float(json.loads(done.stdout).get("loss", math.inf))
 
 
 def _write_json(path: Path, value: dict[str, Any]) -> None:
@@ -198,14 +247,19 @@ def predict(bars: np.ndarray, symbol: str = "XAUUSD") -> dict[str, Any]:
     instrument = m5store.instrument(symbol)
     path = model_path(instrument)
     if not path.exists():
-        raise FileNotFoundError(f"belum ada model cepat di {path.parent}: latih dulu")
+        raise FileNotFoundError(f"belum ada model Rust di {path.parent}: latih dulu")
     if len(bars) < WARMUP_BARS + 1:
         raise ValueError(f"butuh {WARMUP_BARS + 1} bar M5, baru ada {len(bars)}")
     found = guesses(path, bars[-TAIL_BARS:])
     st = status(instrument)
     return package(found["quantiles"], int(found["time"]), float(found["close"]), float(found["unit"]) / float(found["close"]),
                    st.get("exam") or {}, {"instrument": instrument, "size": SIZE, "epoch": None,
-                                          "walk_forward": walk_forward_line(st)})
+                                          "profile": profile_of(st), "walk_forward": walk_forward_line(st)})
+
+
+def profile_of(st: dict[str, Any]) -> str:
+    """The saved model's size (cepat when it was made before there were two)."""
+    return str(st.get("profile") or (st.get("trained") or {}).get("profile") or "cepat")
 
 
 def base_guesses(bars: np.ndarray, path: Path) -> np.ndarray:
@@ -224,13 +278,14 @@ def stats(path: Path) -> dict[str, list[float]]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(prog="candle_boost", description="Model candle cepat (Rust)")
+    ap = argparse.ArgumentParser(prog="candle_boost", description="Model candle Rust")
     sub = ap.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("train")
     t.add_argument("--symbol", default="XAUUSD")
     t.add_argument("--folds", type=int, default=FOLDS, help="periode walk-forward sebelum ujian (0 = tanpa)")
     t.add_argument("--threads", type=int, default=0, help="0 = semua core (dengan prioritas terendah)")
     t.add_argument("--no-sync", action="store_true", help="jangan sinkronkan gudang M5 dulu")
+    t.add_argument("--profile", choices=PROFILES, default=PROFILE, help="besar (bawaan, sekitar 12 menit) atau cepat")
     for cmd in ("forecast", "status"):
         p = sub.add_parser(cmd)
         p.add_argument("--symbol", default="XAUUSD")
@@ -238,7 +293,7 @@ def main() -> None:
     a = ap.parse_args()
     if a.cmd == "train":
         try:
-            train(a.symbol, a.folds, a.threads, sync=not a.no_sync)
+            train(a.symbol, a.folds, a.threads, sync=not a.no_sync, profile=a.profile)
         except (RuntimeError, subprocess.TimeoutExpired) as exc:
             print(f"[candle_boost] {exc}", file=sys.stderr, flush=True)
             raise SystemExit(1) from exc
@@ -255,7 +310,7 @@ def main() -> None:
     if a.json:
         print(json.dumps(out, indent=1, ensure_ascii=False))
         return
-    print(f"{out['instrument']} cepat (Rust)  close {out['close']}  ATR ${out['atr_price']}")
+    print(f"{out['instrument']} Rust {out.get('profile')}  close {out['close']}  ATR ${out['atr_price']}")
     print(f"ujian: {out['exam'].get('verdict')}")
     for c in out["candles"]:
         print(f"  +{c['candle']:<3} close {c['close']:<10} ({c['close_p10_p90'][0]}-{c['close_p10_p90'][1]})  "

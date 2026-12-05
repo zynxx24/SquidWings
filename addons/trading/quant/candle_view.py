@@ -43,7 +43,8 @@ LOG = log_file("candle_lm.log")
 LEAN = 0.06               # a trend scenario needs the averaged chance of a higher close this far from 0.5
 REVERSAL_STOP_ATR = 0.5   # beyond the band's edge
 SIZES_ORDER = ("base", "fast", "large", "xl")
-BOOST = "boost"            # the fast Rust model (candle_boost)
+BOOST = "boost"            # the Rust model (candle_boost): one per instrument, trained big or small
+BOOST_SIZES = {BOOST: "besar", "boost-cepat": "cepat"}   # what the panel sends -> the size it trains
 # A GPT keeps the version that scored best on its exam, so its exam is a little flattering; the Rust model sits it
 # once. A GPT is only picked over it when its exam loss is lower by more than this.
 PICKED_ON_EXAM = 0.002
@@ -63,7 +64,7 @@ def _model_file(instrument: str, size: str) -> Path:
 
 def pick_size(instrument: str) -> str | None:
     """CANDLE_LM_SIZE when set, else the model with the lowest exam ``loss`` (all three guesses against no brain) among
-    the fast Rust model and the GPT sizes of the current design (old designs never run)."""
+    the Rust model and the GPT sizes of the current design (old designs never run)."""
     from addons.trading.quant import candle_lm
 
     wanted = os.getenv("CANDLE_LM_SIZE", "").strip()
@@ -294,6 +295,7 @@ def training_status(symbol: str = "XAUUSD") -> dict[str, Any]:
                 "band_score": (exam or {}).get("band_score"), "walk_forward": st.get("walk_forward") or [],
                 "walk_forward_line": candle_boost.walk_forward_line(st),
                 "last": {"score": (exam or {}).get("score"), "seconds": st.get("wall_seconds"), "at": st.get("at")},
+                "profile": candle_boost.profile_of(st), "last_try": st.get("last_try"),
                 "params": None, "trees": st.get("kept"), "data": data, "has_model": candle_boost.model_path(instrument).exists()}
     st = candle_lm.status(instrument, size)
     return {"instrument": instrument, "size": size, "running": bool(pids), "pids": pids,
@@ -310,13 +312,14 @@ def start_training(size: str = "base", fresh: bool = False, symbol: str = "XAUUS
     model settings it reads itself from settings.json in the run folder."""
     from addons.trading.quant import candle_lm
 
-    if size != BOOST and size not in candle_lm.SIZES:
-        raise ValueError(f"ukuran: {BOOST}, {', '.join(candle_lm.SIZES)}")
+    if size not in BOOST_SIZES and size not in candle_lm.SIZES:
+        raise ValueError(f"ukuran: {', '.join(BOOST_SIZES)}, {', '.join(candle_lm.SIZES)}")
     if trainer_pids():
         raise RuntimeError("training sudah jalan")
     instrument = m5store.instrument(symbol)
-    if size == BOOST:                                         # under a minute: no settings, no checkpoint to carry on
-        return _spawn([sys.executable, "-m", "addons.trading.quant.candle_boost", "train", "--symbol", instrument], size, fresh)
+    if size in BOOST_SIZES:                                   # no settings and no checkpoint: a new fit, kept if better
+        return _spawn([sys.executable, "-m", "addons.trading.quant.candle_boost", "train", "--symbol", instrument,
+                       "--profile", BOOST_SIZES[size]], size, fresh)
     saved, _ = candle_lm.read_settings(candle_lm.run_dir(instrument, size))
     args = [sys.executable, "-m", "addons.trading.quant.candle_lm", "train", "--symbol", instrument, "--size", size]
     for key, flag in (("threads", "--threads"), ("hours", "--hours"), ("epochs", "--epochs")):
@@ -363,7 +366,10 @@ def trainer_runs() -> list[dict[str, Any]]:
         with contextlib.suppress(OSError):
             args = [a.decode(errors="replace") for a in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0") if a]
             opt = {args[i]: args[i + 1] for i in range(len(args) - 1) if args[i].startswith("--")}
-            size = BOOST if "addons.trading.quant.candle_boost" in args else opt.get("--size", "base")
+            if "addons.trading.quant.candle_boost" in args:
+                size = next((k for k, v in BOOST_SIZES.items() if v == opt.get("--profile", "besar")), BOOST)
+            else:
+                size = opt.get("--size", "base")
             runs.append({"pid": pid, "size": size, "symbol": opt.get("--symbol", "XAUUSD"),
                          "fresh": "--fresh" in args})
     return runs

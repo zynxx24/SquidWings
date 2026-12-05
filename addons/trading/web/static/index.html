@@ -144,10 +144,10 @@
     </details>
     <details class="pane candle" id="candle-pane" open>
       <summary>Model candle (AI) <span id="cl-pill" class="pill off">–</span></summary>
-      <p class="hint">Model yang belajar dari bar M5 menebak 12 candle ke depan (1 jam) dengan pita 10–90%: model cepat yang dilatih di Rust, atau GPT yang mulai dari tebakannya, mana yang ujiannya lebih baik. Dari situ lahir skenario: BUY kalau harga turun ke A, SELL kalau naik ke B. Simulasi dan LLM Analyst ikut membacanya. Tidak ada order yang dikirim dari sini.</p>
+      <p class="hint">Model yang belajar dari bar M5 menebak 12 candle ke depan (1 jam) dengan pita 10–90%: model Rust (besar atau cepat), atau GPT yang mulai dari tebakannya, mana yang ujiannya lebih baik. Dari situ lahir skenario: BUY kalau harga turun ke A, SELL kalau naik ke B. Simulasi dan LLM Analyst ikut membacanya. Tidak ada order yang dikirim dari sini.</p>
       <div id="cl-train" class="cltrain"></div>
       <div class="row cltools">
-        <label>Ukuran <select id="cl-size"><option value="boost" selected>cepat (Rust, &lt; 1 menit)</option><option value="fast">GPT fast</option><option value="base">GPT base</option><option value="large">GPT large</option><option value="xl">GPT xl</option></select></label>
+        <label>Ukuran <select id="cl-size"><option value="boost" selected>Rust besar (sekitar 12 menit)</option><option value="boost-cepat">Rust cepat (&lt; 1 menit)</option><option value="fast">GPT fast</option><option value="base">GPT base</option><option value="large">GPT large</option><option value="xl">GPT xl</option></select></label>
         <button id="cl-start" class="btn mini primary" type="button">Mulai latih</button>
         <button id="cl-stop" class="btn mini danger" type="button" hidden>Hentikan</button>
         <button id="cl-fresh" class="btn mini" type="button">Mulai dari nol</button>

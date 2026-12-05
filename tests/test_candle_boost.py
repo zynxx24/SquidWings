@@ -117,6 +117,9 @@ def test_status_view_and_training_reach_the_rust_model(runs, monkeypatch):
     monkeypatch.setattr(candle_view, "_spawn", lambda args, size, fresh: started.update(args=args) or {"started": True, "size": size})
     assert candle_view.start_training("boost", symbol="XAUUSD")["size"] == "boost"
     assert started["args"][1:4] == ["-m", "addons.trading.quant.candle_boost", "train"]
+    assert started["args"][-2:] == ["--profile", "besar"]
+    candle_view.start_training("boost-cepat", symbol="XAUUSD")
+    assert started["args"][-2:] == ["--profile", "cepat"]
     with pytest.raises(ValueError):
         candle_view.start_training("huge")
 
@@ -128,7 +131,7 @@ needs_rust = pytest.mark.skipif(shutil.which("cargo") is None and not rust_worke
 
 @pytest.fixture(scope="module")
 def trained(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
-    """One training on 20,000 made-up bars (one walk-forward month), shared by the tests below."""
+    """One training of the small size on 20,000 made-up bars (one walk-forward month), shared by the tests below."""
     assert rust_worker.build(wait=True), "cargo build failed (see the log)"
     root = tmp_path_factory.mktemp("candle")
     store, runs = root / "store", root / "runs"
@@ -138,8 +141,8 @@ def trained(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(m5store, "STORE", store)
         mp.setattr(candle_boost, "RUNS", runs)
-        st = candle_boost.train("XAUUSD", folds=1, sync=False)
-    yield {"status": st, "bars": bars, "model": runs / "XAUUSD-boost" / "model.json", "runs": runs}
+        st = candle_boost.train("XAUUSD", folds=1, sync=False, profile="cepat")
+    yield {"status": st, "bars": bars, "model": runs / "XAUUSD-boost" / "model.json", "runs": runs, "store": store}
     rust_worker.stop()
 
 
@@ -182,3 +185,22 @@ def test_the_gpt_starting_on_the_rust_model_sits_the_same_exam(trained):
     assert exam["band_score"] == pytest.approx(rust["band_score"], abs=0.005)
     assert exam["loss"] == pytest.approx(rust["loss"], abs=0.005)
     assert exam["band_edge"] == rust["band_edge"]
+
+
+@needs_rust
+def test_a_new_fit_replaces_the_saved_model_only_when_it_does_better(trained, tmp_path, monkeypatch):
+    runs = tmp_path / "runs"
+    shutil.copytree(trained["runs"], runs)
+    monkeypatch.setattr(candle_boost, "RUNS", runs)
+    monkeypatch.setattr(m5store, "STORE", trained["store"])
+    saved = (runs / "XAUUSD-boost" / "model.json").read_bytes()
+    same = candle_boost.train("XAUUSD", folds=0, sync=False, profile="cepat")    # the same fit again: not better
+    assert same["last_try"]["loss"] == same["last_try"]["saved_loss"] == trained["status"]["exam"]["loss"]
+    assert (runs / "XAUUSD-boost" / "model.json").read_bytes() == saved, "the saved model stays"
+    assert len(same["walk_forward"]) == 2 and not (runs / "XAUUSD-boost" / "model.candidate.json").exists()
+    (runs / "XAUUSD-boost" / "model.json").write_text('{"arch": 0}')           # a design that can no longer be read
+    new = candle_boost.train("XAUUSD", folds=0, sync=False, profile="cepat")
+    assert "last_try" not in new and new["profile"] == "cepat" and new["replaced_loss"] is None
+    assert json.loads((runs / "XAUUSD-boost" / "model.json").read_text())["arch"] == 1
+    log = [json.loads(line) for line in (runs / "XAUUSD-boost" / "log.jsonl").read_text().splitlines()]
+    assert [row["kept"] for row in log[-2:]] == ["lama", "baru"]

@@ -70,7 +70,7 @@ SYSTEM = (
     "edge is true. Wide room left supports a target, a day whose range is nearly used argues for a smaller one. "
     "'my_record_like_now' is how your earlier buys and sells ended under the conditions that hold now (same part of "
     "the day, same place against the zones, the pivot and the swing): do not repeat a combination that keeps losing. "
-    "'candle_model' (when present) is a model trained on this symbol's M5 bars (exam.model 'boost' is the fast Rust "
+    "'candle_model' (when present) is a model trained on this symbol's M5 bars (exam.model 'boost' is the Rust tree "
     "model, a size name the transformer that starts from it) that draws the next 12 M5 candles (one hour): 'path' is "
     "its middle guess and 10-90% band for the close with the chance of a higher close, 'band_hour' the low and high "
     "only one move in ten passes within the hour, and 'scenarios' price-level plans made from it (buy if the price "

@@ -8,7 +8,7 @@ brain (the training data's own median for that candle). So the training number r
 than not thinking", 0.95 is "5% closer". The middle guess uses the absolute error, the band the pinball loss of its
 quantile.
 
-Where it starts (ARCH 5): at the fast Rust model's guesses (``candle_boost``, trained in under a minute, kept in the run
+Where it starts (ARCH 5): at the Rust model's guesses (``candle_boost``, trained in minutes, kept in the run
 folder as ``base.json``). The network adds corrections to them and starts at exactly zero, so epoch 0 sits the exam with
 the Rust model's score, and the best version is only replaced by one with a lower exam ``loss`` (all three guesses).
 Without the Rust program it starts at the guess without a brain instead, as before.
@@ -601,7 +601,7 @@ def _ema_fn(decay: float) -> Any:
 
 
 def _rust_start(instrument: str) -> Path | None:
-    """The fast Rust model a new run starts from, trained first when there is none; None when Rust is not available."""
+    """The Rust model a new run starts from, trained first when there is none; None when Rust is not available."""
     from addons.trading.quant import candle_boost
 
     path = candle_boost.model_path(instrument)

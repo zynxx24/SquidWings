@@ -1,9 +1,13 @@
 //! Per-bar features and targets of M5 candles. Bar `i` only ever sees bars `<= i`.
 //!
 //! The first 19 columns are addons/trading/quant/candle_lm.py's `features()` (the GPT's inputs), the same
-//! formulas in the same order. The rest describe volatility, which is what can be forecast on M5: the true
+//! formulas in the same order. The next 12 describe volatility, which is what can be forecast on M5: the true
 //! range of the last few bars against the ATR, and the time-of-day profile of the range (how busy the next
 //! hour usually is compared with the hour the ATR was measured in), learnt from the training bars only.
+//! The last 16 are the big model's (`Params::features` says how many a model may use): the last bars one by
+//! one, the candle's body and wicks, tick volume against its usual level at that time of day, the room to
+//! the day's high and low, how much of a usual day's range today has used, the time since the session
+//! opened, and slower volatility. New columns only ever go at the end, so a saved model keeps reading.
 
 use std::f64::consts::PI;
 
@@ -15,7 +19,11 @@ pub const DAY: usize = 288;
 pub const WARMUP: usize = DAY + ATR_N + 2;
 pub const SLOTS: usize = 288;
 pub const N_GPT: usize = 19;
-pub const N_FEATURES: usize = N_GPT + 12;
+/// The fast model's columns.
+pub const N_BASE: usize = N_GPT + 12;
+pub const N_FEATURES: usize = N_BASE + 16;
+/// Five days of bars, for the slow volatility columns.
+const WEEK: usize = 5 * DAY;
 const CLIP: f64 = 10.0;
 
 /// M5 bars, oldest first.
@@ -168,8 +176,27 @@ pub fn profile(b: &Bars, tr: &[f64], from: usize, to: usize) -> Vec<f64> {
         .collect()
 }
 
+/// The time-of-day profile of tick volume: per slot, the median of ln(1 + volume) over bars `from..to`.
+/// Slots with no bars get the overall median.
+pub fn volume_profile(b: &Bars, from: usize, to: usize) -> Vec<f64> {
+    let mut per: Vec<Vec<f64>> = vec![Vec::new(); SLOTS];
+    let mut all = Vec::new();
+    for i in from..to.min(b.len()) {
+        let lv = b.v[i].max(0.0).ln_1p();
+        per[slot(b.t[i])].push(lv);
+        all.push(lv);
+    }
+    let median = |values: &mut Vec<f64>| {
+        let mid = values.len() / 2;
+        *values.select_nth_unstable_by(mid, f64::total_cmp).1
+    };
+    let overall = if all.is_empty() { 0.0 } else { median(&mut all) };
+    per.into_iter().map(|mut values| if values.is_empty() { overall } else { median(&mut values) }).collect()
+}
+
 /// [n][N_FEATURES], NaN and infinities set to 0 and everything clipped to +-10 like candle_lm.features.
-pub fn features(b: &Bars, prof: &[f64]) -> Vec<[f32; N_FEATURES]> {
+/// `vprof` empty (a model saved before it existed): the volume columns are 0.
+pub fn features(b: &Bars, prof: &[f64], vprof: &[f64]) -> Vec<[f32; N_FEATURES]> {
     let n = b.len();
     if n == 0 {
         return Vec::new();
@@ -195,12 +222,23 @@ pub fn features(b: &Bars, prof: &[f64]) -> Vec<[f32; N_FEATURES]> {
     let (hi4, lo4) = (rolling_extreme(h, H4, true), rolling_extreme(l, H4, false));
     let (hid, lod) = (rolling_extreme(h, DAY, true), rolling_extreme(l, DAY, false));
     let tr14 = mean_incl(&tr, ATR_N);
-    let trs: Vec<Vec<f64>> = [3, 6, H4, DAY].iter().map(|&w| mean_incl(&tr, w)).collect();
+    let trs: Vec<Vec<f64>> = [3, 6, H4, DAY, WEEK].iter().map(|&w| mean_incl(&tr, w)).collect();
+    let r1: Vec<f64> = (0..n).map(|i| (c[i] / prev[i]).ln()).collect();
+    let r1sq: Vec<f64> = r1.iter().map(|x| x * x).collect();
+    let (rv12, rv48) = (mean_incl(&r1sq, H1), mean_incl(&r1sq, H4));
+    let lv_short = mean_incl(&lv, 6);
     let mut day_open = o[0];
+    let (mut day_hi, mut day_lo, mut session_start) = (h[0], l[0], 0usize);
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
         if i == 0 || (t[i] / 86400.0).floor() != (t[i - 1] / 86400.0).floor() {
             day_open = o[i];
+            (day_hi, day_lo) = (h[i], l[i]);
+        }
+        day_hi = day_hi.max(h[i]);
+        day_lo = day_lo.min(l[i]);
+        if i > 0 && t[i] - t[i - 1] > 1800.0 {
+            session_start = i; // the market was shut for more than half an hour: a session opens here
         }
         let minute = t[i].rem_euclid(86400.0) / 86400.0 * 2.0 * PI;
         let day_index = (t[i] / 86400.0).floor();
@@ -217,6 +255,12 @@ pub fn features(b: &Bars, prof: &[f64]) -> Vec<[f32; N_FEATURES]> {
         let ahead = |k: usize| prof[(s + k) % SLOTS];
         let next_hour: f64 = (1..=H1).map(ahead).sum::<f64>() / H1 as f64;
         let atr_hour: f64 = (0..ATR_N).map(|k| prof[(s + SLOTS - k) % SLOTS]).sum::<f64>() / ATR_N as f64;
+        let tr_ago = |k: usize| if i >= k { (tr[i - k] / tr14[i]).ln() } else { f64::NAN };
+        let vusual = |k: usize| if vprof.is_empty() { f64::NAN } else { vprof[(s + SLOTS - k) % SLOTS] };
+        let vusual_short = (0..6).map(vusual).sum::<f64>() / 6.0;
+        let vusual_ahead =
+            if vprof.is_empty() { f64::NAN } else { (1..=H1).map(|k| vprof[(s + k) % SLOTS]).sum::<f64>() / H1 as f64 };
+        let range = (h[i] - l[i]).max(1e-9);
         let row = [
             mv(o[i], i),
             mv(h[i], i),
@@ -250,6 +294,23 @@ pub fn features(b: &Bars, prof: &[f64]) -> Vec<[f32; N_FEATURES]> {
             ahead(12).ln(),
             prof[s].ln(),
             (next_hour / atr_hour).ln(),
+            // the big model's
+            tr_ago(0),
+            tr_ago(1),
+            tr_ago(2),
+            (c[i] - o[i]) / range,
+            (h[i] - o[i].max(c[i])) / atr_c,
+            (o[i].min(c[i]) - l[i]) / atr_c,
+            lv[i] - vusual(0),
+            lv_short[i] - vusual_short,
+            vusual_ahead - vusual_short,
+            ((hid[i] - c[i]) / atr_c).ln_1p(),
+            ((c[i] - lod[i]) / atr_c).ln_1p(),
+            (day_hi - day_lo) / (hid[i] - lod[i]).max(1e-9),
+            ((i - session_start) as f64).ln_1p(),
+            (trs[4][i] / tr14[i]).ln(),
+            0.5 * (rv12[i] / (rel_atr[i] * rel_atr[i])).ln(),
+            0.5 * (rv48[i] / (rel_atr[i] * rel_atr[i])).ln(),
         ];
         let mut cleaned = [0f32; N_FEATURES];
         for (slot_out, value) in cleaned.iter_mut().zip(row) {
@@ -316,13 +377,26 @@ mod tests {
     fn features_never_look_ahead() {
         let all = bars(700);
         let prof = vec![1.0; SLOTS];
-        let full = features(&all, &prof);
+        let vprof = volume_profile(&all, 0, 300);
+        let full = features(&all, &prof, &vprof);
         let mut cut = all.clone();
         for series in [&mut cut.t, &mut cut.o, &mut cut.h, &mut cut.l, &mut cut.c, &mut cut.v] {
             series.truncate(500);
         }
-        let part = features(&cut, &prof);
+        let part = features(&cut, &prof, &vprof);
         assert_eq!(full[499], part[499], "bar 499 must not change when later bars are added");
+    }
+
+    #[test]
+    fn the_fast_models_columns_do_not_change_with_the_big_models() {
+        let b = bars(700);
+        let prof = vec![1.0; SLOTS];
+        let with = features(&b, &prof, &volume_profile(&b, 0, 600));
+        let without = features(&b, &prof, &[]);
+        for (x, y) in with.iter().zip(&without) {
+            assert_eq!(x[..N_BASE], y[..N_BASE], "a model saved before the big columns must read the same");
+        }
+        assert!(with[650][N_BASE..].iter().any(|v| *v != 0.0));
     }
 
     #[test]

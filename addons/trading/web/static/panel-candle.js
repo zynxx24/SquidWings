@@ -1,4 +1,4 @@
-/* Model candle (AI): the model in use for the M5 bars, the fast Rust one ("cepat", candle_boost) or a GPT size
+/* Model candle (AI): the model in use for the M5 bars, the Rust one (candle_boost, "besar" or "cepat") or a GPT size
    (candle_lm, which starts from the Rust model's guesses), whichever did best in the exam.
 
    The top shows its training: running or not, the epoch (GPT), the data it learns from, and the exam of its best
@@ -58,11 +58,16 @@
       stat(fast ? "Latih" : "Epoch", fast ? (st.last && st.last.seconds ? `${num(st.last.seconds, 0)} dtk` : "–") : (st.epoch ?? "–")),
       stat("Error tengah vs tanpa otak", score ? pct(score * 100, 2) : "–", score && score < 1 ? "pos" : ""),
       stat("Pita 10-90% vs tanpa otak", band ? pct(band * 100, 2) : "–", band && band < 1 ? "pos" : ""),
-      stat("Model", fast ? "cepat (Rust)" : st.params ? `GPT ${st.size} · ${(st.params / 1e6).toFixed(1)}M` : `GPT ${st.size}`),
+      stat("Model", fast ? `Rust ${st.profile || "cepat"}` : st.params ? `GPT ${st.size} · ${(st.params / 1e6).toFixed(1)}M` : `GPT ${st.size}`),
       stat("Data M5", data.bars ? `${Number(data.bars).toLocaleString("id-ID")} bar` : "–"),
       stat("Rentang", data.days ? `${Math.round(data.days)} hari` : "–"))];
     if (exam.verdict) parts.push(h("p", { class: exam.edge || exam.band_edge ? "pos" : "hint" }, exam.verdict));
     if (st.walk_forward_line) parts.push(h("p", { class: "hint" }, `Diuji ${st.walk_forward_line}.`));
+    const tried = st.last_try;
+    if (fast && tried) {
+      parts.push(h("p", { class: "hint" }, `Latihan terakhir (${tried.at}, Rust ${tried.profile}): error total ${pct(tried.loss * 100, 2)}, `
+        + `tidak lebih baik dari model yang dipakai (${pct(tried.saved_loss * 100, 2)}) pada bar ujian yang sama, jadi model lama tetap.`));
+    }
     if (st.restarts) {
       parts.push(h("p", { class: "hint" }, `Mentok ${st.restarts} kali, lalu mulai lagi dari versi terbaik dengan LR penuh. Versi terbaik hanya diganti bila ujiannya lebih baik, dan bar baru ikut masuk tiap 15 menit.`));
     }
@@ -89,13 +94,14 @@
   }
 
   async function train(action, fresh) {
-    if (fresh && $("cl-size").value !== "boost" && !confirm("Mulai dari nol? Model ukuran ini (best.pt, log, status) dihapus, lalu belajar dari awal dari tebakan model cepat.")) return;
+    if (fresh && !$("cl-size").value.startsWith("boost") && !confirm("Mulai dari nol? Model ukuran ini (best.pt, log, status) dihapus, lalu belajar dari awal dari tebakan model Rust.")) return;
     try {
       const body = { action, size: $("cl-size").value, fresh: !!fresh, symbol: S.symbol || "XAUUSD" };
       const r = await T.api("/api/quant/candle/train", { method: "POST", body });
       T.setBanner(action === "stop"
         ? (r.still_running && r.still_running.length ? "Training belum berhenti, coba lagi sebentar." : "Training berhenti dan tersimpan.")
-        : r.size === "boost" ? `Model cepat dilatih di latar (PID ${r.pid}), selesai dalam sekitar satu menit.`
+        : r.size === "boost" ? `Model Rust besar dilatih di latar (PID ${r.pid}), sekitar 12 menit. Model lama hanya diganti kalau yang baru lebih baik.`
+          : r.size === "boost-cepat" ? `Model Rust cepat dilatih di latar (PID ${r.pid}), sekitar satu menit. Model lama hanya diganti kalau yang baru lebih baik.`
           : `Training jalan di latar (PID ${r.pid}). Progres: candle_lm.log.`);
     } catch (e) { T.setBanner(e.message); }
     setTimeout(loadStatus, 1500);
@@ -129,7 +135,7 @@
     const exam = fc.exam || {};
     const pick = new Set([1, 2, 3, 6, 9, 12]);
     $("cl-fc").replaceChildren(
-      h("p", { class: "hint" }, `Dari bar ${clock(fc.last_bar_time)} · close ${T.fmtPx(fc.close, d)} · ATR ${num(fc.atr_price)} · model ${fc.size === "boost" ? "cepat (Rust)" : `GPT ${fc.size} epoch ${fc.epoch ?? "–"}`}`),
+      h("p", { class: "hint" }, `Dari bar ${clock(fc.last_bar_time)} · close ${T.fmtPx(fc.close, d)} · ATR ${num(fc.atr_price)} · model ${fc.size === "boost" ? `Rust ${fc.profile || "cepat"}` : `GPT ${fc.size} epoch ${fc.epoch ?? "–"}`}`),
       exam.edge ? h("p", { class: "pos" }, "Ujian lulus: lebih dekat dari tebakan tanpa otak.")
         : exam.band_edge ? h("p", { class: "pos" }, "Pita teruji (lebih akurat dari tanpa otak), arah belum: pakai pitanya untuk ruang SL/TP dan level A/B, jangan arahnya.")
           : h("p", { class: "note-warn" }, "Belum lebih dekat dari tebakan tanpa otak: pakai pitanya untuk ruang SL/TP, jangan arahnya."),
