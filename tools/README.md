@@ -16,7 +16,7 @@ Semua tool yang bisa dipanggil AI, satu folder per segmen. `register_tools.py` m
 | `skills/` | `load_skill`: membuka panduan skill, termasuk panduan resmi lewat `file="SKILL.md"` |
 | `knowledge/` | Impor hasil scrape Google Maps ke dataset tempat |
 | `auto_generate/` | Pembuatan otomatis berbasis model |
-| `toolbox/` | Tool tersembunyi per kelompok: data, matematika, media, Office, peta (tempat terdekat dan rute muncul sebagai kartu di chat, logikanya di `rust/core/src/tools/maps.rs`), gaya desain, suara, keuangan, asisten digital di Chrome (`browser_tools.py`), dokumen besar (`document_tools.py`: cari, baca bagian, ambil data, rekap tabel di file sampai 500 MB lewat worker Rust) |
+| `toolbox/` | Tool tersembunyi per kelompok: data (termasuk `json_repair`, perbaikan JSON rusak di `rust/core/src/repair.rs`), matematika, media, Office, peta (tempat terdekat dan rute muncul sebagai kartu di chat, logikanya di `rust/core/src/tools/maps.rs`), gaya desain, suara, keuangan, asisten digital di Chrome (`browser_tools.py`), dokumen besar (`document_tools.py`: cari, baca bagian, ambil data, rekap tabel di file sampai 500 MB lewat worker Rust) |
 
 Tool milik add-on (trading, Studio) tidak ada di sini: tool itu ada di `addons/<nama>/tools/` dan hanya didaftarkan saat add-on aktif.
 

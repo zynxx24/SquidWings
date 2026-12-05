@@ -1,5 +1,15 @@
 # Catatan perubahan
 
+## 2026-12-05: model murah lebih jarang gagal memanggil tool, skill baru untuk Rust
+
+- **Tool call yang ditulis model sebagai teks kini terbaca dari 15 format** (sebelumnya 3). Yang baru: Qwen dan Hermes (`<tool_call>`), Qwen3-Coder, GLM, Mistral dan Devstral (`[TOOL_CALLS]`), Llama 3 dan 4, Kimi K2, DeepSeek V3, R1 dan V3.1 (token aslinya), Gemma (`tool_code`), format yang meniru Claude, serta objek JSON atau panggilan gaya Python yang menyebut nama tool. Sebelumnya model seperti ini menulis "saya cari dulu" beserta panggilannya, lalu berhenti, karena panggilan itu dianggap teks biasa. Contoh format di dalam blok kode tidak ikut dijalankan, dan objek JSON hanya dihitung kalau namanya tool yang memang ditawarkan. Diuji pada 3.842 jawaban biasa: tidak ada satu pun yang salah dibaca sebagai panggilan.
+- **Lebih banyak argumen tool yang rusak bisa dibaca.** Yang baru tertangani: baris baru yang diketik langsung di dalam string (sering terjadi saat menulis file), path Windows `C:\Users\...`, tanda kutip HTML yang lupa di-escape (`class="x"`), key tanpa kutip, komentar, koma yang hilang di antara field, dan kurung kurawal yang lupa ditulis. Semua yang dulu terbaca tetap terbaca dengan hasil yang sama: dari 4.874 contoh, 3.694 sudah terbaca oleh kode lama, dan 246 lagi sekarang ikut terbaca.
+- **Argumen yang terpotong tidak pernah ditebak.** Kalau balasan model terputus karena batas output (misalnya saat menulis file panjang), argumennya ditolak dengan pesan yang menjelaskan itu dan menyarankan menulis per bagian, jadi file setengah jadi tidak tertulis seolah-olah lengkap. Pesan error lainnya kini menyebut baris dan kolom.
+- Tool baru `json_repair`: memperbaiki JSON rusak dan menyebut apa saja yang diperbaiki. `json_tool` menyarankannya kalau JSON yang dicek masih bisa diperbaiki.
+- Skill baru `build-rust`: alur kerja proyek Rust (`cargo check`, clippy, tes), arti error borrow checker yang paling sering muncul beserta perbaikannya, cara menangani error, crate yang ramping, mengukur kecepatan di mode release, dan PyO3.
+- Semuanya berjalan di inti Rust (`rust/core/src/repair.rs`, `toolcall.rs`). Membaca 4.874 teks argumen turun dari 84 ms jadi 17 ms. Argumen `file_write` sebesar 420 ribu karakter yang berisi baris baru dan kutip HTML, yang dulu gagal dibaca, kini terbaca dalam 2,5 ms.
+- Perbaikan: argumen berisi angka lebih dari 4.300 digit dulu menghentikan giliran agent dengan error yang tidak tertangkap. Sekarang model mendapat pesan biasa.
+
 ## 2026-12-05: satu batas ukuran file (100 MB), pesan Telegram disusun Rust
 
 - **Batas unggah bawaan naik dari 20 MB jadi 100 MB** (`MAX_UPLOAD_MB`), dan semua alat yang membaca file sesudahnya ikut batas yang sama: `read_file`, `extract_files`, alat Office dan sheet, serta hash `file_stat` (dulu 5 MB). Sebelumnya, kalau `MAX_UPLOAD_MB` dinaikkan di atas 50, file seperti itu bisa diunggah tapi ditolak alat pembacanya ("larger than 50 MB").

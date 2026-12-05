@@ -12,6 +12,8 @@ from typing import Any
 
 import yaml
 
+from brain.utils import rust_core
+
 from . import _files
 from .catalog import group, param, spec
 
@@ -279,8 +281,13 @@ def json_tool(operation: str, text: str | None = None, path: str | None = None, 
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
         line = raw.splitlines()[exc.lineno - 1] if exc.lineno - 1 < len(raw.splitlines()) else ""
-        return {"ok": True, "valid": False, "error": exc.msg, "line": exc.lineno, "column": exc.colno,
-                "context": line[max(0, exc.colno - 40): exc.colno + 40]}
+        found = {"ok": True, "valid": False, "error": exc.msg, "line": exc.lineno, "column": exc.colno,
+                 "context": line[max(0, exc.colno - 40): exc.colno + 40]}
+        fixed, fixes, _problem = rust_core.core().repair.fix(raw)
+        if fixed is not None:
+            found["repairable"] = fixes
+            found["hint"] = "json_repair gives the fixed JSON."
+        return found
     if operation == "validate":
         return {"valid": True, "type": type(data).__name__,
                 "size": len(data) if isinstance(data, (list, dict)) else None}
@@ -325,6 +332,28 @@ def json_get(data: Any, query: str) -> Any:
         else:
             raise ValueError(f"cannot read '{part}' from a {type(node).__name__}")
     return node
+
+
+@spec("json_repair", "Fix broken JSON the way it was meant: code fences and text around it, trailing commas, single "
+      "quotes, Python True/None, keys without quotes, comments, missing commas, newlines typed inside strings, quotes "
+      "left unescaped inside a string. Says what it fixed. JSON that stops before it is closed (cut off) is reported, "
+      "not guessed.",
+      "data", [param("text", description="The broken JSON.", required=False),
+               param("path", description="A .json file in the workspace, instead of text.", required=False),
+               param("indent", "int", description="Spaces to indent the result; 0 for one line.", required=False,
+                     default=2)],
+      keywords="json rusak, perbaiki json, repair json, fix json, broken json, invalid json, json error, trailing comma, "
+               "json tidak valid", workspace=True)
+def json_repair(text: str | None = None, path: str | None = None, indent: int = 2,
+                workspace_path: str | None = None) -> dict[str, Any]:
+    raw = text if text is not None else (_files.source(path, workspace_path).read_text(encoding="utf-8-sig") if path else None)
+    if raw is None:
+        raise ValueError("give text or path")
+    fixed, fixes, problem = rust_core.core().repair.fix(raw, indent if indent and indent > 0 else None)
+    if fixed is None:
+        return {"ok": False, "error": problem}
+    return {"json": fixed[:200_000], "fixes": fixes, "was_valid": not fixes,
+            **({"truncated": True} if len(fixed) > 200_000 else {})}
 
 
 @spec("json_diff", "Structural difference between two JSON values: added, removed, and changed keys with their paths.",

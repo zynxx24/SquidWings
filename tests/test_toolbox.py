@@ -536,6 +536,16 @@ def test_json_tool():
     assert bad["valid"] is False and bad["line"] == 1
     assert ok("json_tool", operation="get", text='{"a": {"b": [10, 20]}}', query="a.b[1]")["value"] == 20
     assert "a.b" in " ".join(ok("json_tool", operation="paths", text='{"a": {"b": 1}}')["paths"])
+    assert bad["repairable"] == ["trailing_comma"] and "json_repair" in bad["hint"]
+
+
+def test_json_repair():
+    out = ok("json_repair", text="```json\n{name: 'Ani', 'aktif': True, 'nilai': [90, 85,],}\n```", indent=0)
+    assert json.loads(out["json"]) == {"name": "Ani", "aktif": True, "nilai": [90, 85]}
+    assert set(out["fixes"]) == {"code_fence", "bare_keys", "single_quotes", "python_literals", "trailing_comma"}
+    assert ok("json_repair", text='{"a": 1}')["was_valid"] is True
+    cut = run("json_repair", text='{"a": [1, 2')
+    assert cut["ok"] is False and "cut off" in cut["error"]
 
 
 def test_json_diff():

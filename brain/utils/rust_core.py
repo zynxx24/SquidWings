@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 25
+PROTOCOL = 26
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -294,6 +294,23 @@ class Telegram(Protocol):
     def as_text(self, markdown: str) -> str: ...
 
 
+class Repair(Protocol):
+    """Tool arguments and JSON as models write them (rust/core/src/repair.rs). Each answer is
+    ``(value or None, fixes, problem)``; ``problem`` is empty when the value was read."""
+
+    MAX_DEPTH: int
+
+    def arguments(self, text: str) -> tuple[dict[str, Any] | None, list[str], str]: ...
+    def loads(self, text: str) -> tuple[Any, list[str], str]: ...
+    def fix(self, text: str, indent: int | None = None) -> tuple[str | None, list[str], str]: ...
+
+
+class ToolCalls(Protocol):
+    """Tool calls written in a reply's text (rust/core/src/toolcall.rs)."""
+
+    def extract(self, text: str, known: Iterable[str] | None = None) -> tuple[list[dict[str, Any]], str]: ...
+
+
 class HarnessCore(Protocol):
     """The harness modules (rust/core/src/tiers.rs, design_check.rs, divergence.rs, style_history.rs)."""
 
@@ -499,6 +516,8 @@ class Core(Protocol):
     harness: HarnessCore
     security: Security
     telegram: Telegram
+    repair: Repair
+    toolcall: ToolCalls
     time: Time
     units: Units
     def load_adapters(self, folder: Path) -> dict[str, Adapter]: ...

@@ -4,7 +4,7 @@ Panduan kerja untuk AI. Skill yang cocok dengan permintaan dimasukkan ke prompt 
 
 | File / folder | Isi |
 |---|---|
-| `builtin/` | Skill buatan sendiri: `fix-bug`, `build-web`, `design-ui`, `aislop`, `redhat`, `exiftool`, `laravel`, `teman-curhat`, ... |
+| `builtin/` | Skill buatan sendiri: `fix-bug`, `build-web`, `design-ui`, `aislop`, `redhat`, `exiftool`, `laravel`, `build-rust`, `teman-curhat`, ... |
 | `sources.json` | Skill dari GitHub: repo, skill yang aktif, trigger, tool, scope |
 | `.sources/` | Clone repo GitHub (otomatis, tidak ikut Git, **tidak pernah diubah**) |
 | `adapters/` | Penyesuaian kita untuk skill GitHub, satu file per skill |

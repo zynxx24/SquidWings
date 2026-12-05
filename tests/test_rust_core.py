@@ -995,3 +995,137 @@ def test_telegram_reads_deep_json_as_text_and_never_overflows(core: Any) -> None
         for _ in range(1100):
             nested = [nested]
         core.telegram.json_to_html(nested)
+
+
+def test_repair_matches_python(core: Any) -> None:
+    """guards.repair_json_arguments on text, before the port: 4,874 argument texts made from 270 objects
+    (valid, indented, fenced, inside a sentence, sent as a JSON string once and twice, in a list, twice in a
+    row, with trailing commas, as Python's repr() with and without a comment, True/None in JSON, bare keys,
+    newlines typed into strings, cut off at random) plus edge cases. Every object Python read is read to the
+    same value. Where Python found nothing, Rust may read more, except for text cut off or holding two
+    objects, which it must refuse too. Python crashed on an int over 4,300 digits; Rust says no instead."""
+    with gzip.open(GOLDEN / "repair_golden.json.gz", "rt", encoding="utf-8") as handle:
+        cases = json.load(handle)["cases"]
+    read_more = 0
+    for category, text, want in cases:
+        got, fixes, problem = core.repair.arguments(text)
+        assert (got is None) == bool(problem), text[:80]
+        if want is None or want.startswith("!"):
+            if got is not None:
+                assert category not in ("truncated", "many") and want != "!ValueError", text[:80]
+                read_more += 1
+            continue
+        if got is None and "nested deeper" in problem:
+            continue  # on purpose: arguments deeper than repair.MAX_DEPTH (256) are refused
+        assert json.dumps(got, ensure_ascii=False) == want, text[:80]
+    assert read_more >= 240
+
+
+@pytest.mark.parametrize(
+    ("text", "want", "fixes"),
+    [
+        ('{"content": "baris 1\nbaris 2"}', {"content": "baris 1\nbaris 2"}, ["raw_control_characters"]),
+        ('{"path": "C:\\Users\\budi\\a.txt"}', {"path": "C:\\Users\\budi\\a.txt"}, ["loose_escapes"]),
+        ('{"pattern": "\\d+\\.\\d+"}', {"pattern": "\\d+\\.\\d+"}, ["loose_escapes"]),
+        ('{"content": "<div class="kartu">Halo</div>"}', {"content": '<div class="kartu">Halo</div>'},
+         ["unescaped_quotes"]),
+        ("{'msg': 'don't stop'}", {"msg": "don't stop"}, ["single_quotes", "unescaped_quotes"]),
+        ('{path: "a.py", line: 3}', {"path": "a.py", "line": 3}, ["bare_keys"]),
+        ('{"a": 1\n "b": 2}', {"a": 1, "b": 2}, ["missing_comma"]),
+        ('{"a": 1, // kenapa\n "b": true}', {"a": 1, "b": True}, ["comments"]),
+        ('"path": "a.py", "line": 3', {"path": "a.py", "line": 3}, ["missing_braces"]),
+        ("{\u201cpath\u201d: \u201ca.py\u201d}", {"path": "a.py"}, ["smart_quotes"]),
+        ('{"a": 1}}', {"a": 1}, ["text_around"]),
+        ('{"a": "\\ud83d\\ude00"}', {"a": "\U0001F600"}, []),
+        ('{"a": "x,}", "b": [1, 2,]}', {"a": "x,}", "b": [1, 2]}, ["trailing_comma"]),
+    ],
+)
+def test_repair_reads_what_cheap_models_write(core: Any, text: str, want: Any, fixes: list[str]) -> None:
+    got, found, problem = core.repair.arguments(text)
+    assert (got, found, problem) == (want, fixes, "")
+
+
+def test_repair_refuses_what_it_would_have_to_guess(core: Any) -> None:
+    for text in ('{"path": "a.py", "content": "def f():\n    return', '{"a": [1, 2', '{"a": '):
+        got, _, problem = core.repair.arguments(text)
+        assert got is None and "cut off by the output limit" in problem, text
+    assert "more than one JSON object" in core.repair.arguments('{"a": 1} {"b": 2}')[2]
+    assert "line 2, column 9" in core.repair.arguments('{"a": 1,\n "b": 2 3}')[2]
+    assert core.repair.arguments("") == ({}, [], "")
+    assert core.repair.fix("[1, 2,]", 2) == ("[\n  1,\n  2\n]", ["trailing_comma"], "")
+    assert core.repair.loads("Hasilnya: [1, 2] selesai") == ([1, 2], ["text_around"], "")
+    deep = "[" * 300 + "]" * 300
+    assert core.repair.loads(deep)[0] is None, "deeper than MAX_DEPTH is refused, never a crash"
+
+
+def test_toolcall_matches_python(core: Any) -> None:
+    """ToolCallParser.extract_text_tool_calls and clean_text_tool_calls before the port: 409 replies with
+    DeepSeek DSML invokes (both bars, quotes, TRUE/false, missing ends), the spaced DeepSeek tags and
+    ```tool: blocks, with JSON, broken and non-object arguments, mixed with prose. Same calls, same ids, same
+    text left. A reply Python found no call in stays without one."""
+    with gzip.open(GOLDEN / "toolcall_golden.json.gz", "rt", encoding="utf-8") as handle:
+        cases = json.load(handle)["cases"]
+    for _category, text, want_calls, want_text in cases:
+        calls, rest = core.toolcall.extract(text, [])
+        got = [[c["id"], c["name"], json.dumps(c["arguments"], ensure_ascii=False), c["raw_match"]] for c in calls]
+        assert got == want_calls, text[:80]
+        if want_calls:
+            assert rest == want_text, text[:80]
+
+
+QUERY = {"query": "cuaca Denpasar"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '<tool_call>\n{"name": "web_search", "arguments": {"query": "cuaca Denpasar"}}\n</tool_call>',
+        '<tool_call>\n{"name": "web_search", "arguments": "{\\"query\\": \\"cuaca Denpasar\\"}"}\n</tool_call>',
+        "<tool_call>\n<function=web_search>\n<parameter=query>\ncuaca Denpasar\n</parameter>\n</function>\n</tool_call>",
+        "<tool_call>web_search\n<arg_key>query</arg_key>\n<arg_value>cuaca Denpasar</arg_value>\n</tool_call>",
+        '[TOOL_CALLS][{"name": "web_search", "arguments": {"query": "cuaca Denpasar"}}]',
+        '[TOOL_CALLS]web_search[ARGS]{"query": "cuaca Denpasar"}',
+        '[TOOL_CALLS]web_search[CALL_ID]a1b2c3d4e[ARGS]{"query": "cuaca Denpasar"}',
+        '<|python_tag|>{"name": "web_search", "parameters": {"query": "cuaca Denpasar"}}<|eom_id|>',
+        '<function=web_search>{"query": "cuaca Denpasar"}</function>',
+        '<function_calls>\n<invoke name="web_search">\n<parameter name="query">cuaca Denpasar</parameter>\n</invoke>\n</function_calls>',
+        '<|tool_calls_section_begin|><|tool_call_begin|>functions.web_search:0<|tool_call_argument_begin|>'
+        '{"query": "cuaca Denpasar"}<|tool_call_end|><|tool_calls_section_end|>',
+        "<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>web_search\n```json\n"
+        '{"query": "cuaca Denpasar"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>',
+        '<｜tool▁call▁begin｜>web_search<｜tool▁sep｜>{"query": "cuaca Denpasar"}<｜tool▁call▁end｜>',
+        '```json\n{"name": "web_search", "arguments": {"query": "cuaca Denpasar"}}\n```',
+        '{"tool": "web_search", "tool_input": {"query": "cuaca Denpasar"}}',
+        '{"function": {"name": "web_search", "arguments": {"query": "cuaca Denpasar"}}}',
+        '[web_search(query="cuaca Denpasar")]',
+        "```tool_code\nprint(default_api.web_search(query='cuaca Denpasar'))\n```",
+    ],
+)
+def test_toolcall_reads_every_family(core: Any, text: str) -> None:
+    calls, rest = core.toolcall.extract("Sebentar, saya cari.\n" + text, ["web_search", "read_file"])
+    assert [(c["name"], c["arguments"]) for c in calls] == [("web_search", QUERY)]
+    assert calls[0]["id"] == "call_text_1"
+    assert rest == "Sebentar, saya cari."
+
+
+def test_toolcall_never_reads_ordinary_replies(core: Any) -> None:
+    """The 1,609 Markdown-golden documents and 2,233 agent answers hold code, JSON and tags as examples: with
+    common names offered (even `f`, `main`, `print`), not one becomes a call."""
+    with gzip.open(GOLDEN / "markdown_golden.json.gz", "rt", encoding="utf-8") as handle:
+        docs = json.load(handle)["docs"]
+    with gzip.open(GOLDEN / "telegram_format_golden.json.gz", "rt", encoding="utf-8") as handle:
+        docs += [row[0] for row in json.load(handle)["answers"]]
+    known = ["web_search", "read_file", "file_write", "execute_command", "calc", "x", "f", "main", "print", "get", "test"]
+    assert [doc[:80] for doc in docs if core.toolcall.extract(doc, known)[0]] == []
+    example = 'Formatnya begini:\n```\n<tool_call>{"name": "web_search", "arguments": {}}</tool_call>\n```'
+    assert core.toolcall.extract(example, known)[0] == []
+    assert core.toolcall.extract('{"name": "Budi", "arguments": {"umur": 3}}', known)[0] == []
+
+
+def test_toolcall_keeps_what_it_cannot_read(core: Any) -> None:
+    calls, _ = core.toolcall.extract('<tool_call>{"name": "read_file", "arguments": {"path": "a.py",}}</tool_call>', [])
+    assert calls[0]["arguments"] == {"path": "a.py"}
+    calls, _ = core.toolcall.extract('[TOOL_CALLS]file_write[ARGS]{"path": "a.py", "content": "def f(', [])
+    assert calls[0]["arguments"] == {"_raw": '{"path": "a.py", "content": "def f('}
+    calls, _ = core.toolcall.extract("[read_file('a.py')]", ["read_file"])
+    assert calls[0]["arguments"] == "a.py", "one positional value stays bare for the one-parameter rule"

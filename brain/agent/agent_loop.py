@@ -33,6 +33,7 @@ from brain.harness import Harness
 from brain.harness.advisor import ask_advisor
 from brain.harness.guards import (
     LoopGuard,
+    arguments_problem,
     bare_value_arguments,
     clip_text,
     compact_messages,
@@ -44,9 +45,9 @@ from brain.harness.tiers import rounds_override, turn_token_budget
 from brain.harness.verifier import verify_turn
 from brain.model.connection.api_client import APIClient
 from brain.model.connection.response_handler import ParsedResponse, ResponseHandler
-from brain.model.parser.tool_call_parser import ToolCallParser
 from brain.model.stream.stream_handler import StreamAggregator
 from brain.security import policy_engine
+from brain.utils import rust_core
 from brain.utils.exceptions import ReasoningBudgetError, ToolError
 from brain.utils.logger import get_logger
 from tools.registry.tool_registry import WORKSPACE_TOOLS, ToolRegistry, is_read_only
@@ -341,13 +342,15 @@ class AgentLoop:
                 and not parsed.has_tool_calls
                 and parsed.content
             ):
-                extracted = ToolCallParser.extract_text_tool_calls(parsed.content)
+                # rust/core/src/toolcall.rs reads the formats of DeepSeek, Qwen, Hermes, Mistral, Llama, GLM,
+                # Kimi and Gemma; a bare JSON object or Python-style call counts only for an offered tool.
+                known = [str((t.get("function") or {}).get("name") or "") for t in harness.tools]
+                extracted, remaining = rust_core.core().toolcall.extract(parsed.content, known)
                 if extracted:
                     parsed.tool_calls = [
-                        {"id": c.get("id", ""), "name": c.get("name", ""), "arguments": c.get("arguments", {})}
-                        for c in extracted
+                        {"id": c["id"], "name": c["name"], "arguments": c["arguments"]} for c in extracted
                     ]
-                    parsed.content = ToolCallParser.clean_text_tool_calls(parsed.content)
+                    parsed.content = remaining
                     if harness.tools:
                         harness.stats.repairs += 1
                     if harness.on_reset:
@@ -877,13 +880,14 @@ class AgentLoop:
         harness = self._harness
         try:
             arguments = json.loads(arguments_str) if isinstance(arguments_str, str) else arguments_str
-        except json.JSONDecodeError as e:
+        except (ValueError, RecursionError) as e:  # JSONDecodeError, an int over 4300 digits, deep nesting
             arguments = repair_json_arguments(arguments_str) if harness else None
             if arguments is None:
                 logger.warning(f"[agent_loop] Invalid tool arguments for {tool_name}: {e}")
+                why = arguments_problem(arguments_str) if harness else f"{e}. Send a single valid JSON object."
                 return {
                     "success": False,
-                    "error": f"Invalid arguments JSON: {e}. Send a single valid JSON object.",
+                    "error": f"Invalid arguments JSON: {why}",
                     "tool_name": tool_name,
                 }
             if harness:
@@ -912,7 +916,8 @@ class AgentLoop:
                 logger.info(f"[agent_loop] {tool_name}: arguments are not an object: {str(arguments)[:200]!r}")
                 return {
                     "success": False,
-                    "error": "Arguments must be a single JSON object, for example {\"path\": \"app/x.php\"}.",
+                    "error": "Arguments must be a single JSON object, for example {\"path\": \"app/x.php\"}: "
+                             f"{arguments_problem(arguments)}.",
                     "tool_name": tool_name,
                 }
             if repaired is not arguments:

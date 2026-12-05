@@ -441,6 +441,33 @@ async def test_text_tool_calls_become_real_calls(registry, tmp_path) -> None:
     assert (tmp_path / "t.txt").exists()
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        '<tool_call>\n{"name": "file_write", "arguments": {"path": "t.txt", "content": "hi"}}\n</tool_call>',
+        '[TOOL_CALLS]file_write[ARGS]{"path": "t.txt", "content": "hi",}',
+        "<tool_call>\n<function=file_write>\n<parameter=path>\nt.txt\n</parameter>\n"
+        "<parameter=content>\nhi\n</parameter>\n</function>\n</tool_call>",
+        'Saya tulis filenya.\n{"name": "file_write", "arguments": {"path": "t.txt", "content": "hi"}}',
+    ],
+)
+async def test_cheap_model_text_formats_become_real_calls(registry, tmp_path, text: str) -> None:
+    harness = make_harness(registry, tmp_path)
+    client = FakeClient(reply(text), reply("ok"))
+    await run(client, registry, harness)
+    assert (tmp_path / "t.txt").read_text() == "hi"
+
+
+async def test_cut_off_arguments_are_explained_not_guessed(registry, tmp_path) -> None:
+    harness = make_harness(registry, tmp_path)
+    cut = '{"path": "t.txt", "content": "def f():\n    return'
+    client = FakeClient(reply("", [("file_write", cut)]), reply("ok"))
+    await run(client, registry, harness)
+    assert not (tmp_path / "t.txt").exists()
+    answer = [m for m in client.requests[1]["messages"] if m.get("role") == "tool"][-1]["content"]
+    assert "cut off by the output limit" in answer
+
+
 async def test_tool_events_are_emitted(registry, tmp_path) -> None:
     events: list[dict[str, Any]] = []
     harness = make_harness(registry, tmp_path, on_event=events.append)

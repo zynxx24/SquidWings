@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import ast
-import contextlib
 import json
 import re
 from collections import deque
 from typing import Any
+
+from brain.utils import rust_core
 
 # Names small models commonly use instead of the declared parameter.
 _ALIASES: dict[str, tuple[str, ...]] = {
@@ -26,45 +26,41 @@ _ALIASES: dict[str, tuple[str, ...]] = {
     "replace": ("new", "new_text", "new_string", "replacement"),
 }
 
-_TRAILING_COMMA = re.compile(r",\s*([}\]])")
-_FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
+def _unwrapped(raw: Any) -> Any:
+    """The value inside the markers parsers leave on bad JSON (``{"_raw": text}``) or a one-item list."""
+    if isinstance(raw, dict) and set(raw) in ({"_raw"}, {"raw"}):
+        return _unwrapped(next(iter(raw.values())))
+    if isinstance(raw, list) and len(raw) == 1:
+        return _unwrapped(raw[0])
+    return raw
 
 
 def repair_json_arguments(raw: Any) -> dict[str, Any] | None:
-    """Best-effort parse of malformed tool arguments. None if beyond repair.
+    """Best-effort parse of malformed tool arguments. None if beyond repair (``arguments_problem`` says why).
 
-    Some models send ``null`` for a tool without arguments, or wrap the object in a one-item list."""
+    Some models send ``null`` for a tool without arguments, or wrap the object in a one-item list. Text is read
+    by the Rust core (rust/core/src/repair.rs): a code fence or sentence around the object, trailing commas,
+    Python's quotes and literals, keys without quotes, comments, a newline typed inside a string, quotes left
+    unescaped inside one. Arguments cut off by the output limit are refused, never closed by guessing."""
+    raw = _unwrapped(raw)
     if raw is None:
         return {}
     if isinstance(raw, dict):
-        if set(raw) in ({"_raw"}, {"raw"}):  # markers the parsers leave on bad JSON
-            return repair_json_arguments(next(iter(raw.values())))
         return raw
-    if isinstance(raw, list) and len(raw) == 1:
-        return repair_json_arguments(raw[0])
     if not isinstance(raw, str):
         return None
+    found, _fixes, _problem = rust_core.core().repair.arguments(raw)
+    return found
 
-    text = _FENCE.sub("", raw.strip()).strip()
-    if not text:
-        return {}
-    if text.startswith('"'):  # the object sent as a JSON string inside a JSON string
-        with contextlib.suppress(json.JSONDecodeError):
-            inner = json.loads(text)
-            if isinstance(inner, str):
-                return repair_json_arguments(inner)
-    start, end = text.find("{"), text.rfind("}")
-    if start == -1 or end <= start:
-        return None
-    text = _TRAILING_COMMA.sub(r"\1", text[start : end + 1])
-    try:
-        parsed = json.loads(text)
-    except json.JSONDecodeError:
-        try:
-            parsed = ast.literal_eval(text)  # single quotes, True/None
-        except (ValueError, SyntaxError):
-            return None
-    return parsed if isinstance(parsed, dict) else None
+
+def arguments_problem(raw: Any) -> str:
+    """Why ``repair_json_arguments`` could not read ``raw``, in words the model can act on."""
+    raw = _unwrapped(raw)
+    if isinstance(raw, str):
+        problem = rust_core.core().repair.arguments(raw)[2]
+        if problem:
+            return problem
+    return f"the arguments are {type(raw).__name__}, not a JSON object"
 
 
 def bare_value_arguments(raw: Any, schema: dict[str, Any] | None) -> dict[str, Any] | None:
