@@ -817,6 +817,16 @@ def test_mass_assignment(ctx: Context) -> Iterable[Finding]:
             return
 
 
+# Answers that mean "no such endpoint here": nothing to brute-force or enumerate.
+NOT_AN_ENDPOINT = {404, 405, 410, 501}
+
+
+def _defence_answered(r: Resp) -> bool:
+    """A rate limit or a firewall challenge stopped the request before the app (429, or a 403 a WAF marks)."""
+    return r.status == 429 or (r.status == 403 and any(
+        r.header(h) for h in ("x-vercel-mitigated", "cf-mitigated", "x-amzn-waf-action", "x-sucuri-block")))
+
+
 def test_rate_limit(ctx: Context) -> Iterable[Finding]:
     """Hit a login-style endpoint fast and see if any defence triggers."""
     candidates = []
@@ -833,9 +843,10 @@ def test_rate_limit(ctx: Context) -> Iterable[Finding]:
                      headers={"Content-Type": "application/json"}, timeout=4)
             times.append(r.elapsed)
             statuses.append(r.status)
-            if r.status == 429:
+            if _defence_answered(r) or (i == 0 and r.status in NOT_AN_ENDPOINT):
                 break
-        if any(s == 429 for s in statuses):
+        defended = _defence_answered(r) or any(s in {403, 429} for s in statuses[1:])
+        if not statuses or statuses[0] in NOT_AN_ENDPOINT or defended:
             continue
         if times and max(times) < times[0] * 1.5 and times[0] < 2.0:
             yield _fnd(ctx, "rate_limit", "high", "CONFIRMED", f"POST {ep} x30",
@@ -859,6 +870,8 @@ def test_brute_force_oracle(ctx: Context) -> Iterable[Finding]:
               headers={"Content-Type": "application/json"})
     r2 = http("POST", ctx.url(ep), data=json.dumps({"email": noise_user, "password": "wrong"}),
               headers={"Content-Type": "application/json"})
+    if {r1.status, r2.status} & NOT_AN_ENDPOINT or _defence_answered(r1) or _defence_answered(r2):
+        return   # no login here, or a firewall answered instead of the app: no oracle to read
     if shape(r1.status, r1.elapsed, r1.text) != shape(r2.status, r2.elapsed, r2.text):
         yield _fnd(ctx, "user_enum", "medium", "LEAD", f"POST {ep}",
                    f"Login response differs for known vs unknown email - may leak user existence.",
