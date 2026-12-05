@@ -2,4 +2,4 @@
 Contact: https://github.com/zynxx24/SquidWings/security/advisories/new
 Expires: 2027-12-05T00:00:00.000Z
 Preferred-Languages: id, en
-Canonical: https://squidwings.vercel.app/.well-known/security.txt
+Canonical: https://squidwings.pages.dev/.well-known/security.txt

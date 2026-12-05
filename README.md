@@ -15,7 +15,7 @@
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Stars](https://img.shields.io/github/stars/zynxx24/SquidWings?style=flat&logo=github)
 
-**[squidwings.vercel.app](https://squidwings.vercel.app)** ([cara pasang](https://squidwings.vercel.app/cara-pasang/), [cara pakai](https://squidwings.vercel.app/cara-pakai/)) · [Mulai cepat](#-mulai-cepat) · [Fitur](#-fitur) · [Add-on](#-add-on-trading-studio-dan-wi-fi-rumah) · [Struktur file](#-struktur-file) · [Pengaturan](#%EF%B8%8F-pengaturan) · [Pengembangan](#-pengembangan) · [Lisensi](#-lisensi) · [English](#-in-english)
+**[squidwings.pages.dev](https://squidwings.pages.dev)** ([cara pasang](https://squidwings.pages.dev/cara-pasang/), [cara pakai](https://squidwings.pages.dev/cara-pakai/)) · [Mulai cepat](#-mulai-cepat) · [Fitur](#-fitur) · [Add-on](#-add-on-trading-studio-dan-wi-fi-rumah) · [Struktur file](#-struktur-file) · [Pengaturan](#%EF%B8%8F-pengaturan) · [Pengembangan](#-pengembangan) · [Lisensi](#-lisensi) · [English](#-in-english)
 
 </div>
 
@@ -192,7 +192,7 @@ SquidWings/
 ├── addons/          fitur tambahan, mati bawaan: trading/, studio/, ide/, game/, wifi/
 ├── scripts/         setup.py, launch.py, toolchain.py, check_all.sh, tunnel.sh, upgrade_python.sh
 ├── tests/           test suite offline
-├── site/            situs publik (squidwings.vercel.app): HTML statis, SEO, bahasa Indonesia dan Inggris
+├── site/            situs publik (squidwings.pages.dev): HTML statis, SEO, bahasa Indonesia dan Inggris
 └── docs/            panduan lengkap
 ```
 
@@ -458,7 +458,7 @@ Kalau SquidWings berguna, beri **bintang** di GitHub supaya lebih mudah ditemuka
 - **Home Wi-Fi:** monitor and manage your router remotely (connected devices and whether they are in use, live speed, blocking, Wi-Fi password and channel). Huawei ONTs with the `.asp` web UI only for now (tested on EG8145V5).
 - **Security:** sandboxed commands, policy engine, path jail, audit log, prompt-injection shield, and secret masking.
 
-Heavy logic is in Rust (`rust/`), the web gateway in Go (`go/`), machine learning and the agent in Python. A separate `python main.py tunnel` service keeps one Cloudflare link for your phone, so restarting or updating the app keeps the same URL. Runs on Windows, macOS, and Linux (`./linux.sh setup` or `windows.bat setup` checks the tools, installs the packages and builds the Rust and Go parts). Trading, the video Studio and home Wi-Fi are optional add-ons, off until `python main.py addon install <name>`. Every top-level folder has its own README. The interface and docs are in Indonesian. Quick start: see the commands [above](#-mulai-cepat), or the English page at [squidwings.vercel.app/en](https://squidwings.vercel.app/en/).
+Heavy logic is in Rust (`rust/`), the web gateway in Go (`go/`), machine learning and the agent in Python. A separate `python main.py tunnel` service keeps one Cloudflare link for your phone, so restarting or updating the app keeps the same URL. Runs on Windows, macOS, and Linux (`./linux.sh setup` or `windows.bat setup` checks the tools, installs the packages and builds the Rust and Go parts). Trading, the video Studio and home Wi-Fi are optional add-ons, off until `python main.py addon install <name>`. Every top-level folder has its own README. The interface and docs are in Indonesian. Quick start: see the commands [above](#-mulai-cepat), or the English page at [squidwings.pages.dev/en](https://squidwings.pages.dev/en/).
 
 ---
 

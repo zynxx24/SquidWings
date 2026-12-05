@@ -19,7 +19,7 @@ Situsnya statis: HTML, CSS, dan sedikit JavaScript, tanpa build. Semua mesin pen
 | `public/favicon.*`, `public/apple-touch-icon.png` | Ikon tab dan layar utama HP |
 | `public/404.html` | Halaman alamat yang tidak ada (`noindex`) |
 | `og.html` | Sumber gambar preview link |
-| `vercel.json` | Folder yang disajikan (`public`), URL tanpa `.html`, header keamanan, cache font dan gambar |
+| `public/_headers` | Header keamanan dan cache untuk Cloudflare Pages (dibaca saat deploy, tidak ikut disajikan) |
 | `../.github/workflows/site-uptime.yml` | Cek setiap jam dari server GitHub: keenam halaman, header keamanan, sitemap |
 
 Tampilannya memakai arah desain `g06-5e6008` dari `style_pick` ("Tech precise, IBM Plex Mono / IBM Plex Serif, product sheet"): lembar spesifikasi dengan garis tipis dan garis keterangan, dial ENERGY 2, RHYTHM 2, MOTION 2.
@@ -32,36 +32,41 @@ Pasangan halaman Indonesia dan Inggris dicatat di `PAIRS` di `tests/test_site.py
 python3 -m http.server 8790 --bind 127.0.0.1 -d site/public
 ```
 
-Lalu buka http://127.0.0.1:8790. Header dari `vercel.json` hanya berlaku di Vercel.
+Lalu buka http://127.0.0.1:8790. Header dari `_headers` hanya berlaku di Cloudflare Pages.
 
-## Terbitkan ke Vercel
-
-```bash
-npm install -g vercel     # sekali saja, tanpa sudo
-vercel login              # sekali saja
-cd site && vercel deploy --prod
-```
-
-Proyek Vercel-nya bernama `squidwings`, jadi alamatnya `https://squidwings.vercel.app`.
-
-Kalau Vercel menolak dengan "The commit author doesn't have access to this team", penyebabnya penulis commit terakhir di repo ini bukan anggota tim Vercel (paket Hobby hanya satu anggota). Deploy dari salinan di luar git, supaya data commit tidak ikut terkirim:
+## Terbitkan ke Cloudflare Pages
 
 ```bash
-D=$(mktemp -d) && cp -r site/public site/vercel.json site/.vercel "$D"/ && (cd "$D" && vercel deploy --prod --yes) && rm -rf "$D"
+npx wrangler login                                                   # sekali saja, lewat browser
+cd site && npx wrangler pages deploy public --project-name squidwings --branch main --commit-dirty=true
 ```
 
-`.env.local` sengaja tidak disalin: isinya token Vercel, dan situs statis tidak membutuhkannya.
+Proyek Pages-nya bernama `squidwings` (dibuat sekali dengan `wrangler pages project create squidwings --production-branch main --force`; `--force` memakai Pages klasik, bukan Workers), jadi alamatnya `https://squidwings.pages.dev`. Deploy ke cabang `main` langsung menjadi versi produksi. Cloudflare Pages tidak membatasi bandwidth dan jumlah request untuk file statis, jadi situs tidak dihentikan karena kuota seperti di paket Hobby Vercel.
+
+Pages menyajikan `cara-pasang/index.html` di `/cara-pasang/` dan mengalihkan alamat tanpa garis miring ke versi bergaris miring. `404.html` dipakai untuk alamat yang tidak ada.
+
+## Alamat lama: squidwings.vercel.app
+
+Situs ini sempat terbit di Vercel. Proyek Vercel `squidwings` sekarang hanya mengalihkan setiap alamat ke alamat yang sama di `squidwings.pages.dev` (308, setara 301 bagi Google), supaya link yang sudah tersebar tetap sampai. Konfigurasinya satu file, dideploy dari folder sementara di luar git (Vercel menolak deploy dari repo ini karena penulis commit-nya bukan anggota tim Vercel):
+
+```bash
+D=$(mktemp -d) && mkdir "$D/public" && cp -r site/.vercel "$D"/ && echo '<!DOCTYPE html><title>SquidWings</title>' > "$D/public/index.html"
+echo '{"outputDirectory":"public","redirects":[{"source":"/(.*)","destination":"https://squidwings.pages.dev/$1","permanent":true}]}' > "$D/vercel.json"
+(cd "$D" && vercel deploy --prod --yes) && rm -rf "$D"
+```
+
+`site/.vercel/` (link ke proyek) dan `site/.env.local` (token Vercel) tidak masuk git. Menghapus proyek Vercel-nya sama sekali dilakukan di dashboard Vercel, kalau link lama sudah tidak perlu.
 
 ## Pindah ke hosting atau domain sendiri
 
-1. Salin isi `public/` ke hosting. Situsnya statis, jadi hosting apa pun bisa: nginx, Caddy, Cloudflare Pages, Netlify, atau shared hosting.
+1. Salin isi `public/` ke hosting. Situsnya statis, jadi hosting apa pun bisa: nginx, Caddy, Netlify, atau shared hosting. Domain sendiri juga bisa dipasang di proyek Pages yang sekarang (Pages > squidwings > Custom domains).
 2. Ganti domainnya di semua file sekaligus:
 
    ```bash
-   grep -rl 'https://squidwings.vercel.app' site/public | xargs sed -i 's#https://squidwings.vercel.app#https://domain-baru.id#g'
+   grep -rl 'https://squidwings.pages.dev' site/public | xargs sed -i 's#https://squidwings.pages.dev#https://domain-baru.id#g'
    ```
 
-3. Pasang header yang sama dengan `vercel.json` di server barunya (Content-Security-Policy, HSTS, nosniff, Referrer-Policy), lalu jadikan `404.html` halaman untuk alamat yang tidak ada. Ganti juga alamat di `.github/workflows/site-uptime.yml`.
+3. Pasang header yang sama dengan `public/_headers` di server barunya (Netlify membaca file itu apa adanya) (Content-Security-Policy, HSTS, nosniff, Referrer-Policy), lalu jadikan `404.html` halaman untuk alamat yang tidak ada. Ganti juga alamat di `.github/workflows/site-uptime.yml`.
 4. Jalankan `pytest tests/test_site.py`. Tes ini gagal kalau masih ada domain lama yang tertinggal, ada link atau file yang hilang, judul atau deskripsi terlalu panjang, atau ada em dash.
 5. Di Google Search Console, pakai fitur Change of Address supaya peringkat ikut pindah.
 
@@ -79,23 +84,23 @@ Perintah IndexNow:
 KEY=$(basename -s .txt site/public/*.txt | grep -v robots)
 URLS=$(grep -o '<loc>[^<]*' site/public/sitemap.xml | sed 's/<loc>//' | python3 -c 'import json, sys; print(json.dumps(sys.stdin.read().split()))')
 curl -s -X POST https://api.indexnow.org/indexnow -H 'Content-Type: application/json' \
-  -d "{\"host\":\"squidwings.vercel.app\",\"key\":\"$KEY\",\"urlList\":$URLS}"
+  -d "{\"host\":\"squidwings.pages.dev\",\"key\":\"$KEY\",\"urlList\":$URLS}"
 ```
 
 Setelah isi halaman berubah, perbarui `<lastmod>` di `sitemap.xml`.
 
 ## Supaya tidak tiba-tiba mati
 
-Situsnya hanya file statis di CDN Vercel: tidak ada server, database, fungsi, atau skrip pihak ketiga yang bisa rusak saat dipakai. Risiko yang tersisa ada di luar kode:
+Situsnya hanya file statis di jaringan Cloudflare: tidak ada server, database, fungsi, atau skrip pihak ketiga yang bisa rusak saat dipakai, dan tidak ada kuota bandwidth yang bisa habis. Risiko yang tersisa ada di luar kode:
 
 | Risiko | Penangkal |
 |---|---|
-| Kuota paket Hobby habis (100 GB transfer per bulan, juga batas jumlah request). Vercel lalu menghentikan proyek (503 `DEPLOYMENT_PAUSED`), dan proyek tidak hidup lagi sendiri | Halaman dijaga ringan: tes gagal kalau satu halaman beserta gambarnya melewati 400 KB, dan HP hanya mengunduh gambar versi HP. Pantau di Vercel > Usage |
-| Banjir bot | Vercel > Firewall > Attack Challenge Mode saat ada lonjakan. Permintaan yang di-challenge belum tentu gratis di Hobby, jadi pindah host kalau serangannya lama |
+| Banjir bot atau DDoS | Ditahan perlindungan DDoS Cloudflare. Under Attack Mode baru bisa dinyalakan sendiri setelah situs memakai domain milikmu yang dikelola di Cloudflare |
+| Deploy yang rusak | Tes `tests/test_site.py` dijalankan sebelum deploy. Versi lama bisa dipulihkan di Pages > squidwings > Deployments > Rollback |
 | Situs mati tanpa ketahuan | Workflow `site-uptime.yml` mengecek setiap jam. Run yang gagal dikirim GitHub ke email pemilik workflow. Jalankan manual: `gh workflow run site-uptime.yml` |
-| Akun Vercel atau GitHub dibobol | Nyalakan verifikasi dua langkah di kedua akun. Siapa pun yang memegang akun bisa mengganti isi situs |
+| Akun Cloudflare atau GitHub dibobol | Nyalakan verifikasi dua langkah di kedua akun. Siapa pun yang memegang akun bisa mengganti isi situs |
 
-Kalau Vercel menghentikan situsnya: salin `public/` ke host lain (bagian berikut). Cloudflare Pages, misalnya, tidak membatasi bandwidth untuk situs statis. Lalu arahkan domain ke sana.
+Halaman tetap dijaga ringan (tes gagal kalau satu halaman beserta gambarnya melewati 400 KB), dan HP hanya mengunduh gambar versi HP, supaya cepat dibuka di jaringan seluler.
 
 ## Pratinjau dan tangkapan layar
 

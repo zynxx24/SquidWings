@@ -54,7 +54,7 @@ Pass `--no-update` to `main.py` while developing, or it fast-forwards from GitHu
 | `addons/` | Optional, **off by default**: `trading/`, `studio/` (`python main.py addon install <name>`) |
 | `go/` | The web in Go: `cmd/squidwings` gateway, `internal/` packages; `./linux.sh` runs it (the default), `go test ./...` tests it |
 | `rust/` | Heavy logic in Rust: `squidwings worker` (Office documents, PDF pages, file search, web pages), started by `brain/utils/rust_worker.py`; `core/` is `brain/` ported module by module (fase 11), loaded in-process by `brain/utils/rust_core.py`; `cargo test --workspace` tests it |
-| `site/` | Public website (squidwings.vercel.app): static HTML in `public/` (Indonesian `/`, English `/en/`), SEO files, `vercel.json`; content follows README.md, `tests/test_site.py` keeps it consistent |
+| `site/` | Public website (squidwings.pages.dev): static HTML in `public/` (Indonesian `/`, English `/en/`), SEO files, `_headers` for Cloudflare Pages (deploy and the old Vercel redirect: `site/README.md`); content follows README.md, `tests/test_site.py` keeps it consistent |
 | `data/` | Runtime output (logs, audit chain, reports), git-ignored |
 
 ## Rules that keep it working

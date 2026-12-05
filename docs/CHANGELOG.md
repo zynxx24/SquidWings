@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-12-05: situs pindah ke Cloudflare Pages (squidwings.pages.dev)
+
+- **Situsnya kini di https://squidwings.pages.dev.** Cloudflare Pages tidak membatasi bandwidth dan jumlah request untuk file statis, jadi situs tidak bisa dihentikan karena kuota seperti di paket Hobby Vercel, dan banjir bot ditahan perlindungan DDoS Cloudflare. Header keamanan dan cache pindah dari `vercel.json` ke `site/public/_headers`; alamat preview per-deploy (`<hash>.squidwings.pages.dev`) diberi `noindex` supaya tidak terindeks ganda.
+- **Alamat lama tetap jalan:** `squidwings.vercel.app` kini hanya mengalihkan (308) setiap halaman ke halaman yang sama di alamat baru, jadi link yang sudah tersebar tidak putus. Canonical, hreflang, sitemap, `security.txt`, pemantau uptime, README, dan homepage repo memakai alamat baru, dan IndexNow sudah diberi tahu.
+- `site/README.md` menjelaskan deploy dengan `wrangler pages deploy`, cara memulihkan versi lama, dan cara memasang domain sendiri nanti.
+
 ## 2026-12-05: situs publik squidwings.vercel.app
 
 - **SquidWings punya situs sendiri** di folder `site/`, dalam bahasa Indonesia (`/`) dan Inggris (`/en/`). Isinya diambil dari README: apa itu SquidWings, lapisan Go, Python, dan Rust, spesifikasi, cara kerja harness, provider, cara memasang, add-on, dan FAQ. Situsnya statis tanpa build, jadi gampang dipindah ke hosting sendiri. Domainnya cukup diganti dengan satu perintah (lihat `site/README.md`).

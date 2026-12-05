@@ -1,6 +1,6 @@
-# Is squidwings.vercel.app up? Every hour, from GitHub's machines: each page answers 200 with its own content and
+# Is squidwings.pages.dev up? Every hour, from GitHub's machines: each page answers 200 with its own content and
 # the security headers. A failed run is GitHub's signal to the owner (an email for a failed scheduled workflow).
-# Vercel pausing a Hobby project (503 DEPLOYMENT_PAUSED) or a broken deploy shows up here within the hour.
+# A broken deploy, a removed project or a lost header shows up here within the hour.
 name: Situs aktif
 
 on:
@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      BASE: https://squidwings.vercel.app
+      BASE: https://squidwings.pages.dev
     steps:
       - name: Halaman, header keamanan, dan sitemap
         run: |
@@ -36,9 +36,9 @@ jobs:
               else
                 echo "OK  $code  $path"
               fi
-            elif [ "$code" = 403 ] && grep -qi '^x-vercel-mitigated:' head; then
-              # Vercel's firewall challenged this runner: the edge answers, the page itself was not seen.
-              echo "::warning::$path: firewall Vercel meminta challenge (edge hidup, halaman tidak terlihat)"
+            elif [ "$code" = 403 ] && grep -qiE '^(cf-mitigated|x-vercel-mitigated):' head; then
+              # The host's firewall challenged this runner: the edge answers, the page itself was not seen.
+              echo "::warning::$path: firewall meminta challenge (edge hidup, halaman tidak terlihat)"
             else
               echo "::error::$path menjawab $code"; head -c 300 body 2>/dev/null; echo; failed=1
             fi

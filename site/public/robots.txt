@@ -2,4 +2,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://squidwings.vercel.app/sitemap.xml
+Sitemap: https://squidwings.pages.dev/sitemap.xml

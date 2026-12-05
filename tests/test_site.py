@@ -134,12 +134,12 @@ def test_every_page_has_its_own_title_and_description() -> None:
 def test_one_domain_everywhere() -> None:
     """Every absolute link to the site itself uses the canonical domain (pages, sitemap, robots)."""
     files = [*PAGES.values(), PUBLIC / "sitemap.xml", PUBLIC / "robots.txt", PUBLIC / ".well-known" / "security.txt"]
-    own = re.compile(r"https://[a-z0-9.-]+\.(?:vercel\.app|[a-z]{2,})(?=/)")
+    own = re.compile(r"https://[a-z0-9.-]+\.[a-z]{2,}(?=/)")
     for file in files:
         for found in own.findall(file.read_text(encoding="utf-8")):
             host = urlparse(found).netloc
             if host.endswith(("github.com", "schema.org", "gnu.org", "openai.com", "openrouter.ai", "groq.com",
-                              "sitemaps.org", "w3.org", "vercel.sh", "go.dev", "rustup.rs")):
+                              "sitemaps.org", "w3.org", "go.dev", "rustup.rs")):
                 continue
             assert found == domain(), f"{file.name}: {found}"
 
@@ -170,8 +170,8 @@ def test_links_and_files_on_the_pages_exist() -> None:
         assert (PUBLIC / name).is_file(), name
 
 
-def test_pages_stay_light_so_the_free_plan_lasts() -> None:
-    """Vercel's Hobby plan stops a site that uses up its monthly transfer: no page may grow heavy unnoticed."""
+def test_pages_stay_light() -> None:
+    """A page and its pictures stay small: fast on a phone, and cheap on any host that counts transfer."""
     for path, file in PAGES.items():
         p = page(path)
         weight = file.stat().st_size + sum((PUBLIC / s.lstrip("/")).stat().st_size for s in p.srcs if s.startswith("/"))
@@ -198,14 +198,32 @@ def test_copy_has_no_em_dashes_and_fonts_stay_local() -> None:
         assert "fonts.googleapis.com" not in text and "fonts.gstatic.com" not in text, file
 
 
-def test_vercel_serves_the_public_folder_with_security_headers() -> None:
-    config = json.loads((SITE / "vercel.json").read_text(encoding="utf-8"))
-    assert config["outputDirectory"] == "public"
-    headers = {h["key"]: h["value"] for rule in config["headers"] if rule["source"] == "/(.*)" for h in rule["headers"]}
-    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
-    assert {"Strict-Transport-Security", "X-Content-Type-Options", "Referrer-Policy", "X-Frame-Options",
-            "Permissions-Policy", "X-Permitted-Cross-Domain-Policies"} <= set(headers)
-    assert "'unsafe-inline'" not in headers["Content-Security-Policy"]
+def headers_for(path: str) -> dict[str, str]:
+    """The headers public/_headers gives a path on Cloudflare Pages: every rule whose pattern matches, in order."""
+    found: dict[str, str] = {}
+    pattern = ""
+    for line in (PUBLIC / "_headers").read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        if not line.startswith(" "):
+            pattern = line.strip()
+        elif re.fullmatch(re.escape(pattern).replace(r"\*", ".*"), path):
+            key, _, value = line.strip().partition(": ")
+            found[key] = value
+    return found
+
+
+def test_cloudflare_pages_sends_the_security_headers_on_every_page() -> None:
+    for path in [*PAGES, "/404.html", "/style.css"]:
+        headers = headers_for(path)
+        assert "frame-ancestors 'none'" in headers["Content-Security-Policy"], path
+        assert "'unsafe-inline'" not in headers["Content-Security-Policy"], path
+        assert {"Strict-Transport-Security", "X-Content-Type-Options", "Referrer-Policy", "X-Frame-Options",
+                "Permissions-Policy", "X-Permitted-Cross-Domain-Policies"} <= set(headers), path
+    assert headers_for("/fonts/ibm-plex-mono-700.woff2")["Cache-Control"].endswith("immutable")
+    assert "max-age" in headers_for("/shots/web-riset-hp.webp")["Cache-Control"]
+    rules = (PUBLIC / "_headers").read_text(encoding="utf-8")
+    assert "https://:version.:project.pages.dev/*\n  X-Robots-Tag: noindex" in rules   # per-deploy previews
 
 
 def test_the_uptime_check_watches_every_page_by_its_title() -> None:
