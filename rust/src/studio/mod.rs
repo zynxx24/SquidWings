@@ -24,6 +24,7 @@ mod scene;
 mod text;
 mod ttf;
 mod video;
+mod yuv;
 
 use std::io::{Read, Write};
 use std::process::ExitCode;
@@ -43,6 +44,7 @@ fn fail<T>(code: u8, msg: impl Into<String>) -> Result<T, Fail> {
 
 #[derive(Default)]
 struct Opts {
+    pix: yuv::Pix,
     threads: usize,
     mem_mb: f64,
     scale: f64,
@@ -81,6 +83,10 @@ fn parse_opts(args: &[String]) -> Opts {
                 o.times = Some(v.clone());
                 i += 1;
             }
+            ("--pix", Some(v)) => {
+                o.pix = yuv::Pix::parse(v).unwrap_or_default();
+                i += 1;
+            }
             (a, _) if o.out.is_none() && !a.starts_with('-') => o.out = Some(a.to_string()),
             _ => {}
         }
@@ -107,7 +113,7 @@ pub fn main(args: &[String]) -> ExitCode {
 fn run(args: &[String]) -> Result<(), Fail> {
     let Some(mode) = args.first().map(String::as_str) else {
         eprintln!(
-            "usage: squidwings studio video|still|audio SCENE [OUT.png] [--threads N] [--mem MB] [--times a,b] [--scale S] [--cols C]\n\
+            "usage: squidwings studio video|still|audio SCENE [OUT.png] [--threads N] [--mem MB] [--times a,b] [--scale S] [--cols C] [--pix rgba|yuv420p|nv12]\n\
              \x20      squidwings studio blocks FILE.html|css|json|tsx  editable blocks, one JSON object a line\n\
              \x20      squidwings studio patch FILE EDITS               apply start/len/old/new edits\n\
              \x20      squidwings studio info"
@@ -156,15 +162,41 @@ fn video(sc: &mut Scene, o: &Opts) -> Result<(), Fail> {
     let w = if sc.out_w > 0 { sc.out_w } else { sc.w } as usize;
     let h = if sc.out_h > 0 { sc.out_h } else { sc.h } as usize;
     let bytes = w * h * 4;
+    let pix = o.pix;
+    if pix != yuv::Pix::Rgba && (w % 2 == 1 || h % 2 == 1) {
+        return fail(2, format!("--pix {pix:?} needs an even size, not {w}x{h}"));
+    }
     // the frame being written while the next is drawn, and the one being drawn
     let mut engine = frame::setup(sc, w, h, o.threads, o.mem_mb, 2.0 * bytes as f64).map_err(|e| Fail(3, e))?;
     let frames = ((sc.duration * sc.fps).round() as i64).max(1);
     let (tx, rx) = sync_channel::<Arc<Vec<u8>>>(1);
+    // Three stages side by side: the engine draws a frame, a thread makes the YUV of the one before, and
+    // another writes the one before that, with the written buffers coming back to be filled again.
+    let (ready, to_write) = sync_channel::<Arc<Vec<u8>>>(2);
+    let (spent, reuse) = std::sync::mpsc::channel::<Vec<u8>>();
+    let converter = std::thread::spawn(move || {
+        for frame in rx {
+            let out = if pix == yuv::Pix::Rgba {
+                frame
+            } else {
+                let mut buffer = reuse.try_recv().unwrap_or_else(|_| vec![0u8; pix.bytes(w, h)]);
+                yuv::convert(&frame, w, h, pix, &mut buffer);
+                drop(frame);
+                Arc::new(buffer)
+            };
+            if ready.send(out).is_err() {
+                return;
+            }
+        }
+    });
     let writer = std::thread::spawn(move || -> std::io::Result<()> {
         let stdout = std::io::stdout();
         let mut out = stdout.lock();
-        for frame in rx {
+        for frame in to_write {
             out.write_all(&frame)?;
+            if let Ok(buffer) = Arc::try_unwrap(frame) {
+                let _ = spent.send(buffer);
+            }
         }
         out.flush()
     });
@@ -186,6 +218,7 @@ fn video(sc: &mut Scene, o: &Opts) -> Result<(), Fail> {
         eprintln!("frame {} {frames}", f + 1);
     }
     drop(tx);
+    let _ = converter.join();
     match writer.join() {
         Ok(Ok(())) => result,
         _ => result.and(fail(4, "the encoder stopped reading")),

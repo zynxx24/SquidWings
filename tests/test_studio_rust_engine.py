@@ -112,6 +112,59 @@ def test_video_frames_match_the_c_engine(engines, scene_file: Path):
     assert progress[0] == "frame 1 24" and progress[-1] == "frame 24 24"
 
 
+def _yuv420(rgba: bytes, w: int, h: int, nv12: bool) -> bytes:
+    """swscale's BT.601 limited-range maths, with chroma the mean of each 2x2 block."""
+    import numpy as np
+
+    px = np.frombuffer(rgba, dtype=np.uint8).reshape(-1, h, w, 4)[..., :3].astype(np.int32)
+    r, g, b = px[..., 0], px[..., 1], px[..., 2]
+    y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16
+    block = (px.reshape(-1, h // 2, 2, w // 2, 2, 3).sum(axis=(2, 4)) + 2) >> 2
+    br, bg, bb = block[..., 0], block[..., 1], block[..., 2]
+    u = ((-38 * br - 74 * bg + 112 * bb + 128) >> 8) + 128
+    v = ((112 * br - 94 * bg - 18 * bb + 128) >> 8) + 128
+    frames = []
+    for i in range(px.shape[0]):
+        chroma = np.stack([u[i], v[i]], axis=-1).reshape(-1) if nv12 else np.concatenate([u[i].ravel(), v[i].ravel()])
+        frames.append(np.concatenate([y[i].ravel(), chroma]).astype(np.uint8).tobytes())
+    return b"".join(frames)
+
+
+def test_video_frames_come_as_the_encoders_yuv(engines, scene_file: Path):
+    """The export hands x264 and VAAPI their own 4:2:0 YUV: ffmpeg made it on one core, 7 ms a 1080p frame."""
+    _, rust = engines
+    rgba = _run([*rust, "video", str(scene_file), "--threads", "2", "--mem", "512"]).stdout
+    for pix, nv12 in (("yuv420p", False), ("nv12", True)):
+        out = _run([*rust, "video", str(scene_file), "--threads", "2", "--mem", "512", "--pix", pix]).stdout
+        assert len(out) == 200 * 140 * 3 // 2 * 24
+        assert out == _yuv420(rgba, 200, 140, nv12), pix
+
+
+def test_the_export_asks_the_rust_engine_for_the_encoders_frames():
+    from brain.utils import render_hub
+    from brain.utils.platform_compat import IS_LINUX, widen_pipe
+
+    rust, c = ["/x/squidwings", "studio"], ["/x/sqengine"]
+    vaapi = render_hub.Encoder("vaapi", True, vf="format=nv12,hwupload", args=["-c:v", "h264_vaapi"])
+    cpu = render_hub.cpu_encoder("high")
+    assert renderer.frame_format(rust, vaapi, 1920, 1080) == "nv12"
+    assert renderer.frame_format(rust, cpu, 1920, 1080) == "yuv420p"
+    assert renderer.frame_format(c, cpu, 1920, 1080) == "rgba", "the C engine writes RGBA only"
+    assert renderer.frame_format(rust, cpu, 1919, 1080) == "rgba", "4:2:0 needs an even size"
+    alpha = render_hub.Encoder("prores", False, args=["-c:v", "prores_ks", "-pix_fmt", "yuva444p10le"])
+    assert renderer.frame_format(rust, alpha, 1920, 1080) == "rgba"
+    if IS_LINUX:
+        import fcntl
+        import os
+
+        read, write = os.pipe()
+        with os.fdopen(read, "rb") as stream:
+            assert widen_pipe(stream, renderer.PIPE_BYTES)
+            assert fcntl.fcntl(stream.fileno(), fcntl.F_GETPIPE_SZ) == renderer.PIPE_BYTES
+        os.close(write)
+    assert not widen_pipe(None, renderer.PIPE_BYTES)
+
+
 def test_a_memory_cap_too_small_fails_like_the_c_engine(engines, scene_file: Path):
     c, rust = engines
     for cmd in (c, rust):

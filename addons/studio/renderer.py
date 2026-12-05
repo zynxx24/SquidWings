@@ -46,7 +46,7 @@ from typing import Any
 from addons.studio import fonts, studio_doc
 from brain.utils import cache, render_hub
 from brain.utils.logger import get_logger
-from brain.utils.platform_compat import IS_WINDOWS, kill_tree, new_group_kwargs
+from brain.utils.platform_compat import IS_WINDOWS, kill_tree, new_group_kwargs, widen_pipe
 
 logger = get_logger(__name__)
 
@@ -567,15 +567,34 @@ def _run(argv: list[str], job: Job | None) -> None:
         raise RenderError((err or b"").decode("utf-8", "replace").strip()[-600:] or f"{argv[-2]} gagal")
 
 
+# Frames cross the pipe in 1 MB steps instead of 64 KB: a 30-second 1080p export spent 1.5 s in small steps.
+PIPE_BYTES = 1 << 20
+
+
+def frame_format(engine: list[str], enc: Encoder, width_px: int, height_px: int) -> str:
+    """What the engine hands the encoder. The Rust engine makes the encoder's 4:2:0 YUV itself, on every core:
+    ffmpeg converting RGBA on one core took 7 ms a 1080p frame, most of an export. The C engine, an odd size,
+    or an encoder that keeps alpha get RGBA."""
+    wanted = " ".join([enc.vf, *enc.args])
+    if engine[-1:] != ["studio"] or width_px % 2 or height_px % 2:
+        return "rgba"
+    if "nv12" in wanted:
+        return "nv12"
+    return "yuv420p" if "yuv420p" in wanted else "rgba"
+
+
 def _encode(engine: list[str], scene_file: Path, wav: Path | None, target: Path, width_px: int, height_px: int, fps: float, duration: float,
             enc: Encoder, job: Job | None, say: Progress) -> None:
-    render = [*engine, "video", str(scene_file), "--threads", str(threads()), "--mem", str(mem_mb())]
+    pix = frame_format(engine, enc, width_px, height_px)
+    render = [*engine, "video", str(scene_file), "--threads", str(threads()), "--mem", str(mem_mb()),
+              *(["--pix", pix] if pix != "rgba" else [])]
     encode = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *enc.pre,
-              "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{width_px}x{height_px}", "-r", f"{fps}", "-i", "-",
+              "-f", "rawvideo", "-pix_fmt", pix, "-s", f"{width_px}x{height_px}", "-r", f"{fps}", "-i", "-",
               *(["-i", str(wav)] if wav else []), "-map", "0:v:0", *(["-map", "1:a:0"] if wav else []),
               *(["-vf", enc.vf] if enc.vf else []), *enc.args,
               *(["-c:a", "aac", "-b:a", "192k"] if wav else []), "-t", f"{duration:.3f}", "-movflags", "+faststart", str(target)]
     renderer = subprocess.Popen(render, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_popen_kwargs())
+    widen_pipe(renderer.stdout, PIPE_BYTES)
     encoder_proc = subprocess.Popen(encode, stdin=renderer.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                     **_popen_kwargs())
     if renderer.stdout:

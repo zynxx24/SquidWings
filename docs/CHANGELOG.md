@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-12-05: ekspor video Studio, termasuk 3D, hampir dua kali lebih cepat
+
+- **Video Studio 30 detik 1080p dengan lapisan 3D kini selesai dalam 4,2 detik** (sebelumnya 8,2 detik). Diukur di laptop ini dengan 6 kartu yang berputar dalam 3D dan judul yang miring: video 5 detik 1,2 detik (sebelumnya 1,65), 15 detik 2,5 detik (sebelumnya 4,2), gambar diam 1080p 0,04 detik.
+- Penyebabnya bukan menggambar 3D-nya (900 frame cuma 0,9 detik), tapi ffmpeg yang mengubah warna RGBA ke YUV di satu inti CPU, 7 ms per frame, ditambah pipa antar-program yang kecil. Sekarang mesin Rust membuat YUV sendiri di semua inti sambil frame berikutnya digambar, data per frame turun dari 8,3 MB jadi 3,1 MB, dan pipanya diperbesar jadi 1 MB.
+- Warnanya tetap: rumusnya sama dengan bawaan ffmpeg (BT.601), dan perbedaan frame video terhadap gambar aslinya sama dengan jalur lama (median 2 dari 255).
+
 ## 2026-12-05: asisten dokumen besar, data yang diambil sesuai yang diminta
 
 - **Perbaikan: file besar yang diunggah tidak lagi dipotong.** Sebelumnya teks unggahan hanya disimpan 120.000 karakter pertama, jadi dari file teks 70 MB AI cuma melihat 0,16% awalnya dan menjawab dari bagian yang salah. Sekarang seluruh file disimpan apa adanya, dan pesan ke AI berisi kerangka dokumen (judul BAB, Pasal, dan bagian beserta nomor barisnya) dengan petunjuk mengambil bagian yang diminta.

@@ -105,6 +105,23 @@ def preexec_or_none(fn: Callable[[], None] | None) -> Callable[[], None] | None:
     return None if IS_WINDOWS else fn
 
 
+def widen_pipe(stream: Any, size: int) -> bool:
+    """Ask Linux to hold ``size`` bytes in a pipe (64 KB by default): big frames then cross it in a few
+    steps instead of dozens. False when the system has no such setting or refuses it."""
+    setter = None
+    if IS_LINUX:
+        import fcntl
+
+        setter = getattr(fcntl, "F_SETPIPE_SZ", None)
+    if stream is None or setter is None:
+        return False
+    try:
+        fcntl.fcntl(stream.fileno(), setter, size)
+    except OSError:
+        return False
+    return True
+
+
 def flush_stdin() -> None:
     """Drop keys typed while the answer was streaming, so they do not become the next message."""
     if not sys.stdin.isatty():
