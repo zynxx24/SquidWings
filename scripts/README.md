@@ -2,7 +2,7 @@
 
 | Skrip | Untuk apa |
 |---|---|
-| `setup.py` | Setup satu perintah di Windows, macOS, Linux (`./linux.sh setup`, `windows.bat setup`): cek alat, `.venv` + requirements, GPU, lalu build inti Rust, worker Rust, dan gateway Go dengan semua core. `--check` hanya memeriksa, `--no-build`, `--addon trading` |
+| `setup.py` | Setup satu perintah di Windows, macOS, Linux (`./linux.sh setup`, `windows.bat setup`): cek alat, `.venv` + requirements, GPU, lalu build inti Rust, worker Rust, dan gateway Go dengan semua core. `--check` hanya memeriksa, `--no-build`, `--programs` (semua program pendukung tools dan skill, tanpa sudo), `--addon trading` |
 | `toolchain.py` | Cek alat untuk build dan jalan: Python 3.12+, Rust (minimal `rust-version` di `rust/Cargo.toml`), linker C atau Visual C++ Build Tools, Go (versi di `go/go.mod`), git, ruang folder sementara. Yang kurang diberi perintah pasang untuk apt, dnf, pacman, zypper, apk, Homebrew, atau winget. Hanya pustaka standar, jadi jalan sebelum `.venv` ada |
 | `launch.py` | Dipanggil `linux.sh` dan `windows.bat`: `prepare` sebelum web atau chat (matikan sesi lama, ambil versi terbaru SquidWings dan skills kecuali di checkout developer, compile inti Rust lalu gateway Go dan worker Rust; berhenti dengan kode 4 kalau inti Rust tidak bisa dibangun), `check` (alat dan bagian yang sudah dibangun), `build` (semua bagian sekarang) |
 | `check_all.sh` | Ruff, mypy, compile, pytest, dan import sekaligus |

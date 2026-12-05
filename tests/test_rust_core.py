@@ -1129,3 +1129,60 @@ def test_toolcall_keeps_what_it_cannot_read(core: Any) -> None:
     assert calls[0]["arguments"] == {"_raw": '{"path": "a.py", "content": "def f('}
     calls, _ = core.toolcall.extract("[read_file('a.py')]", ["read_file"])
     assert calls[0]["arguments"] == "a.py", "one positional value stays bare for the one-parameter rule"
+
+
+def _terminal_chunk(body: str, size: int, tail: str) -> bytes:
+    """A chunk of the recorded feed test: ``body`` repeated to ``size`` bytes, then ``tail`` (base64 parts)."""
+    import base64
+
+    body_bytes, tail_bytes = base64.b64decode(body), base64.b64decode(tail)
+    return ((body_bytes * (size // len(body_bytes) + 1))[:size] if body_bytes else b"") + tail_bytes
+
+
+def test_terminal_matches_python(core: Any) -> None:
+    """brain/utils/web_terminal.py's text rules and output buffer, recorded from the Python before the move
+    (tests/eval_data/web_terminal_golden.json.gz): 3,005 terminal outputs cleaned, 1,528 password prompts,
+    1,545 commands judged, 300 feeds of up to 30 reads with markers split across reads and the 256 KB buffer
+    trimmed, and the exit code each marker gives."""
+    import base64
+    import hashlib
+
+    with gzip.open(GOLDEN / "web_terminal_golden.json.gz", "rt", encoding="utf-8") as handle:
+        data = json.load(handle)
+    term = core.terminal
+    assert (data["buffer_bytes"], data["rc"], data["rc_ps"]) == (term.BUFFER_BYTES, term.RC, term.RC_PS)
+    assert [term.clean(base64.b64decode(raw)) for raw, _ in data["clean"]] == [want for _, want in data["clean"]]
+    assert [term.waiting_for_password(text) for text, _ in data["password"]] == [want for _, want in data["password"]]
+    assert [term.forbidden(command) for command, _ in data["forbidden"]] == [want for _, want in data["forbidden"]]
+    for steps in data["feeds"]:
+        out = term.Output()
+        for (body, size, tail), at_prompt, total, slices in steps:
+            assert (out.feed(_terminal_chunk(body, size, tail)) is not None) == at_prompt
+            assert out.total == total
+            for offset, length, digest in slices:
+                kept = out.since(offset)
+                assert (len(kept), hashlib.sha256(kept).hexdigest()[:32]) == (length, digest)
+    for raw, codes in data["done"]:
+        chunk = base64.b64decode(raw)
+        out = term.Output()
+        half = len(chunk) // 2
+        assert [out.feed(chunk[:half]), out.feed(chunk[half:])] == codes
+
+
+def test_telegram_mini_app_data_is_checked_like_telegram(core: Any) -> None:
+    """The data-check string and keys of core.telegram.org/bots/webapps, computed here with Python's hmac."""
+    import hashlib
+    import hmac
+    from urllib.parse import urlencode
+
+    token, now = "4242:secret-token", 1_800_000_000
+    fields = {"auth_date": str(now - 60), "query_id": "AAHdF6IQ", "user": '{"id":777,"first_name":"Zyn"}',
+              "signature": "abc"}
+    check = "\n".join(f"{k}={fields[k]}" for k in sorted(fields))
+    secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+    signed = urlencode({**fields, "hash": hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()})
+    verify = core.terminal.verify_webapp
+    assert verify(signed, token, now, 86_400) == (777, "")
+    assert verify(signed, "4242:other", now, 86_400)[0] is None
+    assert verify(signed, token, now + 86_400, 86_400)[0] is None, "data older than a day"
+    assert verify(signed.replace("777", "778"), token, now, 86_400)[0] is None

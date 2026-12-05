@@ -1601,14 +1601,37 @@ async def _await_turn(websocket: WebSocket, turn: asyncio.Task[Any]) -> None:
                 raise asyncio.CancelledError
 
 
-def _terminal_allowed(websocket: WebSocket) -> bool:
-    """A shell on this machine, sudo included: only for the browser on this machine, unless allowed."""
-    return is_local_request(websocket) or os.getenv("WEB_TERMINAL_PUBLIC", "").strip().lower() in {"1", "true", "yes"}
+def _terminal_allowed(connection: Request | WebSocket) -> bool:
+    """A shell on this machine, sudo included: for the browser on this machine, the owner's Telegram (the page
+    opened inside it proved who it is, brain/security/telegram_webapp.py), or anyone when the owner allows it."""
+    from brain.security import telegram_webapp
+
+    return (is_local_request(connection)
+            or telegram_webapp.valid(connection.cookies.get(telegram_webapp.COOKIE))
+            or os.getenv("WEB_TERMINAL_PUBLIC", "").strip().lower() in {"1", "true", "yes"})
+
+
+class _TelegramWebApp(BaseModel):
+    init_data: str = Field(default="", max_length=16384)
+
+
+@app.post("/api/telegram/webapp")
+async def telegram_webapp_login(payload: _TelegramWebApp) -> JSONResponse:
+    """The page opened inside Telegram sends Telegram's signed data; the owner's gets the Terminal cookie."""
+    from brain.security import telegram_webapp
+
+    ok, why = await asyncio.to_thread(telegram_webapp.owner, payload.init_data)
+    if not ok:
+        raise HTTPException(403, why)
+    response = JSONResponse({"owner": True, "terminal": True})
+    response.set_cookie(telegram_webapp.COOKIE, telegram_webapp.issue(), max_age=telegram_webapp.MAX_AGE_S,
+                        httponly=True, secure=True, samesite="strict", path="/")
+    return response
 
 
 @app.get("/api/terminal/status")
 async def terminal_status(request: Request, session: str = Query("")) -> dict[str, Any]:
-    allowed = is_local_request(request) or os.getenv("WEB_TERMINAL_PUBLIC", "").strip().lower() in {"1", "true", "yes"}
+    allowed = _terminal_allowed(request)
     valid = bool(session) and is_valid_session_id(session)
     term = web_terminal.get(session) if valid else None
     explicit = os.getenv("SQUIDWINGS_WORKSPACE", "").strip()
@@ -1649,7 +1672,8 @@ async def websocket_terminal(websocket: WebSocket, session: str = Query("")) -> 
     or {"type": "restart"}. Server sends {"type": "output", "data": "..."} and {"type": "exit"}.
     """
     if not _terminal_allowed(websocket):
-        await websocket.close(code=4403, reason="The terminal opens only on this computer (set WEB_TERMINAL_PUBLIC=true to allow).")
+        await websocket.close(code=4403, reason="The terminal opens only on this computer or from the owner's Telegram "
+                                                "(set WEB_TERMINAL_PUBLIC=true to allow anyone).")
         return
     if not is_valid_session_id(session):
         await websocket.close(code=4400, reason="Invalid session id")

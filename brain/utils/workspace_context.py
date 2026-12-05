@@ -21,6 +21,7 @@ import contextlib
 import json
 import re
 import threading
+from collections.abc import Iterator
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -32,6 +33,8 @@ PROJECTS_ROOT = WORKSPACE_ROOT / "projects"
 _active_workspace: ContextVar[str] = ContextVar("active_workspace", default="")
 _active_session: ContextVar[str] = ContextVar("active_session", default="")
 _active_ponytail: ContextVar[str] = ContextVar("active_ponytail", default="")
+# The owner's Telegram chat this turn came from, so a tool can reach them there (a Terminal button).
+_telegram_chat: ContextVar[str] = ContextVar("telegram_chat", default="")
 
 
 TAGS = ("terminal", "web", "team", "telegram")
@@ -217,3 +220,18 @@ def set_active_ponytail(mode: str) -> None:
 
 def get_active_ponytail() -> str:
     return _active_ponytail.get()
+
+
+@contextlib.contextmanager
+def telegram_chat(chat_id: str) -> Iterator[None]:
+    """Inside this block the turn comes from the owner's Telegram chat ``chat_id``."""
+    token = _telegram_chat.set(str(chat_id or ""))
+    try:
+        yield
+    finally:
+        _telegram_chat.reset(token)
+
+
+def get_telegram_chat() -> str:
+    """The Telegram chat this turn came from, or "" (the web, the terminal, a scheduled run)."""
+    return _telegram_chat.get()

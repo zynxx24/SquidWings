@@ -1917,7 +1917,8 @@
     sendMessage();
   }
 
-  window.SQ = { $, esc, icon, api, post, toast, md, store, S, fillModelOptions, shortModel, formatTokens, formatSeconds, describeTool, enhanceCode, sendText };
+  // telegram.js (loaded first) may have put SQ.telegram there already.
+  window.SQ = Object.assign(window.SQ || {}, { $, esc, icon, api, post, toast, md, store, S, fillModelOptions, shortModel, formatTokens, formatSeconds, describeTool, enhanceCode, sendText });
 
   /* ── Updates from GitHub ──────────────────────────── */
   // The server pulls new versions by itself; the new code runs after a restart. Said once per version.
@@ -2174,13 +2175,19 @@
       addPages(config.pages || []);
       await loadModels();
       await loadSessions();
+      // ?session=<id> opens that chat (a Telegram button to a chat's Terminal); &panel=terminal its Terminal.
+      const asked = new URLSearchParams(location.search);
+      const wanted = asked.get('session');
       const last = store.get('session');
-      if (last && S.sessions.some(s => s.session_id === last)) await openSession(last);
+      if (wanted && S.sessions.some(s => s.session_id === wanted)) await openSession(wanted);
+      else if (last && S.sessions.some(s => s.session_id === last)) await openSession(last);
       else {
         await newChat();
         // Its first answer may still be running on the server: follow it instead of losing it.
         if (last) await attachLive(last).catch(() => false);
       }
+      if (wanted || asked.get('panel')) history.replaceState(history.state, '', location.pathname);
+      if (asked.get('panel') === 'terminal' && window.SQ.terminal) window.SQ.terminal.open();
     } catch (e) {
       toast(e.message);
     } finally {

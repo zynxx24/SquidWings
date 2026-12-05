@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 26
+PROTOCOL = 27
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -294,6 +294,46 @@ class Telegram(Protocol):
     def as_text(self, markdown: str) -> str: ...
 
 
+class TerminalOutput(Protocol):
+    """What a shell printed: the last ``BUFFER_BYTES``, every byte counted, the prompt's marker found."""
+
+    total: int
+
+    def feed(self, data: bytes) -> int | None: ...
+    def screen(self) -> bytes: ...
+    def since(self, offset: int) -> bytes: ...
+
+
+class TerminalShell(Protocol):
+    """A shell on a pty (ConPTY on Windows); ``read`` waits without holding the GIL."""
+
+    pid: int
+
+    def read(self, limit: int = 65536) -> bytes: ...
+    def write(self, data: bytes) -> None: ...
+    def resize(self, rows: int, cols: int) -> None: ...
+    def alive(self) -> bool: ...
+    def close(self) -> None: ...
+    def sudo_asking(self) -> bool | None: ...
+
+
+class Terminal(Protocol):
+    """brain/utils/web_terminal.py's shell and text, ported (rust/core/src/terminal.rs), and Telegram Mini App
+    data checked (rust/core/src/webapp.rs)."""
+
+    BUFFER_BYTES: int
+    RC: str
+    RC_PS: str
+
+    def clean(self, raw: bytes) -> str: ...
+    def waiting_for_password(self, text: str) -> bool: ...
+    def forbidden(self, command: str) -> str: ...
+    def verify_webapp(self, init_data: str, bot_token: str, now: int, max_age: int) -> tuple[int | None, str]: ...
+    def Output(self) -> TerminalOutput: ...  # noqa: N802
+    def Shell(self, argv: list[str], cwd: str, env: list[tuple[str, str]], rows: int = 30,  # noqa: N802
+              cols: int = 110) -> TerminalShell: ...
+
+
 class Repair(Protocol):
     """Tool arguments and JSON as models write them (rust/core/src/repair.rs). Each answer is
     ``(value or None, fixes, problem)``; ``problem`` is empty when the value was read."""
@@ -516,6 +556,7 @@ class Core(Protocol):
     harness: HarnessCore
     security: Security
     telegram: Telegram
+    terminal: Terminal
     repair: Repair
     toolcall: ToolCalls
     time: Time

@@ -54,45 +54,17 @@ def find_cloudflared_binary() -> Path | None:
 
 
 def download_cloudflared() -> Path | None:
-    """Attempt to download official cloudflared binary to ~/.local/bin/cloudflared."""
-    import platform
-    import urllib.request
+    """The official cloudflared in ~/.local/bin (cloudflared.exe on Windows; macOS too), fetched from its GitHub
+    release and kept only when its SHA-256 matches the one GitHub lists. Never needs sudo."""
+    from brain.utils import release_fetch
 
-    machine = platform.machine().lower()
-    system = platform.system().lower()
-    if system not in {"linux", "windows"}:
-        logger.warning(f"[tunnel] Auto-download supports Linux and Windows; on {system} install cloudflared yourself "
-                       "(macOS: brew install cloudflared)")
-        return None
-
-    if machine in ("x86_64", "amd64"):
-        arch = "amd64"
-    elif machine in ("aarch64", "arm64"):
-        arch = "arm64"
-    elif "arm" in machine:
-        arch = "arm"
-    else:
-        logger.warning(f"[tunnel] Unsupported architecture: {machine}")
-        return None
-
-    target_dir = Path.home() / ".local" / "bin"
-    target_dir.mkdir(parents=True, exist_ok=True)
-    windows = system == "windows"
-    if windows and arch not in {"amd64", "arm64"}:
-        logger.warning(f"[tunnel] No Windows build of cloudflared for {machine}")
-        return None
-    target_file = target_dir / ("cloudflared.exe" if windows else "cloudflared")
-    asset = f"cloudflared-windows-{arch}.exe" if windows else f"cloudflared-linux-{arch}"
-    url = f"https://github.com/cloudflare/cloudflared/releases/latest/download/{asset}"
-    logger.info(f"[tunnel] Downloading cloudflared from {url}...")
     try:
-        urllib.request.urlretrieve(url, target_file)
-        target_file.chmod(0o755)
-        logger.info(f"[tunnel] cloudflared downloaded successfully to {target_file}")
-        return target_file
-    except Exception as e:
-        logger.error(f"[tunnel] Failed to download cloudflared: {e}")
+        path, tag = release_fetch.install_cloudflared()
+    except (release_fetch.FetchError, OSError) as exc:
+        logger.error(f"[tunnel] cloudflared could not be fetched: {exc}")
         return None
+    logger.info(f"[tunnel] cloudflared {tag} placed at {path} (SHA-256 checked)")
+    return path
 
 
 class CloudflareTunnel:
@@ -372,8 +344,9 @@ def _watch(state: dict[str, Any], announce: Callable[[str], bool], sleep: Callab
 
 
 def announce(public_url: str) -> bool:
-    """Send the address with a one-tap login link to the owner's Telegram. True when sent, or when sending
-    is switched off (TELEGRAM_ACCESS_LINK=0); False when Telegram could not be reached."""
+    """Send the address to the owner's Telegram with a button that opens it inside Telegram (a Mini App) and
+    one for the browser, and point the bot's menu button at it. True when sent, or when sending is switched off
+    (TELEGRAM_ACCESS_LINK=0); False when Telegram could not be reached."""
     if os.getenv("TELEGRAM_ACCESS_LINK", "1").strip().lower() in {"0", "false", "no", "off"}:
         return True
     import asyncio
@@ -382,17 +355,19 @@ def announce(public_url: str) -> bool:
 
     from brain.agent.team_outputs import OutputError, send_rich
     from brain.security import access_gate
+    from brain.utils import telegram_webview
 
-    if access_gate.required():
-        link = f"{public_url.rstrip('/')}/access/link/{access_gate.link_token()}"
-        minutes = access_gate.LINK_TTL_S // 60
-        text = (f"<b>SquidWings sudah jalan</b>\n\nKetuk tombol di bawah untuk masuk tanpa PIN. Link ini berlaku "
-                f"{minutes} menit, setelah itu browser tetap masuk selama 30 hari.\n\nAlamat: {public_url}")
-    else:
-        link = public_url
-        text = f"<b>SquidWings sudah jalan</b>\n\nPIN mati, langsung buka saja.\n\nAlamat: {public_url}"
+    pin = access_gate.required()
+    link = f"{public_url.rstrip('/')}/access/link/{access_gate.link_token()}" if pin else public_url
+
+    async def send() -> None:
+        await send_rich([telegram_webview.announce_text(public_url, pin)],
+                        buttons=telegram_webview.announce_buttons(link))
+        # The menu button lasts longer than a login link, so it opens the address itself.
+        await telegram_webview.set_menu(public_url)
+
     try:
-        asyncio.run(send_rich([text], buttons=[{"label": "Buka SquidWings", "url": link}]))
+        asyncio.run(send())
     except (OutputError, httpx.HTTPError, RuntimeError) as exc:
         logger.warning(f"[tunnel] Could not send the link to Telegram: {exc}")
         return False

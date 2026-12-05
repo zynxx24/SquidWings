@@ -1,5 +1,5 @@
-"""Keeps the local tools current: graphify, aislop, yt-dlp, Agent Reach and (when installed globally) HyperFrames
-and motlab.
+"""Keeps the local tools current: graphify, aislop, yt-dlp, Agent Reach, cloudflared (the copy this app fetched)
+and (when installed globally) HyperFrames and motlab.
 
 Every 12 hours while the app runs (``UPDATE_EVERY_HOURS``, or ``TOOLS_UPDATE_HOURS``), and only when online, a
 background thread compares the installed version of each program with
@@ -13,6 +13,9 @@ the newest release and upgrades it when there is a newer one. It never blocks a 
 * Agent Reach, when installed: ``agent-reach update`` when GitHub has a newer release.
 * motlab (``@motlab/cli``), when installed: the motlab skills follow its releases, so an old engine
   would miss commands they use (``motlab working``). Its version is read from package.json.
+* cloudflared, when it is the copy fetched into ``~/.local/bin`` (brain/utils/release_fetch.py): the newest
+  official build, kept only when its SHA-256 matches GitHub's. A running tunnel keeps the old file until it
+  restarts. A cloudflared from a system package is the system's to update.
 
 Set ``TOOLS_AUTO_UPDATE=false`` to turn it off. Tests turn it off too, because they must not
 touch the network or the global installs. The last check and its result go to
@@ -194,6 +197,31 @@ def _update_agent_reach() -> dict[str, Any]:
     return result
 
 
+def _update_cloudflared() -> dict[str, Any]:
+    """cloudflared, when this app fetched it into ~/.local/bin, to its newest checked release."""
+    from brain.utils import release_fetch
+
+    ours = release_fetch.user_bin() / ("cloudflared.exe" if os.name == "nt" else "cloudflared")
+    if not ours.is_file():
+        return {"tool": "cloudflared", "action": "not installed"}
+    installed = installed_version(str(ours))
+    try:
+        release = release_fetch.latest("cloudflare/cloudflared", release_fetch.cloudflared_asset())
+    except release_fetch.FetchError as exc:
+        return {"tool": "cloudflared", "action": "check failed", "installed": installed, "output": str(exc)[:300]}
+    if not is_newer(release.tag, installed):
+        return {"tool": "cloudflared", "action": "none", "installed": installed, "latest": release.tag}
+    try:
+        data = release_fetch.download(release)
+        if release.asset.endswith(".tgz"):
+            data = release_fetch.unpack_tgz(data, "cloudflared")
+        release_fetch.place(data, ours.name, ours.parent)
+    except (release_fetch.FetchError, OSError) as exc:
+        return {"tool": "cloudflared", "action": "upgrade failed", "installed": installed, "output": str(exc)[:500]}
+    return {"tool": "cloudflared", "action": "upgraded", "installed": installed, "latest": release.tag,
+            "installed_after": installed_version(str(ours))}
+
+
 def run_check(state_path: Path, *, force: bool = False, now: float | None = None) -> dict[str, Any]:
     """One check-and-upgrade pass. Skipped when the last one was less than a day ago unless forced."""
     now = time.time() if now is None else now
@@ -216,6 +244,8 @@ def run_check(state_path: Path, *, force: bool = False, now: float | None = None
                     ["npm", "install", "-g", f"{MOTLAB_PACKAGE}@latest"]),
         # YouTube, Reddit, X and the other platforms change often; Agent Reach follows them.
         _update_agent_reach(),
+        # Cloudflare changes the quick-tunnel protocol now and then; an old cloudflared stops getting links.
+        _update_cloudflared(),
     ]
     out = {"checked_at": now, "results": results}
     try:

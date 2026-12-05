@@ -124,9 +124,14 @@
 
   async function open({ focus = true } = {}) {
     ensureTerm();
-    const info = await api(`/api/terminal/status?session=${encodeURIComponent(S.session || '')}`).catch(() => null);
+    const status = () => api(`/api/terminal/status?session=${encodeURIComponent(S.session || '')}`).catch(() => null);
+    let info = await status();
+    // Inside Telegram the owner's proof may still be on its way: wait for it, then ask again.
+    if (info && !info.allowed && window.SQ.telegram && await window.SQ.telegram.owner) info = await status();
     if (info && !info.allowed) {
-      toast('Terminal hanya bisa dibuka dari browser di komputer ini.');
+      toast(window.SQ.telegram
+        ? 'Terminal hanya terbuka untuk akun Telegram pemilik. Buka lagi dari tombol bot.'
+        : 'Terminal hanya bisa dibuka dari browser di komputer ini, atau dari Telegram pemilik.');
       return;
     }
     if (info && info.cwd) { $('term-cwd').textContent = info.cwd.replace(/^\/home\/[^/]+/, '~'); $('term-cwd').title = info.cwd; }

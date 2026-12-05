@@ -27,10 +27,12 @@ pub mod skills;
 pub mod style_history;
 pub mod taint;
 pub mod telegram;
+pub mod terminal;
 pub mod tiers;
 pub mod toolcall;
 pub mod tools;
 pub mod value;
+pub mod webapp;
 
 #[cfg(feature = "python")]
 mod python;

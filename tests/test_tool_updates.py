@@ -7,7 +7,16 @@ from pathlib import Path
 
 import pytest
 
+from brain.utils import release_fetch
 from tools.code_intel import tool_updates
+
+
+@pytest.fixture(autouse=True)
+def _no_fetched_programs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The user's own ~/.local/bin never takes part: a cloudflared fetched there is looked for here instead."""
+    folder = tmp_path / "user-bin"
+    monkeypatch.setattr(release_fetch, "user_bin", lambda: folder)
+    return folder
 
 
 @pytest.mark.parametrize(
@@ -61,7 +70,7 @@ def test_upgrades_only_the_tool_that_is_behind(tmp_path, monkeypatch):
     out = tool_updates.run_check(state, force=True, now=5.0)
     actions = {r["tool"]: r["action"] for r in out["results"]}
     assert actions == {"graphify": "upgraded", "aislop": "none", "yt-dlp": "none", "hyperframes": "none", "motlab": "none",
-                       "agent-reach": "not installed"}
+                       "agent-reach": "not installed", "cloudflared": "not installed"}
     assert ran == [["uv", "tool", "upgrade", "graphifyy"]]
     assert json.loads(state.read_text(encoding="utf-8"))["checked_at"] == 5.0
 
@@ -109,3 +118,23 @@ def test_motlab_version_comes_from_its_package_json(tmp_path, monkeypatch):
     monkeypatch.setattr(tool_updates.shutil, "which", lambda name: str(link) if name == "motlab" else None)
     assert tool_updates._motlab_version() == "0.3.0"
     assert tool_updates.is_newer("0.4.1", tool_updates._motlab_version())
+
+
+def test_a_fetched_cloudflared_follows_its_releases(tmp_path, monkeypatch, _no_fetched_programs):
+    """Only the copy this app fetched is replaced, with bytes checked against GitHub's SHA-256 (release_fetch)."""
+    import hashlib
+
+    _no_fetched_programs.mkdir()
+    binary = _no_fetched_programs / "cloudflared"
+    binary.write_bytes(b"old")
+    payload = b"new cloudflared"
+    release = release_fetch.Release("2026.12.0", "cloudflared-linux-amd64", "https://example.invalid/cf",
+                                    hashlib.sha256(payload).hexdigest())
+    monkeypatch.setattr(tool_updates, "installed_version", lambda cmd: "2026.7.2" if binary.read_bytes() == b"old"
+                        else "2026.12.0")
+    monkeypatch.setattr(release_fetch, "latest", lambda repo, asset, client=None: release)
+    monkeypatch.setattr(release_fetch, "download", lambda rel, client=None: payload)
+    result = tool_updates._update_cloudflared()
+    assert result["action"] == "upgraded" and result["installed_after"] == "2026.12.0"
+    assert binary.read_bytes() == payload
+    assert tool_updates._update_cloudflared()["action"] == "none", "current: nothing fetched again"

@@ -58,56 +58,59 @@ def test_priority_and_stdin_helpers_never_raise(monkeypatch: pytest.MonkeyPatch)
     assert callable(platform_compat.low_priority_kwargs()["preexec_fn"])
 
 
-class _FakePty:
-    """Stands in for pywinpty's PtyProcess: echoes a command and then the prompt's marker."""
+class _FakeShell:
+    """Stands in for the Rust core's ConPTY shell on Windows: echoes a command, then the prompt's marker."""
 
     spawned: list[list[str]] = []
 
-    def __init__(self) -> None:
+    def __init__(self, argv: list[str], cwd: str, env: list[tuple[str, str]], rows: int = 30, cols: int = 110) -> None:
+        type(self).spawned.append(argv)
         self.pid = 999
-        self.written: list[str] = []
-        self.size = (0, 0)
-        self._out: asyncio.Queue[str] | None = None
-        self.alive = True
-        self.lines = ["PS> \x1b]777;sw-done;0\x07"]
+        self.size = (rows, cols)
+        self.running = True
+        self.lines = [b"PS> \x1b]777;sw-done;0\x07"]
 
-    @classmethod
-    def spawn(cls, argv, cwd=None, env=None, dimensions=(24, 80)):
-        cls.spawned.append(argv)
-        proc = cls()
-        proc.size = dimensions
-        return proc
-
-    def read(self, size: int) -> str:
+    def read(self, limit: int = 65536) -> bytes:
         import time
 
-        while self.alive and not self.lines:
+        while self.running and not self.lines:
             time.sleep(0.01)
-        return self.lines.pop(0) if self.lines else ""
+        return self.lines.pop(0) if self.lines else b""
 
-    def write(self, text: str) -> None:
-        self.written.append(text)
+    def write(self, data: bytes) -> None:
+        text = data.decode()
         if text.endswith("\r"):
-            self.lines.append(f"{text.strip()}\r\nhello\r\n\x1b]777;sw-done;0\x07")
+            self.lines.append(f"{text.strip()}\r\nhello\r\n\x1b]777;sw-done;0\x07".encode())
 
-    def setwinsize(self, rows: int, cols: int) -> None:
+    def resize(self, rows: int, cols: int) -> None:
         self.size = (rows, cols)
 
-    def isalive(self) -> bool:
-        return self.alive
+    def alive(self) -> bool:
+        return self.running
 
-    def terminate(self, force: bool = False) -> None:
-        self.alive = False
+    def close(self) -> None:
+        self.running = False
+
+    def sudo_asking(self) -> bool | None:
+        return None
 
 
-async def test_the_terminal_runs_powershell_through_conpty_on_windows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+async def test_the_terminal_runs_powershell_on_windows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    from brain.utils import rust_core
+
+    real = rust_core.core().terminal
+    fake = types.SimpleNamespace(Shell=_FakeShell, Output=real.Output, RC=real.RC, RC_PS=real.RC_PS, clean=real.clean,
+                                 waiting_for_password=real.waiting_for_password, forbidden=real.forbidden)
     monkeypatch.setattr(web_terminal, "IS_WINDOWS", True)
-    monkeypatch.setitem(sys.modules, "winpty", types.SimpleNamespace(PtyProcess=_FakePty))
+    monkeypatch.setattr(web_terminal, "_core", lambda: fake)
+    monkeypatch.setattr(web_terminal, "kill_tree", lambda pid, hangup=False: None)
     term = web_terminal.Terminal(key="w1", cwd=tmp_path / "chat")
     term.start()
     try:
         assert term.alive and term.pid == 999
-        assert "-NoExit" in _FakePty.spawned[-1] and _FakePty.spawned[-1][-1].endswith(".ps1")
+        argv = _FakeShell.spawned[-1]
+        assert "-NoExit" in argv and argv[-1].endswith(".ps1")
+        assert "sw-done" in Path(argv[-1]).read_text(encoding="utf-8"), "PowerShell's prompt prints the marker"
         for _ in range(100):
             if term.at_prompt:
                 break
@@ -116,15 +119,9 @@ async def test_the_terminal_runs_powershell_through_conpty_on_windows(monkeypatc
         result = await web_terminal.run(term, "echo hello", timeout=5)
         assert "hello" in str(result.get("output", "")), result
         term.resize(40, 120)
-        assert term._proc.size == (40, 120)
+        assert term._shell.size == (40, 120)
+        assert term.sudo_asking("[sudo] password for x:"), "without /proc the prompt's words decide"
     finally:
         rc = term._rcfile
         term.close()
     assert not term.alive and not Path(rc).exists()
-
-
-def test_the_terminal_explains_what_windows_needs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    monkeypatch.setattr(web_terminal, "IS_WINDOWS", True)
-    monkeypatch.setitem(sys.modules, "winpty", None)
-    with pytest.raises(RuntimeError, match="pywinpty"):
-        web_terminal.Terminal(key="w2", cwd=tmp_path)._start_windows()

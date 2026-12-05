@@ -1946,13 +1946,19 @@ def _tools_cmd(action: str, names: list[str]) -> int:
     if action == "status":
         entries = show()
         return 0 if all(e["ready"] or e["optional"] for e in entries) else 1
-    wanted = names or [e["key"] for e in toolkit.status() if not e["ready"] and not e["optional"]]
+    # No name: what is missing and required. "all": everything missing, the optional programs too.
+    everything = names == ["all"]
+    wanted = [] if everything else names
+    if not wanted:
+        wanted = [e["key"] for e in toolkit.status() if not e["ready"] and (everything or not e["optional"])
+                  and e["key"] != "homebrew"]
     unknown = [n for n in wanted if n not in toolkit.BY_KEY]
     if unknown:
         console.print(f"[red]Tidak dikenal: {', '.join(unknown)}[/red]. Pilih: {', '.join(toolkit.BY_KEY)}")
         return 2
     if not wanted:
-        console.print("[green]✓ Semua yang wajib sudah terpasang.[/green]")
+        console.print("[green]✓ Semua sudah terpasang.[/green]" if everything else
+                      "[green]✓ Semua yang wajib sudah terpasang.[/green] Yang opsional: tools install all")
         return 0
     failed = 0
     for key in wanted:
@@ -2366,10 +2372,11 @@ Examples:
 
     # tools command
     tools_parser = subparsers.add_parser(
-        "tools", help="Media programs: ffmpeg, yt-dlp, faster-whisper, Node, HyperFrames, Remotion, Homebrew",
+        "tools", help="Programs the tools and skills use (ffmpeg, yt-dlp, Node, cloudflared, Tesseract, Pandoc, ...): "
+                      "status, install [name|all], never with sudo",
     )
     tools_parser.add_argument("action", nargs="?", choices=["status", "install"], default="status")
-    tools_parser.add_argument("names", nargs="*", help="What to install (default: everything that is missing)")
+    tools_parser.add_argument("names", nargs="*", help="What to install: names, or all (default: the required ones missing)")
 
     # skills command: GitHub skill sources (skills/sources.json)
     skills_parser = subparsers.add_parser(

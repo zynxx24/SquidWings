@@ -67,6 +67,7 @@ from brain.utils import (
     rust_core,
     session_settings,
     shared_files,
+    telegram_webview,
     workspace_context,
 )
 from brain.utils.datastore import access as data_access
@@ -81,6 +82,7 @@ from brain.utils.workspace_context import (
     name_session_folder,
     reserve_session_name,
     session_workspace,
+    telegram_chat,
 )
 
 logger = get_logger(__name__)
@@ -2477,6 +2479,9 @@ class TeamOrchestrator:
             url = page_url if button.get("kind") == "web" else render_template(str(button.get("url") or ""), values)
             if url:
                 ready.append({"label": render_template(str(button["label"]), values), "kind": str(button["kind"]), "url": url})
+        # Links to this machine (its public link, a dev server's preview) open inside the owner's Telegram.
+        known = {b["url"] for b in ready}
+        ready += [b for b in telegram_webview.link_buttons(message, chat_id) if b["url"] not in known]
         sent = await send_rich(composed.parts, chat_id, html=composed.html, buttons=ready,
                                silent=bool(config.get("silent")), fallback=[message] if composed.html else None)
         files_note = await self._send_run_files(run, chat_id, self._shares_so_far(run))
@@ -3028,21 +3033,26 @@ class TeamOrchestrator:
         session_id = run.session or run.id
         model = None if member.model_id in {"", AUTO_MODEL} else member.model_id
         notes = [member.instructions.strip()] if member.instructions.strip() else []
-        if run.trigger.get("source") == "telegram":
+        from_telegram = run.trigger.get("source") == "telegram"
+        if from_telegram:
             notes.append(
                 "The owner writes to you from Telegram. Answer as in the chat; a file you share with share_file is "
-                "sent to them on Telegram as a file."
+                "sent to them on Telegram as a file. A public link you give (preview_url) becomes a button that "
+                "opens inside Telegram. A command that asks for the sudo password sends them a button that opens "
+                "this chat's Terminal inside Telegram, where they type it. Programs install without sudo: "
+                "program_install."
             )
-        response: AgentResponse = await self.orchestrator.process(
-            user_input=text,
-            session_id=session_id,
-            override_model=model,
-            model_locked=model is not None,
-            stream=False,
-            workspace_context="\n".join(notes) or None,
-            persist=True,
-            on_event=self._track_activity(run, member.id),
-        )
+        with telegram_chat(str(run.trigger.get("chat_id") or "") if from_telegram else ""):
+            response: AgentResponse = await self.orchestrator.process(
+                user_input=text,
+                session_id=session_id,
+                override_model=model,
+                model_locked=model is not None,
+                stream=False,
+                workspace_context="\n".join(notes) or None,
+                persist=True,
+                on_event=self._track_activity(run, member.id),
+            )
         store = getattr(self.orchestrator, "conversation_store", None)
         if store is not None and run.trigger.get("source") == "telegram":
             with contextlib.suppress(Exception):
@@ -3197,6 +3207,9 @@ class TeamOrchestrator:
             if not self._bot_commands_set:
                 self._bot_commands_set = True
                 await telegram_quick.register_commands()
+                # The menu button opens SquidWings inside Telegram when there is a public link to open.
+                if base := telegram_webview.public_base():
+                    await telegram_webview.set_menu(base)
             try:
                 await self.poll_telegram()
             except OutputError as exc:

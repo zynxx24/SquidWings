@@ -116,3 +116,45 @@ async def test_preview_needs_a_running_server_and_gives_the_local_link(monkeypat
     assert missing["ok"] is False and "terminal_run" in missing["note"]
     found = await preview_url(8000, public=False)
     assert found["ok"] and found["local"] == "http://127.0.0.1:8000" and "public" not in found
+
+
+async def test_a_lookalike_sudo_prompt_never_gets_the_saved_password(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The saved sudo password goes only to the real sudo (Rust: a root process named sudo in the terminal's
+    foreground group). A script printing "[sudo] password for" gets nothing; the owner is asked instead."""
+    from brain.utils import host_sudo, telegram_webview
+
+    asked: list[str] = []
+
+    async def ask(session: str) -> bool:
+        asked.append(session)
+        return False
+
+    monkeypatch.setattr(host_sudo, "password", lambda: "hunter2-saved")
+    monkeypatch.setattr(telegram_webview, "ask_for_password", ask)
+    monkeypatch.setattr(wt, "_PASSWORD_WAIT", 0.5)
+    term = await wt.open_terminal("pytest-fake-sudo", tmp_path)
+    try:
+        result = await wt.run(term, "printf '[sudo] password for budi: '; read -r p; echo got=$p", 1)
+        assert result["finished"] is False and result["waiting_for"] == "password"
+        assert asked == ["pytest-fake-sudo"]
+        term.interrupt()
+        assert "hunter2" not in wt.clean(term.output_since(0))
+        # Where Rust says the real sudo is asking, the saved password is typed (and not echoed back by sudo).
+        monkeypatch.setattr(term, "sudo_asking", lambda tail: True)
+        await wt.wait_more(term, 2)
+        typed = await wt.run(term, "printf '[sudo] password for budi: '; read -r p; echo got=${#p}", 5)
+        assert typed["finished"] and "got=13" in typed["output"] and "password_typed_by_user" not in typed
+    finally:
+        wt.close("pytest-fake-sudo")
+
+
+async def test_closing_the_terminal_ends_its_reader_even_with_a_background_job(tmp_path: Path) -> None:
+    import threading
+
+    term = await wt.open_terminal("pytest-bg-job", tmp_path)
+    await wt.run(term, "(trap '' HUP; sleep 30) >/dev/null 2>&1 & disown; (trap '' HUP; sleep 30) &", 5)
+    readers = [t for t in threading.enumerate() if t.name == "terminal-pytest-bg-job"]
+    wt.close("pytest-bg-job")
+    for reader in readers:
+        reader.join(timeout=3)
+    assert readers and not any(r.is_alive() for r in readers), "the reading thread ended with the terminal"

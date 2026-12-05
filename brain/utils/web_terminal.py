@@ -24,6 +24,13 @@ The wrapping that stays when the sandbox is not used:
 
 A shell finishing a command is recognised by an invisible marker its prompt prints
 (``ESC ] 777 ; sw-done ; <exit code> BEL``); xterm.js ignores it, the tool strips it.
+
+The shell, its output buffer and the text rules live in the Rust core (rust/core/src/terminal.rs): one pty
+for every system (ConPTY on Windows, so pywinpty is gone), read by a thread of its own. When a command asks
+for a password, the saved sudo password is typed only when the program asking is the real sudo (Linux: a
+root process named sudo in the terminal's foreground group), never into a look-alike prompt. Without a saved
+password the user is asked where they are: the panel opens in the web page, and a chat that came from
+Telegram gets a button that opens this chat's Terminal inside Telegram (brain/utils/telegram_webview.py).
 """
 
 from __future__ import annotations
@@ -33,8 +40,6 @@ import contextlib
 import os
 import re
 import shutil
-import struct
-import subprocess
 import tempfile
 import threading
 import time
@@ -43,54 +48,26 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from brain.utils import rust_core
 from brain.utils.logger import get_logger
 from brain.utils.platform_compat import IS_WINDOWS, kill_tree
 
-if not IS_WINDOWS:   # Windows has no pty: the terminal there runs PowerShell through pywinpty (ConPTY)
-    import fcntl
-    import pty
-    import termios
-
 logger = get_logger(__name__)
 
-_BUFFER_BYTES = 256 * 1024
 _MAX_TERMINALS = 8
 _IDLE_SECONDS = 6 * 3600
 _MAX_RESULT_CHARS = 900_000          # the whole output; only the model's own context window limits it
 # Extra time a command gets once the shell asks for a password.
 _PASSWORD_WAIT = 90.0
 _DONE_RE = re.compile(rb"\x1b\]777;sw-done;(\d+)\x07")
-_ANSI_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]")
-_PASSWORD_RE = re.compile(r"(\[sudo\] password for [^:]*:|[Pp]assword( for [^:]*)?:|[Kk]ata sandi[^:]*:)\s*$")
+# Once the owner was sent a button to the Terminal in Telegram: time to open it there and type.
+_PASSWORD_WAIT_AWAY = 240.0
 _SECRET_NAME_RE = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|COOKIE|SESSION", re.IGNORECASE)
-_FORBIDDEN: tuple[tuple[str, str], ...] = (
-    (r"\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rR][a-zA-Z]*\s+(-[a-zA-Z]*\s+)*(/|/\*|~|~/|\$HOME)(\s|$)", "deleting / or the home folder"),
-    (r"\bmkfs(\.\w+)?\b", "formatting a disk"),
-    (r"\bdd\b[^|;&]*\bof=/dev/(sd|nvme|hd|vd|mmcblk)", "writing straight onto a disk"),
-    (r":\(\)\s*\{\s*:\|:&\s*\};:", "a fork bomb"),
-    (r"(^|[;&|]\s*)(sudo\s+)?(shutdown|reboot|poweroff|halt)\b", "turning the machine off"),
-    (r">\s*/dev/(sd|nvme|hd|vd)[a-z0-9]*\b", "writing straight onto a disk"),
-    (r"\bchmod\s+(-[a-zA-Z]*\s+)*-?R?\s*[0-7]*777\s+/(\s|$)", "opening every file on the system"),
-)
 
-_RC = """\
-[ -f ~/.bashrc ] && . ~/.bashrc
-__sw_done() { printf '\\033]777;sw-done;%s\\007' "$1"; }
-PROMPT_COMMAND="__sw_done \\$?${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
-"""
 
-# PowerShell's version of _RC: the same invisible marker after every command.
-_RC_PS = """\
-if (Test-Path $PROFILE) { . $PROFILE }
-function global:prompt {
-  $ok = $?
-  $code = if ($global:LASTEXITCODE) { $global:LASTEXITCODE } elseif ($ok) { 0 } else { 1 }
-  $global:LASTEXITCODE = 0
-  [Console]::Write([char]27 + "]777;sw-done;$code" + [char]7)
-  "PS $($executionContext.SessionState.Path.CurrentLocation)> "
-}
-"""
-WINDOWS_NEEDS = "Panel Terminal di Windows butuh pywinpty: pip install pywinpty"
+def _core() -> Any:
+    return rust_core.core().terminal
+
 
 _enabled = False
 
@@ -107,25 +84,17 @@ def enabled() -> bool:
 
 def forbidden(command: str) -> str:
     """Why the agent may not run this, or "" when it may."""
-    for pattern, reason in _FORBIDDEN:
-        if re.search(pattern, command):
-            return reason
-    return ""
+    return str(_core().forbidden(command))
 
 
 def clean(raw: bytes) -> str:
     """Terminal bytes as plain text: no colours, no cursor moves, no carriage-return redraws."""
-    text = _ANSI_RE.sub("", raw.decode("utf-8", errors="replace"))
-    lines = []
-    for line in text.replace("\r\n", "\n").split("\n"):
-        # A progress bar rewrites its line with \r; only the last version matters.
-        lines.append(line.rsplit("\r", 1)[-1])
-    return "\n".join(lines)
+    return str(_core().clean(raw))
 
 
 def waiting_for_password(text: str) -> bool:
     """Whether the last line of terminal text is a password prompt."""
-    return bool(_PASSWORD_RE.search(text.rstrip()[-200:]))
+    return bool(_core().waiting_for_password(text))
 
 
 def _shell_env() -> dict[str, str]:
@@ -139,119 +108,78 @@ class Terminal:
     key: str
     cwd: Path
     pid: int = 0
-    fd: int = -1
-    buffer: bytearray = field(default_factory=bytearray)
-    total: int = 0                      # bytes ever read, so offsets survive the buffer trimming
     at_prompt: bool = False
     agent_command: str = ""
     last_read: int = 0                  # where the agent's last look at the output ended
     last_used: float = field(default_factory=time.monotonic)
     _listeners: set[Callable[[bytes], None]] = field(default_factory=set)
     _done: asyncio.Future[int] | None = None
-    _carry: bytes = b""
+    _out: Any = None                    # rust_core terminal.Output: the kept output and the prompt's marker
+    _shell: Any = None                  # rust_core terminal.Shell: the shell on its pty
     _rcfile: str = ""
-    _proc: Any = None                   # Windows: the pywinpty process
+
+    def __post_init__(self) -> None:
+        self._out = _core().Output()
+
+    @property
+    def total(self) -> int:
+        """Bytes ever read, so offsets survive the buffer trimming."""
+        return int(self._out.total)
+
+    @property
+    def buffer(self) -> bytes:
+        return bytes(self._out.screen())
 
     def start(self) -> None:
         self.cwd.mkdir(parents=True, exist_ok=True)
+        core = _core()
+        suffix, rc_text = (".ps1", core.RC_PS) if IS_WINDOWS else (".sh", core.RC)
+        handle, self._rcfile = tempfile.mkstemp(prefix="squidwings-rc-", suffix=suffix)
+        with os.fdopen(handle, "w", encoding="utf-8") as rc:
+            rc.write(rc_text)
         if IS_WINDOWS:
-            self._start_windows()
-            return
-        handle, self._rcfile = tempfile.mkstemp(prefix="squidwings-rc-", suffix=".sh")
-        with os.fdopen(handle, "w", encoding="utf-8") as rc:
-            rc.write(_RC)
-        env = _shell_env()
-        argv = ["bash", "--rcfile", self._rcfile, "-i"]
-        setsid = shutil.which("setsid")
-        if setsid:
-            # fork+exec through subprocess is safe in a threaded server; `setsid -c` makes the
-            # pty the shell's controlling terminal, so Ctrl+C, job control and sudo work.
-            master, slave = pty.openpty()
-            process = subprocess.Popen(
-                [setsid, "-c", *argv], stdin=slave, stdout=slave, stderr=slave, cwd=self.cwd, env=env, close_fds=True,
-            )
-            os.close(slave)
-            self.pid, self.fd = process.pid, master
+            shell = shutil.which("pwsh") or shutil.which("powershell") or "powershell.exe"
+            argv = [shell, "-NoLogo", "-NoExit", "-ExecutionPolicy", "Bypass", "-File", self._rcfile]
         else:
-            pid, fd = pty.fork()
-            if pid == 0:  # the child: become the shell
-                try:
-                    os.chdir(self.cwd)
-                    os.execvpe("bash", argv, env)
-                finally:
-                    os._exit(127)
-            self.pid, self.fd = pid, fd
-        self.resize(30, 110)
-        asyncio.get_running_loop().add_reader(self.fd, self._on_readable)
-
-    def _start_windows(self) -> None:
+            # The pty is the shell's controlling terminal in a session of its own (Rust does setsid), so
+            # Ctrl+C, job control and sudo work.
+            argv = ["bash", "--rcfile", self._rcfile, "-i"]
         try:
-            from winpty import PtyProcess
-        except ImportError as exc:
-            raise RuntimeError(WINDOWS_NEEDS) from exc
-        handle, self._rcfile = tempfile.mkstemp(prefix="squidwings-rc-", suffix=".ps1")
-        with os.fdopen(handle, "w", encoding="utf-8") as rc:
-            rc.write(_RC_PS)
-        shell = shutil.which("pwsh") or shutil.which("powershell") or "powershell.exe"
-        self._proc = PtyProcess.spawn(
-            [shell, "-NoLogo", "-NoExit", "-ExecutionPolicy", "Bypass", "-File", self._rcfile],
-            cwd=str(self.cwd), env=_shell_env(), dimensions=(30, 110),
-        )
-        self.pid = int(getattr(self._proc, "pid", 0) or 0)
+            self._shell = core.Shell(argv, str(self.cwd), list(_shell_env().items()), 30, 110)
+        except OSError:
+            with contextlib.suppress(OSError):
+                os.unlink(self._rcfile)
+            raise
+        self.pid = int(self._shell.pid)
         loop = asyncio.get_running_loop()
-        proc = self._proc
+        threading.Thread(target=self._pump, args=(loop, self._shell), name=f"terminal-{self.key}", daemon=True).start()
 
-        def pump() -> None:   # ConPTY has no file descriptor to watch, so a thread reads it
-            while True:
-                try:
-                    text = proc.read(65536)
-                except Exception:  # noqa: BLE001 - EOF or a closed console both end the shell
-                    text = ""
-                if not text:
-                    loop.call_soon_threadsafe(self.close)
+    def _pump(self, loop: asyncio.AbstractEventLoop, shell: Any) -> None:
+        """Read the shell (a read waits, so a thread does it) and hand every read to the event loop."""
+        while True:
+            data = shell.read()
+            try:
+                if not data:
+                    loop.call_soon_threadsafe(self._ended, shell)
                     return
-                data = text.encode("utf-8", "replace") if isinstance(text, str) else bytes(text)
                 loop.call_soon_threadsafe(self._feed, data)
+            except RuntimeError:     # the loop is gone: the server is shutting down
+                return
 
-        threading.Thread(target=pump, name=f"terminal-{self.key}", daemon=True).start()
+    def _ended(self, shell: Any) -> None:
+        if shell is self._shell:
+            self.close()
 
     @property
     def alive(self) -> bool:
-        if self._proc is not None:
-            return bool(self._proc.isalive())
-        if self.pid <= 0:
-            return False
-        try:
-            done, _ = os.waitpid(self.pid, os.WNOHANG)
-        except ChildProcessError:
-            return False
-        return done == 0
-
-    def _on_readable(self) -> None:
-        try:
-            data = os.read(self.fd, 65536)
-        except OSError:
-            data = b""
-        if not data:
-            self.close()
-            return
-        self._feed(data)
+        return bool(self._shell is not None and self._shell.alive())
 
     def _feed(self, data: bytes) -> None:
-        self.buffer += data
-        self.total += len(data)
-        if len(self.buffer) > _BUFFER_BYTES:
-            del self.buffer[: len(self.buffer) - _BUFFER_BYTES]
-        # The marker can arrive split across two reads: look at the end of the last read too, and count
-        # only a marker that ends in this one (one ending earlier was counted then).
-        window = self._carry + data
-        marks = [m for m in _DONE_RE.finditer(window) if m.end() > len(self._carry)]
-        self._carry = window[-32:]
-        if marks:
-            found = marks[-1]
+        code = self._out.feed(data)
+        if code is not None:
             self.at_prompt = True
             if self._done is not None and not self._done.done():
-                self._done.set_result(int(found.group(1)))
+                self._done.set_result(code)
         for listener in list(self._listeners):
             try:
                 listener(data)
@@ -260,60 +188,51 @@ class Terminal:
                 self._listeners.discard(listener)
 
     def write(self, data: str) -> None:
-        if self.fd < 0 and self._proc is None:
+        if self._shell is None:
             return
         if "\r" in data or "\n" in data:
             self.at_prompt = False
         self.last_used = time.monotonic()
-        if self._proc is not None:
-            self._proc.write(data)
-            return
-        os.write(self.fd, data.encode("utf-8"))
+        with contextlib.suppress(OSError):
+            self._shell.write(data.encode("utf-8"))
 
     def resize(self, rows: int, cols: int) -> None:
-        if self._proc is not None:
-            with contextlib.suppress(Exception):
-                self._proc.setwinsize(max(5, rows), max(20, cols))
-            return
-        if self.fd >= 0:
-            with contextlib.suppress(OSError):
-                fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", max(5, rows), max(20, cols), 0, 0))
+        if self._shell is not None:
+            with contextlib.suppress(OSError, OverflowError):
+                self._shell.resize(max(5, min(rows, 1000)), max(20, min(cols, 1000)))
+
+    def sudo_asking(self, tail: str) -> bool:
+        """The program waiting for a password is the real sudo. Rust tells where it can (Linux); elsewhere only
+        the prompt's words are there to go by."""
+        known = self._shell.sudo_asking() if self._shell is not None else False
+        return bool(known) if known is not None else "sudo" in tail.lower()
 
     def subscribe(self, listener: Callable[[bytes], None]) -> bytes:
         """Start sending output to ``listener``; returns what is on screen so far."""
         self._listeners.add(listener)
-        return bytes(self.buffer)
+        return self.buffer
 
     def unsubscribe(self, listener: Callable[[bytes], None]) -> None:
         self._listeners.discard(listener)
 
     def output_since(self, offset: int) -> bytes:
-        start = max(0, len(self.buffer) - (self.total - offset))
-        return bytes(self.buffer[start:])
+        return bytes(self._out.since(offset))
 
     def interrupt(self) -> None:
         self.write("\x03")
 
     def close(self) -> None:
-        if self.fd >= 0:
-            with contextlib.suppress(Exception):
-                asyncio.get_running_loop().remove_reader(self.fd)
-            with contextlib.suppress(OSError):
-                os.close(self.fd)
-            self.fd = -1
-        if self._proc is not None:
-            with contextlib.suppress(Exception):
-                self._proc.terminate(force=True)
-            self._proc = None
-            self.pid = 0
-        if self.pid > 0:
-            kill_tree(self.pid, hangup=True)
-            with contextlib.suppress(ChildProcessError, OSError):
-                os.waitpid(self.pid, os.WNOHANG)
+        shell, self._shell = self._shell, None
+        if shell is not None:
+            # Only while the shell is not collected yet: after that its number may belong to someone else.
+            if self.pid > 0 and shell.alive():
+                kill_tree(self.pid, hangup=True)
+            shell.close()
             self.pid = 0
         if self._rcfile:
             with contextlib.suppress(OSError):
                 os.unlink(self._rcfile)
+            self._rcfile = ""
         if self._done is not None and not self._done.done():
             self._done.cancel()
 
@@ -405,22 +324,30 @@ async def _wait(term: Terminal, start: int, command: str, timeout: float) -> dic
     done = term._done
     code: int | None = None
     waited_for_password = False
+    typed_saved = False
+    asked_in_telegram = False
     deadline = time.monotonic() + timeout
     while done is not None and not done.done() and time.monotonic() < deadline:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(asyncio.shield(done), timeout=0.5)
-        if not waited_for_password and _PASSWORD_RE.search(clean(term.output_since(start)).rstrip("\n")[-200:]):
+        if not waited_for_password and waiting_for_password(clean(term.output_since(start))):
             waited_for_password = True
             tail = clean(term.output_since(start)).rstrip("\n")[-200:]
             from brain.utils import host_sudo
 
-            secret = host_sudo.password() if "sudo" in tail.lower() else ""
+            secret = host_sudo.password() if term.sudo_asking(tail) else ""
             if secret:
-                # The saved sudo password (Kredensial), typed for the agent; the shell does not echo it.
+                # The saved sudo password (Kredensial), typed for the agent into the real sudo only; the shell
+                # does not echo it and it never reaches the chat.
                 term.write(secret + "\n")
+                typed_saved = True
             else:
-                # Once: the user needs time to notice the panel and type.
-                deadline = max(deadline, time.monotonic() + _PASSWORD_WAIT)
+                # Once: the user needs time to notice the panel (or the Telegram button) and type.
+                from brain.utils import telegram_webview
+
+                away = await telegram_webview.ask_for_password(term.key)
+                asked_in_telegram = asked_in_telegram or away
+                deadline = max(deadline, time.monotonic() + (_PASSWORD_WAIT_AWAY if away else _PASSWORD_WAIT))
     if done is not None and done.done() and not done.cancelled():
         code = done.result()
     raw = term.output_since(start)
@@ -435,17 +362,21 @@ async def _wait(term: Terminal, start: int, command: str, timeout: float) -> dic
     result: dict[str, object] = {"output": _tail(text.strip("\n")), "cwd": str(term.cwd)}
     if code is None:
         result.update(ok=True, finished=False, still_running=command)
-        if _PASSWORD_RE.search(text.rstrip()[-200:]):
+        if waiting_for_password(text):
             result["waiting_for"] = "password"
-            result["note"] = ("The terminal is asking for a password. Tell the user to type it in the Terminal panel "
-                              "(never in the chat), then call terminal_run(command='') to read the rest.")
+            note = ("The terminal is asking for a password. Tell the user to type it in the Terminal panel "
+                    "(never in the chat), then call terminal_run(command='') to read the rest.")
+            if asked_in_telegram:
+                note += (" The user was sent a Telegram button that opens this chat's Terminal inside "
+                         "Telegram; tell them to tap it and type the password there.")
+            result["note"] = note
         else:
             result["note"] = ("Still running (a server or a long job). It keeps running in the user's Terminal panel. "
                               "terminal_run(command='') reads new output; interrupt=true stops it.")
     else:
         term.agent_command = ""
         result.update(ok=code == 0, finished=True, exit_code=code)
-        if waited_for_password:
+        if waited_for_password and not typed_saved:
             result["password_typed_by_user"] = True
     return result
 

@@ -66,7 +66,7 @@ Buka http://127.0.0.1:8080. Provider dan API key bisa diatur di halaman **Router
 | Program media (ffmpeg, Node.js, ...) | `python main.py tools`, lalu `python main.py tools install` |
 | Add-on trading, Studio, atau Wi-Fi rumah | `python main.py addon install trading` (lihat [Add-on](#-add-on-trading-studio-dan-wi-fi-rumah)) |
 
-Di Windows, panel Terminal memakai PowerShell lewat `pywinpty`, dan perintah agent memakai Git Bash kalau ada (kalau tidak, PowerShell). Diuji di Python 3.14 (direkomendasikan) dan 3.12.
+Di Windows, panel Terminal memakai PowerShell lewat ConPTY dari inti Rust (tanpa paket tambahan), dan perintah agent memakai Git Bash kalau ada (kalau tidak, PowerShell). Diuji di Python 3.14 (direkomendasikan) dan 3.12.
 
 **Sudah terpasang dengan Python lama?** Hentikan SquidWings, lalu jalankan `bash scripts/upgrade_python.sh`. Skrip ini memasang Python 3.14 lewat uv tanpa mengubah python3 bawaan sistem, menyimpan venv lama sebagai `.venv-py3.12`, membuat venv baru, lalu memeriksanya. Kalau ada langkah yang gagal, venv lama dikembalikan otomatis.
 
@@ -414,7 +414,7 @@ Test menyalakan kedua add-on sendiri dan memakai folder `data/` sementara, jadi 
 | Gejala | Solusi |
 |---|---|
 | Perintah agent ditolak | Linux: pasang bubblewrap. macOS/Windows: jalankan Docker Desktop, atau `SANDBOX_MODE=off`. Lalu `python main.py doctor` |
-| Panel Terminal tidak jalan di Windows | `pip install pywinpty` (sudah ada di requirements.txt untuk Windows) |
+| Panel Terminal tidak jalan di Windows | Inti Rust belum dibangun: jalankan `windows.bat setup`, lalu `windows.bat check` |
 | Koneksi ditolak | Periksa `API_BASE_URL` dan `API_KEY`, lalu jalankan `python main.py health` |
 | Hasil riset kurang lengkap | Pasang SearXNG atau isi `BRAVE_SEARCH_API_KEY` |
 | Gambar atau PDF scan tidak terbaca | Periksa `DOCUMENT_OCR=true` dan `pip install -r requirements.txt` (rapidocr). `OCR_TIER=max` untuk scan sangat sulit |

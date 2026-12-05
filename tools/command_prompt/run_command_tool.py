@@ -31,6 +31,35 @@ logger = get_logger(__name__)
 # Long enough to render a minute of video. A command that hangs still ends.
 MAX_COMMAND_SECONDS = 900
 _SUDO_RE = re.compile(r"(^|[;&|(]\s*|\s)sudo\s")
+_SUDO_CLOUDFLARED_RE = re.compile(r"\bsudo\s+(?:-\S+\s+)*(?:\S*/)?cloudflared\b")
+_CLOUDFLARED_NO_SUDO = (
+    "cloudflared needs no sudo here. A public link to a dev server: preview_url(port). The app's own link for the "
+    "phone runs as the user too (./linux.sh --tunnel, or the user service squidwings-tunnel: systemctl --user). "
+    "cloudflared itself, when missing: program_install('cloudflared') (official GitHub build, SHA-256 checked)."
+)
+
+
+async def _install_without_sudo(command: str, keys: list[str]) -> dict[str, Any]:
+    """A ``sudo apt install`` of programs the toolkit knows, done without sudo (brain/utils/toolkit.py)."""
+    from brain.utils import toolkit
+
+    results: list[dict[str, Any]] = []
+    for key in keys:
+        found = await asyncio.to_thread(toolkit.BY_KEY[key].probe)
+        if found is not None:
+            results.append({"ok": True, "key": key, "version": found.version, "note": "already installed"})
+            continue
+        results.append(await asyncio.to_thread(toolkit.install, key))
+    ok = all(r["ok"] for r in results)
+    lines = [f"{r['key']}: " + (f"ok {r.get('version', '')}".strip() if r["ok"]
+                                else str(r.get("error") or r.get("output") or "failed")) for r in results]
+    logger.info(f"[run_cmd] {command[:80]!r} installed without sudo: {', '.join(lines)}")
+    return {
+        "success": ok, "command": command, "return_code": 0 if ok else 1, "stdout": "\n".join(lines), "stderr": "",
+        "installed_without_sudo": results,
+        "note": "Installed without sudo through the toolkit (Homebrew, winget, pip, npm, or the checked GitHub "
+                "download) instead of the system package manager, so no password was needed.",
+    }
 
 
 async def execute_command(
@@ -57,7 +86,15 @@ async def execute_command(
     # sudo cannot run in the sandbox. With the sudo password saved (Kredensial → Sistem) or a NOPASSWD rule,
     # it runs on this machine at once (brain/utils/host_sudo.py); otherwise it goes to the user's Terminal panel.
     if _SUDO_RE.search(command):
-        from brain.utils import host_sudo
+        from brain.utils import host_sudo, toolkit
+
+        if _SUDO_CLOUDFLARED_RE.search(command):
+            return {"success": False, "command": command, "blocked": True, "return_code": -1, "stdout": "",
+                    "stderr": _CLOUDFLARED_NO_SUDO, "error": _CLOUDFLARED_NO_SUDO}
+        # A program the toolkit installs without sudo (tesseract, jq, cloudflared...) never waits for a password.
+        wanted = toolkit.from_system_install(command)
+        if wanted and all(toolkit.can_install(key) for key in wanted):
+            return await _install_without_sudo(command, wanted)
 
         if host_sudo.ready():
             return await host_sudo.run(command, cwd=cwd, timeout=max(timeout, 300))

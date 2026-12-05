@@ -1,9 +1,14 @@
-"""The external programs the media tools use, how to tell they are there, and how to install them.
+"""The external programs the tools and skills use, how to tell they are there, and how to install them.
 
-``python main.py tools`` shows this list, ``python main.py tools install <name|all>`` installs what
-is missing. Installs never use sudo: Python packages go into this app's own environment, npm
-packages into the user's global npm, and system programs through Homebrew when it is installed.
-Without Homebrew the exact command to run by hand is shown instead.
+``python main.py tools`` shows this list; ``python main.py tools install`` installs what is missing and
+required, ``tools install all`` everything missing, ``tools install <name>`` one. The agent does the same
+with ``program_install``. Installs never use sudo: Python packages go into this app's own environment, npm
+packages into the user's global npm, cloudflared comes from its GitHub release checked against its SHA-256
+(brain/utils/release_fetch.py), system programs through Homebrew (Linux, macOS) or winget for the user
+(Windows). Without one of those the exact command to run by hand is shown instead.
+
+A ``sudo apt install`` the agent tries for a program listed here is installed this way instead
+(``from_system_install``), so a chat from Telegram never waits for a password nobody can type.
 """
 
 from __future__ import annotations
@@ -12,6 +17,7 @@ import importlib.metadata
 import importlib.util
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -165,6 +171,32 @@ def _probe_remotion() -> Found | None:
     return Found("per proyek", "npx + package.json proyeknya") if node_major() >= 18 and shutil.which("npx") else None
 
 
+def _probe_cloudflared() -> Found | None:
+    from brain.utils.tunnel import find_cloudflared_binary
+
+    found = find_cloudflared_binary()
+    if found is None:
+        return None
+    return Found(_version_in(_run([str(found), "--version"])) or "?", str(found))
+
+
+def _probe_first(*commands: tuple[str, ...]) -> Callable[[], Found | None]:
+    """The first of several commands that answers (ImageMagick 7 is ``magick``, 6 is ``convert``)."""
+    def probe() -> Found | None:
+        for argv in commands:
+            text = _run(list(argv))
+            if text is not None:
+                return Found(_version_in(text) or "?", f"PATH ({argv[0]})")
+        return None
+    return probe
+
+
+def _winget(package: str) -> tuple[str, tuple[str, ...]]:
+    """winget, for this user only (no administrator prompt), never stopping to ask."""
+    return ("winget", ("winget", "install", "--id", package, "-e", "--scope", "user", "--accept-package-agreements",
+                       "--accept-source-agreements", "--disable-interactivity"))
+
+
 def _pip() -> tuple[str, ...]:
     """pip of this app's environment. A venv made by uv has no pip, so uv installs into it then."""
     if importlib.util.find_spec("pip") is not None:
@@ -193,9 +225,52 @@ PROGRAMS: tuple[Program, ...] = (
     Program("remotion", "Remotion", "video dari React; paketnya dipasang per proyek oleh video_new",
             _probe_remotion, (), "pasang Node.js dulu; proyek dibuat dengan video_new(engine='remotion')",
             optional=True),
-    Program("homebrew", "Homebrew", "pemasang program tanpa sudo untuk ffmpeg, node, deno (Linux dan macOS)",
+    Program("cloudflared", "cloudflared", "link publik Cloudflare untuk HP (--tunnel) dan preview_url, tanpa sudo",
+            _probe_cloudflared, (("download", ("cloudflared",)), ("brew", ("brew", "install", "cloudflared")),
+                                 _winget("Cloudflare.cloudflared")),
+            "python main.py tools install cloudflared   (unduhan resmi GitHub, dicek SHA-256, ke ~/.local/bin)"),
+    Program("tesseract", "Tesseract OCR", "OCR cadangan untuk gambar dan PDF hasil scan (OCR bawaan: RapidOCR)",
+            _probe_command("tesseract", "--version"), (("brew", ("brew", "install", "tesseract")),
+                                                       _winget("UB-Mannheim.TesseractOCR")),
+            "sudo apt install tesseract-ocr", optional=True),
+    Program("pandoc", "Pandoc", "ubah dokumen: Markdown, Word, HTML, EPUB, LaTeX",
+            _probe_command("pandoc", "--version"), (("brew", ("brew", "install", "pandoc")),
+                                                    _winget("JohnMacFarlane.Pandoc")),
+            "sudo apt install pandoc", optional=True),
+    Program("imagemagick", "ImageMagick", "ubah, potong, dan gabung gambar dari terminal",
+            _probe_first(("magick", "-version"), ("convert", "-version")),
+            (("brew", ("brew", "install", "imagemagick")), _winget("ImageMagick.ImageMagick")),
+            "sudo apt install imagemagick", optional=True),
+    Program("exiftool", "ExifTool", "baca dan hapus metadata foto, video, dan PDF",
+            _probe_command("exiftool", "-ver"), (("brew", ("brew", "install", "exiftool")),
+                                                 _winget("OliverBetz.ExifTool")),
+            "sudo apt install libimage-exiftool-perl", optional=True),
+    Program("jq", "jq", "baca dan olah JSON di terminal", _probe_command("jq", "--version"),
+            (("brew", ("brew", "install", "jq")), _winget("jqlang.jq")), "sudo apt install jq", optional=True),
+    Program("sqlite", "SQLite", "database file tunggal dari terminal (sqlite3)", _probe_command("sqlite3", "--version"),
+            (("brew", ("brew", "install", "sqlite")), _winget("SQLite.SQLite")), "sudo apt install sqlite3",
+            optional=True),
+    Program("gh", "GitHub CLI", "repo, issue, dan pull request GitHub dari terminal", _probe_command("gh", "--version"),
+            (("brew", ("brew", "install", "gh")), _winget("GitHub.cli")), "https://cli.github.com", optional=True),
+    Program("uipro", "UI UX Pro Max CLI", "data desain yang dipakai skill ui-ux-pro-max (gaya, palet, font)",
+            _probe_command("uipro", "--version"), (("npm", ("npm", "install", "-g", "ui-ux-pro-max-cli@latest")),),
+            "npm install -g ui-ux-pro-max-cli", optional=True),
+    Program("aislop", "aislop", "pemeriksa kualitas kode dan tampilan (skill aislop)", _probe_command("aislop", "--version"),
+            (("npm", ("npm", "install", "-g", "aislop@latest")),), "npm install -g aislop", optional=True),
+    Program("graphify", "graphify", "peta kode dan dokumen sebagai graf (skill graphify)",
+            _probe_command("graphify", "--version"), (("uv", ("uv", "tool", "install", "graphifyy")),),
+            "uv tool install graphifyy", optional=True),
+    Program("homebrew", "Homebrew", "pemasang program tanpa sudo untuk program sistem di atas (Linux dan macOS)",
             _probe_command("brew", "--version"), (), HOMEBREW_INSTALL, optional=True),
 )
+# System package names the agent may ask apt (dnf, pacman...) for, and the program here that is the same thing.
+SYSTEM_PACKAGES = {
+    "cloudflared": "cloudflared", "tesseract-ocr": "tesseract", "tesseract": "tesseract", "pandoc": "pandoc",
+    "imagemagick": "imagemagick", "libimage-exiftool-perl": "exiftool", "perl-image-exiftool": "exiftool",
+    "exiftool": "exiftool", "jq": "jq", "sqlite3": "sqlite", "sqlite": "sqlite", "gh": "gh", "ffmpeg": "ffmpeg",
+    "yt-dlp": "yt-dlp", "nodejs": "node", "node": "node", "npm": "node", "deno": "deno",
+}
+_SYSTEM_INSTALLERS = {"apt", "apt-get", "dnf", "yum", "pacman", "zypper", "apk", "snap", "brew"}
 BY_KEY = {p.key: p for p in PROGRAMS}
 
 
@@ -230,13 +305,25 @@ def status() -> list[dict[str, Any]]:
 
 
 def _manager_ready(manager: str) -> bool:
-    command = {"pip": _pip()[0], "brew": "brew", "npm": "npm", "uv": "uv"}[manager]
+    if manager == "download":
+        from brain.utils import release_fetch
+
+        return bool(release_fetch.cloudflared_asset())
+    command = {"pip": _pip()[0], "brew": "brew", "npm": "npm", "uv": "uv", "winget": "winget"}[manager]
     return command == sys.executable or shutil.which(command) is not None
+
+
+def can_install(key: str) -> bool:
+    """Some installer here (no sudo) can put this program on this machine."""
+    program = BY_KEY.get(key)
+    return program is not None and any(_manager_ready(manager) for manager, _ in program.installs)
 
 
 def install_hint(key: str) -> str:
     program = BY_KEY[key]
     for manager, argv in program.installs:
+        if manager == "download" and _manager_ready(manager):
+            return f"python main.py tools install {key}   (unduhan resmi GitHub, dicek SHA-256)"
         if _manager_ready(manager):
             return f"python main.py tools install {key}   (menjalankan: {' '.join(argv)})"
     return program.manual
@@ -250,6 +337,8 @@ def install(key: str) -> dict[str, Any]:
     for manager, argv in program.installs:
         if not _manager_ready(manager):
             continue
+        if manager == "download":
+            return _download(program)
         try:
             done = subprocess.run(list(argv), capture_output=True, text=True, timeout=_INSTALL_TIMEOUT, check=False,
                                   stdin=subprocess.DEVNULL)
@@ -263,4 +352,57 @@ def install(key: str) -> dict[str, Any]:
             "error": "tidak ada pemasang otomatis di mesin ini; jalankan perintah manual di atas"}
 
 
-__all__ = ["BY_KEY", "PROGRAMS", "ffmpeg_exe", "install", "install_hint", "node_major", "status", "ytdlp_command"]
+def _download(program: Program) -> dict[str, Any]:
+    """A program fetched from its GitHub release, checked against its SHA-256 (only cloudflared so far)."""
+    from brain.utils import release_fetch
+
+    try:
+        path, tag = release_fetch.install_cloudflared()
+    except (release_fetch.FetchError, OSError) as exc:
+        return {"ok": False, "key": program.key, "command": "unduhan GitHub", "error": str(exc), "manual": program.manual}
+    found = program.probe()
+    return {"ok": found is not None, "key": program.key, "command": f"unduhan GitHub {tag} ke {path}",
+            "version": found.version if found else "", "output": ""}
+
+
+def _words(part: str) -> list[str]:
+    try:
+        return shlex.split(part)
+    except ValueError:
+        return []
+
+
+def from_system_install(command: str) -> list[str]:
+    """The programs of this list a system install command asks for (``sudo apt-get update && sudo apt-get
+    install -y tesseract-ocr jq``), when every package it names is one of them; [] when it is anything else.
+    An ``update`` step and a ``which`` look before the install are fine; any other step makes it not ours."""
+    keys: list[str] = []
+    for part in re.split(r"&&|;|\|\||\n", command or ""):
+        words = [w for w in _words(part) if w not in {"sudo", "-y", "--yes", "-q", "--quiet", "--noconfirm",
+                                                      "--no-install-recommends", "--assume-yes"}]
+        if not words:
+            continue
+        if words[0] in {"which", "type"} or words[:2] == ["command", "-v"]:
+            continue   # "which tesseract || sudo apt install ...": only a look before the install
+        if words[0] not in _SYSTEM_INSTALLERS:
+            return []
+        verb, packages = (words[1] if len(words) > 1 else ""), words[2:]
+        if verb in {"update", "-Sy", "upgrade-check"} and not packages:
+            continue
+        if words[0] == "pacman" and verb.startswith("-S"):
+            packages = words[2:]
+        elif verb not in {"install", "add"}:
+            return []
+        if not packages or any(p.startswith("-") for p in packages):
+            return []
+        for package in packages:
+            key = SYSTEM_PACKAGES.get(package.split("=", 1)[0].lower())
+            if key is None:
+                return []
+            if key not in keys:
+                keys.append(key)
+    return keys
+
+
+__all__ = ["BY_KEY", "PROGRAMS", "SYSTEM_PACKAGES", "can_install", "ffmpeg_exe", "from_system_install", "install",
+           "install_hint", "node_major", "status", "ytdlp_command"]
