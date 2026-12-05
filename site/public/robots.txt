@@ -1,0 +1,5 @@
+# Every search engine and AI search crawler may read the whole site.
+User-agent: *
+Allow: /
+
+Sitemap: https://squidwings.vercel.app/sitemap.xml

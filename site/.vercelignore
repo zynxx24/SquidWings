@@ -1,0 +1,5 @@
+# Only public/ and vercel.json go to Vercel.
+.env*
+README.md
+og.html
+.gitignore

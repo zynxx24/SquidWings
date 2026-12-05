@@ -65,6 +65,7 @@ add_model.md
 # Shared agent settings are committed; personal ones stay local.
 .claude/*
 !.claude/settings.json
+!site/vercel.json
 !.claude/rules/
 !.claude/skills/
 !.claude/agents/
@@ -106,6 +107,7 @@ htmlcov/
 !tests/eval_data/*.json
 !rust/tests/data/*.json
 !.claude/settings.json
+!site/vercel.json
 
 # === Backups, archives, media ===
 *.bak

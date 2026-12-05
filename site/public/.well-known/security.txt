@@ -1,0 +1,5 @@
+# Found a security hole in SquidWings or this site? Report it privately, not in a public issue.
+Contact: https://github.com/zynxx24/SquidWings/security/advisories/new
+Expires: 2027-12-05T00:00:00.000Z
+Preferred-Languages: id, en
+Canonical: https://squidwings.vercel.app/.well-known/security.txt

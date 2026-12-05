@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SquidWings: Agent AI Open-Source untuk Terminal dan Web</title>
+<meta name="description" content="Agent AI gratis berbahasa Indonesia yang jalan di laptopmu: coding, riset web, PDF, video, dan trading. Pakai model kompatibel OpenAI, termasuk Ollama.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="canonical" href="https://squidwings.vercel.app/">
+<link rel="alternate" hreflang="id" href="https://squidwings.vercel.app/">
+<link rel="alternate" hreflang="en" href="https://squidwings.vercel.app/en/">
+<link rel="alternate" hreflang="x-default" href="https://squidwings.vercel.app/">
+<meta name="theme-color" content="#0E1517">
+<meta name="author" content="zynxx24">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SquidWings">
+<meta property="og:locale" content="id_ID">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:title" content="SquidWings: Agent AI Open-Source untuk Terminal dan Web">
+<meta property="og:description" content="Agent AI gratis berbahasa Indonesia yang jalan di laptopmu: coding, riset web, PDF, video, dan trading. Pakai model kompatibel OpenAI, termasuk Ollama.">
+<meta property="og:url" content="https://squidwings.vercel.app/">
+<meta property="og:image" content="https://squidwings.vercel.app/og-id.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SquidWings, agent AI open-source untuk terminal dan web, dengan lapisan Go, Python, dan Rust">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="SquidWings: Agent AI Open-Source untuk Terminal dan Web">
+<meta name="twitter:description" content="Agent AI gratis berbahasa Indonesia yang jalan di laptopmu: coding, riset web, PDF, video, dan trading. Pakai model kompatibel OpenAI, termasuk Ollama.">
+<meta name="twitter:image" content="https://squidwings.vercel.app/og-id.png">
+<link rel="preload" href="/fonts/ibm-plex-mono-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/ibm-plex-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://squidwings.vercel.app/#website",
+      "url": "https://squidwings.vercel.app/",
+      "name": "SquidWings",
+      "inLanguage": ["id", "en"],
+      "description": "Situs resmi SquidWings, agent AI open-source untuk terminal dan web."
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://squidwings.vercel.app/#app",
+      "name": "SquidWings",
+      "url": "https://squidwings.vercel.app/",
+      "description": "Agent AI open-source berbahasa Indonesia untuk terminal dan web: coding, riset web, dokumen, video, dan trading, dengan model apa pun yang kompatibel dengan OpenAI.",
+      "applicationCategory": "DeveloperApplication",
+      "applicationSubCategory": "AI agent",
+      "operatingSystem": "Linux, macOS, Windows",
+      "inLanguage": "id",
+      "isAccessibleForFree": true,
+      "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+      "downloadUrl": "https://github.com/zynxx24/SquidWings",
+      "installUrl": "https://squidwings.vercel.app/cara-pasang/",
+      "screenshot": "https://squidwings.vercel.app/shots/web-riset-desktop.webp",
+      "softwareRequirements": "Python 3.12+, Rust 1.92+, git",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "IDR" },
+      "author": { "@type": "Person", "name": "zynxx24", "url": "https://github.com/zynxx24" },
+      "sameAs": ["https://github.com/zynxx24/SquidWings"]
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://squidwings.vercel.app/#code",
+      "name": "SquidWings",
+      "codeRepository": "https://github.com/zynxx24/SquidWings",
+      "programmingLanguage": ["Rust", "Python", "Go"],
+      "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+      "targetProduct": { "@id": "https://squidwings.vercel.app/#app" }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="SquidWings, beranda">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0d7a6f"/><path d="M16 6c-4 0-7 3-7 7 0 3 2 5 3 6l-3 7m7-20c4 0 7 3 7 7 0 3-2 5-3 6l3 7m-7-13v13" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      SquidWings
+    </a>
+    <nav class="nav" aria-label="Utama">
+      <a class="sec" href="#pratinjau">Pratinjau</a>
+      <a class="sec" href="/cara-pasang/">Cara pasang</a>
+      <a class="sec" href="/cara-pakai/">Cara pakai</a>
+      <a class="sec" href="#faq">FAQ</a>
+      <a class="gh" href="https://github.com/zynxx24/SquidWings">GitHub</a>
+      <a class="lang" href="/en/" hreflang="en" lang="en">EN</a>
+    </nav>
+  </div>
+</header>
+
+<main id="isi">
+  <section class="hero" aria-labelledby="judul">
+    <div class="wrap">
+      <div>
+        <p class="label">Open source · AGPL-3.0 · Bahasa Indonesia</p>
+        <h1 id="judul">Agent AI open-source untuk terminal dan web</h1>
+        <p class="lead">SquidWings berjalan di laptopmu sendiri. Ia bisa ngobrol, membaca PDF dan dokumen Office, meriset web dengan sumber, membuat video, dan mengerjakan kode sungguhan: mengubah file, menjalankan perintah di sandbox, lalu memeriksa hasilnya sendiri. Modelnya kamu pilih sendiri, termasuk yang murah atau jalan lokal.</p>
+        <div class="actions">
+          <a class="button" href="https://github.com/zynxx24/SquidWings">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+            Kode di GitHub
+          </a>
+          <a class="textlink" href="/cara-pasang/">Cara memasang</a>
+          <a class="textlink" href="/cara-pakai/">Cara memakai</a>
+        </div>
+        <div class="cmd">
+          <div class="cmd-bar">
+            <span>Linux dan macOS</span>
+            <span class="sr-status" role="status" aria-live="polite"></span>
+            <button class="copy" type="button" data-copy="pasang" data-done="Tersalin" data-fail="Gagal menyalin">Salin</button>
+          </div>
+<pre id="pasang"><span class="prompt">$ </span>git clone https://github.com/zynxx24/SquidWings.git
+<span class="prompt">$ </span>cd SquidWings
+<span class="prompt">$ </span>./linux.sh setup   <span class="note"># Windows: windows.bat setup</span></pre>
+        </div>
+        <ul class="facts" aria-label="Ringkasan">
+          <li>Linux, macOS, Windows</li>
+          <li>Model kompatibel OpenAI</li>
+          <li>144 tool</li>
+          <li>Semua fitur gratis</li>
+        </ul>
+      </div>
+
+      <figure class="view" aria-labelledby="lapisan">
+        <ol class="layers">
+          <li class="layer">
+            <div class="layer-box"><span>01</span><b>Kamu</b></div>
+            <p class="layer-note">Chat terminal, Web UI, panel Terminal per chat, dan bot Telegram</p>
+          </li>
+          <li class="layer">
+            <div class="layer-box"><span>02</span><b>Gateway Go</b></div>
+            <p class="layer-note">Menyajikan halaman dan WebSocket. Halaman chat termuat 37 ms jadi 8 ms</p>
+          </li>
+          <li class="layer">
+            <div class="layer-box"><span>03</span><b>Agent Python</b></div>
+            <p class="layer-note">Orchestrator, router model, dan machine learning seperti OCR dan whisper</p>
+          </li>
+          <li class="layer">
+            <div class="layer-box"><span>04</span><b>Inti Rust</b></div>
+            <p class="layer-note">Logika berat: dokumen Office, teks PDF, cari file, hitung token, peringkat relevansi</p>
+          </li>
+          <li class="layer">
+            <div class="layer-box"><span>05</span><b>Sandbox</b></div>
+            <p class="layer-note">Perintah agent di bubblewrap atau Docker, internet mati bawaan</p>
+          </li>
+        </ol>
+        <figcaption id="lapisan">Lapisan SquidWings, dari yang kamu pakai sampai tempat perintah dijalankan.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="pratinjau" aria-labelledby="pratinjau-judul">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">Pratinjau</p>
+        <h2 id="pratinjau-judul">Seperti ini hasilnya</h2>
+        <p>Tangkapan layar asli dari Web UI, 5 Desember 2026. Satu pertanyaan riset: agent membaca dua halaman web, lalu menjawab dengan sumbernya. Daftar chat disembunyikan dan bagian bawah dipotong; jawabannya tidak diubah.</p>
+      </div>
+      <div class="shots">
+        <figure class="shot shot-wide">
+          <img src="/shots/web-riset-desktop.webp" width="1280" height="679" srcset="/shots/web-riset-desktop-640.webp 640w, /shots/web-riset-desktop.webp 1280w" sizes="(min-width: 1120px) 1040px, 100vw" loading="lazy" decoding="async" alt="Web UI SquidWings di desktop: pertanyaan tentang Model Context Protocol, jawaban tiga poin, dan dua link sumber">
+          <figcaption>Desktop, lebar 1280 px. Baris "2 dari web" menandai halaman yang dibaca agent.</figcaption>
+        </figure>
+        <figure class="shot shot-phone">
+          <img src="/shots/web-riset-hp.webp" width="600" height="1298" loading="lazy" decoding="async" alt="Chat yang sama di layar HP selebar 390 px, dengan kotak pesan dan pilihan model di bawah">
+          <figcaption>HP, lebar 390 px. Jawaban tetap dikerjakan di laptop walau layar HP mati.</figcaption>
+        </figure>
+        <div class="shot-side">
+          <div class="cmd output">
+            <div class="cmd-bar"><span>./linux.sh check</span></div>
+<pre>Alat:
+  <span class="ok">[OK   ]</span> Python: 3.14.5 (perlu 3.12 atau lebih baru) - agent, model AI, dan server web
+  <span class="ok">[OK   ]</span> git: 2.43.0 (perlu versi apa saja) - mengambil versi terbaru SquidWings dan skills dari GitHub
+  <span class="ok">[OK   ]</span> Rust (cargo): 1.96.0 (perlu 1.92 atau lebih baru) - inti harness dan worker untuk dokumen, PDF, OCR, dan pencarian file (wajib sejak migrasi)
+  <span class="ok">[OK   ]</span> C linker: cc 13.3.0 (perlu cc, gcc, atau clang) - linker yang dipakai Rust
+  <span class="ok">[OK   ]</span> Go: 1.27.4 (perlu 1.27 atau lebih baru) - gateway web yang lebih cepat (tanpa Go, server Python jalan sendiri)
+  <span class="ok">[OK   ]</span> Ruang build (/tmp): 10.9 GB kosong (perlu 1.5 GB) - folder sementara tempat Rust dan Go dibangun (dihapus setelah selesai)
+
+Bagian yang dikompilasi (dibangun otomatis oleh launcher):
+  <span class="ok">[OK   ]</span> Inti Rust harness: terbaru
+  <span class="ok">[OK   ]</span> Worker Rust: terbaru
+  <span class="ok">[OK   ]</span> Gateway Go: terbaru
+
+Checkout developer: ya, tidak mengambil dari GitHub
+Program untuk video, audio, dan render (ffmpeg, Node, HyperFrames): ./linux.sh tools
+
+Semua yang wajib sudah siap.</pre>
+          </div>
+          <p class="output-note">Output asli di laptop pengembang. Di komputermu, alat yang belum siap ditandai beserta perintah pemasangannya.</p>
+        </div>
+      </div>
+      <ul class="guides">
+        <li><a href="/cara-pasang/"><b>Cara memasang</b><span>Alat yang perlu ada per sistem, setup, menyambungkan model AI, akses dari HP, dan solusi masalah umum.</span></a></li>
+        <li><a href="/cara-pakai/"><b>Cara memakai</b><span>Chat pertama, mode Auto atau model pilihan, contoh perintah, unggah dokumen, Terminal, Telegram, dan tips.</span></a></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="spesifikasi" aria-labelledby="spesifikasi-judul">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">Spesifikasi</p>
+        <h2 id="spesifikasi-judul">Satu aplikasi untuk kode, dokumen, riset, dan media</h2>
+        <p>Chat, tim agent, router model, terminal web, suara, trading, dan editor video ada di satu tempat. Yang tidak dipakai tetap tersimpan dan tidak memenuhi konteks model.</p>
+      </div>
+      <table class="sheet">
+        <tbody>
+          <tr><th scope="row">Model</th><td>Semua endpoint yang kompatibel dengan OpenAI Chat Completions: Claude, GPT, Gemini, DeepSeek, Qwen, Llama, atau model lokal di Ollama dan LM Studio. Daftar model diambil otomatis.</td></tr>
+          <tr><th scope="row">Antarmuka</th><td>Chat terminal (CLI), Web UI, panel Terminal per chat di browser, dan bot Telegram. Semuanya memakai satu orchestrator yang sama.</td></tr>
+          <tr><th scope="row">Coding agent</th><td>Membaca dan mengubah file, menjalankan perintah dan tes di sandbox, lalu memeriksa hasilnya sebelum menjawab.</td></tr>
+          <tr><th scope="row">Dokumen</th><td>Membaca teks dan gambar dari PDF, Word, PowerPoint, Excel, EPUB, ZIP, dan scan dengan OCR lokal. Membuat Word, PowerPoint, Excel, CSV, dan PDF yang langsung bisa diunduh dari chat.</td></tr>
+          <tr><th scope="row">Riset web</th><td>Mencari lewat SearXNG atau Brave, membuka beberapa halaman, membaca isinya, dan mencantumkan sumber.</td></tr>
+          <tr><th scope="row">Video dan audio</th><td>Unduh video, audio, atau subtitle dari YouTube dan sekitar 1.800 situs lain (yt-dlp), transkripsi lokal dengan faster-whisper, dan video dari kode yang dirender ke MP4 (HyperFrames atau Remotion).</td></tr>
+          <tr><th scope="row">Tim agent</th><td>Kanvas alur seperti n8n: delay, gate OR, jadwal, bot Telegram, dan database. Hanya garis yang kamu gambar yang dijalankan.</td></tr>
+          <tr><th scope="row">Toolbox</th><td>144 tool yang tersembunyi sampai dibutuhkan: hitung, tanggal, satuan, tabel, uang, peta, cuaca, kurs, kalkulator risiko, Office, PDF, voice-over, video, dan audio.</td></tr>
+          <tr><th scope="row">Keamanan</th><td>Sandbox, policy engine, path jail, audit log, prompt shield, dan penyamaran rahasia. <code>python main.py doctor</code> mencoba keluar dari sandbox dan melaporkan hasilnya.</td></tr>
+          <tr><th scope="row">Platform</th><td>Linux, macOS, dan Windows. Butuh Python 3.12+, Rust 1.92+ dengan linker C, dan git. Go 1.27+ opsional, untuk web yang lebih cepat.</td></tr>
+          <tr><th scope="row">Kode</th><td>Rust untuk logika berat, Python untuk agent dan machine learning, Go untuk web. Setiap modul yang dipindah ke Rust dicek sampai jawabannya sama persis dengan versi Python.</td></tr>
+          <tr><th scope="row">Lisensi</th><td>AGPL-3.0. Semua fitur gratis, termasuk panel trading MT4/MT5 dan editor video.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="cara-kerja" aria-labelledby="cara-kerja-judul">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">Execution harness</p>
+        <h2 id="cara-kerja-judul">Cara model murah tetap bekerja dengan benar</h2>
+        <p>Harness memeriksa setiap langkah model dan hanya naik ke model yang lebih kuat saat perlu. Alasannya tampil di chat.</p>
+      </div>
+      <ol class="steps">
+        <li><h3>Membaca permintaan</h3><p>Setiap jawaban diawali satu baris: jenis tugas, tingkat kesulitan, dan model yang dipakai.</p></li>
+        <li><h3>Memilih model</h3><p>Mode Auto memilih model termurah yang andal untuk tingkat kesulitannya. Kerja dengan tool tidak pernah ke model ringan. Model yang kamu kunci selalu dipakai apa adanya.</p></li>
+        <li><h3>Bekerja dengan tool</h3><p>Tool dari toolbox baru dikirim saat diminta, jadi konteks tetap ringkas. Perintah berjalan di sandbox.</p></li>
+        <li><h3>Memeriksa hasil</h3><p>Harness memverifikasi hasil, memutus loop, dan memperbaiki argumen tool yang ditulis rusak oleh model.</p></li>
+        <li><h3>Naik satu tier bila gagal</h3><p>Di mode Auto, giliran setelah giliran yang gagal memakai tier yang lebih kuat. Model yang kamu kunci tidak pernah diganti diam-diam: kalau gagal, chat menjelaskan sebabnya.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="provider" aria-labelledby="provider-judul">
+    <div class="wrap split">
+      <div class="section-head">
+        <p class="label">Provider</p>
+        <h2 id="provider-judul">Pakai provider dan API key milikmu</h2>
+        <p>Isi dua baris di <code>.env</code>, atau tambahkan lewat halaman Router di web. Tidak ada nama model yang tertanam di kode.</p>
+        <div class="cmd">
+          <div class="cmd-bar"><span>.env</span></div>
+<pre>API_BASE_URL=https://openrouter.ai/api/v1
+API_KEY=kunci-kamu</pre>
+        </div>
+        <p class="callout">Ollama dan LM Studio tetap butuh <code>API_KEY</code>, tapi isinya boleh apa saja.</p>
+      </div>
+      <div class="scroll">
+        <table class="data wrap-cells">
+          <thead><tr><th scope="col">Provider</th><th scope="col">API_BASE_URL</th></tr></thead>
+          <tbody>
+            <tr><td>OpenAI</td><td><code>https://api.openai.com/v1</code></td></tr>
+            <tr><td>OpenRouter</td><td><code>https://openrouter.ai/api/v1</code></td></tr>
+            <tr><td>Groq</td><td><code>https://api.groq.com/openai/v1</code></td></tr>
+            <tr><td>9Router</td><td><code>http://localhost:20128/v1</code></td></tr>
+            <tr><td>Ollama</td><td><code>http://localhost:11434/v1</code></td></tr>
+            <tr><td>LM Studio</td><td><code>http://localhost:1234/v1</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="mulai" aria-labelledby="mulai-judul">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">Mulai cepat</p>
+        <h2 id="mulai-judul">Pasang dengan satu perintah setup</h2>
+        <p>Setup memeriksa alat, membuat <code>.venv</code>, memasang paket, lalu membangun inti Rust, worker Rust, dan gateway Go (sekitar 3 menit pertama kali). Kalau ada yang kurang, setup menyebut perintah pemasangannya untuk sistemmu. <code>./linux.sh check</code> hanya memeriksa.</p>
+      </div>
+      <div class="scroll">
+        <table class="data">
+          <thead><tr><th scope="col">Sistem</th><th scope="col">Web</th><th scope="col">Web + link untuk HP</th><th scope="col">Chat terminal</th></tr></thead>
+          <tbody>
+            <tr><td>Linux, macOS</td><td><code>./linux.sh</code></td><td><code>./linux.sh --tunnel</code></td><td><code>./linux.sh chat</code></td></tr>
+            <tr><td>Windows</td><td><code>windows.bat</code></td><td><code>windows.bat --tunnel</code></td><td><code>windows.bat chat</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="callout">Setelah jalan, buka <code>http://127.0.0.1:8080</code> lalu atur provider di halaman Router. Program pendukung (ffmpeg, Node.js, cloudflared, Tesseract, dan lainnya) dipasang tanpa sudo dengan <code>python main.py tools install all</code>. Langkah lengkapnya per sistem ada di <a href="/cara-pasang/">panduan memasang</a>.</p>
+    </div>
+  </section>
+
+  <section id="addon" aria-labelledby="addon-judul">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">Add-on</p>
+        <h2 id="addon-judul">Fitur tambahan, mati sampai kamu nyalakan</h2>
+        <p>Semuanya ada di repo yang sama dan gratis. Nyalakan dengan <code>python main.py addon install &lt;nama&gt;</code>.</p>
+      </div>
+      <ul class="addons">
+        <li><h3>Trading</h3><p>Panel MT4/MT5 dengan chart dan tiket order, model kuant dan neural, LLM analyst, simulasi live, serta auto trade dengan stop loss dan trailing stop. Fitur trading tidak menjamin keuntungan: uji di akun demo dulu.</p></li>
+        <li><h3>Studio video</h3><p>Editor motion di browser dengan klip, keyframe, catatan, dan chat AI untuk revisi.</p></li>
+        <li><h3>Wi-Fi rumah</h3><p>Pantau dan atur router dari jauh: perangkat yang tersambung, kecepatan, blokir, password, dan channel. Baru mendukung ONT Huawei dengan halaman <code>.asp</code> (diuji di EG8145V5).</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="faq" class="faq" aria-labelledby="faq-judul">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">FAQ</p>
+        <h2 id="faq-judul">Pertanyaan yang sering muncul</h2>
+      </div>
+      <details>
+        <summary>Apakah SquidWings gratis?</summary>
+        <p>Ya. Semua fitur dirilis di bawah AGPL-3.0, termasuk panel trading dan editor video. Yang berbayar hanya pemakaian API dari provider model yang kamu pilih. Model lokal di Ollama atau LM Studio tidak butuh biaya API.</p>
+      </details>
+      <details>
+        <summary>Model AI apa saja yang bisa dipakai?</summary>
+        <p>Endpoint apa pun yang kompatibel dengan OpenAI: OpenAI, OpenRouter, Groq, 9Router, Ollama, LM Studio, dan lainnya. Itu mencakup Claude, GPT, Gemini, DeepSeek, Qwen, dan Llama. Daftar modelnya diambil langsung dari provider.</p>
+      </details>
+      <details>
+        <summary>Apa bedanya dengan Claude Code atau Cursor?</summary>
+        <p>SquidWings dipakai untuk pekerjaan yang mirip, tapi model dan providernya kamu pilih sendiri, termasuk yang murah atau jalan lokal. Selain coding, ada Web UI, bot Telegram, tim agent, pembaca dokumen, riset web, dan pembuat video dalam satu aplikasi.</p>
+      </details>
+      <details>
+        <summary>Apakah aman membiarkan AI menjalankan perintah?</summary>
+        <p>Perintah agent berjalan di sandbox bubblewrap atau Docker. Agent hanya bisa menulis ke folder kerjanya, dan internet di sandbox mati secara bawaan. Policy engine, audit log, dan prompt shield ikut menjaga. Jalankan <code>python main.py doctor</code> untuk menguji isolasinya.</p>
+      </details>
+      <details>
+        <summary>Bisa jalan di Windows?</summary>
+        <p>Bisa. Jalankan <code>windows.bat setup</code>, lalu <code>windows.bat</code>. Panel Terminal memakai PowerShell, dan perintah agent memakai Git Bash kalau terpasang.</p>
+      </details>
+      <details>
+        <summary>Bisa dipakai dari HP?</summary>
+        <p>Bisa. <code>./linux.sh --tunnel</code> membuka link Cloudflare untuk HP dan mengirimnya ke Telegram. Jawaban tetap dikerjakan di laptop walau layar HP mati, dan menyusul saat halamannya dibuka lagi.</p>
+      </details>
+      <details>
+        <summary>Bisa jalan dengan model lokal tanpa API berbayar?</summary>
+        <p>Bisa, lewat Ollama atau LM Studio. OCR dokumen dan transkripsi suara juga berjalan di mesinmu. Riset web dan pembaruan otomatis tetap butuh internet.</p>
+      </details>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>SquidWings, open source di bawah AGPL-3.0.</p>
+    <ul>
+      <li><a href="/cara-pasang/">Cara memasang</a></li>
+      <li><a href="/cara-pakai/">Cara memakai</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings">GitHub</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/issues">Laporkan bug</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/blob/main/docs/CHANGELOG.md">Catatan perubahan</a></li>
+      <li><a href="/en/" hreflang="en" lang="en">English</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>

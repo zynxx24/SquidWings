@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cara Memakai SquidWings: Chat, Model, Dokumen, dan HP</title>
+<meta name="description" content="Panduan memakai SquidWings sehari-hari: chat pertama, mode Auto atau model pilihan, contoh perintah, unggah dokumen, panel Terminal, Telegram, dan tips.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="canonical" href="https://squidwings.vercel.app/cara-pakai/">
+<link rel="alternate" hreflang="id" href="https://squidwings.vercel.app/cara-pakai/">
+<link rel="alternate" hreflang="en" href="https://squidwings.vercel.app/en/usage/">
+<link rel="alternate" hreflang="x-default" href="https://squidwings.vercel.app/cara-pakai/">
+<meta name="theme-color" content="#0E1517">
+<meta name="author" content="zynxx24">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="SquidWings">
+<meta property="og:locale" content="id_ID">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:title" content="Cara Memakai SquidWings: Chat, Model, Dokumen, dan HP">
+<meta property="og:description" content="Panduan memakai SquidWings sehari-hari: chat pertama, mode Auto atau model pilihan, contoh perintah, unggah dokumen, panel Terminal, Telegram, dan tips.">
+<meta property="og:url" content="https://squidwings.vercel.app/cara-pakai/">
+<meta property="og:image" content="https://squidwings.vercel.app/og-id.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SquidWings, agent AI open-source untuk terminal dan web, dengan lapisan Go, Python, dan Rust">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Cara Memakai SquidWings: Chat, Model, Dokumen, dan HP">
+<meta name="twitter:description" content="Panduan memakai SquidWings sehari-hari: chat pertama, mode Auto atau model pilihan, contoh perintah, unggah dokumen, panel Terminal, Telegram, dan tips.">
+<meta name="twitter:image" content="https://squidwings.vercel.app/og-id.png">
+<link rel="preload" href="/fonts/ibm-plex-mono-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/ibm-plex-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://squidwings.vercel.app/cara-pakai/#artikel",
+      "headline": "Cara memakai SquidWings",
+      "description": "Panduan memakai SquidWings sehari-hari: chat pertama, mode Auto atau model pilihan, contoh perintah, unggah dokumen, panel Terminal, Telegram, dan tips.",
+      "inLanguage": "id",
+      "url": "https://squidwings.vercel.app/cara-pakai/",
+      "mainEntityOfPage": "https://squidwings.vercel.app/cara-pakai/",
+      "image": "https://squidwings.vercel.app/og-id.png",
+      "datePublished": "2026-12-05",
+      "dateModified": "2026-12-05",
+      "author": {
+        "@type": "Person",
+        "name": "zynxx24",
+        "url": "https://github.com/zynxx24"
+      },
+      "about": {
+        "@id": "https://squidwings.vercel.app/#app"
+      },
+      "isPartOf": {
+        "@id": "https://squidwings.vercel.app/#website"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Beranda",
+          "item": "https://squidwings.vercel.app/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Cara memakai",
+          "item": "https://squidwings.vercel.app/cara-pakai/"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="SquidWings, beranda">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0d7a6f"/><path d="M16 6c-4 0-7 3-7 7 0 3 2 5 3 6l-3 7m7-20c4 0 7 3 7 7 0 3-2 5-3 6l3 7m-7-13v13" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      SquidWings
+    </a>
+    <nav class="nav" aria-label="Utama">
+      <a class="sec" href="/#pratinjau">Pratinjau</a>
+      <a class="sec" href="/cara-pasang/">Cara pasang</a>
+      <a class="sec" href="/cara-pakai/" aria-current="page">Cara pakai</a>
+      <a class="sec" href="/#faq">FAQ</a>
+      <a class="gh" href="https://github.com/zynxx24/SquidWings">GitHub</a>
+      <a class="lang" href="/en/usage/" hreflang="en" lang="en">EN</a>
+    </nav>
+  </div>
+</header>
+
+<main id="isi">
+  <section class="doc-head" aria-labelledby="judul">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol><li><a href="/">Beranda</a></li><li aria-current="page">Cara memakai</li></ol>
+      </nav>
+      <p class="label">Panduan · Web, terminal, HP</p>
+      <h1 id="judul">Cara memakai SquidWings</h1>
+      <p class="lead">Setelah SquidWings jalan: cara meminta tugas, memilih model, mengirim dokumen, memakai Terminal, dan bekerja dari HP.</p>
+      <p class="doc-meta">Diperbarui 5 Desember 2026 · <a href="https://github.com/zynxx24/SquidWings#readme">Sumber: README di GitHub</a></p>
+    </div>
+  </section>
+
+  <div class="doc">
+    <div class="wrap">
+      <nav class="toc" aria-label="Isi halaman">
+        <p class="label">Isi halaman</p>
+        <ol>
+          <li><a href="#chat">Chat pertama</a></li>
+          <li><a href="#model">Auto atau model pilihanmu</a></li>
+          <li><a href="#contoh">Contoh permintaan</a></li>
+          <li><a href="#unggah">Unggah dokumen</a></li>
+          <li><a href="#terminal">Panel Terminal</a></li>
+          <li><a href="#hp">Dari HP dan Telegram</a></li>
+          <li><a href="#tim">Tim agent</a></li>
+          <li><a href="#perintah">Perintah di chat terminal</a></li>
+          <li><a href="#tips">Tips</a></li>
+        </ol>
+      </nav>
+      <article>
+        <section id="chat" aria-labelledby="chat-judul">
+          <h2 id="chat-judul"><span>01</span>Chat pertama</h2>
+        <p>Buka <code>http://127.0.0.1:8080</code>, tulis tugas di kotak pesan, lalu tekan Enter. Shift+Enter membuat baris baru. Lebih suka terminal? Jalankan <code>./linux.sh chat</code>.</p>
+        <figure class="shot">
+          <img src="/shots/web-riset-desktop.webp" width="1280" height="679" srcset="/shots/web-riset-desktop-640.webp 640w, /shots/web-riset-desktop.webp 1280w" sizes="(min-width: 980px) 760px, 100vw" loading="lazy" decoding="async" alt="Web UI SquidWings: pertanyaan tentang Model Context Protocol, jawaban tiga poin, dan dua link sumber">
+          <figcaption>Pertanyaan riset sungguhan, 5 Desember 2026. Agent membaca dua halaman web, lalu menjawab dengan sumbernya.</figcaption>
+        </figure>
+        <p>Setiap chat punya folder, memori, dan file sendiri, dan chat lain tidak bisa melihatnya. Mulai chat baru untuk pekerjaan yang berbeda supaya konteksnya tidak tercampur.</p>
+        </section>
+        <section id="model" aria-labelledby="model-judul">
+          <h2 id="model-judul"><span>02</span>Auto atau model pilihanmu</h2>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col">Mode</th><th scope="col">Perilaku</th><th scope="col">Cocok untuk</th></tr></thead>
+          <tbody>
+            <tr><td>Auto</td><td>Memilih model termurah yang andal untuk tingkat kesulitan permintaan. Kerja dengan tool tidak pernah ke model ringan, dan setelah giliran yang gagal, giliran berikutnya naik satu tier.</td><td>Pemakaian sehari-hari dengan biaya hemat</td></tr>
+            <tr><td>Pilih sendiri</td><td>Model yang kamu pilih selalu dipakai. Kalau gagal, chat menjelaskan sebabnya (key ditolak, saldo habis, rate limit, konteks kepanjangan, timeout) dan tidak pindah ke model lain diam-diam.</td><td>Model tertentu, misalnya model lokal untuk data yang tidak boleh keluar dari laptop</td></tr>
+          </tbody>
+          </table>
+        </div>
+        <p>Di web, pilih model dari daftar di bawah kotak pesan. Di terminal, <code>/model</code> memilih dan mengunci model, dan <code>/model auto</code> kembali ke Auto. Setiap jawaban di terminal diawali satu baris: jenis tugas, tingkat kesulitan, dan model yang dipakai.</p>
+        </section>
+        <section id="contoh" aria-labelledby="contoh-judul">
+          <h2 id="contoh-judul"><span>03</span>Contoh permintaan</h2>
+        <p>Tulis seperti meminta tolong ke rekan kerja: hasil apa yang kamu mau, dalam bentuk apa, dan cara mengeceknya. Agent memilih tool-nya sendiri.</p>
+        <ul class="prompts">
+          <li><b>Coding</b><p>“Tambahkan validasi email di form pendaftaran, lalu jalankan tesnya.”</p></li>
+          <li><b>Riset</b><p>“Apa itu Model Context Protocol? Jelaskan dalam 3 poin dan sertakan sumbernya.”</p></li>
+          <li><b>Dokumen</b><p>Unggah PDF, lalu: “Ringkas dokumen ini per bab dan buat tabel istilah pentingnya.”</p></li>
+          <li><b>Office</b><p>“Buat PowerPoint 6 slide dari ringkasan tadi.”</p></li>
+          <li><b>Video dan audio</b><p>“Ringkas video YouTube ini”, “buat subtitle dari rekaman rapat ini”, atau “bikin video intro 15 detik vertikal”.</p></li>
+          <li><b>Hitungan</b><p>“Pinjaman 50 juta, bunga 9% per tahun, tenor 3 tahun. Berapa cicilan per bulan?”</p></li>
+        </ul>
+        <p class="callout">Sebut kriteria selesai yang bisa dicek, misalnya “tesnya lulus” atau “maksimal satu halaman”. Agent memeriksa hasilnya sendiri, dan kriteria yang jelas membuat pemeriksaan itu tepat sasaran.</p>
+        </section>
+        <section id="unggah" aria-labelledby="unggah-judul">
+          <h2 id="unggah-judul"><span>04</span>Unggah dokumen</h2>
+        <p>Tekan ikon klip di kotak pesan, pilih file, lalu kirim bersama permintaanmu.</p>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col">File</th><th scope="col">Yang dibaca</th></tr></thead>
+          <tbody>
+            <tr><td>PDF</td><td>Teks baris per baris dengan tabel di tempatnya, dan gambar di tiap halaman. Halaman scan dibaca dengan OCR</td></tr>
+            <tr><td>Word, PowerPoint, Excel, EPUB, ZIP</td><td>Teks dan semua gambar di dalamnya</td></tr>
+            <tr><td>OpenDocument (<code>.odt</code>, <code>.odp</code>, <code>.ods</code>)</td><td>Isi dokumen dan gambarnya</td></tr>
+            <tr><td>Teks dan kode</td><td>Apa adanya</td></tr>
+          </tbody>
+          </table>
+        </div>
+        <p>OCR berjalan di laptopmu (RapidOCR, sekitar 3 detik per halaman, tanpa internet). Teks lengkapnya disimpan di folder <code>uploads/</code> milik chat itu, jadi agent bisa membukanya lagi tanpa unggah ulang. Gambar tidak dikirim ke model kecuali <code>SEND_IMAGES=true</code>.</p>
+        </section>
+        <section id="terminal" aria-labelledby="terminal-judul">
+          <h2 id="terminal-judul"><span>05</span>Panel Terminal</h2>
+        <p>Tombol <b>Terminal</b> di bagian atas chat membuka terminal sungguhan untuk folder chat itu, langsung di browser. Di Windows, panelnya memakai PowerShell.</p>
+        <p>Agent hanya memakai sudo kalau kamu izinkan. Program pendukung seperti ffmpeg dan cloudflared dipasang tanpa sudo, jadi agent tidak tertahan menunggu password.</p>
+        </section>
+        <section id="hp" aria-labelledby="hp-judul">
+          <h2 id="hp-judul"><span>06</span>Dari HP dan Telegram</h2>
+        <ul class="points">
+          <li>Nyalakan dengan <code>./linux.sh --tunnel</code>, lalu buka link-nya di HP. Langkah lengkapnya ada di <a href="/cara-pasang/#hp">panduan memasang</a>.</li>
+          <li>Jawaban tetap dikerjakan di laptop walau layar HP mati atau kamu pindah aplikasi. Buka lagi halamannya dan jawabannya menyusul. Hanya tombol stop yang menghentikan.</li>
+          <li>Bot Telegram: isi tokennya di <b>Tim agent</b>, bagian <b>Kredensial</b>. Chat ke bot menjalankan agent yang sama, dan halaman web bisa dibuka langsung di dalam Telegram.</li>
+        </ul>
+        </section>
+        <section id="tim" aria-labelledby="tim-judul">
+          <h2 id="tim-judul"><span>07</span>Tim agent</h2>
+        <p>Kanvas alur seperti n8n untuk pekerjaan berulang: beberapa agent, delay, gate OR, jadwal, bot Telegram, dan database. Hanya garis yang kamu gambar yang dijalankan. Nyalakan menunya dengan <code>WEB_TEAMS_ENABLED=true</code>, lalu baca <a href="https://github.com/zynxx24/SquidWings/blob/main/docs/tim-agent.md">panduan tim agent</a>.</p>
+        </section>
+        <section id="perintah" aria-labelledby="perintah-judul">
+          <h2 id="perintah-judul"><span>08</span>Perintah di chat terminal</h2>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col">Perintah</th><th scope="col">Gunanya</th></tr></thead>
+          <tbody>
+            <tr><td><code>/model</code></td><td>Memilih dan mengunci model</td></tr>
+            <tr><td><code>/model auto</code></td><td>Kembali ke Auto</td></tr>
+            <tr><td><code>/model &lt;id&gt;</code></td><td>Langsung memakai model tertentu</td></tr>
+            <tr><td><code>/chats</code></td><td>Daftar chat</td></tr>
+            <tr><td><code>/brief</code></td><td>Ringkasan chat sejak kemarin</td></tr>
+            <tr><td><code>/voice</code></td><td>Bicara lewat mikrofon; <code>/voice on</code> membacakan jawaban (butuh API key ElevenLabs)</td></tr>
+            <tr><td><code>/cache</code></td><td>Statistik cache; <code>/cache clear</code> mengosongkannya</td></tr>
+            <tr><td><code>/help</code></td><td>Semua perintah</td></tr>
+          </tbody>
+          </table>
+        </div>
+        </section>
+        <section id="tips" aria-labelledby="tips-judul">
+          <h2 id="tips-judul"><span>09</span>Tips</h2>
+        <ul class="points">
+          <li>Mulai dengan Auto. Kunci model hanya kalau kamu butuh model tertentu.</li>
+          <li>Satu pekerjaan, satu chat. Folder dan memorinya ikut terpisah.</li>
+          <li>Untuk riset, minta sumbernya, lalu buka satu atau dua link-nya sendiri.</li>
+          <li>Hasil kurang pas? <b>Coba lagi</b> di bawah jawaban mengulang pertanyaan yang sama, dan <b>Edit</b> di pesanmu mengirim ulang versi yang sudah diperbaiki.</li>
+          <li>Jangan menempelkan API key atau password di chat. Simpan di halaman Router atau <code>.env</code>.</li>
+          <li>Sekali sehari agent merangkum chat sejak kemarin: yang selesai, file yang berubah, dan yang masih menggantung. Lihat dengan <code>/brief</code>, atau di kartu halaman kosong web.</li>
+          <li>Fitur trading tidak menjamin keuntungan. Uji di akun demo dulu.</li>
+        </ul>
+        </section>
+        <p class="next">Belum memasang? Mulai dari <a href="/cara-pasang/">panduan memasang SquidWings</a>.</p>
+      </article>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>SquidWings, open source di bawah AGPL-3.0.</p>
+    <ul>
+      <li><a href="/cara-pasang/">Cara pasang</a></li>
+      <li><a href="/cara-pakai/">Cara pakai</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings">GitHub</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/issues">Laporkan bug</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/blob/main/docs/CHANGELOG.md">Catatan perubahan</a></li>
+      <li><a href="/en/usage/" hreflang="en" lang="en">English</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>

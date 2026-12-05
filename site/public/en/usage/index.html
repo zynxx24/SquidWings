@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to Use SquidWings: Chat, Models, Documents, Phone</title>
+<meta name="description" content="A practical SquidWings guide: your first chat, Auto mode or a model you pick, example requests, document uploads, the Terminal panel, Telegram, and tips.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="canonical" href="https://squidwings.vercel.app/en/usage/">
+<link rel="alternate" hreflang="id" href="https://squidwings.vercel.app/cara-pakai/">
+<link rel="alternate" hreflang="en" href="https://squidwings.vercel.app/en/usage/">
+<link rel="alternate" hreflang="x-default" href="https://squidwings.vercel.app/cara-pakai/">
+<meta name="theme-color" content="#0E1517">
+<meta name="author" content="zynxx24">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="SquidWings">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="id_ID">
+<meta property="og:title" content="How to Use SquidWings: Chat, Models, Documents, Phone">
+<meta property="og:description" content="A practical SquidWings guide: your first chat, Auto mode or a model you pick, example requests, document uploads, the Terminal panel, Telegram, and tips.">
+<meta property="og:url" content="https://squidwings.vercel.app/en/usage/">
+<meta property="og:image" content="https://squidwings.vercel.app/og-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SquidWings, an open-source AI agent for the terminal and web, with Go, Python and Rust layers">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="How to Use SquidWings: Chat, Models, Documents, Phone">
+<meta name="twitter:description" content="A practical SquidWings guide: your first chat, Auto mode or a model you pick, example requests, document uploads, the Terminal panel, Telegram, and tips.">
+<meta name="twitter:image" content="https://squidwings.vercel.app/og-en.png">
+<link rel="preload" href="/fonts/ibm-plex-mono-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/ibm-plex-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://squidwings.vercel.app/en/usage/#artikel",
+      "headline": "How to use SquidWings",
+      "description": "A practical SquidWings guide: your first chat, Auto mode or a model you pick, example requests, document uploads, the Terminal panel, Telegram, and tips.",
+      "inLanguage": "en",
+      "url": "https://squidwings.vercel.app/en/usage/",
+      "mainEntityOfPage": "https://squidwings.vercel.app/en/usage/",
+      "image": "https://squidwings.vercel.app/og-en.png",
+      "datePublished": "2026-12-05",
+      "dateModified": "2026-12-05",
+      "author": {
+        "@type": "Person",
+        "name": "zynxx24",
+        "url": "https://github.com/zynxx24"
+      },
+      "about": {
+        "@id": "https://squidwings.vercel.app/#app"
+      },
+      "isPartOf": {
+        "@id": "https://squidwings.vercel.app/#website"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Home",
+          "item": "https://squidwings.vercel.app/en/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "How to use it",
+          "item": "https://squidwings.vercel.app/en/usage/"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#isi">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/en/" aria-label="SquidWings, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0d7a6f"/><path d="M16 6c-4 0-7 3-7 7 0 3 2 5 3 6l-3 7m7-20c4 0 7 3 7 7 0 3-2 5-3 6l3 7m-7-13v13" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      SquidWings
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a class="sec" href="/en/#preview">Preview</a>
+      <a class="sec" href="/en/install/">Install</a>
+      <a class="sec" href="/en/usage/" aria-current="page">Usage</a>
+      <a class="sec" href="/en/#faq">FAQ</a>
+      <a class="gh" href="https://github.com/zynxx24/SquidWings">GitHub</a>
+      <a class="lang" href="/cara-pakai/" hreflang="id" lang="id">ID</a>
+    </nav>
+  </div>
+</header>
+
+<main id="isi">
+  <section class="doc-head" aria-labelledby="judul">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol><li><a href="/en/">Home</a></li><li aria-current="page">How to use it</li></ol>
+      </nav>
+      <p class="label">Guide · Web, terminal, phone</p>
+      <h1 id="judul">How to use SquidWings</h1>
+      <p class="lead">Once SquidWings runs: how to ask for work, pick a model, send documents, use the Terminal, and work from your phone.</p>
+      <p class="doc-meta">Updated 5 December 2026 · <a href="https://github.com/zynxx24/SquidWings#readme">Source: the README on GitHub</a></p>
+    </div>
+  </section>
+
+  <div class="doc">
+    <div class="wrap">
+      <nav class="toc" aria-label="On this page">
+        <p class="label">On this page</p>
+        <ol>
+          <li><a href="#chat">Your first chat</a></li>
+          <li><a href="#model">Auto or a model you pick</a></li>
+          <li><a href="#examples">Example requests</a></li>
+          <li><a href="#uploads">Upload documents</a></li>
+          <li><a href="#terminal">The Terminal panel</a></li>
+          <li><a href="#phone">Phone and Telegram</a></li>
+          <li><a href="#teams">Agent teams</a></li>
+          <li><a href="#commands">Terminal chat commands</a></li>
+          <li><a href="#tips">Tips</a></li>
+        </ol>
+      </nav>
+      <article>
+        <section id="chat" aria-labelledby="chat-judul">
+          <h2 id="chat-judul"><span>01</span>Your first chat</h2>
+        <p>Open <code>http://127.0.0.1:8080</code>, type a task in the message box, and press Enter. Shift+Enter adds a new line. Prefer the terminal? Run <code>./linux.sh chat</code>.</p>
+        <figure class="shot">
+          <img src="/shots/web-riset-desktop.webp" width="1280" height="679" srcset="/shots/web-riset-desktop-640.webp 640w, /shots/web-riset-desktop.webp 1280w" sizes="(min-width: 980px) 760px, 100vw" loading="lazy" decoding="async" alt="SquidWings Web UI: a question about the Model Context Protocol, a three-point answer, and two source links">
+          <figcaption>A real research question, 5 December 2026 (Indonesian interface). The agent read two web pages, then answered with its sources.</figcaption>
+        </figure>
+        <p>Every chat has its own folder, memory and files, and other chats cannot see them. Start a new chat for a different job so the context does not mix.</p>
+        </section>
+        <section id="model" aria-labelledby="model-judul">
+          <h2 id="model-judul"><span>02</span>Auto or a model you pick</h2>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col">Mode</th><th scope="col">Behaviour</th><th scope="col">Good for</th></tr></thead>
+          <tbody>
+            <tr><td>Auto</td><td>Picks the cheapest reliable model for how hard the request is. Work with tools never goes to a light model, and after a failed turn the next turn moves up one tier.</td><td>Everyday use at a low cost</td></tr>
+            <tr><td>Your pick</td><td>The model you pick is always used. When it fails, the chat explains why (key refused, no credit, rate limit, context too long, timeout) and never switches to another model behind your back.</td><td>A specific model, for example a local one for data that must stay on the laptop</td></tr>
+          </tbody>
+          </table>
+        </div>
+        <p>On the web, pick a model from the list under the message box. In the terminal, <code>/model</code> picks and locks a model, and <code>/model auto</code> goes back to Auto. Every terminal answer starts with one line: the task type, the difficulty, and the model used.</p>
+        </section>
+        <section id="examples" aria-labelledby="examples-judul">
+          <h2 id="examples-judul"><span>03</span>Example requests</h2>
+        <p>Write as you would to a colleague: what result you want, in what form, and how to check it. The agent picks its own tools.</p>
+        <ul class="prompts">
+          <li><b>Coding</b><p>“Add email validation to the sign-up form, then run the tests.”</p></li>
+          <li><b>Research</b><p>“What is the Model Context Protocol? Explain it in 3 points and include the sources.”</p></li>
+          <li><b>Documents</b><p>Upload a PDF, then: “Summarise this document chapter by chapter and make a table of its key terms.”</p></li>
+          <li><b>Office</b><p>“Make a 6-slide PowerPoint from that summary.”</p></li>
+          <li><b>Video and audio</b><p>“Summarise this YouTube video”, “make subtitles from this meeting recording”, or “make a 15-second vertical intro video”.</p></li>
+          <li><b>Numbers</b><p>“A 50 million loan at 9% a year over 3 years: what is the monthly instalment?”</p></li>
+        </ul>
+        <p class="callout">Name a finish line that can be checked, such as “the tests pass” or “one page at most”. The agent checks its own work, and a clear finish line makes that check hit the mark.</p>
+        </section>
+        <section id="uploads" aria-labelledby="uploads-judul">
+          <h2 id="uploads-judul"><span>04</span>Upload documents</h2>
+        <p>Press the paperclip in the message box, pick a file, and send it with your request.</p>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col">File</th><th scope="col">What is read</th></tr></thead>
+          <tbody>
+            <tr><td>PDF</td><td>Text line by line with tables in place, and the pictures on each page. Scanned pages go through OCR</td></tr>
+            <tr><td>Word, PowerPoint, Excel, EPUB, ZIP</td><td>The text and every picture inside</td></tr>
+            <tr><td>OpenDocument (<code>.odt</code>, <code>.odp</code>, <code>.ods</code>)</td><td>The document and its pictures</td></tr>
+            <tr><td>Text and code</td><td>As it is</td></tr>
+          </tbody>
+          </table>
+        </div>
+        <p>OCR runs on your laptop (RapidOCR, about 3 seconds a page, no internet). The full text is kept in the chat's <code>uploads/</code> folder, so the agent can open it again without a new upload. Pictures are not sent to the model unless <code>SEND_IMAGES=true</code>.</p>
+        </section>
+        <section id="terminal" aria-labelledby="terminal-judul">
+          <h2 id="terminal-judul"><span>05</span>The Terminal panel</h2>
+        <p>The <b>Terminal</b> button at the top of a chat opens a real terminal for that chat's folder, right in the browser. On Windows the panel uses PowerShell.</p>
+        <p>The agent only uses sudo when you allow it. Helper programs such as ffmpeg and cloudflared install without sudo, so the agent never stalls waiting for a password.</p>
+        </section>
+        <section id="phone" aria-labelledby="phone-judul">
+          <h2 id="phone-judul"><span>06</span>Phone and Telegram</h2>
+        <ul class="points">
+          <li>Start with <code>./linux.sh --tunnel</code>, then open the link on your phone. The full steps are in the <a href="/en/install/#phone">install guide</a>.</li>
+          <li>Answers keep running on the laptop while the phone screen is off or you switch apps. Open the page again and the answer catches up. Only the stop button cancels.</li>
+          <li>Telegram bot: put its token under <b>Tim agent</b>, then <b>Kredensial</b>. Chatting with the bot runs the same agent, and the web pages open right inside Telegram.</li>
+        </ul>
+        </section>
+        <section id="teams" aria-labelledby="teams-judul">
+          <h2 id="teams-judul"><span>07</span>Agent teams</h2>
+        <p>An n8n-style flow canvas for repeated work: several agents, delays, OR gates, schedules, Telegram bots and databases. Only the lines you draw run. Turn the menu on with <code>WEB_TEAMS_ENABLED=true</code>, then read the <a href="https://github.com/zynxx24/SquidWings/blob/main/docs/tim-agent.md">agent team guide</a> (Indonesian).</p>
+        </section>
+        <section id="commands" aria-labelledby="commands-judul">
+          <h2 id="commands-judul"><span>08</span>Terminal chat commands</h2>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>/model</code></td><td>Pick and lock a model</td></tr>
+            <tr><td><code>/model auto</code></td><td>Back to Auto</td></tr>
+            <tr><td><code>/model &lt;id&gt;</code></td><td>Use one model straight away</td></tr>
+            <tr><td><code>/chats</code></td><td>List your chats</td></tr>
+            <tr><td><code>/brief</code></td><td>A summary of your chats since yesterday</td></tr>
+            <tr><td><code>/voice</code></td><td>Talk through the microphone; <code>/voice on</code> reads answers aloud (needs an ElevenLabs API key)</td></tr>
+            <tr><td><code>/cache</code></td><td>Cache statistics; <code>/cache clear</code> empties it</td></tr>
+            <tr><td><code>/help</code></td><td>Every command</td></tr>
+          </tbody>
+          </table>
+        </div>
+        </section>
+        <section id="tips" aria-labelledby="tips-judul">
+          <h2 id="tips-judul"><span>09</span>Tips</h2>
+        <ul class="points">
+          <li>Start with Auto. Lock a model only when you need a specific one.</li>
+          <li>One job, one chat. Its folder and memory stay separate too.</li>
+          <li>For research, ask for sources, then open one or two of the links yourself.</li>
+          <li>Not quite right? <b>Coba lagi</b> (retry) under an answer asks the same question again, and <b>Edit</b> on your message sends a corrected version.</li>
+          <li>Never paste API keys or passwords into a chat. Keep them on the Router page or in <code>.env</code>.</li>
+          <li>Once a day the agent sums up your chats since yesterday: what got done, which files changed, and what is still open. See it with <code>/brief</code>, or on the card of an empty web chat.</li>
+          <li>The trading features guarantee no profit. Test on a demo account first.</li>
+        </ul>
+        </section>
+        <p class="next">Not installed yet? Start with <a href="/en/install/">how to install SquidWings</a>.</p>
+      </article>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>SquidWings, open source under AGPL-3.0.</p>
+    <ul>
+      <li><a href="/en/install/">Install</a></li>
+      <li><a href="/en/usage/">Usage</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings">GitHub</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/issues">Report a bug</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/blob/main/docs/CHANGELOG.md">Changelog</a></li>
+      <li><a href="/cara-pakai/" hreflang="id" lang="id">Bahasa Indonesia</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>

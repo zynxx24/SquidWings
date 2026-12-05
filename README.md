@@ -15,7 +15,7 @@
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Stars](https://img.shields.io/github/stars/zynxx24/SquidWings?style=flat&logo=github)
 
-[Mulai cepat](#-mulai-cepat) · [Fitur](#-fitur) · [Add-on](#-add-on-trading-studio-dan-wi-fi-rumah) · [Struktur file](#-struktur-file) · [Pengaturan](#%EF%B8%8F-pengaturan) · [Pengembangan](#-pengembangan) · [Lisensi](#-lisensi) · [English](#-in-english)
+**[squidwings.vercel.app](https://squidwings.vercel.app)** ([cara pasang](https://squidwings.vercel.app/cara-pasang/), [cara pakai](https://squidwings.vercel.app/cara-pakai/)) · [Mulai cepat](#-mulai-cepat) · [Fitur](#-fitur) · [Add-on](#-add-on-trading-studio-dan-wi-fi-rumah) · [Struktur file](#-struktur-file) · [Pengaturan](#%EF%B8%8F-pengaturan) · [Pengembangan](#-pengembangan) · [Lisensi](#-lisensi) · [English](#-in-english)
 
 </div>
 
@@ -63,7 +63,7 @@ Buka http://127.0.0.1:8080. Provider dan API key bisa diatur di halaman **Router
 |---|---|
 | Sandbox perintah agent | Linux: `sudo apt install bubblewrap`. macOS dan Windows: Docker Desktop, atau `SANDBOX_MODE=off` |
 | Cek sandbox benar-benar mengisolasi | `python main.py doctor` |
-| Program media (ffmpeg, Node.js, ...) | `python main.py tools`, lalu `python main.py tools install` |
+| Program pendukung (ffmpeg, Node.js, cloudflared, Tesseract, Pandoc, ...) | `python main.py tools`, lalu `python main.py tools install all` (tanpa sudo) |
 | Add-on trading, Studio, atau Wi-Fi rumah | `python main.py addon install trading` (lihat [Add-on](#-add-on-trading-studio-dan-wi-fi-rumah)) |
 
 Di Windows, panel Terminal memakai PowerShell lewat ConPTY dari inti Rust (tanpa paket tambahan), dan perintah agent memakai Git Bash kalau ada (kalau tidak, PowerShell). Diuji di Python 3.14 (direkomendasikan) dan 3.12.
@@ -192,6 +192,7 @@ SquidWings/
 ├── addons/          fitur tambahan, mati bawaan: trading/, studio/, ide/, game/, wifi/
 ├── scripts/         setup.py, launch.py, toolchain.py, check_all.sh, tunnel.sh, upgrade_python.sh
 ├── tests/           test suite offline
+├── site/            situs publik (squidwings.vercel.app): HTML statis, SEO, bahasa Indonesia dan Inggris
 └── docs/            panduan lengkap
 ```
 
@@ -208,6 +209,7 @@ SquidWings/
 | Add-on | [addons/README.md](addons/README.md) |
 | Skrip | [scripts/README.md](scripts/README.md) |
 | Test | [tests/README.md](tests/README.md) |
+| Situs publik | [site/README.md](site/README.md) |
 
 Folder yang dibuat saat jalan dan **tidak** ikut Git. Saat start, SquidWings memindahkan isinya ke folder data pengguna (Linux `~/.local/share/squidwings`, macOS `~/Library/Application Support/squidwings`, Windows `%LOCALAPPDATA%\squidwings`, atau `SQUIDWINGS_HOME`) dan meninggalkan link di tempat lama:
 
@@ -322,8 +324,9 @@ python main.py web --replace            # port dipakai SquidWings lama: matikan 
 python main.py models                   # daftar model
 python main.py health                   # cek koneksi API
 python main.py doctor                   # uji isolasi sandbox
-python main.py tools                    # program media yang terpasang (ffmpeg, yt-dlp, Node, ...)
-python main.py tools install            # pasang yang belum ada, tanpa sudo
+python main.py tools                    # program pendukung yang terpasang (ffmpeg, yt-dlp, Node, cloudflared, ...)
+python main.py tools install            # pasang yang wajib dan belum ada, tanpa sudo
+python main.py tools install all        # pasang semua yang belum ada, termasuk yang opsional
 python main.py update                   # ambil versi terbaru dari GitHub sekarang
 python main.py skills                   # skill dari GitHub: status (sync, update, link, search)
 python main.py addon list               # add-on (trading, Studio, Wi-Fi, ...): status, install, enable, remove
@@ -343,7 +346,7 @@ Perintah di dalam `chat`: `/model` (pilih dan kunci model), `/model auto` (balik
 | `video_new`, `video_docs`, `video_check`, `video_render` | Proyek **HyperFrames** (HTML + GSAP) atau **Remotion** (React), diperiksa, lalu dirender ke MP4 dan tampil di chat |
 | `media_tools_status` | Apa yang terpasang dan perintah pasang untuk sisanya |
 
-Program di luar Python (ffmpeg, Node.js 22+ untuk HyperFrames, Deno opsional untuk YouTube) dicek dengan `python main.py tools` dan dipasang dengan `python main.py tools install`, lewat **Homebrew** bila ada. Homebrew sendiri dipasang sekali dengan perintah resminya, yang ditampilkan oleh `python main.py tools`. yt-dlp ikut diperbarui otomatis setiap hari (`TOOLS_AUTO_UPDATE`), karena versi yang tertinggal beberapa bulan biasanya sudah tidak bisa mengunduh dari YouTube.
+Program di luar Python (ffmpeg, Node.js 22+ untuk HyperFrames, Deno opsional untuk YouTube, cloudflared, Tesseract, Pandoc, ImageMagick, ExifTool, jq, dan lainnya) dicek dengan `python main.py tools` dan dipasang tanpa sudo dengan `python main.py tools install all`: lewat **Homebrew** bila ada, winget di Windows, atau unduhan resmi GitHub yang dicek SHA-256 (cloudflared). Agent memakai tool `program_install` yang sama, jadi `sudo apt install` untuk program ini tidak pernah menunggu password. Homebrew sendiri dipasang sekali dengan perintah resminya, yang ditampilkan oleh `python main.py tools`. yt-dlp ikut diperbarui otomatis setiap hari (`TOOLS_AUTO_UPDATE`), karena versi yang tertinggal beberapa bulan biasanya sudah tidak bisa mengunduh dari YouTube.
 
 **Brief harian.** Sekali sehari agent merangkum chat sejak kemarin: yang dikerjakan, file yang dibuat atau diubah, dan yang masih menggantung (pesan belum dijawab, pertanyaan untukmu, langkah gagal). Terminal menampilkannya saat start pertama hari itu, Web UI sebagai kartu di halaman kosong, dan `/brief` kapan saja. Dibuat dengan aturan biasa tanpa memanggil model, disimpan di `.agent_memory/briefs/`.
 
@@ -455,7 +458,7 @@ Kalau SquidWings berguna, beri **bintang** di GitHub supaya lebih mudah ditemuka
 - **Home Wi-Fi:** monitor and manage your router remotely (connected devices and whether they are in use, live speed, blocking, Wi-Fi password and channel). Huawei ONTs with the `.asp` web UI only for now (tested on EG8145V5).
 - **Security:** sandboxed commands, policy engine, path jail, audit log, prompt-injection shield, and secret masking.
 
-Heavy logic is in Rust (`rust/`), the web gateway in Go (`go/`), machine learning and the agent in Python. A separate `python main.py tunnel` service keeps one Cloudflare link for your phone, so restarting or updating the app keeps the same URL. Runs on Windows, macOS, and Linux (`./linux.sh setup` or `windows.bat setup` checks the tools, installs the packages and builds the Rust and Go parts). Trading, the video Studio and home Wi-Fi are optional add-ons, off until `python main.py addon install <name>`. Every top-level folder has its own README. The interface and docs are in Indonesian. Quick start: see the commands [above](#-mulai-cepat).
+Heavy logic is in Rust (`rust/`), the web gateway in Go (`go/`), machine learning and the agent in Python. A separate `python main.py tunnel` service keeps one Cloudflare link for your phone, so restarting or updating the app keeps the same URL. Runs on Windows, macOS, and Linux (`./linux.sh setup` or `windows.bat setup` checks the tools, installs the packages and builds the Rust and Go parts). Trading, the video Studio and home Wi-Fi are optional add-ons, off until `python main.py addon install <name>`. Every top-level folder has its own README. The interface and docs are in Indonesian. Quick start: see the commands [above](#-mulai-cepat), or the English page at [squidwings.vercel.app/en](https://squidwings.vercel.app/en/).
 
 ---
 

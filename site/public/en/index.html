@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SquidWings: Open-Source AI Agent for Terminal and Web</title>
+<meta name="description" content="Free, open-source AI agent that runs on your own machine: coding, web research, PDFs, video, and trading. Works with any OpenAI-compatible model or Ollama.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="canonical" href="https://squidwings.vercel.app/en/">
+<link rel="alternate" hreflang="id" href="https://squidwings.vercel.app/">
+<link rel="alternate" hreflang="en" href="https://squidwings.vercel.app/en/">
+<link rel="alternate" hreflang="x-default" href="https://squidwings.vercel.app/">
+<meta name="theme-color" content="#0E1517">
+<meta name="author" content="zynxx24">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SquidWings">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="id_ID">
+<meta property="og:title" content="SquidWings: Open-Source AI Agent for Terminal and Web">
+<meta property="og:description" content="Free, open-source AI agent that runs on your own machine: coding, web research, PDFs, video, and trading. Works with any OpenAI-compatible model or Ollama.">
+<meta property="og:url" content="https://squidwings.vercel.app/en/">
+<meta property="og:image" content="https://squidwings.vercel.app/og-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SquidWings, an open-source AI agent for the terminal and web, with Go, Python and Rust layers">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="SquidWings: Open-Source AI Agent for Terminal and Web">
+<meta name="twitter:description" content="Free, open-source AI agent that runs on your own machine: coding, web research, PDFs, video, and trading. Works with any OpenAI-compatible model or Ollama.">
+<meta name="twitter:image" content="https://squidwings.vercel.app/og-en.png">
+<link rel="preload" href="/fonts/ibm-plex-mono-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/ibm-plex-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://squidwings.vercel.app/#website",
+      "url": "https://squidwings.vercel.app/",
+      "name": "SquidWings",
+      "inLanguage": ["id", "en"],
+      "description": "The official site of SquidWings, an open-source AI agent for the terminal and web."
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://squidwings.vercel.app/#app",
+      "name": "SquidWings",
+      "url": "https://squidwings.vercel.app/",
+      "description": "Open-source AI agent for the terminal and web: coding, web research, documents, video, and trading, with any OpenAI-compatible model.",
+      "applicationCategory": "DeveloperApplication",
+      "applicationSubCategory": "AI agent",
+      "operatingSystem": "Linux, macOS, Windows",
+      "inLanguage": "id",
+      "isAccessibleForFree": true,
+      "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+      "downloadUrl": "https://github.com/zynxx24/SquidWings",
+      "installUrl": "https://squidwings.vercel.app/en/install/",
+      "screenshot": "https://squidwings.vercel.app/shots/web-riset-desktop.webp",
+      "softwareRequirements": "Python 3.12+, Rust 1.92+, git",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "IDR" },
+      "author": { "@type": "Person", "name": "zynxx24", "url": "https://github.com/zynxx24" },
+      "sameAs": ["https://github.com/zynxx24/SquidWings"]
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://squidwings.vercel.app/#code",
+      "name": "SquidWings",
+      "codeRepository": "https://github.com/zynxx24/SquidWings",
+      "programmingLanguage": ["Rust", "Python", "Go"],
+      "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+      "targetProduct": { "@id": "https://squidwings.vercel.app/#app" }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/en/" aria-label="SquidWings, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0d7a6f"/><path d="M16 6c-4 0-7 3-7 7 0 3 2 5 3 6l-3 7m7-20c4 0 7 3 7 7 0 3-2 5-3 6l3 7m-7-13v13" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      SquidWings
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a class="sec" href="#preview">Preview</a>
+      <a class="sec" href="/en/install/">Install</a>
+      <a class="sec" href="/en/usage/">Usage</a>
+      <a class="sec" href="#faq">FAQ</a>
+      <a class="gh" href="https://github.com/zynxx24/SquidWings">GitHub</a>
+      <a class="lang" href="/" hreflang="id" lang="id">ID</a>
+    </nav>
+  </div>
+</header>
+
+<main id="content">
+  <section class="hero" aria-labelledby="title">
+    <div class="wrap">
+      <div>
+        <p class="label">Open source · AGPL-3.0 · Indonesian first</p>
+        <h1 id="title">Open-source AI agent for the terminal and web</h1>
+        <p class="lead">SquidWings runs on your own machine. It chats, reads PDFs and Office files, researches the web with sources, makes videos, and does real coding work: it edits files, runs commands in a sandbox, then checks its own results. You pick the model, including cheap ones or one running locally.</p>
+        <div class="actions">
+          <a class="button" href="https://github.com/zynxx24/SquidWings">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+            Code on GitHub
+          </a>
+          <a class="textlink" href="/en/install/">How to install</a>
+          <a class="textlink" href="/en/usage/">How to use it</a>
+        </div>
+        <div class="cmd">
+          <div class="cmd-bar">
+            <span>Linux and macOS</span>
+            <span class="sr-status" role="status" aria-live="polite"></span>
+            <button class="copy" type="button" data-copy="install" data-done="Copied" data-fail="Could not copy">Copy</button>
+          </div>
+<pre id="install"><span class="prompt">$ </span>git clone https://github.com/zynxx24/SquidWings.git
+<span class="prompt">$ </span>cd SquidWings
+<span class="prompt">$ </span>./linux.sh setup   <span class="note"># Windows: windows.bat setup</span></pre>
+        </div>
+        <ul class="facts" aria-label="Summary">
+          <li>Linux, macOS, Windows</li>
+          <li>Any OpenAI-compatible model</li>
+          <li>144 tools</li>
+          <li>Every feature free</li>
+        </ul>
+      </div>
+
+      <figure class="view" aria-labelledby="layers">
+        <ol class="layers">
+          <li class="layer">
+            <div class="layer-box"><span>01</span><b>You</b></div>
+            <p class="layer-note">Terminal chat, web UI, a Terminal panel per chat, and a Telegram bot</p>
+          </li>
+          <li class="layer">
+            <div class="layer-box"><span>02</span><b>Go gateway</b></div>
+            <p class="layer-note">Serves the pages and WebSocket. The chat page loads in 8 ms instead of 37 ms</p>
+          </li>
+          <li class="layer">
+            <div class="layer-box"><span>03</span><b>Python agent</b></div>
+            <p class="layer-note">Orchestrator, model router, and machine learning such as OCR and Whisper</p>
+          </li>
+          <li class="layer">
+            <div class="layer-box"><span>04</span><b>Rust core</b></div>
+            <p class="layer-note">The heavy work: Office documents, PDF text, file search, token counts, relevance ranking</p>
+          </li>
+          <li class="layer">
+            <div class="layer-box"><span>05</span><b>Sandbox</b></div>
+            <p class="layer-note">Agent commands in bubblewrap or Docker, network off by default</p>
+          </li>
+        </ol>
+        <figcaption id="layers">The layers of SquidWings, from what you use to where commands run.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="preview" aria-labelledby="preview-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">Preview</p>
+        <h2 id="preview-title">What you get</h2>
+        <p>Real screenshots of the Web UI, taken on 5 December 2026 (the interface is in Indonesian). One research question: the agent read two web pages, then answered with its sources. The chat list is hidden and the bottom is cropped; the answer is unchanged.</p>
+      </div>
+      <div class="shots">
+        <figure class="shot shot-wide">
+          <img src="/shots/web-riset-desktop.webp" width="1280" height="679" srcset="/shots/web-riset-desktop-640.webp 640w, /shots/web-riset-desktop.webp 1280w" sizes="(min-width: 1120px) 1040px, 100vw" loading="lazy" decoding="async" alt="SquidWings Web UI on a desktop: a question about the Model Context Protocol, a three-point answer, and two source links">
+          <figcaption>Desktop, 1280 px wide. The "2 dari web" line marks the pages the agent read.</figcaption>
+        </figure>
+        <figure class="shot shot-phone">
+          <img src="/shots/web-riset-hp.webp" width="600" height="1298" loading="lazy" decoding="async" alt="The same chat on a 390 px phone screen, with the message box and model picker at the bottom">
+          <figcaption>Phone, 390 px wide. The answer keeps running on the laptop while the phone screen is off.</figcaption>
+        </figure>
+        <div class="shot-side">
+          <div class="cmd output">
+            <div class="cmd-bar"><span>./linux.sh check</span></div>
+<pre>Alat:
+  <span class="ok">[OK   ]</span> Python: 3.14.5 (perlu 3.12 atau lebih baru) - agent, model AI, dan server web
+  <span class="ok">[OK   ]</span> git: 2.43.0 (perlu versi apa saja) - mengambil versi terbaru SquidWings dan skills dari GitHub
+  <span class="ok">[OK   ]</span> Rust (cargo): 1.96.0 (perlu 1.92 atau lebih baru) - inti harness dan worker untuk dokumen, PDF, OCR, dan pencarian file (wajib sejak migrasi)
+  <span class="ok">[OK   ]</span> C linker: cc 13.3.0 (perlu cc, gcc, atau clang) - linker yang dipakai Rust
+  <span class="ok">[OK   ]</span> Go: 1.27.4 (perlu 1.27 atau lebih baru) - gateway web yang lebih cepat (tanpa Go, server Python jalan sendiri)
+  <span class="ok">[OK   ]</span> Ruang build (/tmp): 10.9 GB kosong (perlu 1.5 GB) - folder sementara tempat Rust dan Go dibangun (dihapus setelah selesai)
+
+Bagian yang dikompilasi (dibangun otomatis oleh launcher):
+  <span class="ok">[OK   ]</span> Inti Rust harness: terbaru
+  <span class="ok">[OK   ]</span> Worker Rust: terbaru
+  <span class="ok">[OK   ]</span> Gateway Go: terbaru
+
+Checkout developer: ya, tidak mengambil dari GitHub
+Program untuk video, audio, dan render (ffmpeg, Node, HyperFrames): ./linux.sh tools
+
+Semua yang wajib sudah siap.</pre>
+          </div>
+          <p class="output-note">Real output on the developer's laptop (the tool speaks Indonesian). On your machine, anything missing is marked together with the command that installs it.</p>
+        </div>
+      </div>
+      <ul class="guides">
+        <li><a href="/en/install/"><b>How to install</b><span>The tools each system needs, setup, connecting an AI model, phone access, and fixes for common problems.</span></a></li>
+        <li><a href="/en/usage/"><b>How to use it</b><span>Your first chat, Auto mode or a model you pick, example requests, uploads, the Terminal panel, Telegram, and tips.</span></a></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="spec" aria-labelledby="spec-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">Spec</p>
+        <h2 id="spec-title">One app for code, documents, research, and media</h2>
+        <p>Chat, agent teams, a model router, a web terminal, voice, trading, and a video editor live in one place. What a task does not need stays stored and out of the model's context.</p>
+      </div>
+      <table class="sheet">
+        <tbody>
+          <tr><th scope="row">Models</th><td>Any OpenAI Chat Completions compatible endpoint: Claude, GPT, Gemini, DeepSeek, Qwen, Llama, or a local model in Ollama and LM Studio. The model list is fetched automatically.</td></tr>
+          <tr><th scope="row">Interfaces</th><td>Terminal chat (CLI), web UI, a per-chat Terminal panel in the browser, and a Telegram bot, all on one orchestrator.</td></tr>
+          <tr><th scope="row">Coding agent</th><td>Reads and edits files, runs commands and tests in a sandbox, then checks the result before it answers.</td></tr>
+          <tr><th scope="row">Documents</th><td>Reads text and images from PDF, Word, PowerPoint, Excel, EPUB, ZIP, and scans with local OCR. Writes Word, PowerPoint, Excel, CSV, and PDF files you download from the chat.</td></tr>
+          <tr><th scope="row">Web research</th><td>Searches through SearXNG or Brave, opens several pages, reads them, and cites its sources.</td></tr>
+          <tr><th scope="row">Video and audio</th><td>Downloads video, audio, or subtitles from YouTube and about 1,800 other sites (yt-dlp), transcribes locally with faster-whisper, and renders video from code to MP4 (HyperFrames or Remotion).</td></tr>
+          <tr><th scope="row">Agent teams</th><td>An n8n-style workflow canvas: delays, OR gates, schedules, Telegram bots, and databases. Only the lines you draw run.</td></tr>
+          <tr><th scope="row">Toolbox</th><td>144 tools that stay hidden until needed: maths, dates, units, tables, money, maps, weather, exchange rates, a risk calculator, Office, PDF, voice-over, video, and audio.</td></tr>
+          <tr><th scope="row">Security</th><td>Sandbox, policy engine, path jail, audit log, prompt-injection shield, and secret masking. <code>python main.py doctor</code> tries to escape the sandbox and reports what happened.</td></tr>
+          <tr><th scope="row">Platforms</th><td>Linux, macOS, and Windows. Needs Python 3.12+, Rust 1.92+ with a C linker, and git. Go 1.27+ is optional and makes the web faster.</td></tr>
+          <tr><th scope="row">Code</th><td>Rust for the heavy logic, Python for the agent and machine learning, Go for the web. Every module moved to Rust is checked until its answers match the Python version exactly.</td></tr>
+          <tr><th scope="row">Language</th><td>The interface and docs are in Indonesian.</td></tr>
+          <tr><th scope="row">License</th><td>AGPL-3.0. Every feature is free, including the MT4/MT5 trading panel and the video editor.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="how-it-works" aria-labelledby="how-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">Execution harness</p>
+        <h2 id="how-title">How cheap models still get the work right</h2>
+        <p>The harness checks every step the model takes and moves to a stronger model only when it has to. The reason shows in the chat.</p>
+      </div>
+      <ol class="steps">
+        <li><h3>Read the request</h3><p>Every answer starts with one line: the kind of task, how hard it is, and the model in use.</p></li>
+        <li><h3>Pick the model</h3><p>Auto mode picks the cheapest reliable model for the difficulty. Work with tools never goes to a light model. A model you lock is always used as it is.</p></li>
+        <li><h3>Work with tools</h3><p>Toolbox tools are sent only when asked for, so the context stays small. Commands run in the sandbox.</p></li>
+        <li><h3>Check the result</h3><p>The harness verifies results, breaks loops, and repairs tool arguments the model wrote badly.</p></li>
+        <li><h3>Move up one tier after a failure</h3><p>In Auto mode, the turn after a failed turn uses a stronger tier. A model you lock is never swapped behind your back: when it fails, the chat explains why.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="providers" aria-labelledby="providers-title">
+    <div class="wrap split">
+      <div class="section-head">
+        <p class="label">Providers</p>
+        <h2 id="providers-title">Bring your own provider and API key</h2>
+        <p>Fill in two lines in <code>.env</code>, or add them on the Router page in the web UI. No model name is hard-coded.</p>
+        <div class="cmd">
+          <div class="cmd-bar"><span>.env</span></div>
+<pre>API_BASE_URL=https://openrouter.ai/api/v1
+API_KEY=your-key</pre>
+        </div>
+        <p class="callout">Ollama and LM Studio still need an <code>API_KEY</code>, but any value works.</p>
+      </div>
+      <div class="scroll">
+        <table class="data wrap-cells">
+          <thead><tr><th scope="col">Provider</th><th scope="col">API_BASE_URL</th></tr></thead>
+          <tbody>
+            <tr><td>OpenAI</td><td><code>https://api.openai.com/v1</code></td></tr>
+            <tr><td>OpenRouter</td><td><code>https://openrouter.ai/api/v1</code></td></tr>
+            <tr><td>Groq</td><td><code>https://api.groq.com/openai/v1</code></td></tr>
+            <tr><td>9Router</td><td><code>http://localhost:20128/v1</code></td></tr>
+            <tr><td>Ollama</td><td><code>http://localhost:11434/v1</code></td></tr>
+            <tr><td>LM Studio</td><td><code>http://localhost:1234/v1</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="start" aria-labelledby="start-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">Quick start</p>
+        <h2 id="start-title">Install with one setup command</h2>
+        <p>Setup checks your tools, creates <code>.venv</code>, installs the packages, then builds the Rust core, the Rust worker, and the Go gateway (about 3 minutes the first time). When something is missing, it prints the install command for your system. <code>./linux.sh check</code> only checks.</p>
+      </div>
+      <div class="scroll">
+        <table class="data">
+          <thead><tr><th scope="col">System</th><th scope="col">Web</th><th scope="col">Web + phone link</th><th scope="col">Terminal chat</th></tr></thead>
+          <tbody>
+            <tr><td>Linux, macOS</td><td><code>./linux.sh</code></td><td><code>./linux.sh --tunnel</code></td><td><code>./linux.sh chat</code></td></tr>
+            <tr><td>Windows</td><td><code>windows.bat</code></td><td><code>windows.bat --tunnel</code></td><td><code>windows.bat chat</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="callout">Once it runs, open <code>http://127.0.0.1:8080</code> and set your provider on the Router page. Helper programs (ffmpeg, Node.js, cloudflared, Tesseract, and more) install without sudo through <code>python main.py tools install all</code>. Every step for each system is in the <a href="/en/install/">install guide</a>.</p>
+    </div>
+  </section>
+
+  <section id="addons" aria-labelledby="addons-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">Add-ons</p>
+        <h2 id="addons-title">Extras that stay off until you switch them on</h2>
+        <p>They live in the same repository and are free. Turn one on with <code>python main.py addon install &lt;name&gt;</code>.</p>
+      </div>
+      <ul class="addons">
+        <li><h3>Trading</h3><p>An MT4/MT5 panel with charts and an order ticket, quant and neural models, an LLM analyst, live simulation, and auto trading with stop loss and trailing stop. Trading features do not guarantee profit: test on a demo account first.</p></li>
+        <li><h3>Video Studio</h3><p>A motion editor in the browser with clips, keyframes, notes, and an AI chat for revisions.</p></li>
+        <li><h3>Home Wi-Fi</h3><p>Monitor and manage your router remotely: connected devices, speed, blocking, Wi-Fi password, and channel. Huawei ONTs with the <code>.asp</code> web UI only for now (tested on EG8145V5).</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="faq" class="faq" aria-labelledby="faq-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">FAQ</p>
+        <h2 id="faq-title">Common questions</h2>
+      </div>
+      <details>
+        <summary>Is SquidWings free?</summary>
+        <p>Yes. Every feature is released under AGPL-3.0, the trading panel and video editor included. The only cost is API usage at the model provider you choose. Local models in Ollama or LM Studio have no API cost.</p>
+      </details>
+      <details>
+        <summary>Which AI models can it use?</summary>
+        <p>Any OpenAI-compatible endpoint: OpenAI, OpenRouter, Groq, 9Router, Ollama, LM Studio, and others. That covers Claude, GPT, Gemini, DeepSeek, Qwen, and Llama. The model list comes straight from the provider.</p>
+      </details>
+      <details>
+        <summary>How is it different from Claude Code or Cursor?</summary>
+        <p>SquidWings does similar work, but you choose the model and provider, including cheap or local ones. Besides coding, it has a web UI, a Telegram bot, agent teams, document reading, web research, and video making in one app.</p>
+      </details>
+      <details>
+        <summary>Is it safe to let an AI run commands?</summary>
+        <p>Agent commands run in a bubblewrap or Docker sandbox. The agent can only write to its working folder, and the sandbox has no network by default. A policy engine, audit log, and prompt shield add more checks. Run <code>python main.py doctor</code> to test the isolation.</p>
+      </details>
+      <details>
+        <summary>Does it run on Windows?</summary>
+        <p>Yes. Run <code>windows.bat setup</code>, then <code>windows.bat</code>. The Terminal panel uses PowerShell, and agent commands use Git Bash when it is installed.</p>
+      </details>
+      <details>
+        <summary>Can I use it from my phone?</summary>
+        <p>Yes. <code>./linux.sh --tunnel</code> opens a Cloudflare link for your phone and sends it to Telegram. Answers keep running on your computer when the phone screen turns off, and show up when you open the page again.</p>
+      </details>
+      <details>
+        <summary>Can it run on a local model with no paid API?</summary>
+        <p>Yes, through Ollama or LM Studio. Document OCR and speech transcription also run on your machine. Web research and automatic updates still need the internet.</p>
+      </details>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>SquidWings, open source under AGPL-3.0.</p>
+    <ul>
+      <li><a href="https://github.com/zynxx24/SquidWings">GitHub</a></li>
+      <li><a href="/en/install/">How to install</a></li>
+      <li><a href="/en/usage/">How to use it</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/issues">Report a bug</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/blob/main/docs/CHANGELOG.md">Changelog</a></li>
+      <li><a href="/" hreflang="id" lang="id">Bahasa Indonesia</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>

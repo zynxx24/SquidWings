@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to Install SquidWings on Linux, macOS and Windows</title>
+<meta name="description" content="Step-by-step SquidWings install guide: the tools you need, commands for each system, connecting an AI model, phone access, and fixes for common problems.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="canonical" href="https://squidwings.vercel.app/en/install/">
+<link rel="alternate" hreflang="id" href="https://squidwings.vercel.app/cara-pasang/">
+<link rel="alternate" hreflang="en" href="https://squidwings.vercel.app/en/install/">
+<link rel="alternate" hreflang="x-default" href="https://squidwings.vercel.app/cara-pasang/">
+<meta name="theme-color" content="#0E1517">
+<meta name="author" content="zynxx24">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="SquidWings">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="id_ID">
+<meta property="og:title" content="How to Install SquidWings on Linux, macOS and Windows">
+<meta property="og:description" content="Step-by-step SquidWings install guide: the tools you need, commands for each system, connecting an AI model, phone access, and fixes for common problems.">
+<meta property="og:url" content="https://squidwings.vercel.app/en/install/">
+<meta property="og:image" content="https://squidwings.vercel.app/og-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SquidWings, an open-source AI agent for the terminal and web, with Go, Python and Rust layers">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="How to Install SquidWings on Linux, macOS and Windows">
+<meta name="twitter:description" content="Step-by-step SquidWings install guide: the tools you need, commands for each system, connecting an AI model, phone access, and fixes for common problems.">
+<meta name="twitter:image" content="https://squidwings.vercel.app/og-en.png">
+<link rel="preload" href="/fonts/ibm-plex-mono-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/ibm-plex-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://squidwings.vercel.app/en/install/#artikel",
+      "headline": "How to install SquidWings",
+      "description": "Step-by-step SquidWings install guide: the tools you need, commands for each system, connecting an AI model, phone access, and fixes for common problems.",
+      "inLanguage": "en",
+      "url": "https://squidwings.vercel.app/en/install/",
+      "mainEntityOfPage": "https://squidwings.vercel.app/en/install/",
+      "image": "https://squidwings.vercel.app/og-en.png",
+      "datePublished": "2026-12-05",
+      "dateModified": "2026-12-05",
+      "author": {
+        "@type": "Person",
+        "name": "zynxx24",
+        "url": "https://github.com/zynxx24"
+      },
+      "about": {
+        "@id": "https://squidwings.vercel.app/#app"
+      },
+      "isPartOf": {
+        "@id": "https://squidwings.vercel.app/#website"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Home",
+          "item": "https://squidwings.vercel.app/en/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "How to install",
+          "item": "https://squidwings.vercel.app/en/install/"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#isi">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/en/" aria-label="SquidWings, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0d7a6f"/><path d="M16 6c-4 0-7 3-7 7 0 3 2 5 3 6l-3 7m7-20c4 0 7 3 7 7 0 3-2 5-3 6l3 7m-7-13v13" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      SquidWings
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a class="sec" href="/en/#preview">Preview</a>
+      <a class="sec" href="/en/install/" aria-current="page">Install</a>
+      <a class="sec" href="/en/usage/">Usage</a>
+      <a class="sec" href="/en/#faq">FAQ</a>
+      <a class="gh" href="https://github.com/zynxx24/SquidWings">GitHub</a>
+      <a class="lang" href="/cara-pasang/" hreflang="id" lang="id">ID</a>
+    </nav>
+  </div>
+</header>
+
+<main id="isi">
+  <section class="doc-head" aria-labelledby="judul">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol><li><a href="/en/">Home</a></li><li aria-current="page">How to install</li></ol>
+      </nav>
+      <p class="label">Guide · Linux, macOS, Windows</p>
+      <h1 id="judul">How to install SquidWings</h1>
+      <p class="lead">From a bare laptop to your first chat, with the same commands the app itself suggests. The first build takes about 3 minutes; the rest depends on your download speed.</p>
+      <p class="doc-meta">Updated 5 December 2026 · <a href="https://github.com/zynxx24/SquidWings#readme">Source: the README on GitHub</a></p>
+    </div>
+  </section>
+
+  <div class="doc">
+    <div class="wrap">
+      <nav class="toc" aria-label="On this page">
+        <p class="label">On this page</p>
+        <ol>
+          <li><a href="#tools">Get the tools</a></li>
+          <li><a href="#setup">Get the code and run setup</a></li>
+          <li><a href="#check">Check the result</a></li>
+          <li><a href="#run">Start it</a></li>
+          <li><a href="#model">Connect an AI model</a></li>
+          <li><a href="#optional">Optional steps</a></li>
+          <li><a href="#phone">Use it from your phone</a></li>
+          <li><a href="#updates">Updates</a></li>
+          <li><a href="#problems">When something goes wrong</a></li>
+        </ol>
+      </nav>
+      <article>
+        <section id="tools" aria-labelledby="tools-judul">
+          <h2 id="tools-judul"><span>01</span>Get the tools</h2>
+        <p>Required: Python 3.12 or newer (3.14 recommended), Rust 1.92 or newer with a C linker, and git. Go 1.27 or newer is optional, and makes the web pages load about 4 times faster. Keep about 1.5 GB free for the build. Check your Python with <code>python3 --version</code>.</p>
+        <p>Pick your system. On Linux and macOS, Rust comes from rustup, the Rust project's official installer. When rustup is done, open a new terminal so the <code>cargo</code> command is found.</p>
+        <div class="faq">
+        <details open>
+          <summary>Ubuntu, Debian</summary>
+        <div class="cmd">
+          <div class="cmd-bar"><span>Terminal</span>
+            <span class="sr-status" role="status" aria-live="polite"></span>
+            <button class="copy" type="button" data-copy="tools-ubuntu" data-done="Copied" data-fail="Copy failed">Copy</button>
+          </div>
+<pre id="tools-ubuntu"><span class="prompt">$ </span>sudo apt install python3 python3-venv git build-essential
+<span class="prompt">$ </span>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh</pre>
+        </div>
+        </details>
+        <details>
+          <summary>Fedora</summary>
+        <div class="cmd">
+          <div class="cmd-bar"><span>Terminal</span>
+            <span class="sr-status" role="status" aria-live="polite"></span>
+            <button class="copy" type="button" data-copy="tools-fedora" data-done="Copied" data-fail="Copy failed">Copy</button>
+          </div>
+<pre id="tools-fedora"><span class="prompt">$ </span>sudo dnf install python3 git gcc
+<span class="prompt">$ </span>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh</pre>
+        </div>
+        </details>
+        <details>
+          <summary>Arch Linux</summary>
+        <div class="cmd">
+          <div class="cmd-bar"><span>Terminal</span>
+            <span class="sr-status" role="status" aria-live="polite"></span>
+            <button class="copy" type="button" data-copy="tools-arch" data-done="Copied" data-fail="Copy failed">Copy</button>
+          </div>
+<pre id="tools-arch"><span class="prompt">$ </span>sudo pacman -S python git base-devel
+<span class="prompt">$ </span>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh</pre>
+        </div>
+        </details>
+        <details>
+          <summary>macOS</summary>
+        <div class="cmd">
+          <div class="cmd-bar"><span>Terminal</span>
+            <span class="sr-status" role="status" aria-live="polite"></span>
+            <button class="copy" type="button" data-copy="tools-macos" data-done="Copied" data-fail="Copy failed">Copy</button>
+          </div>
+<pre id="tools-macos"><span class="prompt">$ </span>xcode-select --install
+<span class="prompt">$ </span>brew install python git
+<span class="prompt">$ </span>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh</pre>
+        </div>
+        </details>
+        <details>
+          <summary>Windows (PowerShell)</summary>
+        <div class="cmd">
+          <div class="cmd-bar"><span>PowerShell</span>
+            <span class="sr-status" role="status" aria-live="polite"></span>
+            <button class="copy" type="button" data-copy="tools-windows" data-done="Copied" data-fail="Copy failed">Copy</button>
+          </div>
+<pre id="tools-windows"><span class="prompt">PS&gt; </span>winget install --id Python.Python.3.14 -e
+<span class="prompt">PS&gt; </span>winget install --id Git.Git -e
+<span class="prompt">PS&gt; </span>winget install --id Rustlang.Rustup -e
+<span class="prompt">PS&gt; </span>winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"</pre>
+        </div>
+        </details>
+        </div>
+        <p class="callout">Get Go from <a href="https://go.dev/dl/">go.dev/dl</a>: the Go package in some Linux distros is still older than 1.27. Not sure what is missing? Go straight to step 2. Setup checks everything and names the install command for your system (apt, dnf, pacman, zypper, apk, Homebrew or winget).</p>
+        </section>
+        <section id="setup" aria-labelledby="setup-judul">
+          <h2 id="setup-judul"><span>02</span>Get the code and run setup</h2>
+        <div class="cmd">
+          <div class="cmd-bar"><span>Linux and macOS</span>
+            <span class="sr-status" role="status" aria-live="polite"></span>
+            <button class="copy" type="button" data-copy="install-code" data-done="Copied" data-fail="Copy failed">Copy</button>
+          </div>
+<pre id="install-code"><span class="prompt">$ </span>git clone https://github.com/zynxx24/SquidWings.git
+<span class="prompt">$ </span>cd SquidWings
+<span class="prompt">$ </span>./linux.sh setup   <span class="note"># Windows: windows.bat setup</span></pre>
+        </div>
+        <p>Setup checks the tools, creates <code>.venv</code>, installs the Python packages (with uv when it is there), then builds the Rust core, the Rust worker and the Go gateway on every CPU core. When something is missing, setup stops and names it. Install it, then run setup again.</p>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>--check</code></td><td>Only checks, installs nothing</td></tr>
+            <tr><td><code>--no-build</code></td><td>Leaves the build to the first start</td></tr>
+            <tr><td><code>--addon trading</code></td><td>Installs the trading add-on too</td></tr>
+          </tbody>
+          </table>
+        </div>
+        <p>Not using <code>git clone</code>? A ZIP download from GitHub works too. On the first start the folder is linked to the repository so automatic updates keep working, so git still has to be installed.</p>
+        </section>
+        <section id="check" aria-labelledby="check-judul">
+          <h2 id="check-judul"><span>03</span>Check the result</h2>
+        <div class="cmd">
+          <div class="cmd-bar"><span>Terminal</span></div>
+<pre><span class="prompt">$ </span>./linux.sh check   <span class="note"># Windows: windows.bat check</span></pre>
+        </div>
+        <p>This only checks: each tool's version, and whether the compiled parts are up to date. Here is the real output on the developer's laptop (the tool speaks Indonesian):</p>
+        <div class="cmd output">
+          <div class="cmd-bar"><span>./linux.sh check</span></div>
+<pre>Alat:
+  <span class="ok">[OK   ]</span> Python: 3.14.5 (perlu 3.12 atau lebih baru) - agent, model AI, dan server web
+  <span class="ok">[OK   ]</span> git: 2.43.0 (perlu versi apa saja) - mengambil versi terbaru SquidWings dan skills dari GitHub
+  <span class="ok">[OK   ]</span> Rust (cargo): 1.96.0 (perlu 1.92 atau lebih baru) - inti harness dan worker untuk dokumen, PDF, OCR, dan pencarian file (wajib sejak migrasi)
+  <span class="ok">[OK   ]</span> C linker: cc 13.3.0 (perlu cc, gcc, atau clang) - linker yang dipakai Rust
+  <span class="ok">[OK   ]</span> Go: 1.27.4 (perlu 1.27 atau lebih baru) - gateway web yang lebih cepat (tanpa Go, server Python jalan sendiri)
+  <span class="ok">[OK   ]</span> Ruang build (/tmp): 10.9 GB kosong (perlu 1.5 GB) - folder sementara tempat Rust dan Go dibangun (dihapus setelah selesai)
+
+Bagian yang dikompilasi (dibangun otomatis oleh launcher):
+  <span class="ok">[OK   ]</span> Inti Rust harness: terbaru
+  <span class="ok">[OK   ]</span> Worker Rust: terbaru
+  <span class="ok">[OK   ]</span> Gateway Go: terbaru
+
+Checkout developer: ya, tidak mengambil dari GitHub
+Program untuk video, audio, dan render (ffmpeg, Node, HyperFrames): ./linux.sh tools
+
+Semua yang wajib sudah siap.</pre>
+        </div>
+        <p>The last line should read “Semua yang wajib sudah siap” (everything required is ready). A tool that is not ready is marked, together with the command that installs it.</p>
+        </section>
+        <section id="run" aria-labelledby="run-judul">
+          <h2 id="run-judul"><span>04</span>Start it</h2>
+        <div class="scroll">
+          <table class="data">
+            <thead><tr><th scope="col">System</th><th scope="col">Web</th><th scope="col">Web + phone link</th><th scope="col">Terminal chat</th></tr></thead>
+          <tbody>
+            <tr><td>Linux, macOS</td><td><code>./linux.sh</code></td><td><code>./linux.sh --tunnel</code></td><td><code>./linux.sh chat</code></td></tr>
+            <tr><td>Windows</td><td><code>windows.bat</code></td><td><code>windows.bat --tunnel</code></td><td><code>windows.bat chat</code></td></tr>
+          </tbody>
+          </table>
+        </div>
+        <p>Open <code>http://127.0.0.1:8080</code>. No need to activate the venv: the launcher uses its own <code>.venv</code>.</p>
+        <p>On every start the launcher stops the old SquidWings session on the same port, pulls the latest version from GitHub, compiles what changed, then runs the web. If the Rust core cannot be built, the launcher stops and names the cause and the install command.</p>
+        </section>
+        <section id="model" aria-labelledby="model-judul">
+          <h2 id="model-judul"><span>05</span>Connect an AI model</h2>
+        <p>SquidWings ships no model of its own. Use your own provider and API key, or a local model. Two ways:</p>
+        <ol class="points">
+          <li>On the web: open the <b>Router</b> page, then add the provider, URL and API key. The model list is fetched for you.</li>
+          <li>In a file: copy <code>.env.example</code> to <code>.env</code>, then fill in the two lines below.</li>
+        </ol>
+        <div class="cmd">
+          <div class="cmd-bar"><span>.env</span></div>
+<pre>API_BASE_URL=https://openrouter.ai/api/v1
+API_KEY=your-key</pre>
+        </div>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col">Provider</th><th scope="col">API_BASE_URL</th></tr></thead>
+          <tbody>
+            <tr><td>OpenAI</td><td><code>https://api.openai.com/v1</code></td></tr>
+            <tr><td>OpenRouter</td><td><code>https://openrouter.ai/api/v1</code></td></tr>
+            <tr><td>Groq</td><td><code>https://api.groq.com/openai/v1</code></td></tr>
+            <tr><td>9Router</td><td><code>http://localhost:20128/v1</code></td></tr>
+            <tr><td>Ollama</td><td><code>http://localhost:11434/v1</code></td></tr>
+            <tr><td>LM Studio</td><td><code>http://localhost:1234/v1</code></td></tr>
+          </tbody>
+          </table>
+        </div>
+        <p>Test the connection with <code>./linux.sh health</code>. Ollama and LM Studio still need an <code>API_KEY</code>, but any value works.</p>
+        <p class="callout">Keep API keys on the Router page or in <code>.env</code> only. Never paste one into a chat, and never commit <code>.env</code>.</p>
+        </section>
+        <section id="optional" aria-labelledby="optional-judul">
+          <h2 id="optional-judul"><span>06</span>Optional steps</h2>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col">Need</th><th scope="col">How</th></tr></thead>
+          <tbody>
+            <tr><td>A sandbox for agent commands</td><td>Linux: <code>sudo apt install bubblewrap</code>. macOS and Windows: Docker Desktop</td></tr>
+            <tr><td>Test the sandbox isolation</td><td><code>./linux.sh doctor</code></td></tr>
+            <tr><td>Helper programs: ffmpeg, Node.js, cloudflared, Tesseract, Pandoc and more</td><td><code>./linux.sh tools install all</code>, no sudo</td></tr>
+            <tr><td>The trading, video Studio or home Wi-Fi add-on</td><td><code>./linux.sh addon install trading</code></td></tr>
+            <tr><td>Fuller web research</td><td>SearXNG, or <code>BRAVE_SEARCH_API_KEY</code> in <code>.env</code></td></tr>
+          </tbody>
+          </table>
+        </div>
+        <p>Without a sandbox, agent commands are refused. Install bubblewrap or Docker, or set <code>SANDBOX_MODE=off</code> if you accept commands running straight on your system. When the web is opened from outside through a tunnel and there is no sandbox, the tools that run commands are switched off.</p>
+        </section>
+        <section id="phone" aria-labelledby="phone-judul">
+          <h2 id="phone-judul"><span>07</span>Use it from your phone</h2>
+        <div class="cmd">
+          <div class="cmd-bar"><span>Terminal</span></div>
+<pre><span class="prompt">$ </span>./linux.sh --tunnel   <span class="note"># Windows: windows.bat --tunnel</span></pre>
+        </div>
+        <p>This opens a Cloudflare link to your laptop and sends it to Telegram when a bot is set up. cloudflared comes with <code>./linux.sh tools install all</code>.</p>
+        <p>A quick tunnel link changes every time cloudflared restarts. To keep the same link across app restarts, run the link keeper as its own process:</p>
+        <div class="cmd">
+          <div class="cmd-bar"><span>Terminal</span></div>
+<pre><span class="prompt">$ </span>.venv/bin/python main.py tunnel --port 8080   <span class="note"># Windows: .venv\Scripts\python main.py tunnel --port 8080</span></pre>
+        </div>
+        <p>On Linux, make the keeper a systemd user service so it keeps running. The <a href="https://github.com/zynxx24/SquidWings#-link-tetap-untuk-hp">README</a> has an example unit file.</p>
+        <p class="callout">A browser on the laptop itself gets in without a login. Other devices need the access PIN from <code>/access</code>, unless the PIN is switched off with <code>REMOTE_PIN=off</code>. With the PIN off, anyone holding the link can use the agent and read the chats, so keep the link to yourself.</p>
+        </section>
+        <section id="updates" aria-labelledby="updates-judul">
+          <h2 id="updates-judul"><span>08</span>Updates</h2>
+        <ul class="points">
+          <li>On every start, SquidWings pulls the latest version from GitHub. While it runs, it checks again every 30 minutes.</li>
+          <li>Updates only fast-forward. Files you changed are not overwritten, and <code>.env</code> and chat data are never touched.</li>
+          <li>Update now with <code>./linux.sh update</code>. Switch it off with <code>AUTO_UPDATE=false</code> in <code>.env</code>.</li>
+          <li>Still on an old Python? Stop SquidWings, then run <code>bash scripts/upgrade_python.sh</code>. The old venv comes back by itself if any step fails.</li>
+        </ul>
+        </section>
+        <section id="problems" aria-labelledby="problems-judul">
+          <h2 id="problems-judul"><span>09</span>When something goes wrong</h2>
+        <div class="scroll">
+          <table class="data wrap-cells">
+            <thead><tr><th scope="col">Symptom</th><th scope="col">Fix</th></tr></thead>
+          <tbody>
+            <tr><td>Setup stops because Rust or a C linker is missing</td><td>Install them from step 1, open a new terminal, then run setup again</td></tr>
+            <tr><td>Agent commands are refused</td><td>Linux: install bubblewrap. macOS and Windows: start Docker Desktop, or <code>SANDBOX_MODE=off</code>. Then <code>./linux.sh doctor</code></td></tr>
+            <tr><td>The model connection is refused</td><td>Check <code>API_BASE_URL</code> and <code>API_KEY</code>, then <code>./linux.sh health</code></td></tr>
+            <tr><td>Research results are thin</td><td>Install SearXNG or set <code>BRAVE_SEARCH_API_KEY</code></td></tr>
+            <tr><td>Images or scanned PDFs are not read</td><td>Make sure <code>DOCUMENT_OCR=true</code>. For very hard scans, <code>OCR_TIER=max</code></td></tr>
+            <tr><td>A value in <code>.env</code> is ignored</td><td>Move the comment to its own line</td></tr>
+            <tr><td>“This host is not allowed”</td><td>Add your own tunnel domain to <code>WEB_ALLOWED_HOSTS</code></td></tr>
+            <tr><td>The phone link changes on every restart</td><td>Run the link keeper (<a href="#phone">step 7</a>)</td></tr>
+            <tr><td>No Trading or Studio menu</td><td><code>./linux.sh addon install trading</code> (or <code>studio</code>), then restart</td></tr>
+          </tbody>
+          </table>
+        </div>
+        <p>Still stuck? Open an <a href="https://github.com/zynxx24/SquidWings/issues">issue on GitHub</a> with the output of <code>./linux.sh check</code> and the error message. Remove API keys and personal data from logs before you send them.</p>
+        </section>
+        <p class="next">Running? Continue with <a href="/en/usage/">how to use SquidWings</a>.</p>
+      </article>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>SquidWings, open source under AGPL-3.0.</p>
+    <ul>
+      <li><a href="/en/install/">Install</a></li>
+      <li><a href="/en/usage/">Usage</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings">GitHub</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/issues">Report a bug</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/blob/main/docs/CHANGELOG.md">Changelog</a></li>
+      <li><a href="/cara-pasang/" hreflang="id" lang="id">Bahasa Indonesia</a></li>
+    </ul>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>
