@@ -14,11 +14,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from brain.agent import telegram_format, telegram_widgets
+from brain.agent import telegram_widgets
 from brain.agent.team_flow import normalize_node_config, render_template, to_flow
 from brain.agent.team_orchestrator import MAX_TEAM_MEMBERS, team_templates
 from brain.agent.team_outputs import OutputError, check_database, database_options, send_telegram
 from brain.config import credentials
+from brain.utils import rust_core
 from web.router_api import admin
 
 router = APIRouter(prefix="/api/teams", tags=["AI teams"])
@@ -271,7 +272,7 @@ async def telegram_preview(payload: TelegramPreview) -> dict[str, Any]:
               **clock_values(datetime.now())}
     message = render_template(str(config.get("text") or ""), values) if config.get("text") else payload.input
     style = str(config.get("style") or "auto")
-    composed = telegram_format.compose(message, style, summarize=style == "auto" and not config.get("no_summary"))
+    composed = rust_core.core().telegram.compose(message, style, summarize=style == "auto" and not config.get("no_summary"))
     buttons = [{"label": render_template(b["label"], values), "kind": b["kind"]} for b in config.get("buttons") or []]
     if composed.cut and not any(b["kind"] == "web" for b in buttons):
         buttons.insert(0, {"label": "Buka lengkap", "kind": "web"})

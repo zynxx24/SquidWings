@@ -15,8 +15,10 @@ from brain.agent.orchestrator import AgentResponse
 from brain.agent.team_flow import normalize_node_config
 from brain.agent.team_orchestrator import TeamOrchestrator, TeamStore
 from brain.agent.team_views import ViewStore
-from brain.agent.telegram_format import compose, json_to_html, markdown_to_html, page_html
 from brain.config.constants import ResponseStatus
+from brain.utils import rust_core
+
+telegram = rust_core.core().telegram
 
 
 class FakeOrchestrator:
@@ -59,43 +61,43 @@ async def finish(manager: TeamOrchestrator, team_id: str, task: str = "tugas") -
 
 def test_markdown_becomes_telegram_html() -> None:
     text = "# Cuaca\n\nHari ini **cerah** dan _hangat_.\n\n- pagi 24°\n- siang 31°\n\n`kode` <script>\n\n[Sumber](https://bmkg.go.id)"
-    out = markdown_to_html(text)
+    out = telegram.markdown_to_html(text)
     assert out.startswith("<b>Cuaca</b>")
     assert "<b>cerah</b>" in out and "<i>hangat</i>" in out
     assert "• pagi 24°" in out
     assert "<code>kode</code> &lt;script&gt;" in out
     assert '<a href="https://bmkg.go.id">Sumber</a>' in out
-    assert "<a" not in markdown_to_html("[x](javascript:alert(1))")
+    assert "<a" not in telegram.markdown_to_html("[x](javascript:alert(1))")
 
 
 def test_tables_fit_a_phone() -> None:
-    narrow = markdown_to_html("| a | b |\n|---|---|\n| 1 | 2 |")
+    narrow = telegram.markdown_to_html("| a | b |\n|---|---|\n| 1 | 2 |")
     assert narrow.startswith("<pre>") and "─" in narrow
-    wide = markdown_to_html("| produk | keterangan panjang sekali | harga |\n|---|---|---|\n| Kaos polos premium | katun combed 30s | 75000 |")
+    wide = telegram.markdown_to_html("| produk | keterangan panjang sekali | harga |\n|---|---|---|\n| Kaos polos premium | katun combed 30s | 75000 |")
     assert "<b>Kaos polos premium</b>" in wide and "harga: 75000" in wide
 
 
 def test_rows_become_a_short_list_with_readable_numbers() -> None:
     rows = [{"kode": "KS-1", "nama": f"Kaos {i}", "harga": 75000, "hp": "0812345"} for i in range(12)]
-    html, cut = json_to_html(rows)
+    html, cut = telegram.json_to_html(rows)
     assert cut and "dan 4 lainnya" in html
     assert "• <b>Kaos 0</b>" in html and "harga: 75.000" in html and "hp: 0812345" in html
 
 
 def test_long_text_is_summarised_only_when_a_page_can_hold_the_rest() -> None:
     long = "\n\n".join(f"Paragraf {i} " + "isi " * 60 for i in range(20))
-    assert compose(long, summarize=True).cut
-    whole = compose(long, summarize=False)
+    assert telegram.compose(long, summarize=True).cut
+    whole = telegram.compose(long, summarize=False)
     assert not whole.cut and len(whole.parts) > 1 and all(len(p) <= 4096 for p in whole.parts)
-    plain = compose("**tebal**", "plain")
+    plain = telegram.compose("**tebal**", "plain")
     assert plain.parts == ["**tebal**"] and not plain.html
 
 
 def test_page_shows_rows_as_a_table_and_escapes_text() -> None:
-    page = page_html("Pesanan <b>", "Toko", json.dumps([{"nama": "<i>Kaos</i>", "harga": 75000}]))
+    page = telegram.page_html("Pesanan <b>", "Toko", json.dumps([{"nama": "<i>Kaos</i>", "harga": 75000}]))
     assert "<th>nama</th>" in page and "&lt;i&gt;Kaos&lt;/i&gt;" in page and "75.000" in page
     assert "<title>Pesanan &lt;b&gt;</title>" in page
-    assert "<script>alert" not in page_html("t", "", "<script>alert(1)</script>")
+    assert "<script>alert" not in telegram.page_html("t", "", "<script>alert(1)</script>")
 
 
 def test_telegram_node_settings_keep_only_what_changed() -> None:

@@ -24,6 +24,7 @@ pub mod security;
 pub mod skills;
 pub mod style_history;
 pub mod taint;
+pub mod telegram;
 pub mod tiers;
 pub mod tools;
 pub mod value;

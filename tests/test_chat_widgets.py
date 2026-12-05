@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from brain.utils import chat_widgets
+from brain.utils import chat_widgets, rust_core
 
 
 @pytest.fixture()
@@ -61,16 +61,14 @@ def test_a_card_too_large_is_refused(store: Path) -> None:
 def test_as_text_for_places_that_cannot_draw_cards() -> None:
     answer = ("Mau yang mana?\n\n```pilihan\nKafe\n- Restoran\n@lokasi\n```\n\n"
               "```tempat\n3f9c1a7b2e\n1. Kopi (300 m)\nBuka di Google Maps: https://maps.example\n```\n\n```python\nx = 1\n```")
-    text = chat_widgets.as_text(answer)
+    text = rust_core.core().telegram.as_text(answer)
     assert "- Kafe\n- - Restoran\n- Kirim lokasimu, atau tulis alamatnya" in text
     assert "3f9c1a7b2e" not in text and "1. Kopi (300 m)\n\nBuka di Google Maps: https://maps.example" in text
     assert "```python\nx = 1\n```" in text
 
 
 def test_telegram_shows_choices_as_a_list() -> None:
-    from brain.agent.telegram_format import compose
-
-    message = compose("Pilih:\n\n```pilihan\nKafe\nRestoran\n```")
+    message = rust_core.core().telegram.compose("Pilih:\n\n```pilihan\nKafe\nRestoran\n```")
     assert "<pre>" not in message.parts[0] and "Kafe" in message.parts[0] and "Restoran" in message.parts[0]
 
 

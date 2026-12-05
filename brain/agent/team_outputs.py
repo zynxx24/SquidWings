@@ -179,7 +179,7 @@ def keyboard(buttons: list[dict[str, str]], private: bool) -> dict[str, Any] | N
 
 async def send_rich(parts: list[str], chat_id: str = "", *, html: bool = True, buttons: list[dict[str, str]] | None = None,
                     silent: bool = False, fallback: list[str] | None = None) -> int:
-    """Send prepared messages: HTML from ``telegram_format``, buttons under the last one, optionally without a sound.
+    """Send prepared messages: HTML from ``rust_core.core().telegram`` (rust/core/src/telegram.rs), buttons under the last one, optionally without a sound.
 
     When Telegram cannot read the HTML, ``fallback`` (plain text) goes instead, so a formatting slip never loses
     the message.

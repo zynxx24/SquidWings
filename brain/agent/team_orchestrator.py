@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from brain.agent import session_stack, telegram_format, telegram_quick, telegram_widgets
+from brain.agent import session_stack, telegram_quick, telegram_widgets
 from brain.agent.orchestrator import AgentResponse, Orchestrator
 from brain.agent.team_chats import ChatLog, Limiter
 from brain.agent.team_flow import (
@@ -64,6 +64,7 @@ from brain.harness import RunLimits, Tier, tier_for
 from brain.utils import (
     file_history,
     quick_actions,
+    rust_core,
     session_settings,
     shared_files,
     workspace_context,
@@ -2457,7 +2458,7 @@ class TeamOrchestrator:
         buttons = [dict(b) for b in config.get("buttons") or []]
         wants_page = any(b.get("kind") == "web" for b in buttons)
         summarize = style == "auto" and not config.get("no_summary")
-        composed = telegram_format.compose(message, style, summarize=summarize)
+        composed = rust_core.core().telegram.compose(message, style, summarize=summarize)
         page_url = ""
         page_note = ""
         if wants_page or composed.cut:
@@ -2468,7 +2469,7 @@ class TeamOrchestrator:
                 if wants_page:
                     raise OutputError(str(exc)) from None
                 page_note = " · halaman lengkap tidak dibuat"
-                composed = telegram_format.compose(message, style, summarize=False)
+                composed = rust_core.core().telegram.compose(message, style, summarize=False)
         if composed.cut and page_url and not wants_page:
             buttons.insert(0, {"label": "Buka lengkap", "kind": "web"})
         ready = []
@@ -3588,9 +3589,9 @@ class TeamOrchestrator:
     @staticmethod
     async def _say_rich(chat_id: str, text: str) -> None:
         """An answer in the same tidy format a Telegram node uses."""
-        composed = telegram_format.compose(text)
+        composed = rust_core.core().telegram.compose(text)
         try:
-            await send_rich(composed.parts, chat_id, html=composed.html, fallback=telegram_format.compose(text, style="plain").parts)
+            await send_rich(composed.parts, chat_id, html=composed.html, fallback=rust_core.core().telegram.compose(text, style="plain").parts)
         except Exception as exc:  # noqa: BLE001 - best effort
             logger.warning("[teams] Could not message chat %s: %s", chat_id, type(exc).__name__)
 

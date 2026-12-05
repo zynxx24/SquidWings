@@ -1,5 +1,13 @@
 # Catatan perubahan
 
+## 2026-12-05: satu batas ukuran file (100 MB), pesan Telegram disusun Rust
+
+- **Batas unggah bawaan naik dari 20 MB jadi 100 MB** (`MAX_UPLOAD_MB`), dan semua alat yang membaca file sesudahnya ikut batas yang sama: `read_file`, `extract_files`, alat Office dan sheet, serta hash `file_stat` (dulu 5 MB). Sebelumnya, kalau `MAX_UPLOAD_MB` dinaikkan di atas 50, file seperti itu bisa diunggah tapi ditolak alat pembacanya ("larger than 50 MB").
+- `file_search` tetap melewati file di atas 2 MB, tapi sekarang memberi tahu AI untuk mencari di dalam file besar dengan `doc_search`.
+- Unggahan yang ditolak link tunnel (Cloudflare menerima paling besar 100 MB per permintaan) kini dijelaskan di halaman chat, bukan pesan error yang membingungkan. Pesan batas dari server juga berbahasa Indonesia dan menyebut cara menaikkannya.
+- Tabel batas ukuran lengkap ada di `docs/cara-kerja-agent.md`.
+- Pesan Telegram dari tim agent (Markdown ke HTML Telegram, tabel dan JSON yang enak dibaca di HP, halaman "Buka lengkap") kini disusun inti Rust. Hasilnya sama huruf demi huruf dengan versi Python, dan satu jawaban biasa selesai dalam 0,13 ms (sebelumnya 1,1 ms).
+
 ## 2026-12-05: ekspor video Studio, termasuk 3D, hampir dua kali lebih cepat
 
 - **Video Studio 30 detik 1080p dengan lapisan 3D kini selesai dalam 4,2 detik** (sebelumnya 8,2 detik). Diukur di laptop ini dengan 6 kartu yang berputar dalam 3D dan judul yang miring: video 5 detik 1,2 detik (sebelumnya 1,65), 15 detik 2,5 detik (sebelumnya 4,2), gambar diam 1080p 0,04 detik.
@@ -9,7 +17,7 @@
 ## 2026-12-05: asisten dokumen besar, data yang diambil sesuai yang diminta
 
 - **Perbaikan: file besar yang diunggah tidak lagi dipotong.** Sebelumnya teks unggahan hanya disimpan 120.000 karakter pertama, jadi dari file teks 70 MB AI cuma melihat 0,16% awalnya dan menjawab dari bagian yang salah. Sekarang seluruh file disimpan apa adanya, dan pesan ke AI berisi kerangka dokumen (judul BAB, Pasal, dan bagian beserta nomor barisnya) dengan petunjuk mengambil bagian yang diminta.
-- **Lima tool baru untuk dokumen besar** (sampai 500 MB; teks, CSV, log, Markdown, PDF, Word, PowerPoint, Excel), langsung aktif setelah file besar diunggah:
+- **Lima tool baru untuk dokumen besar** (sampai 512 MB; teks, CSV, log, Markdown, PDF, Word, PowerPoint, Excel), langsung aktif setelah file besar diunggah:
   - `doc_search`: cari jawaban di seluruh file dengan kata-kata pertanyaan (diurutkan dari yang paling cocok), frasa persis, atau pola;
   - `doc_read`: baca rentang baris atau satu bagian utuh ("Pasal 9", "BAB III");
   - `doc_extract`: ambil semua email, nomor HP, tanggal, nominal Rp, NIK, NPWP, persen, URL, atau pola sendiri, sekali per nilai dengan jumlah dan barisnya, dan bisa disimpan ke CSV;

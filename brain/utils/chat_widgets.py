@@ -8,7 +8,7 @@ A tool saves what the card shows here and gets a short block back to put in its 
     ```
 
 The chat page reads the id on the first line and draws the card from ``/api/session/<chat>/widget/<id>``;
-Telegram and the terminal show the lines after it. Cards belong to one chat (per-chat isolation) and go
+Telegram and the terminal show the lines after it (``rust_core.core().telegram.as_text``, rust/core/src/telegram.rs). Cards belong to one chat (per-chat isolation) and go
 when the chat is deleted.
 """
 
@@ -28,9 +28,6 @@ from brain.utils.workspace_context import get_active_session
 
 # The block's language names what the page draws.
 FENCES = {"places": "tempat", "route": "rute"}
-CHOICES = "pilihan"
-LOCATION = "@lokasi"
-_BLOCK = re.compile(r"^```(pilihan|tempat|rute)[ \t]*\n(.*?)^```[ \t]*$", re.M | re.S)
 _ID = re.compile(r"^[0-9a-f]{10}$")
 # The newest cards of a chat that stay; an older answer then shows its fallback lines.
 KEEP_PER_CHAT = 200
@@ -78,23 +75,6 @@ def load(session_id: str, widget_id: str) -> dict[str, Any] | None:
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
-
-
-def as_text(markdown: str) -> str:
-    """The answer for a place that cannot draw cards (Telegram, the terminal): choices become a list, a card
-    its fallback lines."""
-
-    def plain(match: re.Match[str]) -> str:
-        kind, body = match.group(1), match.group(2)
-        lines = [line.strip() for line in body.splitlines() if line.strip()]
-        if kind == CHOICES:
-            return "\n".join("- " + ("Kirim lokasimu, atau tulis alamatnya" if line.lower() == LOCATION else line)
-                             for line in lines)
-        if lines and _ID.match(lines[0]):
-            lines = lines[1:]
-        return "\n\n".join(lines)
-
-    return _BLOCK.sub(plain, markdown or "")
 
 
 def forget(session_id: str) -> None:

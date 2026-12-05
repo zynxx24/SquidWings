@@ -24,8 +24,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from brain.agent.telegram_format import page_html
 from brain.config import credentials
+from brain.utils import rust_core
 from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -66,7 +66,7 @@ class ViewStore:
         page = self.get(token)
         if page is None:
             return None
-        return page_html(str(page.get("title") or "Hasil"), str(page.get("subtitle") or ""), str(page.get("text") or ""))
+        return rust_core.core().telegram.page_html(str(page.get("title") or "Hasil"), str(page.get("subtitle") or ""), str(page.get("text") or ""))
 
     def prune(self, now: float | None = None) -> int:
         now = time.time() if now is None else now

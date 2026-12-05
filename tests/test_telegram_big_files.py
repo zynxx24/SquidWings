@@ -13,7 +13,7 @@ import pytest
 from brain.agent import team_orchestrator, team_outputs
 from brain.agent.team_orchestrator import TeamOrchestrator, TeamRun, TeamStore
 from brain.agent.team_outputs import FileTooLargeError
-from brain.utils import app_links, shared_files
+from brain.utils import app_links, rust_core, shared_files
 from tests.test_telegram_messages import FakeOrchestrator
 
 
@@ -185,11 +185,9 @@ def test_sending_an_old_file_again_counts(tmp_path: Path) -> None:
 
 
 def test_dead_local_links_leave_telegram_messages() -> None:
-    from brain.agent.telegram_format import compose
-
     answer = ("File HTML undangan sudah dikirim.\n\n"
               "[Unduh File HTML Undangan](/api/session/team-f0c47198005d/files/undangan-makan.html)\n\n"
               "[Buka aplikasi](/a/Lij3MqnRoF6Kj8/undangan-makan.html)\n\nSumber: [contoh](https://contoh.test)")
-    html = "".join(compose(answer).parts)
+    html = "".join(rust_core.core().telegram.compose(answer).parts)
     assert "Buka aplikasi" not in html and "Unduh File HTML" not in html
     assert 'href="https://contoh.test"' in html and "sudah dikirim" in html

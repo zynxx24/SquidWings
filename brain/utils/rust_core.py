@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 24
+PROTOCOL = 25
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -270,6 +270,30 @@ class MarkdownCore(Protocol):
     def fit(self, text: str, limit: int, query: str = "") -> tuple[str, str | None]: ...
 
 
+class TelegramMessage(Protocol):
+    """What to send: each part one message (HTML unless ``html`` is False); ``cut``: offer the web page."""
+
+    parts: list[str]
+    html: bool
+    cut: bool
+
+
+class Telegram(Protocol):
+    """brain/agent/telegram_format.py and chat_widgets.as_text, ported (rust/core/src/telegram.rs)."""
+
+    MESSAGE_LIMIT: int
+    SUMMARY_ROWS: int
+    LONG_TEXT: int
+
+    def compose(self, text: str, style: str = "auto", summarize: bool = False) -> TelegramMessage: ...
+    def markdown_to_html(self, text: str) -> str: ...
+    def json_to_html(self, data: Any, rows: int = 8) -> tuple[str, bool]: ...
+    def body_html(self, text: str) -> str: ...
+    def page_html(self, title: str, subtitle: str, text: str) -> str: ...
+    def drop_local_links(self, text: str) -> str: ...
+    def as_text(self, markdown: str) -> str: ...
+
+
 class HarnessCore(Protocol):
     """The harness modules (rust/core/src/tiers.rs, design_check.rs, divergence.rs, style_history.rs)."""
 
@@ -474,6 +498,7 @@ class Core(Protocol):
     recovery: Recovery
     harness: HarnessCore
     security: Security
+    telegram: Telegram
     time: Time
     units: Units
     def load_adapters(self, folder: Path) -> dict[str, Adapter]: ...

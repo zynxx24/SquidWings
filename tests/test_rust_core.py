@@ -934,3 +934,64 @@ def test_markdown_compact_keeps_text_when_a_link_is_refused(core: Any) -> None:
     text = "Lihat [server](http://[::1x]/?utm_source=x) dan\n\n\n\nlanjut."
     assert core.markdown.compact(text) == (text, "'::1x' does not appear to be an IPv4 or IPv6 address")
     assert core.markdown.compact("x" * 2_000_001)[0] == "x" * 2_000_001
+
+
+def _telegram_answer(fn: Any, *args: Any, **kwargs: Any) -> Any:
+    """What a call gave, as the golden keeps it: a message as [parts, html, cut], an error as its type and text."""
+    try:
+        out = fn(*args, **kwargs)
+    except Exception as exc:  # noqa: BLE001 - errors are part of the recorded answers
+        return ["error", type(exc).__name__, str(exc)]
+    if hasattr(out, "parts"):
+        return [out.parts, out.html, out.cut]
+    return list(out) if isinstance(out, tuple) else out
+
+
+def test_telegram_format_matches_python(core: Any) -> None:
+    """brain/agent/telegram_format.py and chat_widgets.as_text before the port: 2,233 agent answers (headings,
+    nested and numbered lists, narrow and wide tables, quotes, fences with odd languages, safe and unsafe
+    links, links to this server, cards, Unicode spaces, long ones to split), 1,560 JSON texts (rows, records,
+    scalars, big and Unicode-digit numbers, NaN, duplicate keys, broken JSON, 1,000 levels deep), the 1,609
+    documents of the Markdown golden (as fingerprints) and 300 pages. Python's errors (an int too large for a
+    float, a digit string over 4,300 digits, a long blank message to summarise) are raised the same way."""
+    import hashlib
+
+    with gzip.open(GOLDEN / "telegram_format_golden.json.gz", "rt", encoding="utf-8") as handle:
+        data = json.load(handle)
+    with gzip.open(GOLDEN / "markdown_golden.json.gz", "rt", encoding="utf-8") as handle:
+        docs = json.load(handle)["docs"]
+    tg = core.telegram
+    call = _telegram_answer
+    for text, *want in data["answers"]:
+        got = [call(tg.markdown_to_html, text), call(tg.compose, text), call(tg.compose, text, summarize=True),
+               call(tg.compose, text, "plain"), call(tg.body_html, text), call(tg.as_text, text),
+               call(tg.drop_local_links, text)]
+        assert got == want, text[:80]
+    for text, compose, summary, body, rows8, rows40 in data["jsons"]:
+        assert call(tg.compose, text) == compose, text[:80]
+        assert call(tg.compose, text, summarize=True) == summary, text[:80]
+        assert call(tg.body_html, text) == body, text[:80]
+        if rows8 is not None:
+            value = json.loads(text.strip())
+            assert call(tg.json_to_html, value) == rows8, text[:80]
+            assert call(tg.json_to_html, value, 40) == rows40, text[:80]
+    for doc, fingerprint in zip(docs, data["corpus"], strict=True):
+        answers = [call(tg.markdown_to_html, doc), call(tg.compose, doc), call(tg.compose, doc, summarize=True),
+                   call(tg.compose, doc, "plain")]
+        digest = hashlib.sha256(json.dumps(answers, ensure_ascii=False).encode()).hexdigest()[:20]
+        assert digest == fingerprint, doc[:80]
+    for title, subtitle, text, page in data["pages"]:
+        assert tg.page_html(title, subtitle, text) == page
+
+
+def test_telegram_reads_deep_json_as_text_and_never_overflows(core: Any) -> None:
+    # Python read JSON until its stack ran out; Rust reads 1,000 levels and sends deeper text as Markdown.
+    deep = "[" * 1001 + "]" * 1001
+    assert core.telegram.compose(deep).parts == [core.telegram.markdown_to_html(deep)]
+    assert core.telegram.body_html(deep) == core.markdown.render(deep, False, True)
+    assert core.telegram.compose("[" * 300_000).parts
+    with pytest.raises(RecursionError):
+        nested: list[Any] = []
+        for _ in range(1100):
+            nested = [nested]
+        core.telegram.json_to_html(nested)
