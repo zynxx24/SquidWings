@@ -32,6 +32,7 @@ SKIP_DIRS = {
     ".git", ".hg", ".svn", "node_modules", ".venv", "venv", "env", "__pycache__", ".agent_memory", ".vault",
     ".mypy_cache", ".pytest_cache", ".ruff_cache", ".next", ".nuxt", ".cache", ".parcel-cache", ".turbo",
     ".gradle", ".idea", ".vscode", "vendor", "target", ".dart_tool", ".svelte-kit",
+    ".skills",   # skills/runtime.install copies a folder skill here per chat: the harness, not the work
 }
 SKIP_FILES = {".session-id", ".DS_Store", "Thumbs.db"}
 MAX_STORED_BYTES = 1_000_000

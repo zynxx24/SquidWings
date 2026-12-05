@@ -112,3 +112,15 @@ def test_a_forged_history_line_never_reaches_a_page_unchecked(tmp_path: Path) ->
     [turn] = history.turns()
     assert turn.id == "ok1" and turn.by == "ai"
     assert [(c.path, c.status, c.added, c.before) for c in turn.changes] == [("b", "modified", 3, None)]
+
+
+def test_skills_the_harness_copies_into_the_chat_are_not_the_ais_changes(tmp_path: Path) -> None:
+    """skills/runtime.install copies a folder skill to <workspace>/.skills/<session>/; that is the harness, not
+    work the AI did, so the changes card must not list it."""
+    history = FileHistory(tmp_path)
+    started = history.begin()
+    write(tmp_path, ".skills/sess-1/humanizer/SKILL.md", "# humanizer\n")
+    write(tmp_path, "notes.md", "hasil\n")
+    turn = history.end(started, "riset", "sess-1")
+    assert turn is not None
+    assert [c.path for c in turn.changes] == ["notes.md"]
