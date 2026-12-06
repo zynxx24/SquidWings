@@ -529,3 +529,13 @@ def test_a_command_the_ea_took_gets_more_time_and_then_an_unknown_answer(monkeyp
     monkeypatch.setattr(store, "wait_result", lambda cid, timeout: answer)
     outcome = mt4_backend.Mt4BridgeBackend._outcome("x")
     assert outcome["ok"] is False and outcome["unknown"] is True
+
+
+def test_a_closed_market_is_not_mistaken_for_a_symbol_the_ea_does_not_send():
+    store = mt4_bridge.store
+    store.account, store.account_seen = {"login": 1}, time.time()      # the EA's heartbeat: online
+    with pytest.raises(TradingError, match="pasar tutup"):
+        Mt4BridgeBackend().symbol_spec("XAUUSD")                       # no quote at all since the restart
+    store.ticks["EURUSD"] = {"bid": 1.1, "ask": 1.1001, "time": 1, "seen": time.time()}
+    with pytest.raises(TradingError, match="SymbolsCsv"):
+        Mt4BridgeBackend().symbol_spec("XAUUSD")                       # other symbols come, this one does not

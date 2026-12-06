@@ -59,6 +59,11 @@ class Mt4BridgeBackend:
         self._live_or_fail()
         with store.lock:
             t = store.ticks.get(symbol)
+            quiet = not store.ticks
+        if t is None and quiet:   # no symbol at all: the market is shut, or the server restarted while it was
+            raise TradingError(f"Belum ada harga {symbol} dari EA sejak server trading dijalankan ulang (pasar tutup, "
+                               "harga hanya dikirim saat berubah). Pasang ulang EA di chart MT4 sekali, atau tunggu "
+                               "pasar buka.")
         if t is None:
             raise TradingError(f"EA tidak mengirim {symbol}. Tambahkan ke SymbolsCsv di input EA (F7 di chart MT4).")
         return {"symbol": symbol, "digits": int(t["digits"]), "point": float(t["point"]),
