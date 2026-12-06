@@ -224,25 +224,25 @@ class WebSecurityMiddleware:
         # A foreign Host means DNS rebinding, or a tunnel the server was not told about.
         if not self._host_allowed(headers):
             if kind == "websocket":
-                await send({"type": "websocket.close", "code": 4403, "reason": "Host not allowed"})
+                await send({"type": "websocket.close", "code": 4403, "reason": "Host tidak diizinkan"})
             else:
-                await self._http_error(send, 403, "This host is not allowed. Add it to WEB_ALLOWED_HOSTS.")
+                await self._http_error(send, 403, "Alamat host ini tidak diizinkan. Tambahkan ke WEB_ALLOWED_HOSTS di .env.")
             return
 
         if not self._origin_allowed(scope, headers):
             if kind == "websocket":
-                await send({"type": "websocket.close", "code": 4403, "reason": "Origin not allowed"})
+                await send({"type": "websocket.close", "code": 4403, "reason": "Asal halaman tidak diizinkan"})
             else:
-                await self._http_error(send, 403, "Origin is not allowed.")
+                await self._http_error(send, 403, "Asal halaman (Origin) tidak diizinkan. Buka lewat alamat aplikasi ini sendiri.")
             return
 
         try:
             self.rate_guard.check(f"ip:{self._client_ip(scope)}")
         except RateLimitExceeded as exc:
             if kind == "websocket":
-                await send({"type": "websocket.close", "code": 1013, "reason": "Too many requests; please retry later"})
+                await send({"type": "websocket.close", "code": 1013, "reason": "Terlalu banyak permintaan, coba lagi sebentar"})
             else:
-                await self._http_error(send, 429, "Too many requests; please retry later.", retry_after=exc.retry_after)
+                await self._http_error(send, 429, "Terlalu banyak permintaan dalam semenit. Tunggu sebentar lalu coba lagi.", retry_after=exc.retry_after)
             return
 
         # Anyone but this machine needs the access cookie (the PIN page and its login call excepted),
@@ -269,13 +269,15 @@ class WebSecurityMiddleware:
                 await send({
                     "type": "websocket.close",
                     "code": 1013,
-                    "reason": f"All {self.capacity.maximum} web sessions are busy. Please wait {exc.retry_after}s.",
+                    "reason": f"{self.capacity.maximum} sesi web terisi semua. Coba lagi {exc.retry_after} detik lagi.",
                 })
             else:
                 await self._http_error(
                     send,
                     503,
-                    f"All {self.capacity.maximum} web sessions are busy. Please wait for a session to become free.",
+                    f"{self.capacity.maximum} sesi web terisi semua (tiap browser satu sesi, lepas setelah "
+                    f"{max(1, self.capacity.idle_timeout // 60)} menit diam). "
+                    "Tutup tab di perangkat lain atau tunggu sebentar.",
                     retry_after=exc.retry_after,
                 )
             return

@@ -257,3 +257,29 @@ def test_out_of_fold_guesses_are_made_once_per_model_and_start_the_gpt(trained, 
     assert bool((np.diff(stacked, axis=-1) >= 0).all())
     with pytest.raises(RuntimeError, match="bukan untuk bar ini"):
         candle_boost.base_guesses(bars[:-500], model, oof)
+
+
+def test_a_training_run_outlives_a_restart_of_the_web_service(monkeypatch):
+    import subprocess
+    import sys
+
+    args = [sys.executable, "-m", "addons.trading.quant.candle_lm", "train"]
+    monkeypatch.setattr(candle_view.sys, "platform", "linux")
+    monkeypatch.setattr(candle_view.shutil, "which", lambda name: "/usr/bin/systemd-run")
+    monkeypatch.delenv("INVOCATION_ID", raising=False)
+    assert candle_view._own_scope(args) == args, "not under systemd: started as before"
+    monkeypatch.setenv("INVOCATION_ID", "abc")
+    probes: list[list[str]] = []
+
+    def run(cmd, **kw):
+        probes.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(candle_view.subprocess, "run", run)
+    monkeypatch.setitem(candle_view._SCOPE_WORKS, "ok", None)
+    assert candle_view._own_scope(args) == ["systemd-run", "--user", "--scope", "--quiet", "--collect", *args]
+    candle_view._own_scope(args)
+    assert len(probes) == 1, "systemd-run is tried once per process"
+    monkeypatch.setitem(candle_view._SCOPE_WORKS, "ok", None)
+    monkeypatch.setattr(candle_view.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1))
+    assert candle_view._own_scope(args) == args, "no user scope here: started as before, never not at all"

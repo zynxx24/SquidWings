@@ -25,6 +25,7 @@ import contextlib
 import filecmp
 import math
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -54,6 +55,7 @@ _lock = threading.Lock()
 _model: dict[str, Any] = {}
 _views: dict[tuple[str, float, float], dict[str, Any]] = {}
 _grades: dict[tuple[str, float], tuple[int | None, float]] = {}
+_SCOPE_WORKS: dict[str, bool | None] = {"ok": None}             # one answer per process: can systemd-run make a scope
 
 
 # ── the model ───────────────────────────────────────────────────────────────
@@ -365,7 +367,23 @@ def start_training(size: str = "base", fresh: bool = False, symbol: str = "XAUUS
     return _spawn(args, size, fresh)
 
 
+def _own_scope(args: list[str]) -> list[str]:
+    """Under systemd (the web service) a child sits in the service's control group, so restarting the service, or an
+    update that restarts it, stopped a training run with it. A transient user scope keeps the run alive; systemd-run
+    then becomes the trainer itself (same PID), so the lab still finds and stops it. Elsewhere, unchanged."""
+    if not (sys.platform.startswith("linux") and os.getenv("INVOCATION_ID") and shutil.which("systemd-run")):
+        return args
+    if _SCOPE_WORKS.get("ok") is None:
+        try:
+            _SCOPE_WORKS["ok"] = subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "--collect", "true"],
+                                                capture_output=True, timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            _SCOPE_WORKS["ok"] = False
+    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", *args] if _SCOPE_WORKS["ok"] else args
+
+
 def _spawn(args: list[str], size: str, fresh: bool) -> dict[str, Any]:
+    args = _own_scope(args)
     with open(LOG, "ab") as log:
         proc = subprocess.Popen(args, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 start_new_session=True, env={**os.environ, "PYTHONUNBUFFERED": "1"},

@@ -6,6 +6,7 @@ Everything runs offline. The EA is imitated with plain HTTP calls to the bridge.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import math
 import random
 import threading
@@ -388,6 +389,37 @@ def test_saved_bars_come_back_after_a_restart(tmp_path, monkeypatch):
     second = bridge.Store()
     assert second.restore() == 1
     assert [(b["t"], b["c"]) for b in second.bars["EURUSD"]] == [(100, 1.0), (400, 2.0)]
+
+
+def test_the_last_quote_comes_back_after_a_weekend_restart_and_still_reads_as_closed(tmp_path, monkeypatch):
+    from addons.trading.quant import claude_bridge, ticks
+    from addons.trading.web import mt4_bridge as bridge
+
+    monkeypatch.setenv("MT4_RECORD_TICKS", "1")
+    monkeypatch.setattr(ticks, "TICK_DIR", tmp_path / "ticks")
+    monkeypatch.setattr(ticks, "append", lambda *a, **k: None)
+    quote = {"type": "tick", "symbol": "XAUUSD", "bid": 3790.5, "ask": 3790.8, "time": 1796428500, "digits": 2,
+             "point": 0.01, "volume_min": 0.01, "volume_max": 50, "volume_step": 0.01, "contract_size": 100}
+    first = bridge.Store()
+    first.ingest([quote, _bar(100, 1.0)])
+    saved_seen = first.ticks["XAUUSD"]["seen"]
+    second = bridge.Store()
+    monkeypatch.setattr(bridge, "store", second)
+    second.restore()
+    assert sorted(second.ticks) == ["XAUUSD"], "the panel lists the symbol with no EA quote since the restart"
+    assert second.ticks["XAUUSD"]["bid"] == 3790.5 and second.ticks["XAUUSD"]["seen"] == saved_seen
+    assert claude_bridge.market_closed("XAUUSD", now=saved_seen + 3600), "an old quote still means a closed market"
+    second.ingest([{**quote, "bid": 3801.0}])
+    assert second.ticks["XAUUSD"]["bid"] == 3801.0, "the EA's next quote replaces it"
+    (tmp_path / "ticks" / "last_ticks.json").write_text('{"XAUUSD": {"symbol": "OTHER"}, "x": 1}')
+    third = bridge.Store()
+    third.restore()
+    assert third.ticks == {}, "a damaged file brings back nothing"
+    monkeypatch.setenv("MT4_RECORD_TICKS", "0")
+    fourth = bridge.Store()
+    fourth.ingest([quote])
+    assert json.loads((tmp_path / "ticks" / "last_ticks.json").read_text()) == {"XAUUSD": {"symbol": "OTHER"}, "x": 1}, \
+        "recording off: nothing saved"
 
 
 def test_a_cut_off_line_in_the_saved_bars_is_skipped(tmp_path):

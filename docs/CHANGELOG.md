@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-12-06: grafik akhir pekan bertahan setelah restart, training lab tidak ikut mati
+
+- **Akhir pekan, setelah server trading di-restart, halaman trading kosong** ("Belum ada grafik") padahal EA online dan candle sudah kembali dari disk. Daftar simbol hanya dibangun dari harga live, dan EA tidak mengirim harga yang tidak berubah. Kini harga terakhir tiap simbol disimpan (paling sering tiap 30 detik, `data/ticks/last_ticks.json`) dan dikembalikan saat start, dengan waktu aslinya sehingga pasar tetap terbaca tutup. Harga pertama dari EA menggantikannya.
+- **Training yang dimulai dari lab ikut berhenti setiap kali web di-restart** (termasuk karena update), karena berada di grup proses layanan systemd. Kini di Linux dengan systemd training jalan di scope sendiri (`systemd-run --user --scope`) dan bertahan; di sistem lain tetap seperti dulu.
+- Pesan penolakan lapisan web (host, asal halaman, terlalu banyak permintaan, sesi penuh) kini berbahasa Indonesia dan menjelaskan apa yang harus dilakukan.
+
 ## 2026-12-06: latihan model candle yang lama tidak memenuhi disk
 
 - **Dua log latihan dulu tumbuh tanpa batas.** `log.jsonl` per run bertambah sekitar 750 byte per epoch (GPT base sekitar 8 MB per hari kalau jalan terus), dan `candle_lm.log` sekitar 3 MB per hari. Kini `log.jsonl` di atas 3 MB ditipiskan: 1.500 epoch terakhir utuh, 750 epoch lama yang tersebar rata, epoch terbaik, dan rincian per candle hanya untuk 20 terbaik terakhir. `candle_lm.log` di atas 4 MB dipotong di tempat menjadi 1 MB terakhir. Grafik lab tetap berbentuk sama karena memang sudah ditipiskan ke sekitar 600 titik.

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import hmac
+import json
 import os
 import secrets
 import threading
@@ -42,10 +43,37 @@ RESULT_WAIT = 8          # seconds to wait for the EA to report an order's outco
 IN_FLIGHT_WAIT = 30      # more seconds for a command the EA already took: its retries and the broker can be slow
 RESULT_KEEP = 600        # a result nobody waits for any more is forgotten after this long
 UNKNOWN = "unknown:"     # wait_result's answer when the EA took a command and never reported back
+LAST_TICKS_EVERY = 30    # seconds between saves of each symbol's last quote, which a restart brings back
 
 
 def _recording() -> bool:
     return os.getenv("MT4_RECORD_TICKS", "1").strip() != "0"
+
+
+def _last_ticks_file() -> Path:
+    return ticks.TICK_DIR / "last_ticks.json"
+
+
+def _save_last_ticks(quotes: dict[str, dict[str, Any]]) -> None:
+    path = _last_ticks_file()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(quotes), encoding="utf-8")
+        tmp.replace(path)
+    except OSError as exc:
+        logger.debug(f"[mt4] last quotes not saved: {exc}")
+
+
+def _load_last_ticks() -> dict[str, dict[str, Any]]:
+    try:
+        saved = json.loads(_last_ticks_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(saved, dict):
+        return {}
+    return {str(k): v for k, v in saved.items()
+            if isinstance(v, dict) and {"bid", "ask", "time", "seen"} <= v.keys() and v.get("symbol") == k}
 
 
 class Store:
@@ -67,6 +95,7 @@ class Store:
         self.results: dict[str, str] = {}
         self.result_at: dict[str, float] = {}
         self.taken: dict[str, float] = {}      # handed to the EA, outcome not reported yet
+        self.ticks_saved_at = 0.0
 
     def _merge_bars(self, symbol: str, timeframe: str, bars: list[dict[str, Any]]) -> None:
         """Add bars in time order. History can arrive after newer bars, as when an EA is attached late."""
@@ -104,10 +133,16 @@ class Store:
         saved = ticks.load_saved_bars() if _recording() else {}
         if _recording():
             self.deals = journal.saved_deals()
+        quotes = _load_last_ticks() if _recording() else {}
         with self.lock:
             for (symbol, timeframe), bars in saved.items():
                 if bars:
                     self._merge_bars(symbol, timeframe, bars)
+            # The last quote of each symbol, with the time it arrived: on a weekend the EA sends none, and without
+            # one the panel listed no symbol and drew no chart, though the bars were back. Its old ``seen`` keeps
+            # the market reading as closed; the EA's next quote replaces it.
+            for symbol, quote in quotes.items():
+                self.ticks.setdefault(symbol, quote)
         return len(saved)
 
     def ingest(self, items: list[dict[str, Any]]) -> int:
@@ -132,7 +167,12 @@ class Store:
             for (symbol, timeframe), bars in received.items():
                 self._merge_bars(symbol, timeframe, bars)
                 self._save_bars(symbol, timeframe, bars)
-            return len(items)
+            quotes = None
+            if self.ticks and time.time() - self.ticks_saved_at >= LAST_TICKS_EVERY and _recording():
+                self.ticks_saved_at, quotes = time.time(), {k: dict(v) for k, v in self.ticks.items()}
+        if quotes is not None:
+            _save_last_ticks(quotes)
+        return len(items)
 
     @staticmethod
     def _record_tick(item: dict[str, Any]) -> None:
