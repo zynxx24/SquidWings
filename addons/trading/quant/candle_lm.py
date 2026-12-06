@@ -125,7 +125,7 @@ class Config:
 SIZES = {
     "fast": dict(ctx=96, d_model=128, layers=3, heads=4, dropout=0.1, batch=64),
     "base": dict(ctx=128, d_model=192, layers=4, heads=6, dropout=0.15, batch=64),
-    "large": dict(ctx=256, d_model=256, layers=6, heads=8, dropout=0.2, batch=32, lr=5e-4),
+    "large": dict(ctx=128, d_model=384, layers=7, heads=8, dropout=0.2, batch=64, lr=5e-4),   # 12.4M (owner: 12.5M)
     "xl": dict(ctx=512, d_model=384, layers=8, heads=8, dropout=0.25, batch=16, lr=3e-4),
 }
 

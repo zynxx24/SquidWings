@@ -6,6 +6,8 @@
 - **Sekarang GPT belajar dari tebakan out-of-fold:** tiap bar latihan ditebak pohon Rust yang tidak pernah melihat bar itu (dibuat sekali per model Rust, sekitar 8 menit). Di bar latihan, tebakan itu 98,8% dari tanpa otak, setara dengan ujian.
 - **Versi terbaik dipilih di bar cek**, potongan sebelum ujian, bukan di ujian. Dengan begitu skor ujian jujur dan adil dibandingkan dengan model Rust; tambahan syarat 0,2% untuk GPT dihapus. Versi yang error ceknya lebih dari 0,010 di atas error latihnya dianggap menghafal dan tidak disimpan.
 - **Lab menampilkan garis Cek** dan selisih cek dikurangi latih per epoch, dengan batas 0,010.
+- **Tabel epoch di lab:** kolom Cek−latih kini tepat setelah Epoch (terlihat di HP tanpa digeser). Kolom yang dulu bernama Selisih, kedekatan dibanding tanpa otak, kini bernama "vs tanpa otak" supaya tidak tertukar dengan selisih cek-latih.
+- **GPT large kini 12,4 juta parameter** (dulu 4,9 juta): d_model 384, 7 lapis, 8 head, konteks 128 bar. Di laptop ini sekitar 43 detik per epoch dan 3 GB memori. Pilihan ukuran di panel menyebut jumlah parameternya.
 
 ## 2026-12-06: model candle Rust ukuran besar
 

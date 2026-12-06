@@ -409,11 +409,11 @@
     if (rows.length) state.drawLines = false;
     const last = rows.slice(-30).reverse();
     $("lab-table-score").replaceChildren(last.length ? h("table", null,
-      h("thead", null, h("tr", null, ["Epoch", "Ujian", "Cek", "Latih", "Cek−latih", "Kedekatan", "Selisih", "LR", "Detik", "Waktu"].map((x) => h("th", null, x)))),
+      h("thead", null, h("tr", null, ["Epoch", "Cek−latih", "Cek", "Latih", "Ujian", "Kedekatan", "vs tanpa otak", "LR", "Detik", "Waktu"].map((x) => h("th", null, x)))),
       h("tbody", null, last.map((r) => h("tr", { class: r.best ? "lab-best-row" : "" },
-        h("td", null, `${fmtInt(r.epoch)}${r.best ? " ★" : ""}`), h("td", null, fmtPct(r.score)), h("td", null, fmtPct(r.check_score)),
-        h("td", null, fmtPct(r.train_ratio)),
+        h("td", null, `${fmtInt(r.epoch)}${r.best ? " ★" : ""}`),
         h("td", { class: r.gap > 0.01 ? "neg" : "" }, r.gap === null || r.gap === undefined ? "–" : fmtNum(r.gap, 3)),
+        h("td", null, fmtPct(r.check_score)), h("td", null, fmtPct(r.train_ratio)), h("td", null, fmtPct(r.score)),
         h("td", null, `${fmtNum(r.closeness_avg, 2)}%`), h("td", { class: r.gain_avg_points > 0 ? "pos" : r.gain_avg_points < 0 ? "neg" : "" }, fmtNum(r.gain_avg_points, 3)),
         h("td", null, fmtLr(r.lr)), h("td", null, fmtNum(r.seconds, 1)), h("td", null, (r.at || "").slice(5, 16)))))) : h("p", { class: "hint" }, "Belum ada epoch."));
   }
