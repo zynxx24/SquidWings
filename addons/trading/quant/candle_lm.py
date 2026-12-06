@@ -53,6 +53,7 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -66,6 +67,7 @@ from torch import nn
 from torch.optim.swa_utils import AveragedModel
 
 from addons.trading.quant import m5store
+from brain.config.paths import log_file
 from brain.utils.platform_compat import lower_own_priority
 
 ARCH = 6                     # bump when a checkpoint of the previous design can no longer be loaded
@@ -84,6 +86,11 @@ SYNC_EVERY_S = 900
 # Benchmark 2026-11-22 (Core 5 120U, base): 2 threads 1.05 s/step, 3-4 = 1.3-1.6 (E-cores drag), 10 = 0.85.
 # The user keeps all-but-two cores; --threads 2 or CANDLE_LM_THREADS=2 is the light choice.
 DEFAULT_THREADS = max(1, (os.cpu_count() or 2) - 2)
+LOG_MAX_BYTES = 3_000_000    # log.jsonl past this is thinned (an epoch is ~750 bytes; a long run would grow it for ever)
+LOG_RECENT = 1500            # ... keeping these last epochs whole,
+LOG_OLDER = 750              # about this many older ones spread evenly, and up to this many older best epochs
+TEXT_LOG_MAX_BYTES = 4_000_000   # candle_lm.log past this keeps its last TEXT_LOG_KEEP_BYTES
+TEXT_LOG_KEEP_BYTES = 1_000_000
 SAVE_BEST_EVERY_S = 120      # only best.pt is written (no last.pt), and at most this often while it keeps improving
 
 
@@ -589,6 +596,65 @@ def run_dir(instrument: str, size: str) -> Path:
     return RUNS / f"{instrument}-{size}"
 
 
+def trim_epoch_log(path: Path, max_bytes: int = LOG_MAX_BYTES, recent: int = LOG_RECENT, older: int = LOG_OLDER) -> bool:
+    """Keeps log.jsonl bounded on a run of many epochs: the last ``recent`` epochs whole, ``older`` earlier ones spread
+    evenly (the lab's chart keeps its shape) plus up to ``older`` earlier best epochs, and the per-candle detail of the
+    last 20 bests only.
+    Written atomically; True when it was thinned."""
+    try:
+        if path.stat().st_size <= max_bytes:
+            return False
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    head, tail = lines[:-recent] if recent else lines, lines[-recent:] if recent else []
+    every = max(1, math.ceil(len(head) / max(1, older)))
+    rows: list[tuple[int, str, bool]] = []
+    for i, line in enumerate(head):
+        try:
+            rows.append((i, line, bool(json.loads(line).get("best"))))
+        except ValueError:
+            continue                                                 # a line cut off by a crash
+    best_kept = {i for i, _, best in rows if best}
+    best_kept = set(sorted(best_kept)[-older:]) if older else set()  # the newest older bests; the rest thin like any
+    kept = [line for i, line, _ in rows if i in best_kept or i % every == 0]
+    out, bests = [], 0
+    for line in reversed(kept + tail):
+        if '"per_candle"' in line:
+            bests += 1
+            if bests > 20:
+                with contextlib.suppress(ValueError):
+                    row = json.loads(line)
+                    row.pop("per_candle", None)
+                    line = json.dumps(row)
+        out.append(line)
+    tmp = path.with_suffix(".jsonl.tmp")
+    tmp.write_text("\n".join(reversed(out)) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return True
+
+
+def trim_text_log(stream: Any, path: Path, max_bytes: int = TEXT_LOG_MAX_BYTES, keep: int = TEXT_LOG_KEEP_BYTES) -> bool:
+    """When this process prints into ``path`` (the lab starts the trainer with its output there) and the file passed
+    ``max_bytes``, keeps the last ``keep`` bytes from a line start, in place: the output was opened for appending, so
+    the next line lands at the new end. True when it was cut."""
+    try:
+        stream.flush()
+        mine = os.fstat(stream.fileno())
+        if not os.path.samestat(mine, os.stat(path)) or mine.st_size <= max_bytes:
+            return False
+        with open(path, "r+b") as f:
+            f.seek(-keep, os.SEEK_END)
+            rest = f.read()
+            rest = rest[rest.find(b"\n") + 1:]
+            f.seek(0)
+            f.write(rest)
+            f.truncate()
+    except (OSError, ValueError, AttributeError):
+        return False                                                 # not a file, closed, or gone: nothing to keep small
+    return True
+
+
 def _lr(cfg: Config, step: int, scale: float) -> float:
     return cfg.lr * scale * min(1.0, (step + 1) / cfg.warmup_steps)
 
@@ -849,6 +915,8 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
                **{k: v for k, v in exam.items() if k != "per_candle"}, "best": improved, "at": time.strftime("%Y-%m-%d %H:%M:%S")}
         with open(folder / "log.jsonl", "a", encoding="utf-8") as out:
             out.write(json.dumps({**row, **({"per_candle": exam["per_candle"]} if improved else {})}) + "\n")
+        trim_epoch_log(folder / "log.jsonl")
+        trim_text_log(sys.stdout, log_file("candle_lm.log"))
         if best_dirty and best_exam is not None and (time.time() - best_saved_at > SAVE_BEST_EVERY_S or note):
             save_best(best_exam)
             best_dirty, best_saved_at = False, time.time()

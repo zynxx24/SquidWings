@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## 2026-12-06: latihan model candle yang lama tidak memenuhi disk
+
+- **Dua log latihan dulu tumbuh tanpa batas.** `log.jsonl` per run bertambah sekitar 750 byte per epoch (GPT base sekitar 8 MB per hari kalau jalan terus), dan `candle_lm.log` sekitar 3 MB per hari. Kini `log.jsonl` di atas 3 MB ditipiskan: 1.500 epoch terakhir utuh, 750 epoch lama yang tersebar rata, epoch terbaik, dan rincian per candle hanya untuk 20 terbaik terakhir. `candle_lm.log` di atas 4 MB dipotong di tempat menjadi 1 MB terakhir. Grafik lab tetap berbentuk sama karena memang sudah ditipiskan ke sekitar 600 titik.
+- Yang lain sudah terbatas dan tetap begitu: tiap run hanya menyimpan satu `best.pt` (ditulis atomik, paling sering tiap 2 menit, tanpa `last.pt`), dan RAM trainer stabil (GPT base sekitar 1,8 GB, tidak naik dari epoch ke epoch).
+
 ## 2026-12-06: panel memilih model candle dengan ujian di periode yang sama
 
 - **Panel sempat memakai model Rust padahal GPT base lebih baik.** Skor ujian model Rust diukur saat ia dilatih (data sampai 20 Nov), sedangkan GPT diukur ulang tiap ada bar baru (data sampai 4 Des, periode yang lebih sulit). Dua angka dari periode berbeda dibandingkan langsung. Di periode yang sama, Rust 98,849%, GPT base 98,791%, GPT large 98,923%.

@@ -415,3 +415,49 @@ def test_the_best_version_is_chosen_on_the_check_bars_and_never_one_learnt_by_he
     assert rows[1]["gap"] > candle_lm.MAX_GAP >= rows[0]["gap"]
     st = json.loads((folder / "status.json").read_text())
     assert st["best_at"]["epoch"] == 3 and st["best_check"] == pytest.approx(0.96) and st["best_loss"] == 0.5
+
+
+def test_a_long_run_keeps_its_epoch_log_small_with_every_recent_and_best_epoch(tmp_path):
+    import json
+
+    from addons.trading.quant import candle_lm
+
+    path = tmp_path / "log.jsonl"
+    bests = set(range(0, 20000, 97))
+    with open(path, "w", encoding="utf-8") as f:
+        for epoch in range(1, 20001):
+            row = {"epoch": epoch, "loss": 0.98, "best": epoch in bests, "pad": "x" * 600}
+            if epoch in bests:
+                row["per_candle"] = [{"candle": 1}]
+            f.write(json.dumps(row) + "\n")
+        f.write('{"epoch": 20001, "lo')                            # a line cut off by a crash
+    big = path.stat().st_size
+    assert candle_lm.trim_epoch_log(path, max_bytes=3_000_000, recent=1500, older=750)
+    rows = [json.loads(line) for line in path.read_text().splitlines()[:-1]]
+    epochs = [r["epoch"] for r in rows]
+    assert path.stat().st_size < 3_000_000 < big and epochs == sorted(epochs)
+    assert epochs[-1499:] == list(range(18502, 20001)), "the last epochs stay whole"
+    assert {b for b in bests if b} <= set(epochs), "every best epoch is kept (fewer than 750 of them here)"
+    assert sum("per_candle" in r for r in rows) == 20, "only the last bests keep their per-candle detail"
+    assert not candle_lm.trim_epoch_log(path, max_bytes=3_000_000), "small enough: left alone"
+    assert path.read_text().splitlines()[-1] == '{"epoch": 20001, "lo', "the newest line is never touched"
+
+
+def test_the_trainers_text_log_is_cut_in_place_and_keeps_taking_lines(tmp_path):
+    from addons.trading.quant import candle_lm
+
+    path = tmp_path / "candle_lm.log"
+    with open(path, "a", encoding="utf-8") as out:                 # how the lab starts the trainer
+        for i in range(60000):
+            out.write(f"[candle_lm] epoch {i} | latih ...\n")
+        assert candle_lm.trim_text_log(out, path, max_bytes=500_000, keep=100_000)
+        out.write("[candle_lm] epoch next\n")
+        out.flush()
+        assert not candle_lm.trim_text_log(out, path, max_bytes=500_000, keep=100_000)
+    lines = path.read_text().splitlines()
+    assert path.stat().st_size <= 100_100 and lines[0].startswith("[candle_lm] epoch ")
+    assert lines[-2] == "[candle_lm] epoch 59999 | latih ..." and lines[-1] == "[candle_lm] epoch next"
+    other = tmp_path / "other.log"
+    other.write_text("x" * 600_000)
+    with open(path, "a", encoding="utf-8") as out:
+        assert not candle_lm.trim_text_log(out, other, max_bytes=500_000), "only the file this process writes to"
