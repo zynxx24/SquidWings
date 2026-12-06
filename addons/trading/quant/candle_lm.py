@@ -511,7 +511,7 @@ def evaluate(model: nn.Module, data: Dataset, part: str = "exam") -> dict[str, A
     brainless = torch.tensor(np.stack([data.stats["q10"], data.stats["median"], data.stats["q90"]], -1), dtype=torch.float64)
     scale = torch.tensor(data.stats["scale"], dtype=torch.float64).clamp(min=1e-9)[:, None]
     tau, weight = torch.tensor(QUANTILES, dtype=torch.float64), torch.tensor(Q_WEIGHT, dtype=torch.float64)
-    pins = {k: 0.0 for k in ("band", "band_b", "loss", "loss_b")}
+    pins = {k: 0.0 for k in ("band", "band_b", "loss", "loss_b", "loss_r")}
     sums = {k: torch.zeros(T, dtype=torch.float64) for k in ("err", "err_b", "close", "close_b", "usd", "usd_b", "inband", "n")}
     per_k = {k: torch.zeros(hor, dtype=torch.float64) for k in ("iou", "iou_b", "hit", "dir_n", "ups", "n")}
     windows, masked_from = (data.val_windows(), None) if part == "exam" else (data.check_windows(), data.val_start)
@@ -522,10 +522,13 @@ def evaluate(model: nn.Module, data: Dataset, part: str = "exam") -> dict[str, A
         y = y.double()
         unit = torch.nan_to_num(torch.from_numpy(data.unit[idx]))[..., None]
         m = ok.double()
-        for key, guess in (("", q), ("_b", brainless)):           # pinball loss in brainless errors (rust/src/candle/exam.rs)
+        # Pinball loss in brainless errors (rust/src/candle/exam.rs), for the model, no brain and the starting guesses
+        # (the Rust model, or no brain), whose score on these same windows is what the model has to beat.
+        for key, guess in (("", q), ("_b", brainless), ("_r", torch.sort(start.double(), dim=-1).values)):
             e = (y.unsqueeze(-1) - guess) / scale
             pin = torch.maximum(tau * e, (tau - 1) * e)
-            pins["band" + key] += float(((pin[..., 0] + pin[..., 2]) * m).sum())
+            if key != "_r":
+                pins["band" + key] += float(((pin[..., 0] + pin[..., 2]) * m).sum())
             pins["loss" + key] += float(((pin * weight).sum(-1) * m).sum())
         err, err_b = (q[..., 1] - y).abs(), (base - y).abs()
         for key, value in (("err", err), ("err_b", err_b), ("close", (1 - err).clamp(min=0)), ("close_b", (1 - err_b).clamp(min=0)),
@@ -572,6 +575,7 @@ def evaluate(model: nn.Module, data: Dataset, part: str = "exam") -> dict[str, A
     lines = ", ".join(f"+{c['candle']}: {c['closeness']:.1f}% ({c['gain_points']:+.2f})" for c in per_candle[:3])
     return {"score": round(rel, 5), "edge": edge, "band_score": round(band, 5), "band_edge": band_edge,
             "loss": round(pins["loss"] / max(pins["loss_b"], 1e-12), 5),
+            "start_loss": round(pins["loss_r"] / max(pins["loss_b"], 1e-12), 5),
             "closeness_avg": round(float(np.mean([c["closeness"] for c in per_candle])), 3),
             "gain_avg_points": round(float(np.mean([c["gain_points"] for c in per_candle])), 3),
             "per_candle": per_candle, "exam_bars": int(sums["n"][0]),
@@ -746,7 +750,7 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
     deadline = time.time() + hours * 3600 if hours > 0 else float("inf")
     start_epoch = epoch
     synced_at = best_saved_at = time.time()
-    best_dirty = False
+    best_dirty = state is not None                                   # resumed: best.pt gets the exam scored again above
     last_table = -10**9
 
     def save_best(exam: dict[str, Any]) -> None:
@@ -755,12 +759,13 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
 
     def rebase(new_bars: np.ndarray) -> None:
         """New bars move the check and the exam forward: score the best weights again so 'better' still means better."""
-        nonlocal data, best, best_exam
+        nonlocal data, best, best_exam, best_dirty
         data = Dataset(new_bars, cfg, data.stats, start_guesses(new_bars))
         if best_state is not None:
             probe = copy.deepcopy(ema.module)
             probe.load_state_dict(best_state)
             best, best_exam = evaluate(probe, data, "check")["loss"], evaluate(probe, data)
+            best_dirty = True                                        # best.pt carries the exam of the new windows
 
     if best_state is None:                                           # from zero: the starting point is the first best
         best_exam = evaluate(ema.module, data)

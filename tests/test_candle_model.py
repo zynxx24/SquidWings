@@ -194,6 +194,30 @@ def test_the_exam_scores_every_exam_bar_once_up_to_the_newest():
             "a check target never reaches into the exam"
 
 
+def test_the_exam_also_scores_the_starting_guesses_on_the_same_windows():
+    rng = np.random.default_rng(5)
+    cfg = candle_lm.make_config("fast")
+    n = 2000
+    close = 2000 + np.cumsum(rng.normal(0, 1, n))
+    o = np.r_[close[0], close[:-1]]
+    bars = np.column_stack([np.arange(n) * 300.0, o, np.maximum(o, close) + 1, np.minimum(o, close) - 1, close, np.ones(n)])
+    plain = candle_lm.Dataset(bars, cfg)
+    t = cfg.horizon * 3
+    start = np.broadcast_to(np.stack([plain.stats["q10"], plain.stats["median"], plain.stats["q90"]], -1), (n, t, 3)).copy()
+    start[:, :, 1] += rng.normal(0, 0.3, (n, t))          # a starting model that guesses differently from no brain
+    data = candle_lm.Dataset(bars, cfg, plain.stats, start.astype(np.float32))
+    model = candle_lm.CandleGPT(cfg, data.stats)
+    with torch.no_grad():
+        fresh = candle_lm.evaluate(model, data)
+        assert fresh["start_loss"] == pytest.approx(fresh["loss"]), "an untrained network gives the starting guesses"
+        assert fresh["start_loss"] != pytest.approx(1.0)
+        model.head.bias.fill_(0.05)
+        moved = candle_lm.evaluate(model, data)
+    assert moved["start_loss"] == fresh["start_loss"] and moved["loss"] != fresh["loss"]
+    assert candle_lm.evaluate(candle_lm.CandleGPT(cfg, plain.stats), plain)["start_loss"] == pytest.approx(1.0), \
+        "without a starting model the start is no brain"
+
+
 def test_the_network_starts_on_any_given_guesses_and_keeps_them_in_order():
     cfg = candle_lm.make_config("fast")
     t = cfg.horizon * 3
@@ -323,6 +347,14 @@ def test_a_short_run_takes_saved_settings(tmp_path, monkeypatch):
     assert (folder / "best.pt").exists() and st["base"] == "none"
     assert st["best_check"] <= 1.0, "the best is never worse on the check bars than where the run started (no brain here)"
     assert len((folder / "log.jsonl").read_text().splitlines()) == 2
+    import torch
+
+    more = np.vstack([bars, bars[-300:] + [[300.0 * 300, 0, 0, 0, 0, 0]]])   # the data grew: the windows move
+    monkeypatch.setattr(candle_lm, "_load_bars", lambda name, sync: (more, {}))
+    candle_lm.train("XAUUSD", "fast", epochs=1, compile_model=False)
+    best = torch.load(folder / "best.pt", weights_only=False)
+    assert best["bars"] == len(more) and "start_loss" in best["exam"], \
+        "a resumed run writes the exam of the current windows into best.pt, even before it finds a better version"
 
 
 def test_a_run_that_gets_stuck_starts_again_from_its_best_instead_of_waiting_for_new_bars(tmp_path, monkeypatch):

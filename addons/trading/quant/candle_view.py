@@ -22,6 +22,7 @@ A forecast is worked out once per new M5 bar and model file, and costs a few mil
 from __future__ import annotations
 
 import contextlib
+import filecmp
 import math
 import os
 import signal
@@ -36,6 +37,7 @@ import numpy as np
 
 from addons.trading.quant import m5store
 from brain.config.paths import log_file
+from brain.utils.cache import cache
 from brain.utils.platform_compat import low_priority_kwargs
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -69,14 +71,46 @@ def pick_size(instrument: str) -> str | None:
     wanted = os.getenv("CANDLE_LM_SIZE", "").strip()
     if wanted:
         return wanted if _model_file(instrument, wanted).exists() else None
+    rust = _model_file(instrument, BOOST)
+    rust_loss = _grade(rust)[1] if rust.exists() else None
     found = []
     for size in (BOOST, *SIZES_ORDER):
         path = _model_file(instrument, size)
         if path.exists():
             arch, score = _grade(path)
+            gain = _gain_over_rust(path, rust) if size != BOOST and rust_loss is not None else None
+            if gain is not None and rust_loss is not None:   # measured on its own windows, put on Rust's scale
+                score = rust_loss + gain
             if size == BOOST or arch == candle_lm.ARCH:          # a tie goes to the Rust model
                 found.append((score, size != BOOST, size))
     return min(found)[2] if found else None
+
+
+def _gain_over_rust(path: Path, rust: Path) -> float | None:
+    """A GPT's exam loss minus the Rust model's, both on the GPT's own exam windows, when the GPT started from the
+    Rust model in use. The data grows while models are measured at different times, so exam losses from different
+    windows cannot be set side by side; this difference can. None when unknown (an older checkpoint, or a run started
+    from another Rust model or from no brain): the plain exam loss is used then."""
+    snapshot = path.parent / "base.json"
+    key = (f"gain:{path}", path.stat().st_mtime, rust.stat().st_mtime,
+           snapshot.stat().st_mtime if snapshot.exists() else 0.0)
+    gains = cache("candle-gain-over-rust", max_entries=64)
+    missing = object()
+    gain = gains.get(key, missing)
+    if gain is missing:
+        gain = None
+        try:
+            import torch
+
+            state = torch.load(path, map_location="cpu", mmap=True, weights_only=False)
+            exam = state.get("exam") or {}
+            if (state.get("base") == "boost" and "start_loss" in exam and snapshot.exists()
+                    and filecmp.cmp(snapshot, rust, shallow=False)):
+                gain = float(exam["loss"]) - float(exam["start_loss"])
+        except Exception:  # noqa: BLE001 - unreadable: fall back to the plain exam loss
+            gain = None
+        gains.set(key, gain)
+    return gain if isinstance(gain, float) else None
 
 
 def _grade(path: Path) -> tuple[int | None, float]:

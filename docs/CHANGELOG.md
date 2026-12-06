@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-12-06: panel memilih model candle dengan ujian di periode yang sama
+
+- **Panel sempat memakai model Rust padahal GPT base lebih baik.** Skor ujian model Rust diukur saat ia dilatih (data sampai 20 Nov), sedangkan GPT diukur ulang tiap ada bar baru (data sampai 4 Des, periode yang lebih sulit). Dua angka dari periode berbeda dibandingkan langsung. Di periode yang sama, Rust 98,849%, GPT base 98,791%, GPT large 98,923%.
+- Ujian GPT kini juga mengukur tebakan awalnya (model Rust) di jendela yang sama (`start_loss`). Panel membandingkan GPT dengan Rust lewat selisih itu, bukan lewat angka dari waktu yang berbeda. Checkpoint lama, run yang mulai dari tanpa otak, atau run yang mulai dari model Rust lain tetap memakai angka ujian biasa.
+- Run yang dilanjutkan atau mendapat bar baru langsung menulis ujian terbarunya ke `best.pt`, tidak menunggu versi yang lebih baik.
+
 ## 2026-12-06: halaman trading dari HP tersambung ke EA, tombolnya meminta token
 
 - **Dari HP (lewat tunnel), halaman trading dulu selalu "belum tersambung".** EA MT4 mengirim datanya ke server trading di port 80, sedangkan HP membuka web utama, proses lain yang tidak pernah menerima data EA. Kini selama server trading jalan, panggilan `/api/mt5/*` dan `/api/quant/*` dari web utama diteruskan ke sana (`addons/trading/web/proxy.py`). Pemeriksaan web utama (host, batas permintaan, PIN akses) tetap jalan lebih dulu, dan permintaan dari luar tetap dikenali sebagai dari luar.

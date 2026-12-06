@@ -96,6 +96,36 @@ def test_the_rust_model_is_picked_unless_a_gpt_beats_it_by_more_than_its_exam_fl
     assert candle_view.pick_size("XAUUSD") == "boost"
 
 
+def test_a_gpt_is_set_against_the_rust_model_on_its_own_windows_not_on_an_older_exam(runs):
+    import torch
+
+    from addons.trading.quant import candle_lm
+
+    _boost(runs, 0.98715)                                  # Rust's exam, measured when the data ended earlier
+    folder = runs / "XAUUSD-base"
+    folder.mkdir()
+    (folder / "base.json").write_text("{}")                # the run started from the Rust model in use
+
+    def save(loss: float, start_loss: float | None, base: str = "boost") -> None:
+        exam = {"loss": loss, "score": 0.999} | ({} if start_loss is None else {"start_loss": start_loss})
+        torch.save({"config": {"arch": candle_lm.ARCH}, "exam": exam, "base": base}, folder / "best.pt")
+        candle_view._grades.clear()
+
+    save(0.98791, 0.98849)                                 # newer, harder windows: worse than 0.98715, better than Rust there
+    assert candle_view.pick_size("XAUUSD") == "base"
+    save(0.98900, 0.98849)
+    assert candle_view.pick_size("XAUUSD") == "boost", "worse than Rust on the same windows"
+    save(0.98849, 0.98849)
+    assert candle_view.pick_size("XAUUSD") == "boost", "a tie still goes to the Rust model"
+    save(0.98791, None)
+    assert candle_view.pick_size("XAUUSD") == "boost", "an older checkpoint keeps the plain exam loss"
+    save(0.98791, 0.98849, base="none")
+    assert candle_view.pick_size("XAUUSD") == "boost", "a run from no brain was never set against Rust"
+    save(0.98791, 0.98849)
+    (folder / "base.json").write_text('{"another": "model"}')
+    assert candle_view.pick_size("XAUUSD") == "boost", "the run started from another Rust model than the one in use"
+
+
 def test_status_view_and_training_reach_the_rust_model(runs, monkeypatch):
     _boost(runs, 0.987)
     st = candle_view.training_status("XAUUSD")
