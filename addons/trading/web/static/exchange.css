@@ -122,6 +122,8 @@ body.page-trading { font-size: 12.5px; background: var(--bg); }
 .page-trading .lab-bar.up { fill: var(--chart-1); }
 .page-trading .lab-hover.s1, .page-trading .lab-mark.best { fill: var(--chart-1); }
 .page-trading .lab-key { border-top-color: var(--chart-1); }
+.page-trading .lab-key.s2 { border-top-color: var(--chart-2); }
+.page-trading .lab-key.s3 { border-top-color: var(--chart-3); }
 .page-trading .lab-key.best { background: var(--chart-1); box-shadow: 0 0 0 1px var(--chart-1); }
 .page-trading .lab-log { background: #0B0E11; }
 
