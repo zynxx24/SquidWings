@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-12-06: halaman trading dari HP tersambung ke EA, tombolnya meminta token
+
+- **Dari HP (lewat tunnel), halaman trading dulu selalu "belum tersambung".** EA MT4 mengirim datanya ke server trading di port 80, sedangkan HP membuka web utama, proses lain yang tidak pernah menerima data EA. Kini selama server trading jalan, panggilan `/api/mt5/*` dan `/api/quant/*` dari web utama diteruskan ke sana (`addons/trading/web/proxy.py`). Pemeriksaan web utama (host, batas permintaan, PIN akses) tetap jalan lebih dulu, dan permintaan dari luar tetap dikenali sebagai dari luar.
+- **Tombol dari luar komputer ini butuh token trading** (MT5_TRADE_TOKEN), termasuk tombol lab. Kolom Token ada di dialog Koneksi, yang dulu hanya muncul saat belum tersambung. Kini halaman memberi petunjuk saat token dibutuhkan, dan tombol yang ditolak karena token langsung membuka dialog Koneksi di atas halaman (lab juga) dengan kursor di kolom Token. Pesan penolakan dan "belum tersambung" kini berbahasa Indonesia.
+- **Lab tidak lagi menampilkan error JavaScript** saat datanya belum termuat; tombolnya meminta menunggu sebentar.
+
 ## 2026-12-06: GPT candle tidak lagi menghafal (selisih latih dan ujian dijaga di bawah 0,010)
 
 - **Selisih latih dan ujian di lab tadinya besar** (latih 98,3%, ujian 100,0%). Penyebabnya: GPT belajar di atas tebakan model Rust pada bar yang dulu dipakai melatih model Rust itu. Di bar itu tebakan Rust terlihat jauh lebih baik (96,6% dari tanpa otak) daripada di bar baru (98,7%), jadi koreksi yang dipelajari GPT tidak berlaku di bar baru.

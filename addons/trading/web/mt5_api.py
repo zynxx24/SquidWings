@@ -78,11 +78,14 @@ def guard(request: Request, x_mt5_token: str | None = Header(default=None)) -> N
     if can_trade(request, x_mt5_token):
         return
     if token_required():
-        raise HTTPException(401, "Wrong or missing trading token. Viewing works without one; sending orders from outside needs it.")
+        raise HTTPException(401, "Token trading salah atau belum diisi. Melihat tidak butuh token; mengirim order atau "
+                                 "mengatur latihan dari luar komputer ini butuh token: buka Koneksi lalu isi kolom Token "
+                                 "dengan MT5_TRADE_TOKEN dari .env.")
     raise HTTPException(
         403,
-        "Sending orders from outside this computer is off. Viewing works without a token. To trade remotely, "
-        "set MT5_TRADE_TOKEN in .env, or TRADING_REMOTE_NO_TOKEN=1 to drop the token, then restart the server.",
+        "Mengirim order dan mengatur latihan dari luar komputer ini dimatikan; melihat tetap bisa. Untuk mengizinkan, "
+        "isi MT5_TRADE_TOKEN di .env lalu ketik token itu di kolom Token, atau TRADING_REMOTE_NO_TOKEN=1 untuk tanpa "
+        "token, lalu jalankan ulang server.",
     )
 
 
@@ -110,7 +113,7 @@ def _view_backend() -> Backend:
     """The connected backend, or the streaming MT4 EA. For reading only."""
     backend: Backend | None = _state["backend"] or _attach_ea()
     if backend is None:
-        raise HTTPException(409, "Not connected. Log in first, or start the MT4 EA.")
+        raise HTTPException(409, "Belum tersambung. Masuk dulu, atau jalankan EA MT4.")
     return backend
 
 

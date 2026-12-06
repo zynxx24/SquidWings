@@ -171,6 +171,7 @@ td.actions { display: flex; gap: 4px; align-items: center; }
 /* dialogs */
 .modal { position: fixed; inset: 0; background: rgb(0 0 0 / 45%); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .modal[hidden] { display: none; }
+.modal.front { z-index: 80; }           /* asked from the lab (z-index 60) for the token */
 .dialog { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 20px; width: min(440px, 92vw); max-height: 90dvh; overflow: auto; }
 .dialog h3 { margin: 0 0 8px; font-size: 15px; }
 .dialog.wide { width: min(640px, 94vw); }

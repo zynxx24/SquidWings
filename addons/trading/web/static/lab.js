@@ -641,6 +641,7 @@
   }
 
   async function control(cmd) {
+    if (!state.lab) { note("Data lab belum termuat. Tunggu sebentar atau muat ulang halaman.", "warn"); return; }
     try {
       await T.api("/api/quant/candle/control", { method: "POST", body: { symbol: sym(), size: state.lab.size, cmd } });
       note(cmd === "reset_lr" ? "Dikirim: learning rate kembali penuh setelah epoch ini." : "Dikirim: best.pt ditulis setelah epoch ini.", "");

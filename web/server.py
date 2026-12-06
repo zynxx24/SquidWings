@@ -28,7 +28,6 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -218,6 +217,10 @@ if trading_enabled():
     app.include_router(mt5_router)
     app.include_router(mt4_router)
     app.include_router(quant_router)
+    from addons.trading.web.proxy import TradingServerProxy
+
+    # Added before WebSecurityMiddleware, so it runs inside it: host, rate limit and access PIN come first.
+    app.add_middleware(TradingServerProxy)
 from web.router_api import router as model_router_api  # noqa: E402
 
 
@@ -1094,18 +1097,11 @@ async def _read_pending(live: live_turns.LiveTurn, session_id: str, message: str
     return message, images
 
 
-TRADING_SERVER_URL = "http://127.0.0.1"   # where `python main.py trading` listens; MT4 reaches port 80 only
-
-
 async def trading_server_running() -> bool:
     """True when the standalone trading server (the one holding the EA's data) answers on port 80."""
+    from addons.trading.web.proxy import server_running
 
-    try:
-        async with httpx.AsyncClient(timeout=0.8) as client:
-            resp = await client.get(f"{TRADING_SERVER_URL}/trading")
-    except httpx.HTTPError:
-        return False
-    return resp.status_code == 200 and "/static/trading/trading.js" in resp.text
+    return await server_running()
 
 
 @app.get("/api/trading/panel")

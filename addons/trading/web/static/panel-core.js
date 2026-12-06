@@ -78,6 +78,17 @@
 
   T.token = () => T.$("token").value.trim();
 
+  /* A guarded action was refused for its token: the Koneksi dialog opens above everything (the lab too) with the
+     Token field ready, and the reason stays in the banner. */
+  T.askToken = (message) => {
+    const modal = T.$("connmodal");
+    T.$("token-row").hidden = false;
+    modal.classList.add("front");
+    modal.hidden = false;
+    T.$("token").focus();
+    T.setBanner(message);
+  };
+
   T.api = async (path, opts = {}) => {
     const headers = { "Content-Type": "application/json" };
     if (opts.auth !== false && T.token()) headers["X-MT5-Token"] = T.token();
@@ -91,6 +102,7 @@
     if (!res.ok) {
       const d = data && data.detail;
       if (d && typeof d === "object" && d.problems) throw new Error(d.problems.join("\n"));
+      if (res.status === 401 && typeof d === "string") T.askToken(d);
       throw new Error(typeof d === "string" ? d : `Error ${res.status}`);
     }
     return data;

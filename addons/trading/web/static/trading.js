@@ -38,8 +38,12 @@
       T.setBanner("Mode lihat saja. Kirim order dari luar mesin ini butuh MT5_TRADE_TOKEN atau TRADING_REMOTE_NO_TOKEN=1 di .env.");
     } else if (s.remote_no_token) {
       T.setBanner("Trading jarak jauh tanpa token aktif: siapa pun yang punya URL ini bisa kirim order.", "live");
-    } else if (s.token_required && !$("token").value && sessionStorage.getItem(T.TOKEN_KEY)) {
-      $("token").value = sessionStorage.getItem(T.TOKEN_KEY);
+    } else if (s.token_required) {
+      if (!$("token").value && sessionStorage.getItem(T.TOKEN_KEY)) $("token").value = sessionStorage.getItem(T.TOKEN_KEY);
+      if (!T.token()) {
+        T.setBanner("Melihat bisa dari mana saja. Untuk kirim order atau mengatur latihan dari luar komputer ini, "
+          + "buka Koneksi lalu isi Token (MT5_TRADE_TOKEN di .env).");
+      }
     }
     if (!s.connected) { renderConn(); $("connmodal").hidden = false; return; }
     S.connected = true; S.live = s.live; S.backend = s.backend;
