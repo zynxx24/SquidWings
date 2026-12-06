@@ -258,6 +258,15 @@ def test_bridge_status_reports_paired_and_online(monkeypatch):
     mt4_bridge.store.account_seen = time.time()
     b = c.get("/api/quant/bridge", headers={"X-MT5-Token": "pair-token"}).json()
     assert b["ea_online"] is True and b["account"] == 4242
+    # A weekend: bars came back from disk, no quote since the restart. The page says how far the data goes.
+    from collections import deque
+    monkeypatch.setattr(mt4_bridge.store, "ticks", {})
+    monkeypatch.setattr(mt4_bridge.store, "bars", {"XAUUSD": deque([{"t": 1796428200}, {"t": 1796428500}])})
+    b = c.get("/api/quant/bridge", headers={"X-MT5-Token": "pair-token"}).json()
+    assert b["data"] == {"last_bar": "2026-12-04 23:55", "quotes": 0, "market_closed": True}
+    monkeypatch.setitem(mt4_bridge.store.ticks, "XAUUSD", {"bid": 1, "ask": 1, "time": 1, "seen": time.time()})
+    b = c.get("/api/quant/bridge", headers={"X-MT5-Token": "pair-token"}).json()
+    assert b["data"]["quotes"] == 1 and b["data"]["market_closed"] is False
 
 
 def test_backtest_endpoint_runs_on_history_and_places_no_orders(monkeypatch):

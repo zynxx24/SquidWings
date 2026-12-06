@@ -181,14 +181,14 @@ def test_stop_on_the_wrong_side_is_refused(client):
     ask = _ask(client)
     r = client.post("/api/mt5/preview", json={"symbol": "EURUSD", "side": "buy", "volume": 0.01, "sl": round(ask + 0.01, 5)}, headers=H)
     assert r.status_code == 422
-    assert any("below the current ask" in p for p in r.json()["detail"]["problems"])
+    assert any("di bawah harga ask sekarang" in p for p in r.json()["detail"]["problems"])
 
 
 def test_rules_module_checks_volume_step():
     spec = {"volume_min": 0.01, "volume_max": 10, "volume_step": 0.01, "digits": 5}
     tick = {"bid": 1.0, "ask": 1.0002}
     order = {"side": "buy", "volume": 0.015, "sl": 0.99}
-    assert any("multiple of" in p for p in mt5_rules.check_order(order, spec, tick))
+    assert any("kelipatan" in p for p in mt5_rules.check_order(order, spec, tick))
 
 
 # ---------------------------------------------------------------- order flow
@@ -298,7 +298,7 @@ def test_stop_closer_than_the_broker_minimum_is_refused():
     tick = {"bid": 1.08500, "ask": 1.08510}
     problems = mt5_rules.check_levels("buy", 1.08490, 1.08800, tick, spec)
     # 1.08510 - 1.08490 = 0.00020, below the 0.00100 minimum
-    assert any("broker minimum" in p for p in problems)
+    assert any("jarak minimum broker" in p for p in problems)
     assert mt5_rules.check_levels("buy", 1.08400, 1.08800, tick, spec) == []
 
 
@@ -320,14 +320,14 @@ def test_modify_stop_on_the_wrong_side_is_refused(client):
     ask = _ask(client)
     r = client.post("/api/mt5/modify/preview", json={"ticket": pos["ticket"], "sl": round(ask + 0.01, 5), "tp": pos["tp"]}, headers=H)
     assert r.status_code == 422
-    assert any("below the current ask" in p for p in r.json()["detail"]["problems"])
+    assert any("di bawah harga ask sekarang" in p for p in r.json()["detail"]["problems"])
 
 
 def test_modify_needs_a_stop_when_required(client):
     pos = _open_buy(client)
     r = client.post("/api/mt5/modify/preview", json={"ticket": pos["ticket"], "sl": None, "tp": pos["tp"]}, headers=H)
     assert r.status_code == 422
-    assert any("stop loss is required" in p.lower() for p in r.json()["detail"]["problems"])
+    assert any("stop loss wajib" in p.lower() for p in r.json()["detail"]["problems"])
 
 
 def test_modify_a_closed_position_is_404(client):

@@ -91,6 +91,8 @@ LOG_RECENT = 1500            # ... keeping these last epochs whole,
 LOG_OLDER = 750              # about this many older ones spread evenly, and up to this many older best epochs
 TEXT_LOG_MAX_BYTES = 4_000_000   # candle_lm.log past this keeps its last TEXT_LOG_KEEP_BYTES
 TEXT_LOG_KEEP_BYTES = 1_000_000
+CROWDED = 100               # parameters per training bar past which the lab warns that the size outgrows the data
+NEWS_GAIN = 0.0005           # a best is told on Telegram when its exam gains this much (0.05 points) on the last told
 SAVE_BEST_EVERY_S = 120      # only best.pt is written (no last.pt), and at most this often while it keeps improving
 
 
@@ -352,11 +354,7 @@ class Dataset:
         self.y = np.nan_to_num(raw).astype(np.float32)
         self.n_targets = cfg.horizon * 3
         self.offset = np.repeat(np.arange(1, cfg.horizon + 1), 3)      # target j looks this many bars ahead
-        self.start = WARMUP_BARS
-        exam_bars = max(cfg.ctx, int((self.n - self.start) * cfg.val_fraction))
-        self.val_start = self.n - exam_bars                            # the exam: scored, never chosen on
-        self.check_start = self.val_start - exam_bars                  # the check: where versions are compared
-        self.train_end = self.check_start - cfg.ctx                    # a gap of one window between train and check
+        self.start, self.train_end, self.check_start, self.val_start = split(self.n, cfg.ctx, cfg.val_fraction)
         if self.train_end - self.start < cfg.ctx * 4:
             raise ValueError(f"terlalu sedikit bar ({self.n}) untuk ctx {cfg.ctx}")
         if stats is None:                                              # the brainless guess and its error, from training only
@@ -596,6 +594,81 @@ def run_dir(instrument: str, size: str) -> Path:
     return RUNS / f"{instrument}-{size}"
 
 
+def split(n: int, ctx: int, val_fraction: float) -> tuple[int, int, int, int]:
+    """Where training starts and ends, and where the check and the exam start, for ``n`` bars."""
+    start = WARMUP_BARS
+    exam_bars = max(ctx, int((n - start) * val_fraction))
+    val_start = n - exam_bars                                        # the exam: scored, never chosen on
+    check_start = val_start - exam_bars                              # the check: where versions are compared
+    return start, check_start - ctx, check_start, val_start         # a gap of one window between train and check
+
+
+def train_bars(status: dict[str, Any]) -> int | None:
+    """How many bars a run learns from: written by the trainer, else worked out from its bar count and settings."""
+    if status.get("train_bars"):
+        return int(status["train_bars"])
+    cfg = status.get("config") or {}
+    if not (status.get("bars") and cfg.get("ctx") and cfg.get("val_fraction")):
+        return None
+    start, end, _, _ = split(int(status["bars"]), int(cfg["ctx"]), float(cfg["val_fraction"]))
+    return max(0, end - start)
+
+
+def _pct(x: float) -> str:
+    return f"{100 * x:.3f}".replace(".", ",") + "%"
+
+
+def tell(text: str) -> None:
+    """One message to the owner's Telegram about a run (the trainer inherits the token from the server's .env).
+    Never stops training: a failure is printed to the log. CANDLE_TELEGRAM=0 keeps the trainer quiet."""
+    if os.getenv("CANDLE_TELEGRAM", "1").strip().lower() in {"0", "off", "false", "no"}:
+        return
+    try:
+        import asyncio
+
+        from brain.agent.team_outputs import send_telegram
+
+        asyncio.run(send_telegram(text))
+    except Exception as exc:  # noqa: BLE001 - no Telegram, no network: the run goes on
+        print(f"[candle_lm] kabar Telegram tidak terkirim: {exc}", flush=True)
+
+
+class News:
+    """What a run tells the owner: the best version moving ahead of or behind its starting model on the same exam
+    bars (what decides which model the panel serves), a real gain while ahead, and the end of the run."""
+
+    def __init__(self, title: str, start_name: str, exam: dict[str, Any] | None) -> None:
+        self.title, self.start_name = title, start_name
+        self.ahead = self._ahead(exam)
+        self.told = float((exam or {}).get("loss", 1.0))
+
+    @staticmethod
+    def _ahead(exam: dict[str, Any] | None) -> bool:
+        return exam is not None and float(exam["loss"]) < float(exam.get("start_loss", 1.0))
+
+    def _versus(self, exam: dict[str, Any]) -> str:
+        return f"ujian {_pct(exam['loss'])} vs {self.start_name} {_pct(exam.get('start_loss', 1.0))} di bar yang sama"
+
+    def best(self, epoch: int, exam: dict[str, Any]) -> str | None:
+        ahead, loss = self._ahead(exam), float(exam["loss"])
+        text = None
+        if ahead and not self.ahead:
+            text = f"{self.title}: versi terbaik baru (epoch {epoch}) mengalahkan {self.start_name}. {self._versus(exam)}."
+        elif self.ahead and not ahead:
+            text = (f"{self.title}: versi terbaik baru (epoch {epoch}) dipilih di data cek, tapi di ujian kalah dari "
+                    f"{self.start_name}: {self._versus(exam)}. Panel kembali ke model yang ujiannya lebih baik.")
+        elif ahead and loss <= self.told - NEWS_GAIN:
+            text = f"{self.title}: makin baik (epoch {epoch}). {self._versus(exam)}."
+        self.ahead = ahead
+        if text:
+            self.told = loss
+        return text
+
+    def end(self, epoch: int, why: str, best_epoch: int, exam: dict[str, Any] | None) -> str:
+        found = f" Versi terbaik: epoch {best_epoch}, {self._versus(exam)}." if exam else ""
+        return f"{self.title} berhenti di epoch {epoch} ({why}).{found}"
+
+
 def trim_epoch_log(path: Path, max_bytes: int = LOG_MAX_BYTES, recent: int = LOG_RECENT, older: int = LOG_OLDER) -> bool:
     """Keeps log.jsonl bounded on a run of many epochs: the last ``recent`` epochs whole, ``older`` earlier ones spread
     evenly (the lab's chart keeps its shape) plus up to ``older`` earlier best epochs, and the per-candle detail of the
@@ -788,6 +861,7 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
         lr_scale, restarts = float(run.get("lr_scale") or 1.0), int(run.get("restarts") or 0)
         best_at = (int(state.get("epoch") or 0), int(state.get("step") or 0))
     rng = np.random.default_rng(seed + epoch)
+    news = News(f"Training GPT {size} ({name})", "Rust" if use_base else "tanpa otak", best_exam)
     if compile_model is None:
         compile_model = cfg.size in ("large", "xl")
     forward: Any = model
@@ -881,6 +955,9 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
             best, bad, best_exam, best_dirty = check["loss"], 0, exam, True
             best_at = (epoch, step)
             best_state = {k: v.detach().clone() for k, v in ema.module.state_dict().items()}
+            message = news.best(epoch, exam)
+            if message:
+                tell(message)
         else:
             bad += 1
         note = ""
@@ -926,6 +1003,7 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
                                                         "max_gap": MAX_GAP,
                                                         "base": "boost" if use_base else "none",
                                                         "best_exam": best_exam, "params": n_params(model), "size": size,
+                                                        "train_bars": data.train_end - data.start,
                                                         "lr_scale": lr_scale, "restarts": restarts, "running": True,
                                                         "config": asdict(cfg), "threads": threads, "pid": os.getpid(),
                                                         "started_at": started_at, "steps_per_epoch": len(data.epoch(np.random.default_rng(0))),
@@ -950,6 +1028,9 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
         status_now = json.loads((folder / "status.json").read_text(encoding="utf-8"))
         (folder / "status.json").write_text(json.dumps({**status_now, "running": False}, indent=1), encoding="utf-8")
     print("[candle_lm] tersimpan:", folder, flush=True)
+    why = ("dihentikan" if stop["now"] else "batas waktu tercapai" if time.time() >= deadline
+           else "jumlah epoch tercapai")
+    tell(news.end(epoch, why, best_at[0], best_exam))
 
 
 # ── forecast ──────────────────────────────────────────────────────────────────
@@ -1028,8 +1109,13 @@ def main() -> None:
         p.add_argument("--json", action="store_true")
     a = ap.parse_args()
     if a.cmd == "train":
-        train(a.symbol, a.size, a.hours, a.epochs, a.threads, a.fresh, compile_model=a.compile,
-              overrides={"mirror": 0.0} if a.no_mirror else None)
+        try:
+            train(a.symbol, a.size, a.hours, a.epochs, a.threads, a.fresh, compile_model=a.compile,
+                  overrides={"mirror": 0.0} if a.no_mirror else None)
+        except Exception as exc:
+            tell(f"Training GPT {a.size} ({a.symbol}) gagal: {type(exc).__name__}: {str(exc)[:300]}. "
+                 "Lihat log di Lab model.")
+            raise
         return
     if a.cmd == "forecast":
         out = forecast(a.symbol, a.size)

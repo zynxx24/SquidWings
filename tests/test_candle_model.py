@@ -314,6 +314,16 @@ def test_lab_status_and_history_read_a_run(tmp_path, monkeypatch):
     st = candle_view.lab_status("XAUUSD", "fast")
     assert st["size"] == "fast" and st["running"] is False and st["epoch"] == 1200
     assert "lr" in st["keys"]["live"] and "ctx" in st["keys"]["fresh"]
+    assert st["versus"] is None and st["train_bars"] is None, "nothing measured: nothing claimed"
+    (folder / "status.json").write_text(json.dumps({
+        "epoch": 1200, "best_score": 0.8, "running": False, "base": "boost", "params": 12_441_324, "bars": 63689,
+        "config": {"ctx": 128, "val_fraction": 0.1}, "best_exam": {"loss": 0.98868, "start_loss": 0.98849}}))
+    st = candle_view.lab_status("XAUUSD", "fast")
+    assert st["versus"] == {"loss": 0.98868, "start_loss": 0.98849, "start": "Rust", "ahead": False}
+    assert st["train_bars"] == 50581, "the trainer's own split: latih 50581 bar"
+    assert st["params"] / st["train_bars"] > st["crowded"], "12.4M parameters on 50k bars is flagged"
+    fast = next(x for x in st["sizes"] if x["size"] == "fast")
+    assert fast["versus"]["ahead"] is False and fast["train_bars"] == 50581
     saved = candle_view.save_settings("XAUUSD", "fast", {"lr": 0.002, "ctx": 64})
     assert saved["now"] == [] and "lr" in saved["next_start"] and saved["fresh_only"] == ["ctx"]
 
@@ -461,3 +471,55 @@ def test_the_trainers_text_log_is_cut_in_place_and_keeps_taking_lines(tmp_path):
     other.write_text("x" * 600_000)
     with open(path, "a", encoding="utf-8") as out:
         assert not candle_lm.trim_text_log(out, other, max_bytes=500_000), "only the file this process writes to"
+
+
+def test_training_news_tells_only_what_changes_which_model_is_served():
+    from addons.trading.quant import candle_lm
+
+    news = candle_lm.News("Training GPT base (XAUUSD)", "Rust", {"loss": 0.9890, "start_loss": 0.9885})
+    assert news.best(10, {"loss": 0.9889, "start_loss": 0.9885}) is None, "still behind Rust: nothing to tell"
+    ahead = news.best(20, {"loss": 0.98791, "start_loss": 0.98849})
+    assert ahead and "mengalahkan Rust" in ahead and "98,791%" in ahead and "98,849%" in ahead
+    assert news.best(21, {"loss": 0.98790, "start_loss": 0.98849}) is None, "0.001 points is not news"
+    assert "makin baik" in (news.best(30, {"loss": 0.98740, "start_loss": 0.98849}) or "")
+    behind = news.best(40, {"loss": 0.98868, "start_loss": 0.98849})
+    assert behind and "kalah" in behind and "Panel kembali" in behind
+    end = news.end(1103, "dihentikan", 40, {"loss": 0.98868, "start_loss": 0.98849})
+    assert end.startswith("Training GPT base (XAUUSD) berhenti di epoch 1103 (dihentikan).") and "epoch 40" in end
+    assert "—" not in ahead + behind + end
+
+
+def test_a_run_says_on_telegram_when_it_stops(tmp_path, monkeypatch):
+    import numpy as np
+
+    from addons.trading.quant import candle_lm
+
+    told: list[str] = []
+    monkeypatch.setattr(candle_lm, "tell", told.append)
+    rng = np.random.default_rng(2)
+    n = 3000
+    close = 2000 + np.cumsum(rng.normal(0, 1, n))
+    o = np.concatenate([[close[0]], close[:-1]])
+    bars = np.column_stack([np.arange(n) * 300.0, o, np.maximum(o, close) + 1, np.minimum(o, close) - 1, close, np.ones(n)])
+    monkeypatch.setattr(candle_lm, "RUNS", tmp_path)
+    monkeypatch.setattr(candle_lm, "_load_bars", lambda name, sync: (bars, {}))
+    monkeypatch.setattr(candle_lm, "_go_light", lambda threads: 2)
+    monkeypatch.setattr(candle_lm, "_rust_start", lambda name, folder, threads: False)
+    candle_lm.write_settings(candle_lm.run_dir("XAUUSD", "fast"), {"batch": 16, "ctx": 64, "d_model": 64, "layers": 1, "heads": 2})
+    candle_lm.train("XAUUSD", "fast", epochs=1, fresh=True, compile_model=False)
+    assert told and told[-1].startswith("Training GPT fast (XAUUSD) berhenti di epoch 1 (jumlah epoch tercapai)")
+    assert "tanpa otak" in told[-1], "a run without the Rust model is set against no brain"
+
+
+def test_the_trainer_stays_quiet_when_switched_off(monkeypatch):
+    from addons.trading.quant import candle_lm
+
+    def boom(*a, **k):
+        raise AssertionError("must not send")
+
+    import brain.agent.team_outputs as outputs
+    monkeypatch.setattr(outputs, "send_telegram", boom)
+    monkeypatch.setenv("CANDLE_TELEGRAM", "0")
+    candle_lm.tell("x")
+    monkeypatch.setenv("CANDLE_TELEGRAM", "1")
+    candle_lm.tell("x")                                  # a failing send is printed, never raised

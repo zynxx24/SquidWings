@@ -27,7 +27,8 @@ PASSED = {b"content-type", b"accept", b"x-mt5-token", b"x-forwarded-for", b"x-fo
           b"forwarded", b"x-real-ip", b"cf-connecting-ip", b"cf-ray"}
 FORWARDED = {b"x-forwarded-for", b"forwarded", b"x-real-ip", b"cf-connecting-ip"}
 MARK = b"x-squidwings-proxied"                 # never forwarded twice (a web app that listens on port 80 itself)
-DROPPED = {"content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive"}
+DROPPED = {"content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive",
+           "server", "date"}                       # this server sends its own; a second copy is noise
 PROBE_TTL_S = 5.0
 TIMEOUT = httpx.Timeout(180.0, connect=1.0)    # an analysis or a training start can take a while; a dead port cannot
 

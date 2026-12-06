@@ -59,22 +59,22 @@ def check_order(order: dict[str, Any], spec: dict[str, Any], tick: dict[str, Any
     lim = limits()
     problems: list[str] = []
     if order.get("side") not in SIDES:
-        problems.append("Side must be buy or sell.")
+        problems.append("Arah harus buy atau sell.")
     volume = float(order.get("volume") or 0)
     if volume <= 0:
-        problems.append("Volume must be above zero.")
+        problems.append("Volume harus lebih dari nol.")
     else:
         if volume < spec["volume_min"]:
-            problems.append(f"Volume {volume} is below the minimum {spec['volume_min']}.")
+            problems.append(f"Volume {volume} di bawah minimum broker {spec['volume_min']}.")
         if volume > spec["volume_max"]:
-            problems.append(f"Volume {volume} is above the broker maximum {spec['volume_max']}.")
+            problems.append(f"Volume {volume} di atas maksimum broker {spec['volume_max']}.")
         if volume > lim["max_volume"]:
-            problems.append(f"Volume {volume} is above the limit MT5_MAX_VOLUME={lim['max_volume']}.")
+            problems.append(f"Volume {volume} di atas batas MT5_MAX_VOLUME={lim['max_volume']}.")
         if not _multiple_of(volume, spec["volume_step"]):
-            problems.append(f"Volume must be a multiple of {spec['volume_step']}.")
+            problems.append(f"Volume harus kelipatan {spec['volume_step']}.")
     problems += check_levels(order.get("side"), order.get("sl"), order.get("tp"), tick, spec)
     if len(str(order.get("comment") or "")) > 31:
-        problems.append("Comment is longer than 31 characters.")
+        problems.append("Komentar lebih dari 31 karakter.")
     return problems
 
 
@@ -90,34 +90,34 @@ def check_levels(side: str | None, sl: Any, tp: Any, tick: dict[str, Any], spec:
     digits = spec["digits"]
     stops = float(spec.get("stops_level") or 0)
     if lim["require_sl"] and not sl:
-        problems.append("A stop loss is required (MT5_REQUIRE_SL=1).")
+        problems.append("Stop loss wajib diisi (MT5_REQUIRE_SL=1).")
     for name, level in (("Stop loss", sl), ("Take profit", tp)):
         if level is None or level == 0:
             continue
         if not isinstance(level, (int, float)) or not math.isfinite(level) or level <= 0:
-            problems.append(f"{name} must be a positive price.")
+            problems.append(f"{name} harus harga positif.")
             continue
         if abs(level - round(level, digits)) > 1e-9:
-            problems.append(f"{name} has more decimals than the symbol ({digits}).")
+            problems.append(f"{name} punya desimal lebih banyak dari simbolnya ({digits}).")
     if sl and side == "buy" and sl >= ref:
-        problems.append("For a buy, the stop loss must be below the current ask.")
+        problems.append("Untuk buy, stop loss harus di bawah harga ask sekarang.")
     if sl and side == "sell" and sl <= ref:
-        problems.append("For a sell, the stop loss must be above the current bid.")
+        problems.append("Untuk sell, stop loss harus di atas harga bid sekarang.")
     if tp and side == "buy" and tp <= ref:
-        problems.append("For a buy, the take profit must be above the current ask.")
+        problems.append("Untuk buy, take profit harus di atas harga ask sekarang.")
     if tp and side == "sell" and tp >= ref:
-        problems.append("For a sell, the take profit must be below the current bid.")
+        problems.append("Untuk sell, take profit harus di bawah harga bid sekarang.")
     if stops > 0:
         for name, level in (("Stop loss", sl), ("Take profit", tp)):
             if level and isinstance(level, (int, float)) and abs(level - ref) < stops:
-                problems.append(f"{name} is closer than the broker minimum of {stops:g} from the price.")
+                problems.append(f"{name} lebih dekat dari jarak minimum broker ({stops:g}) dari harga.")
     return problems
 
 
 def check_modify(position: dict[str, Any], sl: Any, tp: Any, spec: dict[str, Any], tick: dict[str, Any]) -> list[str]:
     """Problems with new SL/TP on an open position. The side is the position's own side."""
     if position.get("side") not in SIDES:
-        return ["Position side is unknown."]
+        return ["Arah posisi tidak diketahui."]
     return check_levels(position["side"], sl, tp, tick, spec)
 
 

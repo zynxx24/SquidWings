@@ -257,6 +257,27 @@
 
   let pairData = null;
 
+  const DAYS = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  /* "2026-12-04 23:55" (MT4 server time, kept as written) -> "Jum 4 Des 23:55" */
+  function shortTime(text) {
+    const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(text || "");
+    if (!m) return text || "";
+    const day = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay();
+    return `${DAYS[day]} ${+m[3]} ${MONTHS[+m[2] - 1]} ${m[4]}`;
+  }
+
+  /* The chart's empty state says why it is empty: an online EA that sent no price since this server started
+     (prices only come when they change, so not on a weekend) needs another step than a missing connection. */
+  T.markEmptyChart = () => {
+    const p = document.querySelector(".chart-empty p");
+    if (!p) return;
+    p.textContent = T.noQuotes && $("ea").textContent.startsWith("EA online")
+      ? "EA online, tapi belum mengirim harga sejak server trading dijalankan ulang, dan harga hanya dikirim saat berubah (pasar tutup). "
+        + "Pasang ulang EA di chart MT4 sekali, atau tunggu pasar buka."
+      : "Hubungkan akun (MT4 lewat EA, MT5, atau mode simulasi), lalu pilih simbol di daftar simbol.";
+  };
+
   function setEaPill(text, cls, title) {
     const el = $("ea");
     el.textContent = text;
@@ -270,7 +291,16 @@
       if (!b.paired) setEaPill("EA: belum dipasang", "off", "Buka Koneksi lalu Pasang EA");
       else if (b.ea_online && !b.trading_allowed) setEaPill("Trading mati di EA", "warn", "AllowTrading di chart masih mati. Tekan F7 di chart MT4, tab Inputs.");
       else if (b.ea_outdated) setEaPill("EA versi lama", "warn", "Lepas Mt4Bridge dari chart lalu pasang lagi");
-      else if (b.ea_online) setEaPill("EA online", b.live ? "live" : "demo", `Akun ${b.account ?? "-"} · pesan terakhir ${b.last_message_s_ago} s lalu`);
+      else if (b.ea_online) {
+        const d = b.data || {};
+        const upTo = d.last_bar ? `data s/d ${shortTime(d.last_bar)}` : "belum ada candle";
+        const quiet = d.market_closed || !d.quotes;
+        setEaPill(quiet ? `EA online · ${upTo}` : "EA online", b.live ? "live" : "demo",
+          `Akun ${b.account ?? "-"} · pesan terakhir ${b.last_message_s_ago} s lalu · candle M5 terakhir `
+          + `${d.last_bar ?? "-"} (jam server MT4)${quiet ? " · tidak ada harga baru, pasar tutup atau feed diam" : ""}`);
+        T.noQuotes = !d.quotes;
+        T.markEmptyChart();
+      }
       else setEaPill("EA offline", "warn", "Sudah dipasang, tapi tidak ada pesan dari EA dalam 15 detik");
     } catch (e) {
       setEaPill("EA: error", "warn", e.message);

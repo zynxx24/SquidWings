@@ -21,6 +21,7 @@ os.environ["OCR_RUST"] = "off"
 os.environ["AISLOP_AUTO"] = "false"
 os.environ["MT4_RECORD_TICKS"] = "0"     # bridge tests must not write into addons/trading/data
 os.environ["TRADING_PROXY"] = "off"       # the web app must not reach a trading server running on this machine
+os.environ["CANDLE_TELEGRAM"] = "0"       # a test trainer never messages the owner
 os.environ["TRADE_NEWS_AUTO"] = "0"      # proposals must not fetch the live economic calendar
 os.environ["QUANT_WORKER"] = "0"          # keep backtests in the test process
 os.environ["DOCUMENT_OCR"] = "false"      # each image would be a model call

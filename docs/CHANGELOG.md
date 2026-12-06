@@ -1,5 +1,14 @@
 # Catatan perubahan
 
+## 2026-12-06: kabar training ke Telegram, lab lebih jujur, data terakhir terlihat, halaman lebih ringan
+
+- **Kabar training ke Telegram.** Trainer GPT mengirim pesan saat versi terbaiknya mulai mengalahkan model Rust (atau kalah lagi) di bar ujian yang sama, saat ujiannya membaik minimal 0,05 poin, saat berhenti (dengan alasannya dan versi terbaiknya), dan saat gagal. Kenaikan kecil tidak dikirim. `CANDLE_TELEGRAM=0` mematikannya.
+- **Lab membedakan "terbaik di cek" dan "dipakai panel".** Kartu baru "Dipakai panel" menunjukkan model yang dipakai dan GPT vs Rust di ujian yang sama. Tombol ukuran menulis "unggul/kalah x vs Rust" kalau sudah diukur. Kartu utama kini berjudul "Versi terbaik (dipilih di cek)".
+- **Peringatan ukuran model.** Kalau parameter lebih dari 100 per bar latihan (misalnya large: 12,4 juta untuk 50.581 bar), lab memperingatkan bahwa model sebesar itu mudah menghafal.
+- **Data terakhir terlihat.** Label EA menulis "EA online · data s/d Jum 4 Des 23:55" saat tidak ada harga baru (pasar tutup), dan tooltip-nya menulis candle M5 terakhir. Grafik kosong menjelaskan sebabnya: EA online tapi belum mengirim harga sejak server dijalankan ulang, dan cara memperbaikinya.
+- **Halaman lebih ringan saat dibuka lagi.** File statis tidak lagi diberi `no-store`. Browser menyimpannya dan cukup bertanya apakah berubah (jawaban 304), jadi halaman trading dan fontnya tidak diunduh penuh setiap kali. Halaman dan jawaban API tetap `no-store`, dan aturan cache milik rute sendiri tidak lagi ditimpa. Jawaban yang diteruskan ke port 80 tidak lagi membawa header `server` dan `date` ganda.
+- **Pesan trading berbahasa Indonesia:** aturan order (stop loss, volume, take profit), pratinjau, posisi, bridge MT4, dan backend MT4.
+
 ## 2026-12-06: grafik akhir pekan bertahan setelah restart, training lab tidak ikut mati
 
 - **Akhir pekan, setelah server trading di-restart, halaman trading kosong** ("Belum ada grafik") padahal EA online dan candle sudah kembali dari disk. Daftar simbol hanya dibangun dari harga live, dan EA tidak mengirim harga yang tidak berubah. Kini harga terakhir tiap simbol disimpan (paling sering tiap 30 detik, `data/ticks/last_ticks.json`) dan dikembalikan saat start, dengan waktu aslinya sehingga pasar tetap terbaca tutup. Harga pertama dari EA menggantikannya.

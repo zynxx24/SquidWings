@@ -60,7 +60,7 @@ class Mt4BridgeBackend:
         with store.lock:
             t = store.ticks.get(symbol)
         if t is None:
-            raise TradingError(f"The EA does not stream {symbol}. Add it to SymbolsCsv in the EA.")
+            raise TradingError(f"EA tidak mengirim {symbol}. Tambahkan ke SymbolsCsv di input EA (F7 di chart MT4).")
         return {"symbol": symbol, "digits": int(t["digits"]), "point": float(t["point"]),
                 "volume_min": float(t["volume_min"]), "volume_max": float(t["volume_max"]),
                 "volume_step": float(t["volume_step"]), "contract_size": float(t["contract_size"]),
@@ -71,17 +71,17 @@ class Mt4BridgeBackend:
         with store.lock:
             t = store.ticks.get(symbol)
         if t is None:
-            raise TradingError(f"No price for {symbol} from the EA.")
+            raise TradingError(f"Belum ada harga {symbol} dari EA. Harga baru dikirim saat berubah; saat pasar tutup, pasang ulang EA sekali.")
         return {"symbol": symbol, "bid": float(t["bid"]), "ask": float(t["ask"]), "time": int(t["time"])}
 
     def rates(self, symbol: str, timeframe: str, count: int) -> list[dict[str, Any]]:
         self._live_or_fail()
         if timeframe not in ("M1", "M5"):
-            raise TradingError("The MT4 bridge streams M1 and M5 bars. The panel builds the higher timeframes.")
+            raise TradingError("EA MT4 hanya mengirim candle M1 dan M5. Timeframe lain dibangun panel dari M5.")
         with store.lock:
             bars = list((store.bars_m1 if timeframe == "M1" else store.bars).get(symbol, []))
         if not bars:
-            raise TradingError(f"No bars for {symbol} from the EA yet.")
+            raise TradingError(f"Belum ada candle {symbol} dari EA. Tunggu EA mengirim riwayatnya, atau pasang ulang EA.")
         return [{"t": b["t"], "o": b["o"], "h": b["h"], "l": b["l"], "c": b["c"], "v": b["v"]} for b in bars[-count:]]
 
     def positions(self) -> list[dict[str, Any]]:

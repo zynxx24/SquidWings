@@ -193,12 +193,16 @@ def _set_file(secret: str, url: str) -> str:
 
 @router.get("/bridge")
 def bridge_status() -> dict[str, Any]:
+    from addons.trading.quant.claude_bridge import CLOSED_AFTER_S
     from addons.trading.web.mt4_bridge import EA_VERSION, bridge_secret, store
+
     with store.lock:
         symbols = sorted(store.ticks)
         # The EA skips unchanged quotes, so a quiet market has old tick times. The account heartbeat
         # (sent every few seconds) is the real "last message" time.
         seen = max([store.account_seen, *(t.get("seen", 0) for t in store.ticks.values())])
+        quoted = max((float(t.get("seen", 0)) for t in store.ticks.values()), default=0.0)
+        newest = max((series[-1]["t"] for series in store.bars.values() if series), default=None)
     return {
         "paired": bool(bridge_secret()),
         "ea_online": store.alive(),
@@ -209,7 +213,18 @@ def bridge_status() -> dict[str, Any]:
         "ea_outdated": store.account is not None and int(store.account.get("ver") or 1) < EA_VERSION,
         "bars": {s: len(store.bars.get(s, [])) for s in symbols},
         "last_message_s_ago": round(time.time() - seen, 1) if seen else None,
+        # What the chart can show: the newest M5 bar (MT4 server time, as the terminal prints it) and whether
+        # quotes stopped, so a weekend or a feed that went quiet reads as such instead of as "no chart".
+        "data": {"last_bar": _server_time(newest), "quotes": len(symbols),
+                 "market_closed": not quoted or time.time() - quoted > CLOSED_AFTER_S},
     }
+
+
+def _server_time(t: int | None) -> str | None:
+    """A bar time from MT4 (seconds in the broker's own clock) as the terminal shows it."""
+    import datetime as dt
+
+    return None if t is None else dt.datetime.fromtimestamp(int(t), tz=dt.UTC).strftime("%Y-%m-%d %H:%M")
 
 
 @router.post("/bridge/pair", dependencies=[Depends(guard)])

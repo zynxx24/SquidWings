@@ -35,6 +35,32 @@ def make_client(**options) -> TestClient:
 
 
 
+def test_static_files_are_revalidated_while_pages_and_answers_are_never_kept(tmp_path) -> None:
+    from fastapi.responses import JSONResponse
+    from fastapi.staticfiles import StaticFiles
+
+    (tmp_path / "lab.js").write_text("let x = 1;")
+    app = FastAPI()
+    app.add_middleware(WebSecurityMiddleware, allowed_hosts=("testserver",), max_users=1000, requests_per_minute=10_000)
+    app.mount("/static/trading", StaticFiles(directory=str(tmp_path)))
+
+    @app.get("/api/models")
+    async def models() -> dict[str, bool]:
+        return {"ok": True}
+
+    @app.get("/api/kept")
+    async def kept() -> JSONResponse:
+        return JSONResponse({"ok": True}, headers={"Cache-Control": "max-age=60"})
+
+    client = TestClient(app)
+    first = client.get("/static/trading/lab.js")
+    assert first.headers.get_list("cache-control") == ["no-cache"]
+    again = client.get("/static/trading/lab.js", headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304 and again.content == b"", "an unchanged file costs a 304, not a download"
+    assert client.get("/api/models").headers.get_list("cache-control") == ["no-store"]
+    assert client.get("/api/kept").headers.get_list("cache-control") == ["max-age=60"], "a route's own rule is kept, once"
+
+
 def test_foreign_origin_websocket_is_refused() -> None:
     client = make_client()
     with pytest.raises(WebSocketDisconnect), client.websocket_connect("/ws/chat", headers={"Origin": "https://evil.example"}):

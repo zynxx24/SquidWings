@@ -290,8 +290,12 @@ class WebSecurityMiddleware:
                 )
                 if new_user_cookie:
                     raw_headers.append((b"set-cookie", self._cookie(USER_COOKIE, user_id, scope)))
-                if message_type == "http.response.start":
-                    raw_headers.append((b"cache-control", b"no-store"))
+                if message_type == "http.response.start" and not any(k.lower() == b"cache-control" for k, _ in raw_headers):
+                    # Pages and API answers are never kept. Static files are code and fonts, the same for everyone:
+                    # the browser keeps them and asks whether they changed (a 304 of a few bytes), instead of
+                    # downloading the trading page and its fonts again on every visit, slow over a phone tunnel.
+                    static = str(scope.get("path") or "").startswith("/static/")
+                    raw_headers.append((b"cache-control", b"no-cache" if static else b"no-store"))
                 await send({**message, "headers": raw_headers})
             else:
                 await send(message)

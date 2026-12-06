@@ -133,7 +133,7 @@ def _run(fn: Callable[..., Any], *args: Any) -> Any:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 - the terminal raises many library types
         logger.warning(f"[mt5] {type(exc).__name__}: {exc}")
-        raise HTTPException(502, f"Broker error: {exc}") from exc
+        raise HTTPException(502, f"Broker menolak atau tidak menjawab: {exc}") from exc
 
 
 def _prune() -> None:
@@ -242,7 +242,7 @@ def symbol(symbol: str = Query(..., max_length=32)) -> dict[str, Any]:
 def rates(symbol: str = Query(..., max_length=32), tf: str = Query("H1", max_length=4),
           count: int = Query(200, ge=10, le=6000)) -> dict[str, Any]:
     if tf not in ("M1", "M5", "M15", "M30", "H1", "H4", "D1"):
-        raise HTTPException(400, f"Unknown timeframe {tf}")
+        raise HTTPException(400, f"Timeframe {tf} tidak dikenal. Pilih M1, M5, M15, M30, H1, H4, atau D1.")
     return {"bars": _run(_view_backend().rates, symbol, tf, count)}
 
 
@@ -308,7 +308,7 @@ def preview_order(body: OrderIn) -> dict[str, Any]:
         raise HTTPException(422, {"problems": problems})
     check = _run(b.check, order)
     if not check.get("ok"):
-        raise HTTPException(422, {"problems": [f"Broker refused the order: {check.get('comment')}"], "check": check})
+        raise HTTPException(422, {"problems": [f"Broker menolak order: {check.get('comment')}"], "check": check})
     equity = float(_run(b.account)["equity"])
     risky = mt5_rules.check_risk(_risk(b, order["symbol"], order["side"], float(order["volume"]), order.get("sl"), equity))
     if risky:
@@ -327,10 +327,10 @@ def preview_close(body: CloseIn) -> dict[str, Any]:
     b = _backend()
     pos = next((p for p in _run(b.positions) if p["ticket"] == body.ticket), None)
     if pos is None:
-        raise HTTPException(404, f"Position {body.ticket} is not open.")
+        raise HTTPException(404, f"Posisi {body.ticket} tidak terbuka (mungkin sudah tertutup oleh SL, TP, atau di MT4).")
     volume = body.volume or pos["volume"]
     if volume > pos["volume"]:
-        raise HTTPException(422, {"problems": [f"Closing {volume} is more than the open {pos['volume']}."]})
+        raise HTTPException(422, {"problems": [f"Menutup {volume} lot melebihi posisi yang terbuka ({pos['volume']} lot)."]})
     pid = secrets.token_urlsafe(16)
     _previews[pid] = {"kind": "close", "ticket": body.ticket, "volume": volume, "expires": time.time() + PREVIEW_TTL}
     return {"preview_id": pid, "expires_in": PREVIEW_TTL, "position": pos, "volume": volume}
@@ -340,9 +340,9 @@ def _take(preview_id: str, kind: str) -> dict[str, Any]:
     _prune()
     item = _previews.pop(preview_id, None)
     if item is None:
-        raise HTTPException(410, "This preview expired or was already used. Preview again.")
+        raise HTTPException(410, "Pratinjau ini sudah kedaluwarsa atau sudah dipakai. Buat pratinjau lagi.")
     if item["kind"] != kind:
-        raise HTTPException(400, "Wrong kind of preview.")
+        raise HTTPException(400, "Jenis pratinjau tidak cocok dengan aksi ini. Buat pratinjau lagi.")
     return item
 
 
@@ -394,7 +394,7 @@ def preview_modify(body: ModifyIn) -> dict[str, Any]:
     b = _backend()
     pos = next((p for p in _run(b.positions) if p["ticket"] == body.ticket), None)
     if pos is None:
-        raise HTTPException(404, f"Position {body.ticket} is not open.")
+        raise HTTPException(404, f"Posisi {body.ticket} tidak terbuka (mungkin sudah tertutup oleh SL, TP, atau di MT4).")
     spec = _run(b.symbol_spec, pos["symbol"])
     tick = _run(b.tick, pos["symbol"])
     problems = mt5_rules.check_modify(pos, body.sl, body.tp, spec, tick)
@@ -416,7 +416,7 @@ def confirm_modify(body: ConfirmIn) -> dict[str, Any]:
     change = item["change"]
     pos = next((p for p in _run(b.positions) if p["ticket"] == change["ticket"]), None)
     if pos is None:
-        raise HTTPException(409, f"Position {change['ticket']} closed before the change was sent.")
+        raise HTTPException(409, f"Posisi {change['ticket']} sudah tertutup sebelum perubahan terkirim.")
     spec = _run(b.symbol_spec, pos["symbol"])
     tick = _run(b.tick, pos["symbol"])   # fresh prices: the preview may be up to a minute old
     problems = mt5_rules.check_modify(pos, change["sl"], change["tp"], spec, tick)
@@ -436,7 +436,7 @@ def preview_cancel(body: CancelIn) -> dict[str, Any]:
     b = _backend()
     order = next((o for o in _run(b.orders) if o["ticket"] == body.ticket), None)
     if order is None:
-        raise HTTPException(404, f"Order {body.ticket} is not pending.")
+        raise HTTPException(404, f"Order {body.ticket} tidak lagi tertunda (sudah terisi atau dibatalkan).")
     pid = secrets.token_urlsafe(16)
     _previews[pid] = {"kind": "cancel", "ticket": body.ticket, "expires": time.time() + PREVIEW_TTL}
     return {"preview_id": pid, "expires_in": PREVIEW_TTL, "order": order}

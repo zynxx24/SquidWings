@@ -295,9 +295,9 @@ def ensure_secret(rotate: bool = False) -> str:
 def _secret_ok(header: str | None) -> None:
     expected = bridge_secret()
     if not expected:
-        raise HTTPException(403, "MT4 bridge is not paired yet. Open the trading page and press 'Hubungkan EA'.")
+        raise HTTPException(403, "Bridge MT4 belum dipasangkan. Buka halaman trading, Koneksi, lalu Pasang EA.")
     if not header or not hmac.compare_digest(header, expected):
-        raise HTTPException(401, "Bad bridge secret.")
+        raise HTTPException(401, "Secret bridge salah. Pasang ulang preset EA dari halaman trading (Koneksi, Pasang EA).")
 
 
 @router.post("/ingest")

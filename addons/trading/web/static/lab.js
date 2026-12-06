@@ -155,6 +155,16 @@
     el.hidden = !text;
   }
 
+  /* A size whose parameters far outnumber the bars it learns from mostly learns them by heart. */
+  function crowding(lab) {
+    if (!lab.params || !lab.train_bars) return "";
+    const per = lab.params / lab.train_bars;
+    if (per <= (lab.crowded || 100)) return "";
+    return `${lab.size}: ${fmtInt(Math.round(per))} parameter per bar latihan (${(lab.params / 1e6).toFixed(1)}M untuk `
+      + `${fmtInt(lab.train_bars)} bar). Model sebesar ini mudah menghafal datanya; ukuran lebih kecil sering lebih baik `
+      + "di ujian sampai datanya lebih banyak. Bandingkan di tombol ukuran: unggul atau kalah vs Rust di bar yang sama.";
+  }
+
   function renderHead(lab) {
     const pill = $("lab-pill");
     if (lab.running) { pill.textContent = "Melatih"; pill.className = "pill demo lab-live"; }
@@ -171,13 +181,18 @@
     $("lab-fresh").disabled = lab.running || Boolean(lab.other_running);
     if (lab.other_running) note(`Ukuran ${lab.other_running.size} sedang dilatih (PID ${lab.other_running.pid}). Satu trainer sekaligus: hentikan dulu untuk melatih ${lab.size}.`, "warn");
     else if (lab.running && lab.restarts) note(`Sudah ${lab.restarts} kali mentok lalu mulai lagi dari versi terbaik dengan LR penuh. Latihan tidak berhenti walau pasar tutup.`, "");
+    else if (crowding(lab)) note(crowding(lab), "warn");
     else note("");
   }
 
   function renderSizes(lab) {
     const box = $("lab-sizes");
     box.replaceChildren(...lab.sizes.map((s) => {
-      const score = s.current_design === false ? "desain lama" : s.has_model ? fmtPct(s.best_score ?? s.exam_score) : "kosong";
+      let score = s.current_design === false ? "desain lama" : s.has_model ? fmtPct(s.best_score ?? s.exam_score) : "kosong";
+      if (s.versus && s.current_design !== false) {       // the same exam bars as its start: the fair comparison
+        const pts = Math.abs(s.versus.loss - s.versus.start_loss) * 100;
+        score = `${s.versus.ahead ? "unggul" : "kalah"} ${pts.toFixed(3).replace(".", ",")} vs ${s.versus.start}`;
+      }
       const b = h("button", { type: "button", role: "tab", class: `lab-size${s.size === lab.size ? " on" : ""}${s.running ? " live" : ""}`,
         "aria-selected": String(s.size === lab.size), title: `ctx ${s.shape.ctx} · lebar ${s.shape.d_model} · ${s.shape.layers} lapisan` },
       h("b", null, s.size), h("small", null, s.running ? `melatih · ${score}` : score));
@@ -225,7 +240,7 @@
     const limit = lab.limit || {};
     const until = limit.deadline ? `berhenti ${new Date(limit.deadline * 1000).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}` :
       limit.epochs ? `batas ${fmtInt(limit.epochs)} epoch` : "tanpa batas";
-    const hero = kpi("best", "Ujian terbaik", best ?? null, (v) => fmtPct(v),
+    const hero = kpi("best", "Versi terbaik (dipilih di cek)", best ?? null, (v) => fmtPct(v),
       best ? `${gain >= 0 ? gain.toFixed(2) + "% lebih dekat" : (-gain).toFixed(2) + "% lebih jauh"} dari tanpa otak${lab.best_at ? ` · epoch ${fmtInt(lab.best_at.epoch)}` : ""}` : "belum ada ujian",
       `hero ${edge ? "good" : ""}`);
     if (state.lastBest !== null && best && best < state.lastBest) {   // a new record while watching
@@ -243,6 +258,12 @@
     if (p) kpi("cpu", "Proses", p.cpu_pct, (v) => `${Math.round(v)}% CPU`,
       `${p.rss_mb ? fmtInt(Math.round(p.rss_mb)) + " MB" : "–"} · ${p.threads} thread · ${ago(p.uptime_s)} · ${until}`);
     else kpi("cpu", "Mesin", m.load ? m.load[0] : null, (v) => `beban ${v.toFixed(2)}`, `${m.cores || "–"} core · RAM bebas ${m.mem_free_gb ?? "–"} GB`);
+    const names = { boost: "Rust" };
+    const vs = lab.versus;
+    kpi("served", "Dipakai panel", lab.served ? (names[lab.served] || `GPT ${lab.served}`) : "belum ada", null,
+      vs ? `GPT ${lab.size} ${fmtPct(vs.loss)} vs ${vs.start} ${fmtPct(vs.start_loss)} di ujian yang sama · `
+        + (vs.ahead ? "GPT lebih baik" : `${vs.start} lebih baik`) : "versi terbaik belum diukur bersama Rust",
+      vs && vs.ahead ? "good" : "");
     kpi("data", "Data M5", lab.data && lab.data.bars ? lab.data.bars : null, (v) => fmtInt(Math.round(v)),
       lab.data && lab.data.days ? `${Math.round(lab.data.days)} hari · s/d ${String(lab.data.last || "").slice(0, 10)}` : "store belum terbaca");
   }

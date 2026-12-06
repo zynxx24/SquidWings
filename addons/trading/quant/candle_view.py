@@ -495,6 +495,7 @@ def lab_status(symbol: str = "XAUUSD", size: str | None = None) -> dict[str, Any
         arch, score = _grade(path) if path.exists() else (None, None)
         sizes.append({"size": name, "has_model": path.exists(), "current_design": arch == candle_lm.ARCH if path.exists() else None,
                       "best_score": sub.get("best_score"), "epoch": sub.get("epoch"), "exam_score": score,
+                      "versus": _versus(sub), "params": sub.get("params"), "train_bars": candle_lm.train_bars(sub),
                       "shape": {k: candle_lm.SIZES[name][k] for k in ("ctx", "d_model", "layers", "heads")},
                       "running": bool(running is not None and running["size"] == name)})
     return {
@@ -518,7 +519,20 @@ def lab_status(symbol: str = "XAUUSD", size: str | None = None) -> dict[str, Any
         "default_threads": candle_lm.DEFAULT_THREADS,
         "data": {k: store.get(k) for k in ("bars", "first", "last", "days")},
         "sizes": sizes,
+        # Which model the panel uses, and this run's best set against its start on the same exam bars: the best
+        # version is chosen on the check bars, so a new best can still lose on the exam, and the lab says so.
+        "served": pick_size(instrument), "versus": _versus(st), "train_bars": candle_lm.train_bars(st),
+        "crowded": candle_lm.CROWDED,
     }
+
+
+def _versus(st: dict[str, Any]) -> dict[str, Any] | None:
+    """The best version's exam next to its starting model's (Rust, or no brain) on the same bars, when measured."""
+    exam = st.get("best_exam") or {}
+    if "start_loss" not in exam or "loss" not in exam:
+        return None
+    return {"loss": exam["loss"], "start_loss": exam["start_loss"], "start": "Rust" if st.get("base") == "boost" else "tanpa otak",
+            "ahead": float(exam["loss"]) < float(exam["start_loss"])}
 
 
 def lab_history(symbol: str = "XAUUSD", size: str = "base", points: int = 600) -> dict[str, Any]:
