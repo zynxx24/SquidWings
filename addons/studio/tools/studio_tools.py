@@ -362,6 +362,64 @@ def _still_result(root: Path, name: str, out: Path, moments: list[float], share:
     return result
 
 
+RENDER_WAIT_MAX_S = 120
+RENDER_QUALITY = ["high", "normal", "small"]
+
+
+@spec("studio_render", "Export a Studio video (motion.json) to MP4 with the render engine, in the background, and give "
+      "the user the finished file. action start begins it (a render of this video still running is returned instead "
+      "of a second one); status reports the progress and, once done, shares the MP4 in the chat; cancel stops it. "
+      "wait: seconds to wait for the end before answering (0 to 120). The Studio page shows the same render. Code "
+      "videos (HyperFrames, Remotion) are rendered with video_render instead.",
+      "studio", [param("name", description="Project name (start; status and cancel default to its latest render).",
+                       required=False, default=""),
+                 param("action", description="start, status or cancel.", required=False, default="start",
+                       enum=["start", "status", "cancel"]),
+                 param("job", description="Render id from start (status, cancel).", required=False, default=""),
+                 param("quality", description="high, normal, or small (smaller file).", required=False, default="high",
+                       enum=RENDER_QUALITY),
+                 param("scale", "num", "Size factor 0.1 to 2; 1 is the video's own size.", required=False, default=1.0),
+                 param("wait", "int", "Seconds to wait for the render to end, 0 to 120.", required=False, default=0)],
+      keywords="render video, render studio, ekspor video, export mp4, jadikan mp4, simpan jadi mp4, download video, "
+               "unduh video, hasil video, batalkan render, progres render",
+      workspace=True, read_only=False)
+async def studio_render(name: str = "", action: str = "start", job: str = "", quality: str = "high", scale: float = 1.0,
+                        wait: int = 0, workspace_path: str | None = None) -> dict[str, Any]:
+    from addons.studio import renderer
+    from addons.studio.web import studio_api
+
+    root = _files.workspace(workspace_path)
+    session = get_active_session() or ""
+    renders = [j for j in studio_api.jobs_of(session, "" if job else name) if j.kind == "render"]
+    found = next((j for j in renders if not job or j.id == job), None)
+    if action == "start":
+        if not name:
+            return {"ok": False, "error": "name wajib untuk start (lihat studio_list)"}
+        if quality not in RENDER_QUALITY or not 0.1 <= float(scale) <= 2:
+            return {"ok": False, "error": "quality: high, normal, atau small; scale: 0.1 sampai 2"}
+        studio_doc.load(root, name)          # an unknown or broken project fails here, with its reason
+        running = found if found and found.state in ("queued", "running") else None
+        found = running or studio_api.begin_render(session, root, name, scale=float(scale), quality=quality)
+    elif found is None:
+        return {"ok": False, "error": "Belum ada render untuk video itu di chat ini. Mulai dengan action=start."}
+    elif action == "cancel":
+        await asyncio.to_thread(renderer.cancel, found)
+    deadline = time.monotonic() + max(0, min(int(wait), RENDER_WAIT_MAX_S))
+    while found.state in ("queued", "running") and time.monotonic() < deadline:
+        await asyncio.sleep(0.5)
+    return _render_result(root, session, found)
+
+
+def _render_result(root: Path, session: str, job: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {"ok": job.state != "error", **job.public(), "open": _link(job.project)}
+    if job.state == "done" and job.file and (root / job.file).is_file():
+        out.update(shared=True, markdown=shared_files.markdown(session, job.file, Path(job.file).name))
+    elif job.state in ("queued", "running"):
+        out["next"] = (f"Render jalan di latar dan terlihat di Studio. Cek lagi dengan studio_render action=status "
+                       f"job={job.id} wait=60.")
+    return out
+
+
 @spec("studio_captions", "Add captions to a Studio video from its speech: Whisper transcribes the voice or the video "
       "clip with word timings, and each short line becomes a text layer (white, outlined, pop-in) timed to the words. "
       "Running it again replaces the captions it made before.",

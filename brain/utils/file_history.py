@@ -39,6 +39,10 @@ MAX_STORED_BYTES = 1_000_000
 _SNIFF = 8192
 
 _lock = threading.Lock()
+# Folders with a turn running now (``begin`` without its ``end`` yet): folder -> (turns open, when the first began).
+# Bounded by the turns running at once; an entry goes when its last turn ends.
+_open: dict[str, tuple[int, float]] = {}
+RUNNING_LABEL = "Perubahan AI di giliran ini sebelum Kembalikan"
 
 
 @dataclass
@@ -127,6 +131,14 @@ def _digest(value: Any) -> str | None:
     return value if isinstance(value, str) and len(value) == 64 and set(value) <= _HEX else None
 
 
+def _safe_path(path: str) -> bool:
+    """A recorded path that stays inside the folder: relative, no ``..``, no drive or backslash."""
+    parts = path.split("/")
+    drive = len(path) > 1 and path[1] == ":" and path[0].isalpha()
+    return (0 < len(path) <= 1000 and not path.startswith("/") and "\\" not in path and not drive
+            and all(part not in {"", ".", ".."} for part in parts))
+
+
 def _clean_turn(data: dict[str, Any]) -> Turn | None:
     """A turn as read back from ``turns.jsonl``, checked field by field. The file sits in the chat's folder, where
     the AI can write too, so nothing in it is trusted to be well formed before it reaches a page."""
@@ -134,7 +146,7 @@ def _clean_turn(data: dict[str, Any]) -> Turn | None:
     for item in data.get("changes") or []:
         status = str(item.get("status"))
         path = str(item.get("path") or "")
-        if status not in _STATUSES or not path or len(path) > 1000:
+        if status not in _STATUSES or not _safe_path(path):
             continue
         changes.append(Change(
             path, status, _digest(item.get("before")), _digest(item.get("after")), bool(item.get("binary")),
@@ -157,6 +169,7 @@ class FileHistory:
         self.objects = self.dir / "objects"
         self.index_path = self.dir / "index.json"
         self.turns_path = self.dir / "turns.jsonl"
+        self._key = os.path.abspath(self.root)
 
     # ── storage ───────────────────────────────────────────────────────────────
     def _load_index(self) -> dict[str, list[Any]]:
@@ -240,19 +253,30 @@ class FileHistory:
             index = self._load_index()
             self._refresh(index, scan(self.root))
             self._save_index(index)
-        return time.time()
+            started = time.time()
+            count, since = _open.get(self._key, (0, 0.0))
+            _open[self._key] = (count + 1, since or started)
+        return started
 
     def end(self, started: float, prompt: str = "", session: str = "", by: str = "ai") -> Turn | None:
         """Write down what changed since ``begin``. None when nothing did."""
         with _lock:
-            index = self._load_index()
-            changes = self._refresh(index, scan(self.root))
-            self._save_index(index)
-            if not changes:
-                return None
-            turn = Turn(uuid.uuid4().hex[:12], started, time.time(), by, " ".join(prompt.split())[:300], session, changes)
-            self._append(turn)
-            return turn
+            count, since = _open.get(self._key, (0, 0.0))
+            if count > 1:
+                _open[self._key] = (count - 1, since)
+            else:
+                _open.pop(self._key, None)
+            return self._record(started, prompt, session, by)
+
+    def _record(self, started: float, prompt: str, session: str, by: str) -> Turn | None:
+        index = self._load_index()
+        changes = self._refresh(index, scan(self.root))
+        self._save_index(index)
+        if not changes:
+            return None
+        turn = Turn(uuid.uuid4().hex[:12], started, time.time(), by, " ".join(prompt.split())[:300], session, changes)
+        self._append(turn)
+        return turn
 
     def turns(self) -> list[Turn]:
         """Every turn that changed something, oldest first."""
@@ -273,27 +297,43 @@ class FileHistory:
 
     def restore(self, turn_id: str, path: str | None = None) -> Turn | None:
         """Put files back as they were before a turn: changed ones get their old content, new ones are removed,
-        removed ones come back. Only stored (text) contents can be put back. The undo is itself a turn."""
+        removed ones come back. Only stored (text) contents can be put back, and nothing is touched unless all of
+        them can. The undo is itself a turn. Run while a turn is open (the AI undoing from the chat), what that
+        turn changed so far is written down first as its own turn, so it is never taken in as a hand edit."""
         turn = self.turn(turn_id)
         if turn is None:
             raise KeyError(turn_id)
         chosen = [c for c in turn.changes if path is None or c.path == path]
         if not chosen:
             raise KeyError(path or turn_id)
-        started = self.begin()
+        old: dict[str, bytes] = {}
+        for change in chosen:
+            if change.status == "added":
+                continue
+            data = self.content(change.before)
+            if data is None:
+                raise ValueError(f"Isi lama {change.path} tidak tersimpan (biner atau lebih dari 1 MB), jadi tidak bisa dikembalikan.")
+            old[change.path] = data
+        with _lock:
+            index = self._load_index()
+            pending = self._refresh(index, scan(self.root))
+            self._save_index(index)
+            running = _open.get(self._key)
+            if pending and running:
+                self._append(Turn(uuid.uuid4().hex[:12], running[1], time.time(), "ai", RUNNING_LABEL, turn.session,
+                                  pending))
+        started = time.time()
         for change in chosen:
             target = self.root / change.path
             if change.status == "added":
                 with contextlib.suppress(FileNotFoundError):
                     target.unlink()
                 continue
-            data = self.content(change.before)
-            if data is None:
-                raise ValueError(f"Isi lama {change.path} tidak tersimpan (biner atau lebih dari 1 MB), jadi tidak bisa dikembalikan.")
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
+            target.write_bytes(old[change.path])
         label = f"Kembalikan {path}" if path else f"Kembalikan giliran: {turn.prompt}"
-        return self.end(started, label, turn.session, by="restore")
+        with _lock:
+            return self._record(started, label, turn.session, "restore")
 
     def changed_files(self, since: float = 0.0) -> dict[str, str]:
         """Path -> last status, for files changed by turns that ended after ``since``."""

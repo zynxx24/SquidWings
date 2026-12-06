@@ -11,9 +11,190 @@
     "addons/wifi/rust/Cargo.toml",
     "addons/wifi/rust/src/main.rs",
     "addons/wifi/rust/src/settings.rs",
+    "addons/wifi/rust/src/tool.rs",
     "addons/wifi/README.md",
     "addons/wifi/env.example"
   ],
+  "native": {
+    "crate": "addons/wifi/rust",
+    "binary": "addons/wifi/bin/wifid"
+  },
+  "tools": {
+    "group": {
+      "name": "wifi",
+      "label": "Wi-Fi rumah: router, perangkat tersambung, blokir, nama dan password Wi-Fi, channel, restart router",
+      "keywords": "wifi, wi-fi, router, modem, ont, huawei, indihome, internet rumah, perangkat tersambung, hotspot, ssid, sinyal, fiber"
+    },
+    "list": [
+      {
+        "name": "wifi_status",
+        "timeout_s": 20,
+        "description": "Keadaan router rumah sekarang: internet (naik atau putus, IP), kecepatan, pemakaian hari ini, sinyal fiber, tiap Wi-Fi (nama, band, channel, jumlah perangkat), dan perangkat yang tersambung (nama, MAC, IP, aktif atau tidur, sinyal, diblokir). Baca ini dulu sebelum mengubah apa pun: MAC perangkat diambil dari sini.",
+        "keywords": "status wifi, cek wifi, siapa yang pakai wifi, perangkat tersambung, device tersambung, yang konek wifi, wifi putus, wifi lemot, internet putus, internet mati, kecepatan internet, sinyal fiber, redaman, cek router, berapa perangkat, hp siapa",
+        "params": [
+          {
+            "name": "devices",
+            "type": "str",
+            "description": "\"semua\" untuk perangkat yang tidak online juga; kosong: hanya yang online",
+            "required": false,
+            "default": ""
+          }
+        ]
+      },
+      {
+        "name": "wifi_history",
+        "timeout_s": 20,
+        "description": "Riwayat Wi-Fi rumah: pemakaian internet per hari, aktivitas per perangkat, dan kejadian terakhir (perangkat baru, internet putus atau kembali, sinyal fiber lemah, perubahan setelan).",
+        "keywords": "riwayat wifi, pemakaian internet, kuota terpakai, pemakaian data, perangkat baru, kapan internet putus, log router, kejadian wifi",
+        "params": []
+      },
+      {
+        "name": "wifi_scan",
+        "timeout_s": 60,
+        "description": "Pindai jaringan Wi-Fi tetangga lewat router (sekitar 10 sampai 40 detik): nama, band, channel, kekuatan sinyal, dan channel paling sepi untuk tiap band.",
+        "keywords": "pindai wifi, scan wifi, wifi tetangga, channel sepi, channel terbaik, wifi lemot, interferensi",
+        "params": []
+      },
+      {
+        "name": "wifi_action",
+        "confirm": true,
+        "read_only": false,
+        "timeout_s": 330,
+        "description": "Ubah router: blokir atau buka blokir perangkat (sementara dengan minutes), ganti nama perangkat, ubah Wi-Fi satu band (nama, password, nyala, terlihat, keamanan, isolasi, maks perangkat), radio band nyala atau mati, setelan lanjut (channel, width 0-3, power 20-100, standard), optimasi channel otomatis, restart router, login ulang, atau baca ulang. Blokir, ubah Wi-Fi, radio, setelan lanjut, optimasi, dan restart memutus perangkat: panggilan pertama hanya pratinjau dan pertanyaan, perubahan dijalankan setelah user menjawab ya dan tool dipanggil lagi dengan argumen yang sama. Hasilnya dibaca ulang dari router.",
+        "keywords": "blokir wifi, blokir perangkat, block wifi, kick dari wifi, putus wifi, buka blokir, unblock, ganti password wifi, ubah password wifi, ganti nama wifi, ubah ssid, sembunyikan wifi, matikan wifi, nyalakan wifi, ganti channel, restart router, reboot router, restart modem, optimasi wifi, ganti nama perangkat",
+        "params": [
+          {
+            "name": "kind",
+            "type": "str",
+            "description": "block, unblock, rename, wifi, radio, advanced, optimize, reboot, relogin, atau refresh",
+            "required": true,
+            "default": null,
+            "enum": [
+              "block",
+              "unblock",
+              "rename",
+              "wifi",
+              "radio",
+              "advanced",
+              "optimize",
+              "reboot",
+              "relogin",
+              "refresh"
+            ]
+          },
+          {
+            "name": "mac",
+            "type": "str",
+            "description": "MAC perangkat dari wifi_status (block, unblock, rename)",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "minutes",
+            "type": "int",
+            "description": "block: lama blokir dalam menit; kosong atau 0: sampai dibuka lagi",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "name",
+            "type": "str",
+            "description": "rename: nama perangkat baru",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "band",
+            "type": "str",
+            "description": "wifi, radio, advanced: 2g atau 5g",
+            "required": false,
+            "default": null,
+            "enum": [
+              "2g",
+              "5g"
+            ]
+          },
+          {
+            "name": "ssid",
+            "type": "str",
+            "description": "wifi: nama Wi-Fi baru",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "password",
+            "type": "str",
+            "description": "wifi: password Wi-Fi baru, 8 sampai 64 huruf",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "enabled",
+            "type": "bool",
+            "description": "wifi atau radio: nyala (true) atau mati (false)",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "visible",
+            "type": "bool",
+            "description": "wifi: terlihat (true) atau disembunyikan (false)",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "security",
+            "type": "str",
+            "description": "wifi: wpa2-psk, wpa/wpa2-psk, atau wpa2/wpa3-psk",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "isolation",
+            "type": "bool",
+            "description": "wifi: perangkat tidak bisa saling melihat",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "max_clients",
+            "type": "int",
+            "description": "wifi: maksimal perangkat 1 sampai 64",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "channel",
+            "type": "int",
+            "description": "advanced: channel; 0 otomatis",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "description": "advanced: lebar kanal 0 sampai 3 (kode router)",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "power",
+            "type": "int",
+            "description": "advanced: daya pancar 20, 40, 60, 80, atau 100",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "standard",
+            "type": "str",
+            "description": "advanced: 11bgn, 11gn, 11ac, dan seterusnya",
+            "required": false,
+            "default": null
+          }
+        ]
+      }
+    ]
+  },
   "programs": [],
   "manual": {
     "windows": [

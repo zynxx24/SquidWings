@@ -152,7 +152,7 @@ Membuka tab Studio video tanpa memilih proyek menampilkan **Riwayat proyek**: se
 | `library.py` | Riwayat proyek: video dari semua chat, terbaru di atas |
 | `video_templates.py`, `templates/` | Video baru dari template HyperFrames yang bisa diedit, dan duplikat video |
 | `code_projects.py` | Proyek video kode: cari proyek, blok lewat `sqengine blocks`, simpan lewat `sqengine patch` dengan validasi tiap nilai |
-| `tools/` | Tool agent `studio_*`, termasuk `studio_still` (engine) dan `studio_captions` |
+| `tools/` | Tool agent `studio_*`, termasuk `studio_still` (engine), `studio_captions`, dan `studio_render` (ekspor MP4 dari chat lewat job yang sama dengan tombol Render di editor) |
 | `skills/` | Skill `studio` |
 
 Matikan lagi dengan `python main.py addon remove studio`.

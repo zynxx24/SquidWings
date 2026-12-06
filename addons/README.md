@@ -4,12 +4,26 @@ Fitur tambahan yang **mati bawaan** dan butuh setup manual. Bagian lain harness 
 
 | Add-on | Isi | Panduan |
 |---|---|---|
-| `trading/` | Model kuant, EA MT4, MT5, panel trading, tool `trading_snapshot` | [trading/README.md](trading/README.md) |
+| `trading/` | Model kuant, EA MT4, MT5, panel trading, 12 tool chat (program Rust) | [trading/README.md](trading/README.md) |
 | `studio/` | Editor video motion dengan chat revisi dan render MP4 | [studio/README.md](studio/README.md) |
 | `ide/` | IDE untuk file dan proyek buatan AI: editor, diff perubahan AI per giliran, kembalikan, pratinjau | [ide/README.md](ide/README.md) |
 | `game/` | Game tembak 3D Riso Range: Battle Royale, Tarung Kill 100 kill, leaderboard, rompi dan helm; jalan di HP dan laptop | [game/README.md](game/README.md) |
-| `wifi/` | Halaman Wi-Fi rumah: pantau dan atur router dari jauh (perangkat dipakai atau tidur, kecepatan, blokir, password, channel); baru ONT Huawei, diuji di EG8145V5 | [wifi/README.md](wifi/README.md) |
+| `wifi/` | Halaman Wi-Fi rumah: pantau dan atur router dari jauh (perangkat dipakai atau tidur, kecepatan, blokir, password, channel); baru ONT Huawei, diuji di EG8145V5; juga dari chat (4 tool di `wifid`) | [wifi/README.md](wifi/README.md) |
 | `osint/` | Cari jejak digital: satu username di sampai 3000 situs (cara Maigret, database ikut upstream) dan situs .onion lewat Ahmia, dijawab dalam 2 detik; seluruhnya program Rust | [osint/README.md](osint/README.md) |
+
+### Dari chat
+
+Yang bisa dilakukan di halaman add-on juga bisa diminta di chat. Aksi yang menyentuh uang atau memutus perangkat
+menunggu "ya" di pesanmu berikutnya.
+
+| Add-on | Tool chat | Menunggu ya |
+|---|---|---|
+| `trading/` | `trading_snapshot` (selalu ada), order, close, ubah SL/TP, batal order, sambung/putus, auto trade, simulasi, lab, otak, analyst | order, close, ubah SL/TP, batal, mulai auto trade dan forward test, reset risiko, latih dari nol |
+| `wifi/` | `wifi_status`, `wifi_history`, `wifi_scan`, `wifi_action` | blokir, ubah Wi-Fi, radio, setelan lanjut, optimasi channel, restart router |
+| `osint/` | `username_search`, `darkweb_search` | tidak ada (hanya membaca) |
+| `studio/` | `studio_*` (buat, edit, catatan, caption, cuplikan, duplikat), `studio_render` (MP4), `video_render` untuk video kode | tidak ada |
+| `ide/` | file lewat tool file biasa; linimasa perubahan AI lewat `ai_changes`, `ai_change_diff`, `ai_change_restore` (inti, jalan juga tanpa add-on) | tidak ada (pengembalian bisa dikembalikan lagi) |
+| `game/` | tidak ada: game-nya jalan penuh di browser, tanpa server yang bisa diperintah | |
 
 ```bash
 python main.py addon list              # status semua add-on
@@ -67,5 +81,12 @@ Add-on boleh berisi satu program Rust saja. `addon.json` memberi tahu harness ca
 - `background` dijalankan tiap `every_s` detik saat online, selama server web atau chat terminal menyala
   (add-on OSINT memakainya untuk mengikuti database situs Maigret).
 - Program mendapat `SQUIDWINGS_ADDON_DATA` (folder datanya di folder data pengguna) dan `SQUIDWINGS_UTC_OFFSET`.
+- Isian per tool: `timeout_s` (batas waktu), `read_only: false` untuk tool yang mengubah sesuatu, `enum` pada
+  parameter untuk pilihan tetap, dan `always: true` untuk tool yang selalu ada di daftar tool (bukan menunggu
+  `find_tools`).
+- `confirm: true`: aksi menunggu ya. Program dipanggil dulu dengan `confirmed: false`; kalau menjawab `ok`, `ask`
+  (pertanyaan untuk user) dan `action` (persis apa yang akan berubah), belum ada yang dijalankan. Harness menjalankannya
+  dengan `confirmed: true` dan `approved` berisi `action` itu hanya kalau pesan user berikutnya "ya". Model tidak bisa
+  mengisi `confirmed` dan `approved` sendiri.
 
 Saklarnya tersimpan di `addons/enabled.json` (tidak ikut Git). `ADDON_<NAMA>=1` atau `=0` di `.env` mengalahkan saklar itu. `manager.py` berisi logika install dan saklar.

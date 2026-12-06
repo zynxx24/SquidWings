@@ -20,6 +20,24 @@ Pantau dan atur router rumah dari SquidWings, termasuk dari luar rumah lewat tun
 
 Kabar penting dikirim ke Telegram (kalau Telegram sudah diatur di Tim agent > Kredensial): perangkat baru, internet putus atau tersambung lagi, sinyal fiber lemah. `WIFI_TELEGRAM=off` mematikannya.
 
+### Dari chat
+
+Minta saja di chat (web, terminal, atau Telegram), misalnya "siapa yang lagi pakai wifi", "blokir HP adik sejam",
+"ganti password wifi 5G", atau "restart router". Empat tool di program `wifid` yang sama (`wifid tool <nama>`) bertanya
+ke wifid yang sedang jalan lewat API yang sama dengan halaman, jadi pemeriksaan dan pembacaan ulang dari router tetap
+berlaku:
+
+| Tool | Isi |
+|---|---|
+| `wifi_status` | Internet, kecepatan, sinyal fiber, tiap Wi-Fi, perangkat yang online (`devices="semua"` untuk semuanya) |
+| `wifi_history` | Pemakaian per hari dan 20 kejadian terakhir |
+| `wifi_scan` | Wi-Fi tetangga dan channel paling sepi |
+| `wifi_action` | Blokir, buka blokir, ganti nama perangkat, ubah Wi-Fi, radio, setelan lanjut, optimasi, restart, login ulang, baca ulang |
+
+Blokir, ubah Wi-Fi, radio, setelan lanjut, optimasi channel, dan restart router menunggu "ya" di pesanmu berikutnya.
+Password Wi-Fi baru tidak pernah ditulis di pertanyaan maupun di catatan persetujuan. Komputer server tidak bisa
+diblokir dari chat, sama seperti dari halaman.
+
 "Sedang dipakai" dibaca dari mode hemat daya yang dilaporkan router per perangkat Wi-Fi: HP yang layarnya mati menaruh Wi-Fi-nya di mode hemat daya. Ini perkiraan, bukan hitungan data per perangkat (router ini tidak menghitung data per perangkat).
 
 ## Pasang

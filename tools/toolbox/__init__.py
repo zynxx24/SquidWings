@@ -21,6 +21,7 @@ from . import (  # noqa: F401 - importing registers the tools in the catalog
     document_tools,
     finance_id_tools,
     geo_maps_tools,
+    history_tools,
     math_tools,
     media_tools,
     model3d_tools,

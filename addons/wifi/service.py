@@ -19,7 +19,6 @@ from pathlib import Path
 from brain.config.paths import ROOT, user_data_root
 
 ADDON = Path(__file__).resolve().parent
-CRATE = ADDON / "rust"
 BIN_DIR = ADDON / "bin"
 BINARY = BIN_DIR / ("wifid.exe" if os.name == "nt" else "wifid")
 UNIT = "squidwings-wifi.service"
@@ -34,21 +33,11 @@ def data_dir() -> Path:
 
 
 def build() -> str:
-    """Compile wifid (release) and copy it to addons/wifi/bin. Raises when cargo is missing or fails."""
-    cargo = shutil.which("cargo")
-    if not cargo:
-        raise RuntimeError("Rust (cargo) belum terpasang. Pasang dari https://rustup.rs, lalu jalankan addon install wifi lagi.")
-    done = subprocess.run([cargo, "build", "--release", "--offline"], cwd=CRATE, capture_output=True, text=True, check=False)
-    if done.returncode:
-        done = subprocess.run([cargo, "build", "--release"], cwd=CRATE, capture_output=True, text=True, check=False)
-    if done.returncode:
-        raise RuntimeError(f"Build wifid gagal:\n{done.stderr[-1500:]}")
-    BIN_DIR.mkdir(exist_ok=True)
-    built = CRATE / "target" / "release" / BINARY.name
-    tmp = BINARY.with_suffix(".new")
-    shutil.copy2(built, tmp)
-    os.replace(tmp, BINARY)
-    return f"wifid dibangun: {BINARY}"
+    """Compile wifid (release) into addons/wifi/bin, in a temporary build folder (addons/native.py).
+    Raises when cargo is missing or the build fails."""
+    from addons import native
+
+    return native.build("wifi")
 
 
 def unit_text() -> str:

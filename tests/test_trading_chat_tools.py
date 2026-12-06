@@ -237,7 +237,7 @@ def test_the_tools_reach_the_agent() -> None:
     assert {"trading_snapshot", "trading_order", "trading_close", "trading_disconnect"} <= set(
         skills.tools_for(["analis-trading"]))
     assert match("putus koneksi mt4 dulu") == ["trading_disconnect"]
-    assert match("toko saya mau jual baju") == [] and match("wifi putus terus") == []
+    assert match("toko saya mau jual baju") == [] and "trading_disconnect" not in match("wifi putus terus")
 
 
 def test_a_retried_turn_is_not_a_second_yes() -> None:

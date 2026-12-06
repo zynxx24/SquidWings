@@ -1,5 +1,15 @@
 # Catatan perubahan
 
+## 2026-12-06: fitur add-on lain juga dari chat
+
+- **Wi-Fi rumah dari chat.** Empat tool baru di program Rust `wifid` (`wifid tool ...`): keadaan router dan perangkat yang online, riwayat pemakaian dan kejadian, pindai Wi-Fi tetangga, dan semua perubahan yang ada di halaman (blokir, buka blokir, ganti nama perangkat, nama dan password Wi-Fi, radio, channel, lebar kanal, daya, optimasi channel, restart router). Perubahan yang bisa memutus perangkat menunggu "ya" di pesanmu berikutnya, seperti trading. Password baru tidak pernah ditulis di pertanyaan. Komputer server ditolak langsung, tanpa bertanya dulu.
+- **Render video Studio dari chat.** Tool `studio_render` mengekspor video kanvas (motion.json) ke MP4 di latar, melaporkan progres, membatalkan, dan membagikan MP4-nya di chat saat selesai. Render dari chat muncul juga di daftar render editor, dan render yang masih jalan tidak dimulai dua kali.
+- **Urungkan perubahan AI dari chat.** Tool `ai_changes`, `ai_change_diff`, dan `ai_change_restore` membaca linimasa perubahan file di chat ini (yang sama dengan tab Perubahan AI di IDE), menunjukkan diff-nya, dan mengembalikan satu giliran atau satu file. Pengembalian tercatat sebagai giliran sendiri, jadi bisa dikembalikan lagi.
+- **Kembalikan di tengah giliran tidak lagi menghilangkan perubahan.** Dulu, kalau "kembalikan" jalan saat AI sedang bekerja di chat yang sama, file yang sudah diubah AI di giliran itu dianggap edit tangan dan tidak bisa diurungkan lagi. Sekarang perubahan itu dicatat dulu sebagai giliran sendiri.
+- **Kembalikan yang tidak bisa lengkap tidak mengubah apa pun.** Dulu file teks sudah ditimpa sebelum pengembalian ditolak karena ada file biner di giliran yang sama.
+- **Riwayat palsu tidak bisa menulis ke luar folder chat.** Path di `turns.jsonl` yang keluar dari folder (`../`, path absolut, drive) kini diabaikan.
+- `wifid` kini dibangun di folder sementara lewat `addons/native.py`, sama seperti add-on Rust lain, dan `scripts/check_all.sh` ikut memeriksanya (fmt, clippy, tes).
+
 ## 2026-12-06: trading dari chat, lewat program Rust
 
 - **Akun trading bisa dipegang dari chat.** Dua belas tool baru dalam satu program Rust (`addons/trading/rust`): baca akun (snapshot), order buy/sell, close (satu tiket, sebagian, atau semua per simbol), ubah SL/TP, batalkan order tertunda, sambung dan putus koneksi, auto trade, simulasi dan forward test, lab model candle, otak neural, dan LLM analyst. Semuanya lewat API yang sama dengan panel, jadi aturan panel tetap berlaku. `trading_snapshot` versi Python dihapus.

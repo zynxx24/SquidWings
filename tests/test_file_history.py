@@ -124,3 +124,52 @@ def test_skills_the_harness_copies_into_the_chat_are_not_the_ais_changes(tmp_pat
     turn = history.end(started, "riset", "sess-1")
     assert turn is not None
     assert [c.path for c in turn.changes] == ["notes.md"]
+
+
+def test_an_undo_during_a_turn_keeps_what_the_ai_changed_before_it(tmp_path: Path) -> None:
+    write(tmp_path, "a.txt", "1\n")
+    history = FileHistory(tmp_path)
+    first = history.begin()
+    write(tmp_path, "a.txt", "2\n")
+    earlier = history.end(first, "ubah a")
+    assert earlier is not None
+    started = history.begin()                        # the next AI turn is running
+    write(tmp_path, "b.txt", "dibuat AI\n")
+    history.restore(earlier.id)                      # the AI undoes the earlier turn from the chat
+    write(tmp_path, "c.txt", "sesudahnya\n")
+    history.end(started, "kembalikan a lalu buat c")
+    recorded = {c.path: (t.by, c.status) for t in history.turns() for c in t.changes}
+    assert recorded["b.txt"] == ("ai", "added"), "b.txt was taken in as a hand edit and can no longer be undone"
+    assert recorded["c.txt"] == ("ai", "added")
+    assert [t.by for t in history.turns()] == ["ai", "ai", "restore", "ai"]
+    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "1\n"
+
+
+def test_an_undo_that_cannot_put_everything_back_changes_nothing(tmp_path: Path) -> None:
+    write(tmp_path, "a.txt", "1\n")
+    write(tmp_path, "big.bin", b"\0" * 10)
+    history = FileHistory(tmp_path)
+    started = history.begin()
+    write(tmp_path, "a.txt", "2\n")
+    write(tmp_path, "big.bin", b"\0" * 20)
+    turn = history.end(started, "ubah dua")
+    assert turn is not None
+    with pytest.raises(ValueError, match="big.bin"):
+        history.restore(turn.id)
+    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "2\n", "a.txt was put back before the refusal"
+
+
+def test_a_forged_history_cannot_write_outside_the_folder(tmp_path: Path) -> None:
+    import json
+
+    folder = tmp_path / "chat"
+    write(folder, "a.txt", "1\n")
+    history = FileHistory(folder)
+    forged = {"id": "abc123", "started": 1, "ended": 2, "changes": [
+        {"path": "../luar.txt", "status": "added"}, {"path": "/etc/x", "status": "added"},
+        {"path": "C:/x", "status": "added"}, {"path": "a\\..\\b", "status": "added"}]}
+    history.dir.mkdir(parents=True)
+    history.turns_path.write_text(json.dumps(forged) + "\n", encoding="utf-8")
+    assert history.turns() == []
+    with pytest.raises(KeyError):
+        history.restore("abc123")

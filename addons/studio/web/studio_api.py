@@ -321,6 +321,13 @@ async def start_render(session: str, name: str, payload: dict[str, Any] | None =
         raise HTTPException(status_code=400, detail="scale 0.1-2")
     quality = str(payload.get("quality") or "high")
     gpu = str(payload.get("gpu") or "")
+    return begin_render(session, workspace, name, scale=scale, quality=quality, gpu=gpu).public()
+
+
+def begin_render(session: str, workspace: Path, name: str, *, scale: float = 1.0, quality: str = "high",
+                 gpu: str = "") -> renderer.Job:
+    """Start exporting a video in the background (needs a running event loop). The Studio page and the chat's
+    studio_render tool both start it here, so a render started from either shows in both."""
     _forget_old_jobs()
     job = renderer.Job(id=os.urandom(8).hex(), session=session, project=name)
     _render_jobs[job.id] = job
@@ -344,7 +351,14 @@ async def start_render(session: str, name: str, payload: dict[str, Any] | None =
 
     asyncio.get_running_loop().run_in_executor(None, work)
     _notify()
-    return job.public()
+    return job
+
+
+def jobs_of(session: str, project: str = "") -> list[renderer.Job]:
+    """This chat's renders, running first, then newest."""
+    jobs = [j for j in _render_jobs.values() if j.session == session and (not project or j.project == project)]
+    jobs.sort(key=lambda j: (j.state not in ("queued", "running"), -j.started))
+    return jobs
 
 
 def _job(session: str, job_id: str) -> renderer.Job:
@@ -366,9 +380,7 @@ async def render_status(session: str, job_id: str) -> dict[str, Any]:
 @router.get("/api/studio/{session}/renders")
 async def render_list(session: str, project: str = "") -> dict[str, Any]:
     """Renders of this chat (running first), so a reopened editor finds the one it started."""
-    jobs = [j for j in _render_jobs.values() if j.session == session and (not project or j.project == project)]
-    jobs.sort(key=lambda j: (j.state != "running", -j.started))
-    return {"jobs": [j.public() for j in jobs[:20]]}
+    return {"jobs": [j.public() for j in jobs_of(session, project)[:20]]}
 
 
 @router.post("/api/studio/{session}/render/{job_id}/cancel")

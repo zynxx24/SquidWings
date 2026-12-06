@@ -251,7 +251,8 @@ def _params(entry: dict[str, Any]) -> list[Any]:
     from tools.toolbox.catalog import param
 
     return [param(str(p["name"]), str(p.get("type", "str")), str(p.get("description", "")),
-                  required=bool(p.get("required", True)), default=p.get("default"))
+                  required=bool(p.get("required", True)), default=p.get("default"),
+                  enum=[str(v) for v in p["enum"]] if p.get("enum") else None)
             for p in entry.get("params") or []]
 
 

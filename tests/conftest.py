@@ -68,6 +68,16 @@ os.environ["API_KEY"] = "test-key-not-real"
 
 
 @pytest.fixture(autouse=True)
+def no_active_chat() -> Iterator[None]:
+    """A test that makes a chat the active one (set_active_session) must not leave it active for the next test."""
+    from brain.utils import workspace_context
+
+    token = workspace_context._active_session.set("")
+    yield
+    workspace_context._active_session.reset(token)
+
+
+@pytest.fixture(autouse=True)
 def fresh_caches() -> None:
     """Shared caches (classifier answers, pages, indexes) must not carry over from one test to the next."""
     from brain.utils import cache

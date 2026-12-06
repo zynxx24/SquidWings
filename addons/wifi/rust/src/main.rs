@@ -2,6 +2,7 @@
 //!
 //!     wifid            run (poll the router, serve http://127.0.0.1:8766)
 //!     wifid once       log in, read everything once, print a short summary (no secrets), exit
+//!     wifid tool NAME  one chat tool (arguments as JSON on stdin, one JSON answer), see tool.rs
 //!
 //! The router and its login come from WIFI_* settings in the SquidWings .env (see settings.rs), or from
 //! config.json in the data folder (SQUIDWINGS_WIFI_DIR, default ~/.local/share/squidwings/addons/wifi).
@@ -14,6 +15,7 @@ mod parse;
 mod router;
 mod settings;
 mod state;
+mod tool;
 
 use daemon::{Daemon, Group};
 use std::fs;
@@ -70,6 +72,12 @@ fn utc_offset(dir: &Path) -> i64 {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("tool") {
+        // A chat tool asks the running daemon; it needs no router login of its own.
+        println!("{}", tool::run(args.get(2).map_or("", String::as_str)));
+        return;
+    }
     let dir = state::data_dir();
     if let Err(e) = fs::create_dir_all(&dir) {
         eprintln!(
