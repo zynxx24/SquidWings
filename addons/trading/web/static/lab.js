@@ -235,7 +235,10 @@
     kpi("edge", "Lulus ujian", edge ? "Ya" : best ? "Belum" : "–", null, edge ? "arah bisa dipertimbangkan" : "pakai pitanya, bukan arahnya", edge ? "good" : "");
     kpi("epoch", "Epoch", lab.epoch ?? null, (v) => fmtInt(Math.round(v)),
       lab.seconds ? `${fmtNum(lab.seconds, 1)} detik/epoch${lab.steps_per_epoch ? ` · ${lab.steps_per_epoch} langkah` : ""}` : "–");
-    kpi("last", "Ujian terakhir", lab.score ?? null, (v) => fmtPct(v), lab.train_ratio ? `latih ${fmtPct(lab.train_ratio)}` : "");
+    const gapNote = lab.gap === null || lab.gap === undefined ? ""
+      : ` · cek−latih ${fmtNum(lab.gap, 3)}${lab.gap > (lab.max_gap ?? 0.01) ? " (terlalu hafal, tidak disimpan)" : ""}`;
+    kpi("last", "Ujian terakhir", lab.score ?? null, (v) => fmtPct(v),
+      lab.train_ratio ? `latih ${fmtPct(lab.train_ratio)}${lab.check_score ? ` · cek ${fmtPct(lab.check_score)}` : ""}${gapNote}` : "");
     kpi("lr", "Learning rate", fmtLr(lab.lr), null, lab.lr_scale ? `skala ×${Number(lab.lr_scale).toPrecision(3).replace(/\.?0+$/, "")}` : "");
     if (p) kpi("cpu", "Proses", p.cpu_pct, (v) => `${Math.round(v)}% CPU`,
       `${p.rss_mb ? fmtInt(Math.round(p.rss_mb)) + " MB" : "–"} · ${p.threads} thread · ${ago(p.uptime_s)} · ${until}`);
@@ -378,16 +381,19 @@
     const rows = (state.hist && state.hist.rows) || [];
     const xs = rows.map((r) => r.epoch);
     const pctv = (v) => (v === null || v === undefined ? null : v * 100);
-    legend($("lab-legend-score"), [["s1", "Ujian (data yang tidak dilatih)"], ["s2", "Latih", true], ["best", "Rekor baru"]]);
+    legend($("lab-legend-score"), [["s1", "Ujian (data yang tidak dilatih)"], ["s3", "Cek (memilih versi terbaik)"], ["s2", "Latih", true],
+      ["best", "Rekor baru"]]);
     lineChart($("lab-chart-score"), {
       xs, fmt: (v) => `${v.toFixed(1)}%`, ref: 100, refLabel: "tanpa otak = 100%", minSpan: 0.6,
       series: [
         { name: "Ujian", cls: "s1", label: "ujian", values: rows.map((r) => pctv(r.score)), labelDy: -6 },
         { name: "Latih", cls: "s2", label: "latih", dash: true, values: rows.map((r) => pctv(r.train_ratio)), labelDy: 12 },
+        { name: "Cek", cls: "s3", label: "cek", values: rows.map((r) => pctv(r.check_score)), labelDy: 0 },
       ],
       marks: rows.filter((r) => r.best && r.score).map((r) => ({ x: r.epoch, y: r.score * 100, cls: "best" })),
       tipRows: (i) => [[null, `Epoch ${fmtInt(rows[i].epoch)}`, rows[i].at || ""],
-        ["s1", fmtPct(rows[i].score), "ujian"], ["s2 dash", fmtPct(rows[i].train_ratio), "latih"],
+        ["s1", fmtPct(rows[i].score), "ujian"], ["s3", fmtPct(rows[i].check_score), "cek"], ["s2 dash", fmtPct(rows[i].train_ratio), "latih"],
+        [null, rows[i].gap === null || rows[i].gap === undefined ? "–" : fmtNum(rows[i].gap, 3), "selisih cek−latih (batas 0,010)"],
         [null, `${fmtNum(rows[i].gain_avg_points, 3)} poin`, rows[i].best ? "rekor baru ★" : "selisih kedekatan rata-rata"]],
       emptyText: state.lab && state.lab.has_model ? "Log epoch kosong untuk ukuran ini." : "Belum ada epoch: tekan Mulai latih.",
       animate: state.drawLines,
@@ -403,9 +409,11 @@
     if (rows.length) state.drawLines = false;
     const last = rows.slice(-30).reverse();
     $("lab-table-score").replaceChildren(last.length ? h("table", null,
-      h("thead", null, h("tr", null, ["Epoch", "Ujian", "Latih", "Kedekatan", "Selisih", "LR", "Detik", "Waktu"].map((x) => h("th", null, x)))),
+      h("thead", null, h("tr", null, ["Epoch", "Ujian", "Cek", "Latih", "Cek−latih", "Kedekatan", "Selisih", "LR", "Detik", "Waktu"].map((x) => h("th", null, x)))),
       h("tbody", null, last.map((r) => h("tr", { class: r.best ? "lab-best-row" : "" },
-        h("td", null, `${fmtInt(r.epoch)}${r.best ? " ★" : ""}`), h("td", null, fmtPct(r.score)), h("td", null, fmtPct(r.train_ratio)),
+        h("td", null, `${fmtInt(r.epoch)}${r.best ? " ★" : ""}`), h("td", null, fmtPct(r.score)), h("td", null, fmtPct(r.check_score)),
+        h("td", null, fmtPct(r.train_ratio)),
+        h("td", { class: r.gap > 0.01 ? "neg" : "" }, r.gap === null || r.gap === undefined ? "–" : fmtNum(r.gap, 3)),
         h("td", null, `${fmtNum(r.closeness_avg, 2)}%`), h("td", { class: r.gain_avg_points > 0 ? "pos" : r.gain_avg_points < 0 ? "neg" : "" }, fmtNum(r.gain_avg_points, 3)),
         h("td", null, fmtLr(r.lr)), h("td", null, fmtNum(r.seconds, 1)), h("td", null, (r.at || "").slice(5, 16)))))) : h("p", { class: "hint" }, "Belum ada epoch."));
   }

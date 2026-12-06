@@ -224,15 +224,7 @@ fn candle_predict(args: &Value) -> Result<String, (String, bool)> {
     let out = args.get("out").and_then(Value::as_str);
     let found = crate::candle::forecast(&model, &bars, out.is_some()).map_err(|err| (err, false))?;
     if let Some(out) = out {
-        let mut bytes = Vec::with_capacity(found.all.len() * model.horizon * 3 * 4);
-        for row in &found.all {
-            for q in row {
-                for v in q {
-                    bytes.extend_from_slice(&(*v as f32).to_le_bytes());
-                }
-            }
-        }
-        std::fs::write(out, bytes).map_err(|err| (format!("{out}: {err}"), false))?;
+        crate::candle::write_guesses(&found.all, std::path::Path::new(out)).map_err(|err| (err, false))?;
     }
     let last = found.all.last().cloned().unwrap_or_default();
     encoded(&json!({"quantiles": last, "close": found.close, "unit": found.unit, "time": found.time,

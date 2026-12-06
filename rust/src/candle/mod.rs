@@ -47,6 +47,9 @@ const HELD_OUT: f64 = 0.15;
 /// A walk-forward period is only scored with at least this many training bars before it (about 20 days).
 const MIN_TRAIN_BARS: usize = 5760;
 
+/// One bar's [target][10%, 50%, 90%] guesses.
+pub type Guesses = Vec<[f64; 3]>;
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Stats {
     pub median: Vec<f64>,
@@ -187,13 +190,21 @@ fn prepare(bars: &Bars, horizon: usize) -> Prepared {
     Prepared { tr, unit, y }
 }
 
+/// The bars from..to whose targets and ATR are all known.
+fn usable(data: &Prepared, from: usize, to: usize) -> Vec<usize> {
+    (from..to).filter(|&i| data.unit[i].is_finite() && data.y[i].iter().all(|v| v.is_finite())).collect()
+}
+
 /// Fits on bars [WARMUP, train_end): every target's three quantile models in parallel.
 fn train(bars: &Bars, data: &Prepared, train_end: usize, setup: &Setup) -> Model {
+    train_on(bars, data, &usable(data, WARMUP, train_end.saturating_sub(setup.horizon)), train_end, setup)
+}
+
+/// Fits on `rows` (oldest first, the newest held out while fitting), with the volatility and volume profiles
+/// of bars [WARMUP, train_end).
+fn train_on(bars: &Bars, data: &Prepared, rows: &[usize], train_end: usize, setup: &Setup) -> Model {
     let horizon = setup.horizon;
     let targets = horizon * 3;
-    let rows: Vec<usize> = (WARMUP..train_end.saturating_sub(horizon))
-        .filter(|&i| data.unit[i].is_finite() && data.y[i].iter().all(|v| v.is_finite()))
-        .collect();
     let profile = features::profile(bars, &data.tr, WARMUP, train_end);
     let vprofile = features::volume_profile(bars, WARMUP, train_end);
     let x = features::features(bars, &profile, &vprofile);
@@ -237,7 +248,7 @@ fn train(bars: &Bars, data: &Prepared, train_end: usize, setup: &Setup) -> Model
                 .enumerate()
                 .map(|(k, f)| {
                     let params = Params { rounds: f.rounds, ..setup.params };
-                    gbdt::fit(&binned, &y, &rows, &[], tau, &params, bag_seed(k)).booster
+                    gbdt::fit(&binned, &y, rows, &[], tau, &params, bag_seed(k)).booster
                 })
                 .collect();
             let mut booster = average(&again);
@@ -379,6 +390,56 @@ fn period_row(exam: &Value, bars: &Bars, from: usize, to: usize, train_end: usiz
     })
 }
 
+/// Every bar's guesses where no bar is guessed by trees trained on it: the GPT's start, so it learns its
+/// corrections on guesses as good as the ones it gets on new bars (in sample the trees look better than they
+/// are: on gold M5, 96.6% of the brainless error on their own training bars against 98.7% on the exam). The bars
+/// `model` was trained on are cut into `blocks` stretches; each is guessed by the same recipe trained on the
+/// others, without the bars whose targets reach into the stretch or start within `horizon` bars after it.
+/// Every other bar gets `model`'s own guess, which never saw it. Also returns the trained bars' total error
+/// (as a share of no brain) both ways.
+pub fn out_of_fold(model: &Model, bars: &Bars, setup: &Setup, blocks: usize) -> Result<(Vec<Guesses>, Value), String> {
+    let n_model = model.trained["bars"].as_u64().map_or(0, |v| v as usize);
+    if n_model == 0 || bars.len() < n_model || model.trained["last"].as_str() != Some(&when(bars.t[n_model - 1])) {
+        return Err("gudang M5 tidak lagi memuat bar tempat model Rust ini dilatih: latih ulang model Rust".into());
+    }
+    let (_, _, train_end) = split(n_model, setup.ctx, setup.val_fraction).ok_or("terlalu sedikit bar")?;
+    let horizon = model.horizon;
+    let data = prepare(bars, horizon);
+    let x = features::features(bars, &model.profile, &model.vprofile);
+    let mut all: Vec<Guesses> = x.par_iter().map(|row| model.predict(row)).collect();
+    let rows = usable(&data, WARMUP, train_end - horizon);
+    let in_sample = exam::exam(&rows, |r| all[r].clone(), &data.y, &data.unit, &model.stats, horizon);
+    let blocks = blocks.max(2);
+    let span = (train_end - WARMUP) / blocks;
+    for k in 0..blocks {
+        let lo = WARMUP + k * span;
+        let hi = if k + 1 == blocks { train_end } else { lo + span };
+        let keep: Vec<usize> = rows.iter().copied().filter(|&r| r + horizon < lo || r >= hi + horizon).collect();
+        let fold = train_on(bars, &data, &keep, train_end, setup);
+        let guessed: Vec<Guesses> = x[lo..hi].par_iter().map(|row| fold.predict(row)).collect();
+        all.splice(lo..hi, guessed);
+    }
+    let held = exam::exam(&rows, |r| all[r].clone(), &data.y, &data.unit, &model.stats, horizon);
+    let report = json!({
+        "blocks": blocks, "rows": rows.len(), "train_end": when(bars.t[train_end - 1]),
+        "in_sample": {"loss": in_sample["loss"], "score": in_sample["score"], "band_score": in_sample["band_score"]},
+        "out_of_fold": {"loss": held["loss"], "score": held["score"], "band_score": held["band_score"]},
+    });
+    Ok((all, report))
+}
+
+/// Guesses as little-endian f32 [bars][targets][3], the GPT's base as candle_lm reads it.
+pub fn write_guesses(all: &[Guesses], path: &Path) -> Result<(), String> {
+    let mut bytes = Vec::with_capacity(all.len() * all.first().map_or(0, Vec::len) * 12);
+    for v in all.iter().flatten().flatten() {
+        bytes.extend_from_slice(&(*v as f32).to_le_bytes());
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes)
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// Every bar's guesses (for the GPT's base) and the newest bar's, with what turns them into prices.
 pub struct Forecast {
     pub all: Vec<Vec<[f64; 3]>>,
@@ -418,7 +479,8 @@ pub fn save(model: &Model, path: &Path) -> Result<(), String> {
 
 /// `squidwings candle fit <store.csv> <model.json> [--profile cepat|besar] [--folds N] [--threads N] [--seed N]
 /// [--depth N] [--rate X] [--rounds N] [--min-leaf N] [--bags N] [--features N] [--colsample X]`,
-/// `squidwings candle score <model.json> <store.csv> <reference.json>` and
+/// `squidwings candle score <model.json> <store.csv> <reference.json>`,
+/// `squidwings candle oof <model.json> <store.csv> <out.f32> [--blocks N] [--threads N]` and
 /// `squidwings candle predict <model.json> <store.csv>`: print JSON.
 fn flag<T: std::str::FromStr>(args: &[String], name: &str) -> Option<T> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok())
@@ -457,6 +519,29 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
             let text = std::fs::read_to_string(&args[2]).map_err(|e| format!("{}: {e}", args[2]))?;
             exam_on(&model, &Bars::read_csv(&text), &reference.stats)
         }),
+        Some("oof") if args.len() >= 4 => load(Path::new(&args[1])).and_then(|model| {
+            let name = model.trained["profile"].as_str().unwrap_or("cepat").to_string();
+            let mut setup = Setup::profile(&name).ok_or_else(|| format!("profil tidak dikenal: {name}"))?;
+            if let Some(columns) = model.trained["features"].as_u64() {
+                setup.params.features = (columns as usize).clamp(1, N_FEATURES);
+            }
+            if let Some(bags) = model.trained["bags"].as_u64() {
+                setup.bags = (bags as usize).max(1);
+            }
+            setup.horizon = model.horizon;
+            let text = std::fs::read_to_string(&args[2]).map_err(|e| format!("{}: {e}", args[2]))?;
+            let bars = Bars::read_csv(&text);
+            let started = Instant::now();
+            let threads = flag_usize("--threads").unwrap_or(0);
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().map_err(|e| e.to_string())?;
+            let (all, mut report) =
+                pool.install(|| out_of_fold(&model, &bars, &setup, flag_usize("--blocks").unwrap_or(5)))?;
+            write_guesses(&all, Path::new(&args[3]))?;
+            report["bars"] = json!(bars.len());
+            report["horizon"] = json!(model.horizon);
+            report["seconds"] = json!((started.elapsed().as_secs_f64() * 100.0).round() / 100.0);
+            Ok(report)
+        }),
         Some("predict") if args.len() == 3 => load(Path::new(&args[1])).and_then(|model| {
             let text = std::fs::read_to_string(&args[2]).map_err(|e| format!("{}: {e}", args[2]))?;
             let started = Instant::now();
@@ -466,6 +551,7 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
         }),
         _ => Err("pakai: squidwings candle fit <store.csv> <model.json> [--profile cepat|besar] [--folds N] \
                   [--threads N] [--seed N] | squidwings candle score <model.json> <store.csv> <reference.json> | \
+                  squidwings candle oof <model.json> <store.csv> <out.f32> [--blocks N] [--threads N] | \
                   squidwings candle predict <model.json> <store.csv>"
             .into()),
     };
@@ -531,6 +617,17 @@ mod tests {
         let back: Model = serde_json::from_str(&serde_json::to_string(&model).expect("save")).expect("load");
         let x = features::features(&bars, &back.profile, &back.vprofile);
         assert_eq!(back.predict(&x[n - 1]), model.predict(&x[n - 1]), "a saved model forecasts the same");
+
+        let (all, report) = out_of_fold(&model, &bars, &setup, 2).expect("out of fold");
+        let (_, val_start, train_end) = split(n, setup.ctx, setup.val_fraction).expect("split");
+        assert_eq!(all.len(), n);
+        assert_eq!(all[val_start], model.predict(&x[val_start]), "a bar the model never saw keeps its guess");
+        assert!((WARMUP..train_end).any(|r| all[r] != model.predict(&x[r])), "trained bars get other trees' guesses");
+        let held = report["out_of_fold"]["band_score"].as_f64().unwrap_or(9.0);
+        assert!(held < 0.95, "the rhythm holds on bars the trees never saw: {held}");
+        assert!(report["in_sample"]["loss"].as_f64().is_some());
+        let fewer = Bars::from_rows(&rows[..n - 10]);
+        assert!(out_of_fold(&model, &fewer, &setup, 2).is_err(), "a store without the model's bars is refused");
     }
 
     #[test]

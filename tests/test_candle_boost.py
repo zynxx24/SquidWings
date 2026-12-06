@@ -85,12 +85,13 @@ def test_the_rust_model_is_picked_unless_a_gpt_beats_it_by_more_than_its_exam_fl
     assert candle_view.pick_size("XAUUSD") is None
     _boost(runs, 0.9871)
     assert candle_view.pick_size("XAUUSD") == "boost"
-    grades: dict[str, tuple[int | None, float]] = {"base": (candle_lm.ARCH, 0.9862), "xl": (candle_lm.ARCH - 1, 0.5)}
+    grades: dict[str, tuple[int | None, float]] = {"base": (candle_lm.ARCH, 0.9871), "xl": (candle_lm.ARCH - 1, 0.5)}
     _gpt(runs, "base", monkeypatch, grades)
     _gpt(runs, "xl", monkeypatch, grades)
-    assert candle_view.pick_size("XAUUSD") == "boost", "0.0009 better on its own exam is within what picking flatters"
-    grades["base"] = (candle_lm.ARCH, 0.9800)
-    assert candle_view.pick_size("XAUUSD") == "base", "an old design (xl) is never picked, however it scored"
+    assert candle_view.pick_size("XAUUSD") == "boost", "a tie goes to the Rust model"
+    grades["base"] = (candle_lm.ARCH, 0.9862)
+    assert candle_view.pick_size("XAUUSD") == "base", "the GPT is not chosen on the exam, so any gain there counts; " \
+        "an old design (xl) is never picked, however it scored"
     monkeypatch.setenv("CANDLE_LM_SIZE", "boost")
     assert candle_view.pick_size("XAUUSD") == "boost"
 
@@ -204,3 +205,25 @@ def test_a_new_fit_replaces_the_saved_model_only_when_it_does_better(trained, tm
     assert json.loads((runs / "XAUUSD-boost" / "model.json").read_text())["arch"] == 1
     log = [json.loads(line) for line in (runs / "XAUUSD-boost" / "log.jsonl").read_text().splitlines()]
     assert [row["kept"] for row in log[-2:]] == ["lama", "baru"]
+
+
+@needs_rust
+def test_out_of_fold_guesses_are_made_once_per_model_and_start_the_gpt(trained, tmp_path, monkeypatch):
+    runs = tmp_path / "runs"
+    shutil.copytree(trained["runs"], runs)
+    monkeypatch.setattr(candle_boost, "RUNS", runs)
+    monkeypatch.setattr(m5store, "STORE", trained["store"])
+    bars, model = trained["bars"], runs / "XAUUSD-boost" / "model.json"
+    oof = candle_boost.out_of_fold("XAUUSD")
+    meta = json.loads(oof.with_suffix(".json").read_text())
+    assert meta["bars"] == len(bars) and meta["blocks"] == 5 and meta["last_time"] == float(bars[-1, 0])
+    assert meta["in_sample"]["loss"] > 0 and meta["out_of_fold"]["loss"] > 0
+    made = oof.stat().st_mtime_ns
+    assert candle_boost.out_of_fold("XAUUSD") == oof and oof.stat().st_mtime_ns == made, "made once per model"
+    plain, stacked = candle_boost.base_guesses(bars, model), candle_boost.base_guesses(bars, model, oof)
+    first_exam = len(bars) - max(128, int((len(bars) - candle_boost.WARMUP_BARS) * 0.10))
+    assert np.array_equal(stacked[first_exam:], plain[first_exam:]), "bars the model never saw keep its own guess"
+    assert not np.allclose(stacked[candle_boost.WARMUP_BARS:first_exam - 128], plain[candle_boost.WARMUP_BARS:first_exam - 128])
+    assert bool((np.diff(stacked, axis=-1) >= 0).all())
+    with pytest.raises(RuntimeError, match="bukan untuk bar ini"):
+        candle_boost.base_guesses(bars[:-500], model, oof)

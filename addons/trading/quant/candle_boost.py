@@ -262,13 +262,41 @@ def profile_of(st: dict[str, Any]) -> str:
     return str(st.get("profile") or (st.get("trained") or {}).get("profile") or "cepat")
 
 
-def base_guesses(bars: np.ndarray, path: Path) -> np.ndarray:
-    """Every bar's guesses, float32 [N, targets, 3] in ATR: the start the GPT learns its corrections from."""
+def base_guesses(bars: np.ndarray, path: Path, oof: Path | None = None) -> np.ndarray:
+    """Every bar's guesses, float32 [N, targets, 3] in ATR: the start the GPT learns its corrections from. With ``oof``
+    (made by ``out_of_fold`` for this model), the bars it covers take its out-of-fold guesses."""
     with tempfile.TemporaryDirectory(prefix="candle-base-") as tmp:
         out = Path(tmp) / "base.f32"
         found = guesses(path, bars, out, timeout=600)
         targets = int(found["horizon"]) * 3
-        return np.fromfile(out, dtype="<f4").reshape(len(bars), targets, 3)
+        base = np.fromfile(out, dtype="<f4").reshape(len(bars), targets, 3)
+    if oof is not None:
+        meta = json.loads(oof.with_suffix(".json").read_text(encoding="utf-8"))
+        covered = int(meta["bars"])
+        if covered > len(bars) or float(bars[covered - 1, 0]) != float(meta["last_time"]):
+            raise RuntimeError(f"tebakan out-of-fold di {oof} bukan untuk bar ini: mulai ulang dari nol (--fresh)")
+        base[:covered] = np.fromfile(oof, dtype="<f4").reshape(covered, targets, 3)
+    return base
+
+
+def out_of_fold(instrument: str, threads: int = 0) -> Path:
+    """The saved model's out-of-fold guesses (oof.f32, with oof.json): each bar it was trained on guessed by the same
+    recipe trained without it, five times over (about as long as training the model). Made once per model."""
+    folder, model = run_dir(instrument), model_path(instrument)
+    out, meta = folder / "oof.f32", folder / "oof.json"
+    stamp = model.stat().st_mtime_ns
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        if out.exists() and json.loads(meta.read_text(encoding="utf-8"))["model_mtime_ns"] == stamp:
+            return out
+    store = m5store.STORE / f"{instrument}.csv"
+    done = subprocess.run([str(_binary()), "candle", "oof", str(model), str(store), str(out), "--threads", str(threads)],
+                          capture_output=True, text=True, timeout=TRAIN_TIMEOUT_S, check=False, **low_priority_kwargs(19))
+    if done.returncode != 0:
+        raise RuntimeError(f"tebakan out-of-fold Rust gagal: {(done.stderr or done.stdout).strip()[:500]}")
+    report = json.loads(done.stdout)
+    rows = m5store.load(instrument)
+    _write_json(meta, {**report, "model_mtime_ns": stamp, "last_time": float(rows[int(report["bars"]) - 1][0])})
+    return out
 
 
 def stats(path: Path) -> dict[str, list[float]]:

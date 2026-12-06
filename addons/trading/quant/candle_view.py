@@ -47,7 +47,6 @@ BOOST = "boost"            # the Rust model (candle_boost): one per instrument, 
 BOOST_SIZES = {BOOST: "besar", "boost-cepat": "cepat"}   # what the panel sends -> the size it trains
 # A GPT keeps the version that scored best on its exam, so its exam is a little flattering; the Rust model sits it
 # once. A GPT is only picked over it when its exam loss is lower by more than this.
-PICKED_ON_EXAM = 0.002
 TRAINERS = (b"addons.trading.quant.candle_lm", b"addons.trading.quant.candle_boost")
 _lock = threading.Lock()
 _model: dict[str, Any] = {}
@@ -75,11 +74,9 @@ def pick_size(instrument: str) -> str | None:
         path = _model_file(instrument, size)
         if path.exists():
             arch, score = _grade(path)
-            if size == BOOST:
-                found.append((score, size))
-            elif arch == candle_lm.ARCH:
-                found.append((score + PICKED_ON_EXAM, size))
-    return min(found)[1] if found else None
+            if size == BOOST or arch == candle_lm.ARCH:          # a tie goes to the Rust model
+                found.append((score, size != BOOST, size))
+    return min(found)[2] if found else None
 
 
 def _grade(path: Path) -> tuple[int | None, float]:
@@ -457,6 +454,7 @@ def lab_status(symbol: str = "XAUUSD", size: str | None = None) -> dict[str, Any
         "seconds": st.get("seconds"), "steps_per_epoch": st.get("steps_per_epoch"), "at": st.get("at"),
         "started_at": st.get("started_at") if this_running else None, "limit": st.get("limit") if this_running else None,
         "score": st.get("score"), "train_ratio": st.get("train_ratio"), "best_score": st.get("best_score"),
+        "check_score": st.get("check_score"), "gap": st.get("gap"), "max_gap": st.get("max_gap"),
         "best_at": st.get("best_at"), "best_exam": st.get("best_exam"), "last_exam": st.get("per_candle"),
         "params": st.get("params"), "threads": st.get("threads"), "applied": st.get("applied") or [],
         "settings_live": bool(this_running and saved_mtime and saved_mtime == st.get("settings_mtime")),
@@ -478,7 +476,8 @@ def lab_history(symbol: str = "XAUUSD", size: str = "base", points: int = 600) -
     from addons.trading.quant import candle_lm
 
     path = candle_lm.run_dir(m5store.instrument(symbol), size) / "log.jsonl"
-    keep = ("epoch", "step", "lr", "train_ratio", "train_loss", "score", "closeness_avg", "gain_avg_points", "seconds", "best", "at")
+    keep = ("epoch", "step", "lr", "train_ratio", "train_loss", "score", "check_score", "gap", "closeness_avg", "gain_avg_points",
+            "seconds", "best", "at")
     rows: list[dict[str, Any]] = []
     with contextlib.suppress(OSError), open(path, encoding="utf-8") as f:
         for line in f:

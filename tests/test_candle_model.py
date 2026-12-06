@@ -148,7 +148,7 @@ def test_the_llm_block_reads_the_exam_path_band_and_scenarios():
 
 def test_predict_works_on_bars_from_any_source():
     rng = np.random.default_rng(0)
-    n = 900
+    n = 1200                                            # enough for training, check and exam windows
     close = 2000 * np.exp(np.cumsum(rng.normal(0, 0.001, n)))
     t = 1_700_000_000 + np.arange(n) * 300.0
     bars = np.stack([t, close, close * 1.001, close * 0.999, close, np.full(n, 10.0)], axis=1)
@@ -184,6 +184,14 @@ def test_the_exam_scores_every_exam_bar_once_up_to_the_newest():
             exam = candle_lm.evaluate(candle_lm.CandleGPT(cfg, data.stats), data)
         assert exam["exam_bars"] == int(data.valid[data.val_start:, 0].sum())
         assert exam["score"] == pytest.approx(1.0) and exam["band_score"] == pytest.approx(1.0) and exam["loss"] == pytest.approx(1.0)
+        checked = np.concatenate([np.concatenate([np.arange(f, s + cfg.ctx) for s, f in zip(starts, first, strict=True)])
+                                  for starts, first in data.check_windows()])
+        assert sorted(checked.tolist()) == list(range(data.check_start, data.val_start)), n
+        assert data.train_end + cfg.ctx == data.check_start and data.val_start - data.check_start == n - data.val_start
+        with torch.no_grad():
+            check = candle_lm.evaluate(candle_lm.CandleGPT(cfg, data.stats), data, "check")
+        assert check["exam_bars"] == int(data.valid[data.check_start:data.val_start - 1, 0].sum()), \
+            "a check target never reaches into the exam"
 
 
 def test_the_network_starts_on_any_given_guesses_and_keeps_them_in_order():
@@ -303,7 +311,7 @@ def test_a_short_run_takes_saved_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(candle_lm, "RUNS", tmp_path)
     monkeypatch.setattr(candle_lm, "_load_bars", lambda name, sync: (bars, {}))
     monkeypatch.setattr(candle_lm, "_go_light", lambda threads: 2)
-    monkeypatch.setattr(candle_lm, "_rust_start", lambda name: None)   # no Rust model: the brainless start
+    monkeypatch.setattr(candle_lm, "_rust_start", lambda name, folder, threads: False)   # no Rust model: the brainless start
     folder = candle_lm.run_dir("XAUUSD", "fast")
     candle_lm.write_settings(folder, {"lr": 0.0007, "batch": 16, "ctx": 64, "d_model": 64, "layers": 1, "heads": 2})
     candle_lm.send_control(folder, "reset_lr")          # left over from before: dropped at start
@@ -313,7 +321,7 @@ def test_a_short_run_takes_saved_settings(tmp_path, monkeypatch):
     assert st["config"]["lr"] == 0.0007 and st["config"]["ctx"] == 64 and st["config"]["batch"] == 16
     assert not (folder / "control.json").exists()
     assert (folder / "best.pt").exists() and st["base"] == "none"
-    assert st["best_loss"] <= 1.0, "the best is never worse than where the run started (no brain here)"
+    assert st["best_check"] <= 1.0, "the best is never worse on the check bars than where the run started (no brain here)"
     assert len((folder / "log.jsonl").read_text().splitlines()) == 2
 
 
@@ -328,11 +336,11 @@ def test_a_run_that_gets_stuck_starts_again_from_its_best_instead_of_waiting_for
     o = np.r_[close[0], close[:-1]]
     bars = np.column_stack([np.arange(n) * 300.0, o, np.maximum(o, close) + 1, np.minimum(o, close) - 1, close, np.ones(n)])
     real = candle_lm.evaluate
-    monkeypatch.setattr(candle_lm, "evaluate", lambda model, data: {**real(model, data), "loss": 1.0})
+    monkeypatch.setattr(candle_lm, "evaluate", lambda model, data, part="exam": {**real(model, data, part), "loss": 1.0})
     monkeypatch.setattr(candle_lm, "RUNS", tmp_path)
     monkeypatch.setattr(candle_lm, "_load_bars", lambda name, sync: (bars, {}))
     monkeypatch.setattr(candle_lm, "_go_light", lambda threads: 2)
-    monkeypatch.setattr(candle_lm, "_rust_start", lambda name: None)
+    monkeypatch.setattr(candle_lm, "_rust_start", lambda name, folder, threads: False)
     folder = candle_lm.run_dir("XAUUSD", "fast")
     candle_lm.write_settings(folder, {"batch": 16, "ctx": 64, "d_model": 64, "layers": 1, "heads": 2, "patience": 1,
                                       "min_lr_scale": 0.5})
@@ -341,3 +349,37 @@ def test_a_run_that_gets_stuck_starts_again_from_its_best_instead_of_waiting_for
     rows = [json.loads(line) for line in (folder / "log.jsonl").read_text().splitlines()]
     assert st["epoch"] == 4 and len(rows) == 4 and st["restarts"] == 2 and st["lr_scale"] == 1.0
     assert "waiting" not in st
+
+
+def test_the_best_version_is_chosen_on_the_check_bars_and_never_one_learnt_by_heart(tmp_path, monkeypatch):
+    """The exam never chooses (here it would take anything); the check does, and a version whose check error is more
+    than MAX_GAP above its training error is not kept, however low its check loss."""
+    import json
+
+    rng = np.random.default_rng(4)
+    n = 3000
+    close = 2000 + np.cumsum(rng.normal(0, 1, n))
+    o = np.r_[close[0], close[:-1]]
+    bars = np.column_stack([np.arange(n) * 300.0, o, np.maximum(o, close) + 1, np.minimum(o, close) - 1, close, np.ones(n)])
+    real, checks = candle_lm.evaluate, {"n": 0}
+
+    def scored(model, data, part="exam"):
+        out = real(model, data, part)
+        if part == "exam":
+            return {**out, "loss": 0.5}
+        checks["n"] += 1                                # 1 = the start, then one per epoch, each lower than the last
+        return {**out, "loss": 1.0 - 0.01 * checks["n"], "score": 9.0 if checks["n"] == 3 else 0.0}
+
+    monkeypatch.setattr(candle_lm, "evaluate", scored)
+    monkeypatch.setattr(candle_lm, "RUNS", tmp_path)
+    monkeypatch.setattr(candle_lm, "_load_bars", lambda name, sync: (bars, {}))
+    monkeypatch.setattr(candle_lm, "_go_light", lambda threads: 2)
+    monkeypatch.setattr(candle_lm, "_rust_start", lambda name, folder, threads: False)
+    folder = candle_lm.run_dir("XAUUSD", "fast")
+    candle_lm.write_settings(folder, {"batch": 16, "ctx": 64, "d_model": 64, "layers": 1, "heads": 2})
+    candle_lm.train("XAUUSD", "fast", epochs=3, fresh=True, compile_model=False)
+    rows = [json.loads(line) for line in (folder / "log.jsonl").read_text().splitlines()]
+    assert [r["best"] for r in rows] == [True, False, True]
+    assert rows[1]["gap"] > candle_lm.MAX_GAP >= rows[0]["gap"]
+    st = json.loads((folder / "status.json").read_text())
+    assert st["best_at"]["epoch"] == 3 and st["best_check"] == pytest.approx(0.96) and st["best_loss"] == 0.5

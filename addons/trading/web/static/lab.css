@@ -82,6 +82,7 @@ body.lab-on { overflow: hidden; }
 .lab-legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .lab-key { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--chart-1); vertical-align: middle; }
 .lab-key.s2 { border-top-color: var(--chart-2); }
+.lab-key.s3 { border-top-color: var(--chart-3); }
 .lab-key.dash { border-top-style: dashed; }
 .lab-key.best { width: 8px; height: 8px; border: 2px solid var(--surface); border-radius: 50%; background: var(--chart-1); box-shadow: 0 0 0 1px var(--chart-1); }
 
@@ -102,6 +103,7 @@ body.lab-on { overflow: hidden; }
 .lab-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .lab-line.s1 { stroke: var(--chart-1); }
 .lab-line.s2 { stroke: var(--chart-2); }
+.lab-line.s3 { stroke: var(--chart-3); }
 .lab-line.dash { stroke-dasharray: 5 4; }
 .lab-direct { fill: var(--muted); font-size: 11px; font-family: var(--sans); font-weight: 600; }
 .lab-mark.best { fill: var(--chart-1); stroke: var(--surface); stroke-width: 2; }
@@ -109,6 +111,7 @@ body.lab-on { overflow: hidden; }
 .lab-hover { stroke: var(--surface); stroke-width: 2; }
 .lab-hover.s1 { fill: var(--chart-1); }
 .lab-hover.s2 { fill: var(--chart-2); }
+.lab-hover.s3 { fill: var(--chart-3); }
 .lab-hit { fill: transparent; cursor: crosshair; outline: none; }
 .lab-hit:focus-visible { stroke: var(--focus); stroke-width: 2; }
 .lab-bar.up { fill: var(--chart-1); }

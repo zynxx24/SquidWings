@@ -8,10 +8,17 @@ brain (the training data's own median for that candle). So the training number r
 than not thinking", 0.95 is "5% closer". The middle guess uses the absolute error, the band the pinball loss of its
 quantile.
 
-Where it starts (ARCH 5): at the Rust model's guesses (``candle_boost``, trained in minutes, kept in the run
-folder as ``base.json``). The network adds corrections to them and starts at exactly zero, so epoch 0 sits the exam with
-the Rust model's score, and the best version is only replaced by one with a lower exam ``loss`` (all three guesses).
-Without the Rust program it starts at the guess without a brain instead, as before.
+Where it starts (ARCH 6): at the Rust model's guesses (``candle_boost``, kept in the run folder as ``base.json``). The
+network adds corrections to them and starts at exactly zero, so epoch 0 sits the exam with the Rust model's score.
+On the bars the Rust model was trained on, its own guesses are better than they will ever be on new bars (gold M5:
+96.6% of the brainless error there against 98.7% on the exam), so corrections learnt on them do not hold. The GPT
+therefore trains on out-of-fold guesses (``base_oof.f32``: each bar guessed by Rust trees that never saw it,
+``squidwings candle oof``); on newer bars the Rust model never saw, it gets the Rust model's own guess.
+
+Which version is kept: the one with the lowest ``loss`` (all three guesses) on the check bars, the stretch just before
+the exam, and only while its middle error there is at most ``MAX_GAP`` (0.010) above its error on the training bars:
+a version that learnt the training bars by heart is not kept. The exam is never used to choose, so its score is honest
+and compares fairly with the Rust model's. Without the Rust program it starts at the guess without a brain instead.
 
 The exam per candle (the newest 10% of the bars, never trained on): ``closeness = 100% - error in ATR`` (100% exact, 0%
 off by one ATR, about $6 on gold M5, or more) next to the same score of the brainless guess, the error in dollars, how
@@ -61,7 +68,7 @@ from torch.optim.swa_utils import AveragedModel
 from addons.trading.quant import m5store
 from brain.utils.platform_compat import lower_own_priority
 
-ARCH = 5                     # bump when a checkpoint of the previous design can no longer be loaded
+ARCH = 6                     # bump when a checkpoint of the previous design can no longer be loaded
 RUNS = Path(__file__).resolve().parents[1] / "data" / "candle_lm"
 ATR_N, H1, H4, DAY = 14, 12, 48, 288
 WARMUP_BARS = DAY + ATR_N + 2
@@ -71,6 +78,7 @@ QUANTILES = (0.1, 0.5, 0.9)
 Q_WEIGHT = (0.5, 1.0, 0.5)
 BAND_EDGE = 0.98             # the 10% and 90% guesses this much closer than no brain: the band passed (rust/src/candle/exam.rs)
 SKIP = 16                    # the first bars of a window have too little behind them to be scored
+MAX_GAP = 0.010              # a version whose check error is further above its training error learnt by heart (owner)
 MIRROR_NEGATE = [0, 1, 2, 3, 11, 12, 13, 14, 15, 16, 18]   # features that flip sign when up becomes down
 SYNC_EVERY_S = 900
 # Benchmark 2026-11-22 (Core 5 120U, base): 2 threads 1.05 s/step, 3-4 = 1.3-1.6 (E-cores drag), 10 = 0.85.
@@ -338,8 +346,10 @@ class Dataset:
         self.n_targets = cfg.horizon * 3
         self.offset = np.repeat(np.arange(1, cfg.horizon + 1), 3)      # target j looks this many bars ahead
         self.start = WARMUP_BARS
-        self.val_start = self.n - max(cfg.ctx, int((self.n - self.start) * cfg.val_fraction))
-        self.train_end = self.val_start - cfg.ctx                      # a gap of one window between train and exam
+        exam_bars = max(cfg.ctx, int((self.n - self.start) * cfg.val_fraction))
+        self.val_start = self.n - exam_bars                            # the exam: scored, never chosen on
+        self.check_start = self.val_start - exam_bars                  # the check: where versions are compared
+        self.train_end = self.check_start - cfg.ctx                    # a gap of one window between train and check
         if self.train_end - self.start < cfg.ctx * 4:
             raise ValueError(f"terlalu sedikit bar ({self.n}) untuk ctx {cfg.ctx}")
         if stats is None:                                              # the brainless guess and its error, from training only
@@ -367,15 +377,21 @@ class Dataset:
         rng.shuffle(starts)
         return [starts[i:i + self.cfg.batch] for i in range(0, len(starts), self.cfg.batch)]
 
-    def val_windows(self) -> list[tuple[np.ndarray, np.ndarray]]:
-        """Windows whose newest half covers the exam once (the older half is context only), with the first bar each
-        one scores. A last window ends on the newest bar, so the newest bars are scored too, and only once."""
+    def windows(self, first: int, end: int) -> list[tuple[np.ndarray, np.ndarray]]:
+        """Windows whose newest half covers bars first..end once (the older half is context only), with the first bar
+        each one scores. A last window ends on bar end - 1, so the newest bars are scored too, and only once."""
         half, ctx = self.cfg.ctx // 2, self.cfg.ctx
-        starts = np.arange(self.val_start - half, self.n - ctx + 1, half)
-        if starts[-1] + ctx < self.n:
-            starts = np.append(starts, self.n - ctx)
-        scored_from = np.maximum(starts + half, np.r_[self.val_start, starts[:-1] + ctx])
+        starts = np.arange(first - half, end - ctx + 1, half)
+        if starts[-1] + ctx < end:
+            starts = np.append(starts, end - ctx)
+        scored_from = np.maximum(starts + half, np.r_[first, starts[:-1] + ctx])
         return [(starts[i:i + 64], scored_from[i:i + 64]) for i in range(0, len(starts), 64)]
+
+    def val_windows(self) -> list[tuple[np.ndarray, np.ndarray]]:
+        return self.windows(self.val_start, self.n)
+
+    def check_windows(self) -> list[tuple[np.ndarray, np.ndarray]]:
+        return self.windows(self.check_start, self.val_start)
 
 
 # ── model ─────────────────────────────────────────────────────────────────────
@@ -485,8 +501,9 @@ def ratio_loss(q: torch.Tensor, y: torch.Tensor, ok: torch.Tensor, scale: torch.
 
 # ── exam ──────────────────────────────────────────────────────────────────────
 @torch.no_grad()
-def evaluate(model: nn.Module, data: Dataset) -> dict[str, Any]:
-    """Closeness per candle ahead, next to the same score of the guess without a brain."""
+def evaluate(model: nn.Module, data: Dataset, part: str = "exam") -> dict[str, Any]:
+    """Closeness per candle ahead, next to the same score of the guess without a brain, on the exam or on the check
+    bars (``part="check"``, whose targets never reach into the exam)."""
     was = model.training
     model.eval()
     hor, half, T = data.cfg.horizon, data.cfg.ctx // 2, data.n_targets  # noqa: N806
@@ -497,8 +514,9 @@ def evaluate(model: nn.Module, data: Dataset) -> dict[str, Any]:
     pins = {k: 0.0 for k in ("band", "band_b", "loss", "loss_b")}
     sums = {k: torch.zeros(T, dtype=torch.float64) for k in ("err", "err_b", "close", "close_b", "usd", "usd_b", "inband", "n")}
     per_k = {k: torch.zeros(hor, dtype=torch.float64) for k in ("iou", "iou_b", "hit", "dir_n", "ups", "n")}
-    for starts, scored_from in data.val_windows():
-        x, y, ok, start, idx = data.gather(starts, skip=half)
+    windows, masked_from = (data.val_windows(), None) if part == "exam" else (data.check_windows(), data.val_start)
+    for starts, scored_from in windows:
+        x, y, ok, start, idx = data.gather(starts, masked_from, skip=half)
         ok &= torch.from_numpy(idx >= scored_from[:, None])[..., None]
         q = model(x, start).double()
         y = y.double()
@@ -600,18 +618,24 @@ def _ema_fn(decay: float) -> Any:
     return avg
 
 
-def _rust_start(instrument: str) -> Path | None:
-    """The Rust model a new run starts from, trained first when there is none; None when Rust is not available."""
+def _rust_start(instrument: str, folder: Path, threads: int) -> bool:
+    """Copies the Rust model a new run starts from into ``folder`` (base.json) with its out-of-fold guesses
+    (base_oof.f32), training or making them first when missing; False when Rust is not available."""
     from addons.trading.quant import candle_boost
 
-    path = candle_boost.model_path(instrument)
-    if not path.exists():
-        try:
+    try:
+        if not candle_boost.model_path(instrument).exists():
             candle_boost.train(instrument, sync=False)
-        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
-            print(f"[candle_lm] model Rust tidak tersedia ({exc}): mulai dari tebakan tanpa otak", flush=True)
-            return None
-    return path
+        print("[candle_lm] tebakan Rust out-of-fold: tiap bar ditebak pohon yang tidak pernah melihatnya "
+              "(sekali per model Rust, bisa belasan menit)", flush=True)
+        oof = candle_boost.out_of_fold(instrument, threads)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        print(f"[candle_lm] model Rust tidak tersedia ({exc}): mulai dari tebakan tanpa otak", flush=True)
+        return False
+    shutil.copyfile(candle_boost.model_path(instrument), folder / "base.json")
+    shutil.copyfile(oof, folder / "base_oof.f32")
+    shutil.copyfile(oof.with_suffix(".json"), folder / "base_oof.json")
+    return True
 
 
 def _print_exam(exam: dict[str, Any], every: int = 1) -> None:
@@ -650,20 +674,19 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
                           **(overrides or {}))
     _take_control(folder)                                            # a request left over from an earlier run
     bars, report = _load_bars(name, sync=True)
-    base_file = folder / "base.json"
+    base_file, oof_file = folder / "base.json", folder / "base_oof.f32"
     if state is None:                                                # from zero: start at the current Rust model
-        base_file.unlink(missing_ok=True)
-        source = _rust_start(name)
-        if source is not None:
-            shutil.copyfile(source, base_file)
+        for old in (base_file, oof_file, oof_file.with_suffix(".json")):
+            old.unlink(missing_ok=True)
+        _rust_start(name, folder, threads)
     use_base = base_file.exists() if state is None else state.get("base") == "boost"
-    if use_base and not base_file.exists():
-        raise SystemExit(f"base.json hilang di {folder}: tambahkan --fresh untuk mulai ulang")
+    if use_base and not (base_file.exists() and oof_file.exists()):
+        raise SystemExit(f"base.json atau base_oof.f32 hilang di {folder}: tambahkan --fresh untuk mulai ulang")
 
     def start_guesses(new_bars: np.ndarray) -> np.ndarray | None:
         from addons.trading.quant import candle_boost
 
-        return candle_boost.base_guesses(new_bars, base_file) if use_base else None
+        return candle_boost.base_guesses(new_bars, base_file, oof_file) if use_base else None
 
     if state:
         stats = state["stats"]
@@ -685,8 +708,8 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
         model.load_state_dict(state["model"])
         ema.module.load_state_dict(state["model"])
         best_state = {k: v.detach().clone() for k, v in state["model"].items()}
-        best_exam = evaluate(ema.module, data)                       # scored again: the exam window moves with new bars
-        best = best_exam["loss"]
+        best_exam = evaluate(ema.module, data)                       # scored again: the windows move with new bars
+        best = evaluate(ema.module, data, "check")["loss"]
         run: dict[str, Any] = {}
         with contextlib.suppress(OSError, ValueError):
             run = json.loads((folder / "status.json").read_text(encoding="utf-8"))
@@ -707,7 +730,8 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
     steps_per_epoch = len(data.epoch(np.random.default_rng(0)))
     applied: list[str] = []
     print(f"[candle_lm] {name} {size}: {n_params(model) / 1e6:.2f}M parameter, ctx {cfg.ctx}, {data.n} bar M5 "
-          f"({report.get('first')} .. {report.get('last')}), latih {data.train_end - data.start} bar, ujian {data.n - data.val_start} bar, "
+          f"({report.get('first')} .. {report.get('last')}), latih {data.train_end - data.start} bar, "
+          f"cek {data.val_start - data.check_start} bar, ujian {data.n - data.val_start} bar, "
           f"{steps_per_epoch} langkah/epoch, {threads} thread; {'lanjut dari epoch ' + str(epoch) if state else 'mulai dari nol'}, "
           f"titik mulai: {'model Rust' if use_base else 'tebakan tanpa otak'}", flush=True)
 
@@ -730,17 +754,17 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
                           "exam": exam, "instrument": name, "bars": data.n, "base": "boost" if use_base else "none"})
 
     def rebase(new_bars: np.ndarray) -> None:
-        """New bars move the exam to the newest 10%: score the best weights again so 'better' still means better."""
-        nonlocal data, best
+        """New bars move the check and the exam forward: score the best weights again so 'better' still means better."""
+        nonlocal data, best, best_exam
         data = Dataset(new_bars, cfg, data.stats, start_guesses(new_bars))
         if best_state is not None:
             probe = copy.deepcopy(ema.module)
             probe.load_state_dict(best_state)
-            best = evaluate(probe, data)["loss"]
+            best, best_exam = evaluate(probe, data, "check")["loss"], evaluate(probe, data)
 
     if best_state is None:                                           # from zero: the starting point is the first best
         best_exam = evaluate(ema.module, data)
-        best, best_dirty = best_exam["loss"], True
+        best, best_dirty = evaluate(ema.module, data, "check")["loss"], True
         best_state = {k: v.detach().clone() for k, v in ema.module.state_dict().items()}
         print(f"[candle_lm] epoch 0 (titik mulai): {best_exam['verdict']}", flush=True)
     model.train()
@@ -778,10 +802,12 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
         if not losses:
             break
         epoch += 1
-        exam = evaluate(ema.module, data)
-        improved = exam["loss"] < best                             # all three guesses, not only the middle one
+        train_ratio = float(np.mean(ratios))
+        check, exam = evaluate(ema.module, data, "check"), evaluate(ema.module, data)
+        gap = check["score"] - train_ratio                         # how much worse on bars it did not learn from
+        improved = check["loss"] < best and gap <= MAX_GAP          # all three guesses, and not learnt by heart
         if improved:
-            best, bad, best_exam, best_dirty = exam["loss"], 0, exam, True
+            best, bad, best_exam, best_dirty = check["loss"], 0, exam, True
             best_at = (epoch, step)
             best_state = {k: v.detach().clone() for k, v in ema.module.state_dict().items()}
         else:
@@ -811,8 +837,9 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
                     group["weight_decay"] = cfg.weight_decay
                 applied = changed
                 note += " | setelan baru: " + ", ".join(changed)
-        train_ratio = float(np.mean(ratios))
         row = {"epoch": epoch, "step": step, "lr": round(_lr(cfg, step, lr_scale), 8), "train_ratio": round(train_ratio, 5),
+               "check_score": check["score"], "check_band": check["band_score"], "check_loss": check["loss"],
+               "gap": round(gap, 5),
                "train_loss": round(float(np.mean(losses)), 5), "seconds": round(time.time() - began, 2), "bars": data.n,
                **{k: v for k, v in exam.items() if k != "per_candle"}, "best": improved, "at": time.strftime("%Y-%m-%d %H:%M:%S")}
         with open(folder / "log.jsonl", "a", encoding="utf-8") as out:
@@ -821,7 +848,9 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
             save_best(best_exam)
             best_dirty, best_saved_at = False, time.time()
         (folder / "status.json").write_text(json.dumps({**row, "per_candle": exam["per_candle"],
-                                                        "best_score": (best_exam or {}).get("score"), "best_loss": round(best, 5),
+                                                        "best_score": (best_exam or {}).get("score"),
+                                                        "best_loss": (best_exam or {}).get("loss"), "best_check": round(best, 5),
+                                                        "max_gap": MAX_GAP,
                                                         "base": "boost" if use_base else "none",
                                                         "best_exam": best_exam, "params": n_params(model), "size": size,
                                                         "lr_scale": lr_scale, "restarts": restarts, "running": True,
@@ -833,7 +862,9 @@ def train(symbol: str = "XAUUSD", size: str = "base", hours: float = 0.0, epochs
                                                                   "deadline": None if deadline == float("inf") else deadline,
                                                                   "start_epoch": start_epoch}}, indent=1),
                                             encoding="utf-8")
-        print(f"[candle_lm] epoch {epoch} | latih: error {train_ratio:.2%} dari tanpa otak | ujian: {exam['score']:.2%}, "
+        print(f"[candle_lm] epoch {epoch} | latih: error {train_ratio:.2%} dari tanpa otak | cek: {check['score']:.2%}, "
+              f"total {check['loss']:.2%}, selisih cek-latih {gap:+.3f}{' (terlalu hafal)' if gap > MAX_GAP else ''} | "
+              f"ujian: {exam['score']:.2%}, "
               f"pita {exam['band_score']:.2%}, total {exam['loss']:.2%}, "
               f"kedekatan {exam['closeness_avg']:.2f}% ({exam['gain_avg_points']:+.3f} poin)"
               f"{' ★ terbaik' if improved else ''}{note} [{row['seconds']:.1f}s]", flush=True)

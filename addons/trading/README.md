@@ -24,7 +24,7 @@ Daftar lengkapnya ada di `addon.json` (`manual`), dan panduan fitur di [docs/tra
 
 | Folder | Isi |
 |---|---|
-| `quant/` | model kuant, model candle (`candle_boost` cepat di Rust, `candle_lm` GPT yang mulai darinya), simulasi, auto trade |
+| `quant/` | model kuant, model candle (`candle_boost` di Rust, besar atau cepat; `candle_lm` GPT yang belajar dari tebakan out-of-fold-nya), simulasi, auto trade |
 | `mt4/` | EA bridge untuk MetaTrader 4 |
 | `web/` | API (`quant_api`, `mt4_bridge`, `mt5_api`), server port 80, halaman panel (`web/static/`) |
 | `tools/` | tool agent: `trading_snapshot`, kalkulator risiko |

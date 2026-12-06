@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-12-06: GPT candle tidak lagi menghafal (selisih latih dan ujian dijaga di bawah 0,010)
+
+- **Selisih latih dan ujian di lab tadinya besar** (latih 98,3%, ujian 100,0%). Penyebabnya: GPT belajar di atas tebakan model Rust pada bar yang dulu dipakai melatih model Rust itu. Di bar itu tebakan Rust terlihat jauh lebih baik (96,6% dari tanpa otak) daripada di bar baru (98,7%), jadi koreksi yang dipelajari GPT tidak berlaku di bar baru.
+- **Sekarang GPT belajar dari tebakan out-of-fold:** tiap bar latihan ditebak pohon Rust yang tidak pernah melihat bar itu (dibuat sekali per model Rust, sekitar 8 menit). Di bar latihan, tebakan itu 98,8% dari tanpa otak, setara dengan ujian.
+- **Versi terbaik dipilih di bar cek**, potongan sebelum ujian, bukan di ujian. Dengan begitu skor ujian jujur dan adil dibandingkan dengan model Rust; tambahan syarat 0,2% untuk GPT dihapus. Versi yang error ceknya lebih dari 0,010 di atas error latihnya dianggap menghafal dan tidak disimpan.
+- **Lab menampilkan garis Cek** dan selisih cek dikurangi latih per epoch, dengan batas 0,010.
+
 ## 2026-12-06: model candle Rust ukuran besar
 
 - **Pilihan baru di panel Model candle: Rust besar** (kini bawaan). Pohonnya lebih dalam, membaca 47 ciri pasar (dulu 31): tiga bar terakhir, badan dan sumbu candle, volume dibanding biasanya pada jam itu, jarak ke high dan low hari ini, berapa banyak range harian sudah terpakai, waktu sejak sesi buka, dan volatilitas 5 hari. Empat model dirata-rata untuk tiap tebakan. Latihannya sekitar 12 menit dengan semua core pada prioritas terendah, memakai sekitar 210 MB memori.
