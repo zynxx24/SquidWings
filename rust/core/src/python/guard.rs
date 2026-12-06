@@ -164,8 +164,20 @@ impl TaintChat {
         self.chat().mark(tool_name);
     }
 
-    fn new_turn(&self, user_text: &Bound<'_, PyString>) {
-        self.chat().new_turn(&user_text.to_string_lossy());
+    #[pyo3(signature = (user_text, number=None))]
+    fn new_turn(&self, user_text: &Bound<'_, PyString>, number: Option<i64>) {
+        match number {
+            Some(n) => self.chat().new_turn_at(&user_text.to_string_lossy(), n),
+            None => self.chat().new_turn(&user_text.to_string_lossy()),
+        }
+    }
+
+    fn wait_for_yes(&self, action: &Bound<'_, PyString>) {
+        self.chat().wait_for_yes(&action.to_string_lossy());
+    }
+
+    fn take_yes(&self, action: &Bound<'_, PyString>) -> bool {
+        self.chat().take_yes(&action.to_string_lossy())
     }
 
     fn tainted(&self) -> Vec<String> {

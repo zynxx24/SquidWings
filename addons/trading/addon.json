@@ -1,7 +1,7 @@
 {
   "name": "trading",
   "title": "Trading",
-  "description": "Model kuant XAUUSD, jurnal, panel trading, jembatan MT4/MT5, dan tool trading_snapshot untuk chat.",
+  "description": "Model kuant XAUUSD, jurnal, panel trading, jembatan MT4/MT5, dan tool chat trading (program Rust): baca akun, order, close, ubah SL/TP, putus koneksi, auto trade, simulasi, dan lab model. Aksi ke akun menunggu ya dari user.",
   "files": [
     "addons/trading/journal.py",
     "addons/trading/quant/__init__.py",
@@ -10,7 +10,15 @@
     "addons/trading/web/mt5_api.py",
     "addons/trading/web/trading_server.py",
     "addons/trading/web/static/index.html",
-    "addons/trading/tools/snapshot_tool.py"
+    "addons/trading/rust/Cargo.toml",
+    "addons/trading/rust/Cargo.lock",
+    "addons/trading/rust/rustfmt.toml",
+    "addons/trading/rust/src/main.rs",
+    "addons/trading/rust/src/args.rs",
+    "addons/trading/rust/src/server.rs",
+    "addons/trading/rust/src/snapshot.rs",
+    "addons/trading/rust/src/account.rs",
+    "addons/trading/rust/src/runs.rs"
   ],
   "requirements": "addons/trading/requirements.txt",
   "programs": [],
@@ -30,5 +38,424 @@
       "Salin addons/trading/mt4/Mt4Bridge.mq4 ke MQL4/Experts, compile, izinkan WebRequest ke http://127.0.0.1."
     ]
   },
-  "start": "python main.py trading"
+  "start": "python main.py trading",
+  "native": {
+    "crate": "addons/trading/rust",
+    "binary": "addons/trading/bin/trading"
+  },
+  "tools": {
+    "group": {
+      "name": "trading",
+      "label": "Trading: akun MT4/MT5, order, close, ubah SL/TP, putus koneksi, auto trade, simulasi, lab model",
+      "keywords": "trading, trade, mt4, mt5, metatrader, forex, xauusd, gold, eurusd, gbpusd, posisi, order, lot, ea"
+    },
+    "list": [
+      {
+        "name": "trading_snapshot",
+        "always": true,
+        "read_only": true,
+        "timeout_s": 150,
+        "description": "Baca server trading lokal (MT4/MT5): akun, posisi terbuka, order tertunda, riwayat, usulan aturan kuant untuk satu simbol (arah, entry, SL, TP, skor, setiap alasan lolos atau diblokir), saran pengelolaan stop loss, status risiko, jembatan EA, backtest walk-forward, dan levels (pivot, Fibonacci, jam pasar, musiman). Baca saja. Panggil sebelum memberi pandangan trading apa pun.",
+        "params": [
+          {
+            "name": "symbol",
+            "type": "str",
+            "description": "simbol untuk proposal, backtest, dan levels, misalnya XAUUSD",
+            "required": false,
+            "default": ""
+          },
+          {
+            "name": "sections",
+            "type": "list",
+            "description": "bagian yang dibaca: status, account, positions, orders, history, proposal, manage, risk_state, bridge, backtest, levels. Bawaan: status, account, positions, proposal, manage, risk_state. backtest lambat (sampai 2 menit).",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "history_days",
+            "type": "int",
+            "description": "hari riwayat deal untuk history (1-90)",
+            "required": false,
+            "default": 7
+          }
+        ]
+      },
+      {
+        "name": "trading_connect",
+        "read_only": false,
+        "timeout_s": 90,
+        "description": "Sambungkan panel trading ke akun: mt4 (EA MT4 yang sedang jalan, bawaan), mt5 (terminal MT5 yang sudah login; password tidak pernah lewat chat), atau sim (simulasi). Langsung jalan.",
+        "keywords": "sambung akun trading, sambungkan mt4, sambungkan mt5, connect mt4, connect mt5, konek mt4, login mt5, sambung ea, hubungkan akun trading",
+        "params": [
+          {
+            "name": "backend",
+            "type": "str",
+            "description": "mt4, mt5, atau sim",
+            "required": false,
+            "default": "mt4"
+          },
+          {
+            "name": "login",
+            "type": "int",
+            "description": "nomor akun MT5 (mt4 dan sim tidak perlu)",
+            "required": false,
+            "default": 0
+          },
+          {
+            "name": "server",
+            "type": "str",
+            "description": "server broker MT5",
+            "required": false,
+            "default": ""
+          }
+        ]
+      },
+      {
+        "name": "trading_disconnect",
+        "read_only": false,
+        "description": "Putus koneksi panel dari akun dan tetap putus: EA tidak disambung lagi sampai trading_connect, dan auto trade serta forward test ikut berhenti. Posisi terbuka tetap di broker dengan SL dan TP-nya. Langsung jalan.",
+        "keywords": "putus koneksi, putuskan koneksi, putus akun, disconnect mt4, disconnect mt5, disconnect akun, lepas akun trading, putus ea",
+        "params": []
+      },
+      {
+        "name": "trading_order",
+        "confirm": true,
+        "read_only": false,
+        "timeout_s": 150,
+        "description": "Kirim order market BUY atau SELL. Panggilan pertama hanya pratinjau lewat aturan panel (harga, rugi kalau SL kena, margin); order baru dikirim setelah user menjawab ya di pesan berikutnya dan tool dipanggil lagi dengan argumen yang sama.",
+        "keywords": "open posisi, buka posisi, entry buy, entry sell, order buy, order sell, kirim order, pasang order, market order, buy xauusd, sell xauusd, buy gold, sell gold",
+        "params": [
+          {
+            "name": "symbol",
+            "type": "str",
+            "description": "simbol, misalnya XAUUSD"
+          },
+          {
+            "name": "side",
+            "type": "str",
+            "description": "buy atau sell"
+          },
+          {
+            "name": "volume",
+            "type": "num",
+            "description": "lot, misalnya 0.01"
+          },
+          {
+            "name": "sl",
+            "type": "num",
+            "description": "harga stop loss",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "tp",
+            "type": "num",
+            "description": "harga take profit",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "reason",
+            "type": "str",
+            "description": "alasan singkat, dicatat di jurnal",
+            "required": false,
+            "default": ""
+          }
+        ]
+      },
+      {
+        "name": "trading_close",
+        "confirm": true,
+        "read_only": false,
+        "timeout_s": 150,
+        "description": "Tutup posisi: satu tiket (sebagian dengan volume), atau semua posisi terbuka (ticket 0), bisa disaring per simbol. Panggilan pertama pratinjau profit tiap posisi; ditutup setelah user menjawab ya dan tool dipanggil lagi dengan argumen yang sama.",
+        "keywords": "close posisi, tutup posisi, close semua posisi, tutup semua posisi, close all, cut loss, ambil profit, keluar posisi, close order, close xauusd, tutup xauusd",
+        "params": [
+          {
+            "name": "ticket",
+            "type": "int",
+            "description": "nomor posisi; 0 untuk semua posisi",
+            "required": false,
+            "default": 0
+          },
+          {
+            "name": "volume",
+            "type": "num",
+            "description": "lot yang ditutup sebagian (satu tiket saja)",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "symbol",
+            "type": "str",
+            "description": "dengan ticket 0: hanya posisi simbol ini",
+            "required": false,
+            "default": ""
+          }
+        ]
+      },
+      {
+        "name": "trading_modify",
+        "confirm": true,
+        "read_only": false,
+        "timeout_s": 120,
+        "description": "Ubah SL dan/atau TP posisi terbuka. Yang tidak diisi tetap; 0 menghapusnya. Panggilan pertama pratinjau (rugi kalau SL baru kena); diubah setelah user menjawab ya dan tool dipanggil lagi.",
+        "keywords": "geser sl, ubah sl, pindah sl, ubah tp, geser tp, break even, breakeven, pasang sl, pasang tp, ganti sl, ganti tp",
+        "params": [
+          {
+            "name": "ticket",
+            "type": "int",
+            "description": "nomor posisi"
+          },
+          {
+            "name": "sl",
+            "type": "num",
+            "description": "stop loss baru (0 = hapus)",
+            "required": false,
+            "default": null
+          },
+          {
+            "name": "tp",
+            "type": "num",
+            "description": "take profit baru (0 = hapus)",
+            "required": false,
+            "default": null
+          }
+        ]
+      },
+      {
+        "name": "trading_cancel",
+        "confirm": true,
+        "read_only": false,
+        "timeout_s": 120,
+        "description": "Batalkan order tertunda (limit atau stop). Dibatalkan setelah user menjawab ya dan tool dipanggil lagi.",
+        "keywords": "batal order, batalkan order, cancel order, hapus order, order tertunda, pending order",
+        "params": [
+          {
+            "name": "ticket",
+            "type": "int",
+            "description": "nomor order tertunda"
+          }
+        ]
+      },
+      {
+        "name": "trading_auto",
+        "confirm": true,
+        "read_only": false,
+        "timeout_s": 150,
+        "description": "Auto trade. action status; start (mengirim order sungguhan sendiri dari otak neural dan/atau LLM dengan trailing stop; akun demo kecuali allow_live; menunggu ya); stop (langsung); reset_risk (mencabut pengaman rugi harian atau kalah beruntun; menunggu ya).",
+        "keywords": "auto trade, autotrade, auto trading, robot trading, bot trading, trading otomatis, reset risiko, pengaman risiko",
+        "params": [
+          {
+            "name": "action",
+            "type": "str",
+            "description": "status, start, stop, atau reset_risk",
+            "required": false,
+            "default": "status"
+          },
+          {
+            "name": "symbol",
+            "type": "str",
+            "description": "simbol untuk start, misalnya XAUUSD",
+            "required": false,
+            "default": ""
+          },
+          {
+            "name": "timeframe",
+            "type": "str",
+            "description": "M15, M30, H1, atau H4",
+            "required": false,
+            "default": "H1"
+          },
+          {
+            "name": "mode",
+            "type": "str",
+            "description": "brain (otak neural), llm, atau agree (keduanya harus sepakat)",
+            "required": false,
+            "default": "brain"
+          },
+          {
+            "name": "lots",
+            "type": "num",
+            "description": "lot per order",
+            "required": false,
+            "default": 0.01
+          },
+          {
+            "name": "trail_atr",
+            "type": "num",
+            "description": "jarak trailing stop dalam ATR",
+            "required": false,
+            "default": 1.0
+          },
+          {
+            "name": "max_daily_loss_pct",
+            "type": "num",
+            "description": "berhenti kalau rugi sehari mencapai persen ini",
+            "required": false,
+            "default": 2.0
+          },
+          {
+            "name": "max_hours",
+            "type": "num",
+            "description": "berhenti setelah sekian jam",
+            "required": false,
+            "default": 24.0
+          },
+          {
+            "name": "allow_live",
+            "type": "bool",
+            "description": "izinkan akun live (uang riil); hanya kalau user sendiri meminta",
+            "required": false,
+            "default": false
+          }
+        ]
+      },
+      {
+        "name": "trading_test",
+        "confirm": true,
+        "read_only": false,
+        "timeout_s": 150,
+        "description": "Uji strategi tanpa uang riil. kind sim: simulasi kertas di harga live, tanpa order (langsung jalan). kind forward: order sungguhan di akun demo (start menunggu ya). action status, start, atau stop.",
+        "keywords": "paper trading, forward test, uji strategi, tes strategi, simulasi trading, sim trading",
+        "params": [
+          {
+            "name": "kind",
+            "type": "str",
+            "description": "sim atau forward",
+            "required": false,
+            "default": "sim"
+          },
+          {
+            "name": "action",
+            "type": "str",
+            "description": "status, start, atau stop",
+            "required": false,
+            "default": "status"
+          },
+          {
+            "name": "symbol",
+            "type": "str",
+            "description": "simbol untuk start",
+            "required": false,
+            "default": ""
+          },
+          {
+            "name": "minutes",
+            "type": "num",
+            "description": "lama berjalan dalam menit",
+            "required": false,
+            "default": 60.0
+          },
+          {
+            "name": "timeframe",
+            "type": "str",
+            "description": "sim: kosong untuk scalping, atau M15, M30, H1, H4",
+            "required": false,
+            "default": ""
+          }
+        ]
+      },
+      {
+        "name": "trading_lab",
+        "confirm": true,
+        "read_only": false,
+        "description": "Lab model candle (GPT dan Rust). action status (epoch, versi terbaik, ujian vs Rust, model yang dipakai panel), train (mulai atau lanjut di latar; fresh true = dari nol dan menghapus run lama, menunggu ya), stop, save (tulis versi terbaik sekarang), reset_lr, settings (values: setelan yang diubah).",
+        "keywords": "lab model, training model, latih model, model candle, gpt trading, learning trading, loss model, epoch model",
+        "params": [
+          {
+            "name": "action",
+            "type": "str",
+            "description": "status, train, stop, save, reset_lr, atau settings",
+            "required": false,
+            "default": "status"
+          },
+          {
+            "name": "symbol",
+            "type": "str",
+            "description": "simbol",
+            "required": false,
+            "default": "XAUUSD"
+          },
+          {
+            "name": "size",
+            "type": "str",
+            "description": "fast, base, large, xl (GPT) atau boost (Rust)",
+            "required": false,
+            "default": ""
+          },
+          {
+            "name": "fresh",
+            "type": "bool",
+            "description": "train dari nol (menghapus run lama)",
+            "required": false,
+            "default": false
+          },
+          {
+            "name": "values",
+            "type": "obj",
+            "description": "settings: setelan yang diubah, misalnya {\"lr\": 0.0003}",
+            "required": false,
+            "default": null
+          }
+        ]
+      },
+      {
+        "name": "trading_brain",
+        "read_only": false,
+        "timeout_s": 150,
+        "description": "Otak neural trading per simbol dan timeframe: status (memori, ujian, pandangan bar terakhir) atau train (latih ulang di latar dari semua bar M5).",
+        "keywords": "otak trading, brain trading, otak neural, latih otak, neural trading",
+        "params": [
+          {
+            "name": "action",
+            "type": "str",
+            "description": "status atau train",
+            "required": false,
+            "default": "status"
+          },
+          {
+            "name": "symbol",
+            "type": "str",
+            "description": "simbol, misalnya XAUUSD"
+          },
+          {
+            "name": "timeframe",
+            "type": "str",
+            "description": "M15, M30, H1, atau H4",
+            "required": false,
+            "default": "H1"
+          }
+        ]
+      },
+      {
+        "name": "trading_analyst",
+        "read_only": false,
+        "timeout_s": 320,
+        "description": "LLM analyst: rencana trading terakhir untuk simbol beserta rekam jejaknya, atau run true untuk meminta rencana baru sekarang (satu panggilan model, tanpa order).",
+        "keywords": "analyst trading, analis llm, rencana trading, trading plan, plan trading",
+        "params": [
+          {
+            "name": "symbol",
+            "type": "str",
+            "description": "simbol, misalnya XAUUSD"
+          },
+          {
+            "name": "timeframe",
+            "type": "str",
+            "description": "M15, M30, H1, atau H4",
+            "required": false,
+            "default": "H1"
+          },
+          {
+            "name": "run",
+            "type": "bool",
+            "description": "minta rencana baru sekarang",
+            "required": false,
+            "default": false
+          }
+        ]
+      }
+    ]
+  }
 }

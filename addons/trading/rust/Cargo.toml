@@ -1,0 +1,24 @@
+# The trading add-on's chat tools (addons/trading): the agent reads the account and acts on it through the local
+# trading server's API, the same calls the panel makes, so the panel's rules apply unchanged.
+# `python main.py addon install trading` builds it into addons/trading/bin; addon.json tells the harness how to
+# run it (addons/native.py).
+[package]
+name = "squidwings-trading"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "trading"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+# Plain HTTP to this machine only: no TLS, no compression.
+ureq = { version = "3", default-features = false }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

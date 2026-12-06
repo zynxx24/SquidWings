@@ -41,7 +41,8 @@ logger = get_logger(__name__)
 router = APIRouter(prefix="/api/mt5", tags=["mt5"])
 
 PREVIEW_TTL = 60
-_state: dict[str, Any] = {"backend": None, "live": False, "view_only": ""}
+# held: the user disconnected, so the streaming EA is not attached again until they connect.
+_state: dict[str, Any] = {"backend": None, "live": False, "view_only": "", "held": False}
 _previews: dict[str, dict[str, Any]] = {}
 
 
@@ -96,7 +97,7 @@ def _attach_ea() -> Backend | None:
     order endpoints refuse it exactly as a manual login would.
     """
     from addons.trading.web.mt4_bridge import store as mt4_store
-    if not mt4_store.alive():
+    if _state.get("held") or not mt4_store.alive():
         return None
     backend = make_backend("mt4")
     try:
@@ -112,6 +113,8 @@ def _attach_ea() -> Backend | None:
 def _view_backend() -> Backend:
     """The connected backend, or the streaming MT4 EA. For reading only."""
     backend: Backend | None = _state["backend"] or _attach_ea()
+    if backend is None and _state.get("held"):
+        raise HTTPException(409, "Koneksi sedang diputus. Sambungkan lagi lewat Koneksi di panel, atau minta di chat.")
     if backend is None:
         raise HTTPException(409, "Belum tersambung. Masuk dulu, atau jalankan EA MT4.")
     return backend
@@ -191,6 +194,7 @@ def status(request: Request) -> dict[str, Any]:
         "token_required": token_required() and not can_trade(request),
         "remote_no_token": remote_no_token(),
         "view_only": _state.get("view_only") or "",
+        "held": bool(_state.get("held")),
         "limits": mt5_rules.limits(),
     }
 
@@ -206,19 +210,25 @@ def connect(body: LoginIn) -> dict[str, Any]:
     if problems:
         backend.disconnect()
         raise HTTPException(403, problems[0])
-    _state.update(backend=backend, live=bool(account.get("live")), view_only="")
+    _state.update(backend=backend, live=bool(account.get("live")), view_only="", held=False)
     logger.info(f"[mt5] connected backend={backend.name} login={account.get('login')} live={account.get('live')}")
     return {"account": account, "backend": backend.name, "live": bool(account.get("live"))}
 
 
 @router.post("/disconnect", dependencies=[Depends(guard)])
 def disconnect() -> dict[str, Any]:
+    """Let go of the account and stay off: the streaming EA is not attached again, and the runs that send orders
+    by themselves stop. Open positions stay open at the broker with their own SL and TP."""
+    from addons.trading.web import quant_api  # here, not at the top: quant_api imports this module
+
     backend = _state["backend"]
     if backend is not None:
         _run(backend.disconnect)
-    _state.update(backend=None, live=False, view_only="")
+    _state.update(backend=None, live=False, view_only="", held=True)
     _previews.clear()
-    return {"connected": False}
+    stopped = quant_api.stop_order_senders()
+    logger.info(f"[mt5] disconnected; stopped: {', '.join(stopped) or 'nothing'}")
+    return {"connected": False, "held": True, "stopped": stopped}
 
 
 @router.get("/account")

@@ -1013,11 +1013,11 @@ class AgentLoop:
         from brain.security import taint
         from brain.utils.workspace_context import get_active_session
 
-        last = next((m for m in reversed(messages) if m.get("role") == "user"), None)
-        content = last.get("content") if last else ""
+        users = [m for m in messages if m.get("role") == "user"]
+        content = users[-1].get("content") if users else ""
         if isinstance(content, list):
             content = " ".join(str(p.get("text", "")) for p in content if isinstance(p, dict))
-        taint.new_turn(get_active_session(), str(content or ""))
+        taint.new_turn(get_active_session(), str(content or ""), len(users))
 
     @staticmethod
     def _apply_workspace(tool_name: str, arguments: dict[str, Any], workspace: str) -> None:

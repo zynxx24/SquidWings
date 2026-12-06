@@ -504,6 +504,16 @@ def auto_start(body: AutoIn) -> dict[str, Any]:
     return report
 
 
+def stop_order_senders() -> list[str]:
+    """Stop the runs that send orders by themselves (auto trade, forward test), when the account is disconnected."""
+    stopped = []
+    for name, run in (("auto trade", _auto), ("forward test", _forward)):
+        if run is not None and run.state == "running":
+            run.stop_event.set()
+            stopped.append(name)
+    return stopped
+
+
 @router.post("/auto/stop", dependencies=[Depends(guard)])
 def auto_stop() -> dict[str, Any]:
     if _auto is None:

@@ -54,9 +54,20 @@ def mark(session: str, tool_name: str) -> None:
     _chat(session).mark(tool_name)
 
 
-def new_turn(session: str, user_text: str) -> None:
-    """Called once per user message: count down the taint, and take a yes for the commands asked about."""
-    _chat(session).new_turn(user_text or "")
+def new_turn(session: str, user_text: str, number: int | None = None) -> None:
+    """Called once per user message: count down the taint, and take a yes for the commands and actions asked
+    about. ``number`` (the message's place in the chat) tells a retried turn from a second "ya" in a row."""
+    _chat(session).new_turn(user_text or "", number)
+
+
+def wait_for_yes(session: str, action: str) -> None:
+    """A tool action that changes something real (an order on a trading account) waits for the user's next message."""
+    _chat(session).wait_for_yes(action)
+
+
+def take_yes(session: str, action: str) -> bool:
+    """True once per yes: the user approved ``action`` in their last message. The model cannot approve anything."""
+    return _chat(session).take_yes(action)
 
 
 def tainted(session: str) -> list[str]:

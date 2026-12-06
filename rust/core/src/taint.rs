@@ -84,7 +84,16 @@ impl Chat {
     /// Once per user message: count the taint down, and take a yes for the commands asked about. The same
     /// message seen again (a retried turn) changes nothing.
     pub fn new_turn(&mut self, user_text: &str) {
-        let digest = key(user_text);
+        self.turn(user_text, key(user_text));
+    }
+
+    /// [`Chat::new_turn`] for the `number`th user message of the chat. A retried turn has the same number and
+    /// changes nothing, while a second "ya" in a row is a new message and answers the new question.
+    pub fn new_turn_at(&mut self, user_text: &str, number: i64) {
+        self.turn(user_text, format!("{number}\u{0}{}", key(user_text)));
+    }
+
+    fn turn(&mut self, user_text: &str, digest: String) {
         if self.last_user.as_deref() == Some(digest.as_str()) {
             return;
         }
@@ -104,6 +113,20 @@ impl Chat {
         if self.turns_left == 0 {
             self.sources.clear();
         }
+    }
+
+    /// A tool action (money on a trading account, say) waits for the user's yes, taint or not: the agent asks,
+    /// and the user's next message may approve it. The action is the tool's own description of what it will do.
+    pub fn wait_for_yes(&mut self, action: &str) {
+        let k = key(action);
+        if !self.waiting.contains(&k) {
+            self.waiting.push(k);
+        }
+    }
+
+    /// True once per yes: the user approved this action in their last message.
+    pub fn take_yes(&mut self, action: &str) -> bool {
+        self.approved.remove(&key(action))
     }
 
     /// The tools that tainted the chat, while it is tainted.
@@ -168,5 +191,25 @@ mod tests {
         assert!(!chat.needs_yes("sudo apt install nginx", true, false).is_empty(), "one yes, one run");
         chat.new_turn("oke sekarang hal lain");
         assert!(chat.tainted().is_empty());
+    }
+
+    #[test]
+    fn a_tool_action_runs_once_per_yes_from_the_next_message() {
+        let mut chat = Chat::default();
+        chat.new_turn_at("buy 0.01 xauusd", 1);
+        assert!(!chat.take_yes("trading_order: buy 0.01 XAUUSD"), "the model cannot approve");
+        chat.wait_for_yes("trading_order: buy 0.01 XAUUSD");
+        chat.new_turn_at("ya", 2);
+        assert!(chat.take_yes("trading_order:  buy 0.01 XAUUSD"));
+        assert!(!chat.take_yes("trading_order: buy 0.01 XAUUSD"), "one yes, one run");
+        chat.wait_for_yes("trading_close: close 7");
+        chat.new_turn_at("ya", 2);
+        assert!(!chat.take_yes("trading_close: close 7"), "a retried turn is not a second yes");
+        chat.new_turn_at("ya", 3);
+        assert!(chat.take_yes("trading_close: close 7"), "a second ya in a row answers the new question");
+        chat.wait_for_yes("trading_close: close 8");
+        chat.new_turn_at("jangan, tunggu dulu ya", 4);
+        chat.new_turn_at("ya", 5);
+        assert!(!chat.take_yes("trading_close: close 8"), "a no clears the question");
     }
 }

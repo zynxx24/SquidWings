@@ -10,7 +10,6 @@ Dipanggil saat startup. Mendaftarkan semua tool yang AI bisa pakai:
 
 from __future__ import annotations
 
-from brain.config.edition import trading_enabled
 from brain.config.settings import get_settings
 from brain.utils.logger import get_logger
 from tools import toolbox
@@ -1033,35 +1032,14 @@ def register_all_tools(registry: ToolRegistry | None = None) -> ToolRegistry:
         web_read,
     )
 
-    # --- trading (optional module): read-only snapshot of the local trading server ---
-    if trading_enabled():
-        from addons.trading.tools.snapshot_tool import SECTIONS as TRADING_SECTIONS
-        from addons.trading.tools.snapshot_tool import trading_snapshot
-        from tools.registry.tool_registry import mark_read_only
+    # --- add-ons whose tools are a program, offered every turn while the add-on is on (trading_snapshot) ---
+    from addons import native
+    from tools.registry.tool_registry import mark_read_only
 
-        mark_read_only({"trading_snapshot"})
-        reg.register(
-            ToolSchema(
-                name="trading_snapshot",
-                description=(
-                    "Read the local MT4/MT5 trading server: account, open positions, pending orders, history, the "
-                    "quant rule's proposal for a symbol (side, entry, SL, TP, score, every reason it passed or was "
-                    "blocked), stop-loss management suggestions, the risk state, the EA bridge, and a walk-forward "
-                    "backtest. Read-only: it cannot send, close or modify orders. Use it before giving any trading view."
-                ),
-                parameters=[
-                    ToolParameter(name="symbol", param_type=ParamType.STRING,
-                                  description="Symbol for the proposal and backtest, e.g. XAUUSD.", required=False),
-                    ToolParameter(name="sections", param_type=ParamType.ARRAY,
-                                  description="Any of: " + ", ".join(TRADING_SECTIONS) + ". Default: status, account, "
-                                              "positions, proposal, manage, risk_state. backtest is slow (up to 2 min).",
-                                  required=False),
-                    ToolParameter(name="history_days", param_type=ParamType.INTEGER,
-                                  description="Days of closed deals for 'history' (1-90, default 7).", required=False),
-                ],
-            ),
-            trading_snapshot,
-        )
+    for schema, function, read_only in native.always_tools():
+        if read_only:
+            mark_read_only({schema.name})
+        reg.register(schema, function)
 
     reg.register(
         ToolSchema(

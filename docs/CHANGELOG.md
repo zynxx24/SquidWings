@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-12-06: trading dari chat, lewat program Rust
+
+- **Akun trading bisa dipegang dari chat.** Dua belas tool baru dalam satu program Rust (`addons/trading/rust`): baca akun (snapshot), order buy/sell, close (satu tiket, sebagian, atau semua per simbol), ubah SL/TP, batalkan order tertunda, sambung dan putus koneksi, auto trade, simulasi dan forward test, lab model candle, otak neural, dan LLM analyst. Semuanya lewat API yang sama dengan panel, jadi aturan panel tetap berlaku. `trading_snapshot` versi Python dihapus.
+- **Aksi ke akun menunggu ya.** Order, close, ubah SL/TP, batal order, mulai auto trade, mulai forward test, reset pengaman risiko, dan latih model dari nol: agent menunjukkan pratinjau (harga, rugi kalau SL kena), bertanya, lalu berhenti. Aksi itu jalan hanya kalau pesanmu berikutnya "ya". Model, halaman web, atau berita tidak bisa menyetujuinya. Putus koneksi, stop, dan status langsung jalan.
+- **"Ya" dua kali berturut-turut kini terhitung.** Dulu pesan "ya" kedua yang sama persis dianggap ulangan dan diabaikan, jadi pertanyaan berikutnya tidak pernah bisa disetujui. Sekarang urutan pesan ikut dihitung.
+- **Putus koneksi benar-benar putus.** Dulu tombol Putus langsung tersambung lagi ke EA MT4 pada bacaan berikutnya (panel membaca tiap beberapa detik), dan auto trade tetap jalan. Sekarang koneksi tetap putus sampai disambung lagi, dan auto trade serta forward test ikut berhenti. Posisi terbuka tetap di broker dengan SL dan TP-nya.
+
 ## 2026-12-06: kabar training ke Telegram, lab lebih jujur, data terakhir terlihat, halaman lebih ringan
 
 - **Kabar training ke Telegram.** Trainer GPT mengirim pesan saat versi terbaiknya mulai mengalahkan model Rust (atau kalah lagi) di bar ujian yang sama, saat ujiannya membaik minimal 0,05 poin, saat berhenti (dengan alasannya dan versi terbaiknya), dan saat gagal. Kenaikan kecil tidak dikirim. `CANDLE_TELEGRAM=0` mematikannya.

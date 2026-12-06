@@ -130,6 +130,7 @@ addons/enabled.json
 addons/studio/engine/bin/
 addons/wifi/bin/
 addons/osint/bin/
+addons/trading/bin/
 addons/osint/rust/target/
 addons/wifi/rust/target/
 

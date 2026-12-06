@@ -60,7 +60,26 @@ Pengunjung tunnel dibedakan dari browser di mesin ini per request: cloudflared d
 
 ## Agent chat dan data trading
 
-Tool `trading_snapshot` membaca server trading lokal (`TRADING_SERVER_URL`, default `http://127.0.0.1`) lewat endpoint baca saja: akun, posisi, usulan beserta alasannya, saran stop, status risiko, dan backtest. Tool ini tidak bisa mengirim order. Skill `analis-trading` bangun saat percakapan memang soal trading, dan menyuruh agent memakai data itu, menghitung risiko lebih dulu, dan tidak menjanjikan profit.
+Agent chat memegang akun lewat dua belas tool dalam satu program Rust (`addons/trading/rust`, dibangun ke `addons/trading/bin/trading` saat add-on dipasang). Semua tool memanggil server trading lokal (`TRADING_SERVER_URL`, bawaan `http://127.0.0.1` atau port `TRADING_PORT`) lewat API yang sama dengan panel, jadi aturan panel (volume, sisi dan jarak SL, batas risiko, forward test hanya demo, pratinjau) tetap berlaku. Alamat selain komputer ini ditolak.
+
+| Tool | Isi | Menunggu ya |
+|---|---|---|
+| `trading_snapshot` | akun, posisi, order tertunda, riwayat, usulan dan alasannya, saran stop, status risiko, EA, backtest, levels | tidak (baca saja, selalu tersedia) |
+| `trading_order` | order market buy atau sell dengan SL dan TP | ya |
+| `trading_close` | tutup satu tiket, sebagian, atau semua posisi (per simbol) | ya |
+| `trading_modify` | ubah SL dan/atau TP; yang tidak diisi tetap, 0 menghapus | ya |
+| `trading_cancel` | batalkan order tertunda | ya |
+| `trading_connect` / `trading_disconnect` | sambung ke mt4, mt5 (terminal yang sudah login; password tidak lewat chat), sim; putus | tidak |
+| `trading_auto` | status, start, stop, reset_risk | start dan reset_risk |
+| `trading_test` | simulasi kertas (sim) dan forward test di akun demo | forward start |
+| `trading_lab` | lab model candle: status, train, stop, save, reset_lr, settings | train dari nol |
+| `trading_brain`, `trading_analyst` | otak neural (status, latih) dan rencana LLM analyst | tidak |
+
+**Ya dari pengguna.** Tool yang mengubah akun dipanggil harness dua kali. Panggilan pertama hanya pratinjau lewat aturan panel; jawabannya membawa `ask` (pertanyaan untuk pengguna) dan `action` (persis apa yang akan dikerjakan). Agent menanyakannya lalu berhenti. Aksi itu baru jalan kalau pesan pengguna berikutnya "ya" (atau "oke", "gas", "lanjut") dan agent memanggil tool yang sama dengan argumen yang sama. Persetujuan diambil dari pesan pengguna sendiri (`brain/security/taint.py`, logikanya di `rust/core/src/taint.rs`), jadi model, halaman web, atau berita tidak bisa menyetujuinya. Satu ya untuk satu aksi; beberapa aksi yang ditanyakan sekaligus disetujui sekaligus. Kalau posisinya berubah di antara pertanyaan dan jawaban (misalnya satu tiket sudah tertutup SL), program menolak dan agent bertanya lagi.
+
+**Putus koneksi tetap putus.** `POST /api/mt5/disconnect` (tombol Putus di panel dan `trading_disconnect`) sekarang menahan koneksi: EA yang masih streaming tidak disambung lagi oleh bacaan berikutnya sampai pengguna menyambung lagi, dan auto trade serta forward test ikut berhenti. Posisi terbuka tetap di broker dengan SL dan TP-nya. Data candle dari EA tetap direkam.
+
+Skill `analis-trading` bangun saat percakapan memang soal trading. Isinya: data dulu, risiko lebih dulu, tanpa janji profit, bertindak hanya kalau pengguna meminta, dan tidak pernah mengirim order lewat terminal atau `curl`.
 
 EA menyimpan secret di `MQL4/Files/mt4_bridge_secret.txt` bila input `BridgeSecret` kosong. Isi file itu sama dengan `addons/trading/data/bridge_secret`.
 

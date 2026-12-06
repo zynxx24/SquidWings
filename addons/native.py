@@ -3,7 +3,8 @@
 ```json
 "native": {"crate": "addons/<name>/rust", "binary": "addons/<name>/bin/<name>"},
 "tools": {"group": {"name": ..., "label": ..., "keywords": ...},
-          "list": [{"name": ..., "description": ..., "keywords": ..., "network": true,
+          "list": [{"name": ..., "description": ..., "keywords": ..., "network": true, "read_only": true,
+                    "timeout_s": 30, "confirm": false, "always": false,
                     "params": [{"name": ..., "type": "str", "description": ..., "required": false, "default": ...}]}]},
 "background": {"run": ["tick"], "every_s": 600},
 "commands": {"update": ["command", "update"]}
@@ -14,6 +15,13 @@ so the checkout stays small), and rebuilt in the background when its sources cha
 answers meanwhile. A tool call runs ``<binary> tool <name>`` with the arguments as JSON on stdin and reads
 one JSON object back. A command runs its arguments and prints the ``lines`` it answers. The background job
 runs its arguments every ``every_s`` seconds while the machine is online.
+
+A tool marked ``confirm`` can change something real (an order on a trading account). It is always run first with
+``"confirmed": false``; when that answer carries ``ask`` (the question for the user) and ``action`` (exactly what
+would be done), nothing was done yet, and the action waits for the user's own yes in their next message
+(``brain/security/taint.py``). Called again after that yes, the tool runs with ``"confirmed": true`` and
+``"approved"`` set to the action. The model cannot pass either: they are not declared parameters, and the harness
+sets them. A tool marked ``always`` is offered every turn while its add-on is on, instead of waiting in the toolbox.
 
 Every run gets ``SQUIDWINGS_ADDON_DATA`` (the add-on's folder in the user data folder) and
 ``SQUIDWINGS_UTC_OFFSET`` (seconds east of UTC) on top of the app's environment. This module moves to Rust
@@ -174,13 +182,47 @@ def run(name: str, args: list[str], stdin: str = "", timeout: float = TOOL_TIMEO
 # ── tools ────────────────────────────────────────────────────────────
 
 
+YES_NEXT = ("Nothing was done yet. Show the user this preview and ask exactly the question in 'ask', then stop and "
+            "wait. Only the user's next message can approve it; if they say yes, call {tool} again with exactly the "
+            "same arguments.")
+
+
+def _with_yes(addon: str, tool_name: str, arguments: dict[str, Any], timeout: float, session: str) -> dict[str, Any]:
+    """Run a ``confirm`` tool: its preview, and the real action only after the user's yes to that very action."""
+    from brain.security import taint
+
+    def once(confirmed: bool, approved: str = "") -> dict[str, Any]:
+        sent = {**arguments, "confirmed": confirmed, "approved": approved}
+        return run(addon, ["tool", tool_name], json.dumps(sent), timeout)
+
+    preview = once(False)
+    action = preview.get("action")
+    if not (preview.get("ok") and preview.get("ask") and isinstance(action, str) and action.strip()):
+        return preview                        # done already (a status, a stop) or refused with the reason
+    key = f"{tool_name}: {action}"
+    if taint.take_yes(session, key):
+        logger.info(f"[addon] {tool_name}: the user approved {action!r}")
+        return once(True, action)
+    taint.wait_for_yes(session, key)
+    return {**preview, "waiting_for_yes": True, "next": YES_NEXT.format(tool=tool_name)}
+
+
 def _tool(addon: str, entry: dict[str, Any]) -> Any:
     """An async tool function with the declared parameters, so the catalog sees the real signature."""
+    from brain.utils.workspace_context import get_active_session
+
     tool_name = str(entry["name"])
+    timeout = float(entry.get("timeout_s") or TOOL_TIMEOUT_S)
+    confirm = bool(entry.get("confirm"))
 
     async def call(**arguments: Any) -> dict[str, Any]:
+        # Only the declared parameters reach the program: "confirmed" and "approved" come from the harness alone.
+        declared = {str(p["name"]) for p in entry.get("params") or []}
+        arguments = {k: v for k, v in arguments.items() if k in declared}
         try:
-            return await asyncio.to_thread(run, addon, ["tool", tool_name], json.dumps(arguments))
+            if confirm:
+                return await asyncio.to_thread(_with_yes, addon, tool_name, arguments, timeout, get_active_session())
+            return await asyncio.to_thread(run, addon, ["tool", tool_name], json.dumps(arguments), timeout)
         except NativeError as exc:
             return {"ok": False, "error": str(exc)}
 
@@ -192,30 +234,52 @@ def _tool(addon: str, entry: dict[str, Any]) -> Any:
     return call
 
 
-def register_tools() -> list[str]:
-    """Put the tools of every native add-on that is on into the toolbox catalog. Returns their names."""
-    from tools.toolbox.catalog import CATALOG, GROUPS, group, param
-    from tools.toolbox.catalog import spec as catalog_spec
-
-    added: list[str] = []
+def _entries(always: bool) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+    """(add-on, its tools' group, tool entry) for every native add-on that is on, the ``always`` ones or the rest."""
+    found = []
     for name in edition.names():
         tools = edition.manifest(name).get("tools")
         if spec(name) is None or not isinstance(tools, dict) or not edition.addon_enabled(name):
             continue
-        family = tools.get("group") or {}
+        for entry in tools.get("list") or []:
+            if bool(entry.get("always")) == always:
+                found.append((name, tools.get("group") or {}, entry))
+    return found
+
+
+def _params(entry: dict[str, Any]) -> list[Any]:
+    from tools.toolbox.catalog import param
+
+    return [param(str(p["name"]), str(p.get("type", "str")), str(p.get("description", "")),
+                  required=bool(p.get("required", True)), default=p.get("default"))
+            for p in entry.get("params") or []]
+
+
+def register_tools() -> list[str]:
+    """Put the tools of every native add-on that is on into the toolbox catalog. Returns their names."""
+    from tools.toolbox.catalog import CATALOG, GROUPS, group
+    from tools.toolbox.catalog import spec as catalog_spec
+
+    added: list[str] = []
+    for name, family, entry in _entries(always=False):
         if family.get("name") not in GROUPS:
             group(str(family.get("name", name)), str(family.get("label", "")), str(family.get("keywords", "")))
-        for entry in tools.get("list") or []:
-            if entry.get("name") in CATALOG:
-                continue
-            params = [param(str(p["name"]), str(p.get("type", "str")), str(p.get("description", "")),
-                            required=bool(p.get("required", True)), default=p.get("default"))
-                      for p in entry.get("params") or []]
-            catalog_spec(str(entry["name"]), str(entry.get("description", "")), str(family.get("name", name)),
-                         params, keywords=str(entry.get("keywords", "")), network=bool(entry.get("network")),
-                         read_only=bool(entry.get("read_only", True)))(_tool(name, entry))
-            added.append(str(entry["name"]))
+        if entry.get("name") in CATALOG:
+            continue
+        catalog_spec(str(entry["name"]), str(entry.get("description", "")), str(family.get("name", name)),
+                     _params(entry), keywords=str(entry.get("keywords", "")), network=bool(entry.get("network")),
+                     read_only=bool(entry.get("read_only", True)))(_tool(name, entry))
+        added.append(str(entry["name"]))
     return added
+
+
+def always_tools() -> list[tuple[Any, Any, bool]]:
+    """(schema, function, read only) of the ``always`` tools, for the main registry: offered every turn."""
+    from tools.registry.tool_schema import ToolSchema
+
+    return [(ToolSchema(name=str(entry["name"]), description=str(entry.get("description", "")), parameters=_params(entry)),
+             _tool(name, entry), bool(entry.get("read_only", True)))
+            for name, _family, entry in _entries(always=True)]
 
 
 # ── commands and the background job ──────────────────────────────────

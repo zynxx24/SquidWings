@@ -45,8 +45,10 @@ def test_the_tool_registry_skips_the_trading_tool_without_the_module(monkeypatch
     from tools.registry.tool_registry import ToolRegistry
 
     monkeypatch.setattr(ToolRegistry, "_instance", None)   # a fresh registry, not the shared one
-    monkeypatch.setattr(register_tools, "trading_enabled", lambda: False)
+    monkeypatch.setenv("ADDON_TRADING", "0")
+    edition.clear_cache()
     names = set(register_tools.register_all_tools().get_all_names())
+    edition.clear_cache()
     assert "trading_snapshot" not in names and "web_search" in names
 
 

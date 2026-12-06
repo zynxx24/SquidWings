@@ -1,6 +1,6 @@
 # Add-on trading
 
-Panel `/trading`, jembatan EA MT4, adapter MT5, model kuant, LLM analyst, simulasi, dan tool `trading_snapshot`. Mati bawaan.
+Panel `/trading`, jembatan EA MT4, adapter MT5, model kuant, LLM analyst, simulasi, dan tool chat trading (program Rust: baca akun, order, close, SL/TP, putus koneksi, auto trade, lab). Mati bawaan.
 
 ## Pasang
 
@@ -8,7 +8,7 @@ Panel `/trading`, jembatan EA MT4, adapter MT5, model kuant, LLM analyst, simula
 python main.py addon install trading
 ```
 
-Perintah ini memasang `requirements.txt` add-on ini (torch, dan MetaTrader5 khusus Windows), menyalakan add-on, lalu menampilkan langkah manual untuk OS kamu. Restart `python main.py web` sesudahnya.
+Perintah ini memasang `requirements.txt` add-on ini (torch, dan MetaTrader5 khusus Windows), membangun program tool chat dengan cargo, menyalakan add-on, lalu menampilkan langkah manual untuk OS kamu. Restart `python main.py web` sesudahnya.
 
 ## Langkah manual
 
@@ -27,7 +27,8 @@ Daftar lengkapnya ada di `addon.json` (`manual`), dan panduan fitur di [docs/tra
 | `quant/` | model kuant, model candle (`candle_boost` di Rust, besar atau cepat; `candle_lm` GPT yang belajar dari tebakan out-of-fold-nya), simulasi, auto trade |
 | `mt4/` | EA bridge untuk MetaTrader 4 |
 | `web/` | API (`quant_api`, `mt4_bridge`, `mt5_api`), server port 80, halaman panel (`web/static/`) |
-| `tools/` | tool agent: `trading_snapshot`, kalkulator risiko |
+| `rust/` | program `trading`: tool chat agent (`trading_snapshot`, order, close, SL/TP, koneksi, auto trade, simulasi, lab), dibangun ke `bin/`; aksi ke akun menunggu ya dari pengguna ([docs/trading.md](../../docs/trading.md#agent-chat-dan-data-trading)) |
+| `tools/` | kalkulator risiko untuk agent |
 | `skills/` | skill `analis-trading` |
 | `data/` | jurnal, histori candle, bobot model (tidak ikut Git) |
 
