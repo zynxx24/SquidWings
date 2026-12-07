@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-12-07: panggilan tool yang terpecah tidak lagi gagal berulang
+
+- **"Unknown tool: unknown" berpuluh kali sudah beres.** Sebagian provider (kejadiannya di DeepSeek v4.1 flash) mengirim nama tool di satu potongan stream dan argumennya di potongan lain, kadang diawali `{}`. Dulu satu panggilan itu dibaca sebagai dua: tool tanpa argumen dan argumen tanpa tool. Sekarang keduanya disambung lagi, dengan atau tanpa streaming (`brain/model/connection/tool_calls.py`).
+- **Panggilan tanpa nama tidak masuk riwayat.** Dulu model meniru riwayat yang rusak itu. Sekarang model diberi tahu apa yang kurang, dan setelah tiga kali diminta menjawab tanpa tool. Kalau tetap rusak, chat bilang terus terang dan menyarankan model lain.
+- **Markup `<DSML ...>` yang rusak tidak lagi tampil sebagai jawaban.** Contoh markup di dalam blok kode tetap tampil.
+- **Dua panggilan gagal yang bergantian kini dianggap macet** dan dihentikan. Menjalankan tes yang sama berulang di antara edit yang berhasil tetap boleh.
+
 ## 2026-12-06: fitur add-on lain juga dari chat
 
 - **Wi-Fi rumah dari chat.** Empat tool baru di program Rust `wifid` (`wifid tool ...`): keadaan router dan perangkat yang online, riwayat pemakaian dan kejadian, pindai Wi-Fi tetangga, dan semua perubahan yang ada di halaman (blokir, buka blokir, ganti nama perangkat, nama dan password Wi-Fi, radio, channel, lebar kanal, daya, optimasi channel, restart router). Perubahan yang bisa memutus perangkat menunggu "ya" di pesanmu berikutnya, seperti trading. Password baru tidak pernah ditulis di pertanyaan. Komputer server ditolak langsung, tanpa bertanya dulu.

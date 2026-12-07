@@ -218,6 +218,36 @@ fn ported_clean(text: &str) -> String {
     pytext::strip(&out).to_string()
 }
 
+/// The reply without its DSML markup, when that markup holds no call `extract` could read (an empty
+/// `name=""`, a block cut off before the name). `None`: no such markup, or only as an example in a code
+/// block. Call it after `extract` found nothing: the markup is then neither a call nor an answer.
+pub fn unreadable(text: &str) -> Option<String> {
+    if !has_dsml_markup(text) {
+        return None;
+    }
+    let mut out = ported_clean(text);
+    // An invoke that never closed is not matched as a block: everything from it on is the broken call.
+    if has_dsml_markup(&out) {
+        let at = dsml_markup(&out).next().unwrap_or(out.len());
+        out.truncate(out[..at].trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '<' | '｜')).len());
+    }
+    Some(pytext::strip(&out).to_string())
+}
+
+/// Where `DSML calls` and `DSML invoke` markup starts outside code blocks (the byte of the `DSML`).
+fn dsml_markup(text: &str) -> impl Iterator<Item = usize> + '_ {
+    let fences = Fences::of(text);
+    text.match_indices("DSML").map(|(at, _)| at).filter(move |at| {
+        let after = text[at + "DSML".len()..].trim_start_matches(|c: char| c.is_whitespace() || c == '｜');
+        let opened = text[..*at].ends_with('｜') || text[..*at].trim_end().ends_with('｜');
+        opened && (after.starts_with("invoke") || after.starts_with("calls")) && !fences.inside(*at)
+    })
+}
+
+fn has_dsml_markup(text: &str) -> bool {
+    text.contains("DSML") && dsml_markup(text).next().is_some()
+}
+
 // ── The newer formats ────────────────────────────────────────────────────────────────────────────────
 
 /// A call and the bytes of the reply it came from.

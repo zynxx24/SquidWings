@@ -271,6 +271,8 @@ class LoopGuard:
         # Recent signatures: a run going A, B, A, B never repeats itself twice in a row, but is as stuck.
         self._recent: deque[str] = deque(maxlen=2 * self._stuck_after + 2)
         self._cycle_warned = False
+        # Failed calls by signature since the last one that worked: A, B, A, B that all fail is a dead end.
+        self._dead_ends: dict[str, int] = {}
         self.needs_help = False
         self.give_up = False
 
@@ -281,8 +283,12 @@ class LoopGuard:
         self._last_signature = signature
         self._failures = self._failures + 1 if error else 0
         self._recent.append(signature)
+        if error:
+            self._dead_ends[signature] = self._dead_ends.get(signature, 0) + 1
+        else:
+            self._dead_ends.clear()
 
-        if self._repeats >= self._stuck_after + 3:
+        if self._repeats >= self._stuck_after + 3 or self._dead_ends.get(signature, 0) >= self._stuck_after + 4:
             self.give_up = True
         if self._repeats >= self._stuck_after:
             self.needs_help = True

@@ -34,8 +34,16 @@ fn extract<'py>(
     Ok((calls, found.text))
 }
 
+/// The reply without DSML markup that holds no readable call, or None when there is no such markup.
+#[pyfunction]
+fn unreadable(py: Python<'_>, text: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+    let body = super::text(text)?;
+    Ok(py.detach(|| toolcall::unreadable(&body)))
+}
+
 pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "toolcall")?;
     m.add_function(wrap_pyfunction!(extract, &m)?)?;
+    m.add_function(wrap_pyfunction!(unreadable, &m)?)?;
     Ok(m)
 }

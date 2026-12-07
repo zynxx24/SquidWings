@@ -62,6 +62,8 @@ _PARTIAL_TARGET_RE = re.compile(r'"(?:path|file_path|dir_path|command|query|url|
 REASONING_RETRIES = 2
 MAX_REASONING_TOKENS = 65_536
 MAX_LOCKOUT_WAIT_SECONDS = 30.0
+# Replies in a row whose tool call could not be read (no name) before the model must answer without tools.
+MAX_UNREADABLE_CALLS = 3
 
 
 @dataclass
@@ -188,6 +190,7 @@ class AgentLoop:
         recovery_tried = False
         warned = False
         idle_warned = False
+        unreadable_streak = 0
 
         while iteration < iteration_limit:
             iteration += 1
@@ -355,6 +358,44 @@ class AgentLoop:
                         harness.stats.repairs += 1
                     if harness.on_reset:
                         harness.on_reset()
+
+            # A call without a name cannot run, and kept in the history the model copies it. Run the calls that
+            # have one; with none, say what was missing. Markup with no readable call is never the answer.
+            if harness:
+                nameless = [c for c in parsed.tool_calls if not c.get("name")]
+                parsed.tool_calls = [c for c in parsed.tool_calls if c.get("name")]
+                stripped = None
+                if not parsed.tool_calls and parsed.content:
+                    stripped = rust_core.core().toolcall.unreadable(parsed.content)
+                    if stripped is not None:
+                        parsed.content = stripped
+                        result.content_parts.clear()
+                        if harness.on_reset:
+                            harness.on_reset()
+                        if stripped and on_content_chunk and (force_final or not offered_tools):
+                            on_content_chunk(stripped)
+                if parsed.tool_calls:
+                    unreadable_streak = 0
+                elif (nameless or stripped is not None) and not (force_final and parsed.content):
+                    unreadable_streak += 1
+                    harness.stats.nudges += 1
+                    logger.warning(
+                        f"[agent_loop] {model_id}: tool call without a name (streak={unreadable_streak}): "
+                        f"{str(nameless)[:200]}"
+                    )
+                    if force_final or unreadable_streak > MAX_UNREADABLE_CALLS:
+                        problem = "Model ini terus mengirim panggilan tool yang rusak (tanpa nama), jadi belum ada jawaban."
+                        result.content = parsed.content
+                        result.notes = f"\n\n> **Belum selesai:** {problem} Coba model lain."
+                        result.finish_reason = "error"
+                        harness.stats.unresolved = [problem]
+                        return result
+                    if parsed.content:
+                        current_messages.append({"role": "assistant", "content": parsed.content})
+                    current_messages.append({"role": "user", "content": self._unreadable_call_message(
+                        harness, final=unreadable_streak >= MAX_UNREADABLE_CALLS)})
+                    force_final = unreadable_streak >= MAX_UNREADABLE_CALLS
+                    continue
 
             # Check for tool calls
             if parsed.has_tool_calls:
@@ -792,6 +833,22 @@ class AgentLoop:
             harness.tools.append(_for_model(schema.to_openai_schema()))
             offered.add(name)
             harness.stats.tools_offered = len(harness.tools)
+
+    @staticmethod
+    def _unreadable_call_message(harness: Harness, *, final: bool) -> str:
+        """What to tell a model whose tool call had no name."""
+        if final:
+            return (
+                "Panggilan tool-mu tetap tanpa nama. Jangan panggil tool lagi. Tulis jawaban akhir dari yang sudah ada, "
+                "dan jujur tentang apa yang belum dikerjakan."
+            )
+        names = [str((t.get("function") or {}).get("name") or "") for t in harness.tools]
+        usual = [n for n in ("list_directory", "read_file", "file_write", "file_patch", "execute_command", "web_search",
+                             "find_tools") if n in names]
+        return (
+            "Panggilan tool tadi tidak dijalankan karena nama tool-nya kosong. Kirim lagi dengan nama dan argumen dalam "
+            f"satu panggilan. Tool yang sering dipakai: {', '.join(usual or names[:12])}."
+        )
 
     async def _consult(self, harness: Harness, result: LoopResult, problem: str) -> str:
         """Ask the advisor model, if there is one, and count the call."""

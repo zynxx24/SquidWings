@@ -7,12 +7,12 @@ and aggregates chunks into a complete ParsedResponse.
 
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from brain.model.connection.response_handler import ParsedResponse
+from brain.model.connection.tool_calls import join_tool_calls
 from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -28,6 +28,8 @@ class StreamState:
     content_parts: list[str] = field(default_factory=list)
     thinking_parts: list[str] = field(default_factory=list)
     tool_calls_buffer: dict[int, dict[str, Any]] = field(default_factory=dict)
+    # Provider index -> buffer key. They differ when a provider sends every call under the same index.
+    tool_call_keys: dict[int, int] = field(default_factory=dict)
     finish_reason: str = ""
     model: str = ""
     usage: dict[str, int] = field(default_factory=dict)
@@ -43,6 +45,22 @@ class StreamState:
     @property
     def tool_calls(self) -> list[dict[str, Any]]:
         return list(self.tool_calls_buffer.values())
+
+    def tool_call_for(self, delta: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """The call a delta belongs to, and its number. Another id and a name under a used index is a new call."""
+        index = delta.get("index")
+        index = index if isinstance(index, int) else 0
+        key = self.tool_call_keys.get(index)
+        if key is not None:
+            call = self.tool_calls_buffer[key]
+            function = delta.get("function")
+            named = isinstance(function, dict) and function.get("name")
+            if not (named and call["name"] and delta.get("id") and call["id"] and delta["id"] != call["id"]):
+                return key, call
+        key = len(self.tool_calls_buffer)
+        self.tool_call_keys[index] = key
+        self.tool_calls_buffer[key] = {"id": "", "name": "", "arguments": ""}
+        return key, self.tool_calls_buffer[key]
 
 
 class StreamAggregator:
@@ -91,7 +109,7 @@ class StreamAggregator:
         return ParsedResponse(
             content=state.content.strip(),
             thinking=state.thinking.strip(),
-            tool_calls=self.finalize_tool_calls(state.tool_calls),
+            tool_calls=join_tool_calls(state.tool_calls),
             finish_reason=state.finish_reason,
             model=state.model,
             usage=state.usage,
@@ -156,15 +174,7 @@ class StreamAggregator:
             for tc_delta in tool_call_deltas:
                 if not isinstance(tc_delta, dict):
                     continue
-                idx = tc_delta.get("index", 0)
-                if idx not in state.tool_calls_buffer:
-                    state.tool_calls_buffer[idx] = {
-                        "id": tc_delta.get("id") or "",
-                        "name": "",
-                        "arguments": "",
-                    }
-
-                buf = state.tool_calls_buffer[idx]
+                idx, buf = state.tool_call_for(tc_delta)
                 if tc_delta.get("id"):
                     buf["id"] = tc_delta["id"]
 
@@ -184,28 +194,3 @@ class StreamAggregator:
         usage = chunk.get("usage")
         if isinstance(usage, dict):
             state.usage = usage
-
-    @staticmethod
-    def finalize_tool_calls(tool_calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Finalize tool calls by parsing argument strings.
-
-        Args:
-            tool_calls: Raw accumulated tool calls.
-
-        Returns:
-            Tool calls with parsed JSON arguments.
-        """
-        finalized = []
-        for tc in tool_calls:
-            args = tc.get("arguments", "{}")
-            if isinstance(args, str):
-                try:
-                    args = json.loads(args)
-                except json.JSONDecodeError:
-                    args = {"_raw": args}
-            finalized.append({
-                "id": tc["id"],
-                "name": tc["name"],
-                "arguments": args,
-            })
-        return finalized

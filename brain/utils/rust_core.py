@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 27
+PROTOCOL = 28
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -349,6 +349,7 @@ class ToolCalls(Protocol):
     """Tool calls written in a reply's text (rust/core/src/toolcall.rs)."""
 
     def extract(self, text: str, known: Iterable[str] | None = None) -> tuple[list[dict[str, Any]], str]: ...
+    def unreadable(self, text: str) -> str | None: ...
 
 
 class HarnessCore(Protocol):

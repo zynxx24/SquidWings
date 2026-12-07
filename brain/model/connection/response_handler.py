@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from brain.model.connection.tool_calls import join_tool_calls
 from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -232,40 +233,18 @@ class ResponseHandler:
         Returns:
             list: List of tool call dicts with id, name, and arguments.
         """
-        import json
-
         raw_calls = message.get("tool_calls")
         if not raw_calls or not isinstance(raw_calls, list):
             return []
 
-        tool_calls = []
+        pieces = []
         for call in raw_calls:
             if not isinstance(call, dict):
                 continue
             function = call.get("function")
-            if not isinstance(function, dict):
-                function = {}
-            args_str = function.get("arguments", "{}")
-
-            # Parse arguments (may be string or already dict)
-            if isinstance(args_str, str):
-                try:
-                    arguments = json.loads(args_str)
-                except json.JSONDecodeError:
-                    logger.warning(
-                        f"[response] Failed to parse tool args: {args_str[:100]}"
-                    )
-                    arguments = {"raw": args_str}
-            else:
-                arguments = args_str
-
-            tool_calls.append({
-                "id": call.get("id") or "",
-                "name": function.get("name") or "",
-                "arguments": arguments,
-            })
-
-        return tool_calls
+            function = function if isinstance(function, dict) else {}
+            pieces.append({"id": call.get("id"), "name": function.get("name"), "arguments": function.get("arguments")})
+        return join_tool_calls(pieces)
 
     @staticmethod
     def handle_error(raw_response: dict[str, Any]) -> str:
