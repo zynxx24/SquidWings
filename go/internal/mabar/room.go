@@ -471,7 +471,7 @@ func (r *room) handle(c command) {
 	case "h":
 		e.p.healAt = 0
 		if c.m.On && e.alive && e.p.meds > 0 && e.hp < 100 && e.p.phase == playing {
-			e.p.healAt = r.time + 2.5
+			e.p.healAt, e.p.reloadAt = r.time+2.5, 0 // both hands are on the medkit, as in gun.js
 		}
 	case "j":
 		if r.phase == "play" && e.p.phase == inPlane && r.overIsland() {

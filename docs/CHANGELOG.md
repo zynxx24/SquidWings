@@ -1,5 +1,15 @@
 # Catatan perubahan
 
+## 2026-12-07: game: senjata tidak lagi rusak saat gerakan digabung, recoil, dan room tanpa server
+
+- **Laras selalu searah peluru.** Menembak sambil lari atau lompat dulu keluar dari pose lari, jadi senjatanya miring sekitar 40 derajat. Sekarang laras diangkat dulu (0,11 detik), baru menembak. Klik pendek saat lari tetap dihitung.
+- **Menembak membuat lambat.** Lari berhenti selama menembak (AR: 6,4 jadi 3,1 m per detik) dan lanjut lagi sesudahnya. Bergerak dan melompat membuat tembakan menyebar.
+- **Bidik dan isi ulang tidak bisa bersamaan**, juga saat lompat. Isi ulang menurunkan bidikan; kalau klik kanan masih ditahan, bidikan naik lagi setelah selesai.
+- **Recoil terasa.** Rentetan 12 peluru AR mengangkat bidikan sekitar 6 derajat (dulu di bawah 1), polanya tetap supaya bisa dilawan dengan menarik mouse.
+- **Room bisa dibuat walau server mabar belum jalan**, isinya kamu dan bot sesuai jumlah yang dipilih. Layarnya menjelaskan kenapa orang lain belum bisa masuk, dan menyambung sendiri begitu server hidup.
+- Ikut dibereskan: senjata kosong mengisi sendiri setelah isi ulangnya terpotong, pejera tetap di tengah saat lompat sambil membidik, tidak menembak sambil melihat-lihat senjata, dan tidak lari sendiri setelah pindah jendela.
+- **Supaya tidak muncul lagi:** semua keadaan senjata kini di satu modul (`gun.js`), dan dua tes menekan tombol secara acak lalu memeriksa aturannya di tiap langkah. Yang tanpa browser ikut `scripts/check_all.sh`.
+
 ## 2026-12-07: game Riso Range bisa mabar, map dan senjata baru
 
 - **Mabar otomatis.** Dua orang yang membuka game dan memilih mode yang sama langsung bertemu sebagai musuh. Tiap orang menggantikan satu bot.

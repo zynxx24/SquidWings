@@ -161,8 +161,12 @@ export function createInput(o) {
     if (e.code === 'Space' && I.spaceFire && fireIds.size === 0) I.fire = false;
   });
 
+  // pindah jendela saat tombol ditahan: keyup tidak pernah datang, jadi jangan lari atau menembak sendiri
+  window.addEventListener('blur', () => { I.keys.clear(); I.reset(); });
+
   // lepas semua masukan (dipakai saat jeda / ganti layar)
   I.reset = () => {
+    if (mb & 2 && I.onAimHold) I.onAimHold(false); // kalau masih ditahan, gerak mouse berikutnya membidik lagi
     stick.id = -1; I.mx = I.my = 0; I.fire = false; I.fireEdge = 0; mb = 0;
     I.lookDX = I.lookDY = 0; looks.clear(); fireIds.clear();
     o.stickEl.classList.remove('on');

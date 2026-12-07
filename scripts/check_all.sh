@@ -92,6 +92,14 @@ else
     echo "SKIP: Rust belum terpasang, pemeriksaan rust/ dilewati (pasang dari https://rustup.rs)."
 fi
 
+# Game add-on: the weapon rules, fuzzed without a browser or npm packages.
+if command -v node >/dev/null 2>&1; then
+    run_check "Game weapon rules" node addons/game/source/tests/gun_test.mjs
+else
+    echo
+    echo "SKIP: Node belum terpasang, aturan senjata game dilewati."
+fi
+
 # The checkout stays under 15 GB (scripts/disk_budget.py).
 run_check "Ukuran proyek" "$PYTHON" scripts/disk_budget.py
 

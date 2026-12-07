@@ -10,7 +10,7 @@ python main.py web                  # lalu buka menu Game, atau tekan Alt+7
 Game tampil di dalam aplikasi, di frame seperti IDE dan Studio. Tombol **buka di tab baru** (atau alamat `/game/play`) membuka game di tab sendiri: layar penuh di HP, dan gyro untuk membidik. Di dalam frame, gyro mati karena server tidak meneruskan sensor ke frame. Selama kamu ada di halaman lain (chat, tim agent), game berhenti menggambar supaya laptop atau HP tidak panas.
 
 ## Mabar
-Server gamenya ada di gateway Go (`go/internal/mabar`), jadi mabar jalan selama aplikasi dibuka lewat `./linux.sh` (bukan `python main.py web` saja). Tanpa server, game tetap bisa dimainkan lawan bot.
+Server gamenya ada di gateway Go (`go/internal/mabar`), jadi mabar jalan selama aplikasi dibuka lewat `./linux.sh` (bukan `python main.py web` saja). Tanpa server, game dan room tetap bisa dimainkan lawan bot. Setelah SquidWings diperbarui, restart dulu (`systemctl --user restart squidwings-web` kalau dipasang sebagai service): halaman game langsung versi baru, tetapi server yang sudah jalan masih versi lama.
 
 - **Otomatis:** dua orang yang membuka game dan menekan mode yang sama masuk ke ruang yang sama, sebagai musuh. Tiap orang yang masuk menggantikan satu bot; kalau keluar dari Tarung Kill, bot masuk lagi.
 - **Room sendiri:** menu **ROOM**, pilih mode dan jumlah pemain (Tarung Kill 2 sampai 16, Battle Royale 2 sampai 50), lalu BUAT ROOM. Sisanya diisi bot. Orang lain melihat room itu di daftar dan menekan GABUNG. Di Battle Royale, orang yang masuk bisa diatur **jadi musuh** atau **satu tim** (paling banyak 4 orang per tim). Paling banyak 16 orang per room.
@@ -43,6 +43,17 @@ Server yang menentukan: gerak, tembakan, damage, barang, dan zona dihitung di se
   H/E = medkit, C = jongkok, V = kamera orang pertama atau ketiga, Y = lihat senjata, Tab = papan skor, M = peta,
   Esc atau P = jeda (kursor lepas; pertandingan online tetap jalan). Klik layar lagi kalau kursor sempat lepas.
 
+## Aturan senjata
+Semua keadaan senjata dipegang `source/src/gun.js`, jadi kombinasi tombol apa pun tunduk pada aturan yang sama:
+
+- Peluru hanya keluar saat laras sudah lurus. Klik saat lari mengangkat laras dulu (0,11 detik), lalu menembak.
+- Menembak, membidik, dan isi ulang menghentikan lari. Selama menembak jalannya lebih lambat (AR 72%, AMR 60% dari kecepatan jalan).
+- Isi ulang menurunkan bidikan. Kalau klik kanan masih ditahan, bidikan naik lagi setelah selesai.
+- Recoil mengangkat bidikan sungguhan, dengan pola yang sama tiap kali supaya bisa dilawan dengan menarik mouse. Di HP 25% lebih ringan.
+- Bergerak dan terutama melompat membuat tembakan menyebar, juga saat membidik.
+
+Aturan baru atau senjata baru: ubah di `gun.js`, lalu jalankan `gun_test.mjs` dan `combo_test.mjs`.
+
 ## Isinya
 
 | Bagian | File |
@@ -74,6 +85,8 @@ Tes yang membuka halaman menerima path file (`$PWD/dist/index.html`) atau alamat
 
 ```bash
 cd addons/game/source
+node tests/gun_test.mjs                         # aturan senjata dengan tombol acak di 20 sampai 240 fps, angka sama dengan server (ikut scripts/check_all.sh)
+node tests/combo_test.mjs $PWD/dist/index.html  # kombinasi lari, lompat, bidik, tembak, isi ulang di game sungguhan, tiap frame diperiksa
 node tests/arena_test.mjs                       # ray grid = ray brute force di semua ukuran peta, pintu bebas
 node tests/sim_big.mjs                          # AI 49 bot di peta besar + 15 bot respawn, tidak tembus dinding
 node tests/modes_test.mjs $PWD/dist/index.html  # pesawat, lompat, rompi/helm, paket suplai, tarung kill, layar akhir
@@ -109,6 +122,7 @@ Arah g04-6b3d54 "Playful" dari `style_pick` SquidWings: Fraunces (judul, angka) 
 - `battle.js`, `ai.js`, `arena.js`: mode BR dan tarung kill, bot AI + rompi/helm, peta (ukuran per mode di `MAP`)
 - `net.js`: sambungan mabar, ruang, interpolasi pemain lain
 - `ground.js`, `scenery.js`, `items.js`, `characters.js`, `models.js`: tanah dan laut, rumah dan pohon, barang di tanah, karakter, bahan model
+- `gun.js`: keadaan dan aturan senjata pemain (lari, bidik, isi ulang, recoil, sebaran), tanpa Three.js
 - `weapons.js`, `targets.js`, `world.js`: senjata, target, dunia Range dan tema
 - `gyro.js`, `input.js`, `audio.js`, `fx.js`, `shaders.js`, `tex.js`
 - `embed.js`: penghubung ke aplikasi SquidWings saat tampil di frame

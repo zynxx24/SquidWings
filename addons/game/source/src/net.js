@@ -52,9 +52,11 @@ export class Link {
       this.set('gone');
       if (was) this.H.lost();
       // server tanpa mabar (Python saja) atau sedang mati: coba lagi makin jarang
-      if (this.want) setTimeout(() => { if (this.want) this.open(); }, Math.min(30000, 1000 * 2 ** this.tries++));
+      if (this.want) setTimeout(() => { if (this.want) this.open(); }, Math.min(15000, 1000 * 2 ** this.tries++));
     };
   }
+  // dibuka dari menu ROOM: sambung sekarang, jangan menunggu giliran coba lagi
+  retry() { if (!this.ws && this.state !== 'old') { this.tries = 0; this.open(); } }
   close() { this.want = false; if (this.ws) this.ws.close(); else this.set('gone'); }
   send(m) { if (this.ws && this.ws.readyState === 1) this.ws.send(m instanceof ArrayBuffer ? m : JSON.stringify(m)); }
   join(mode, o) { this.round = null; this.waiting = true; this.send({ t: 'join', mode, ...o }); }
@@ -86,7 +88,7 @@ export class Round {
     this.team = m.ents[m.you].tm;
     this.slots = m.ents.map((e) => this.makeBot(e));
     this.bots = this.slots.filter((b, i) => i !== m.you);
-    this.ctl = { cur: 0, aim: false, crouch: false, ex: 0, ey: 0, ez: 0 };
+    this.ctl = { cur: 0, aim: false, crouch: false, yaw: 0, pitch: 0, ex: 0, ey: 0, ez: 0 };
     this.buf = new ArrayBuffer(24);
   }
   makeBot(e) {
@@ -279,7 +281,7 @@ export class Round {
     const v = new DataView(this.buf), c = this.ctl;
     this.B.ctl(c);
     v.setUint8(0, 1); v.setUint8(1, this.tp); v.setUint8(2, (c.crouch ? 1 : 0) | (c.aim ? 2 : 0)); v.setUint8(3, c.cur);
-    [P.x, P.h, P.z, P.yaw, P.pitch].forEach((n, i) => v.setFloat32(4 + i * 4, n, true));
+    [P.x, P.h, P.z, c.yaw, c.pitch].forEach((n, i) => v.setFloat32(4 + i * 4, n, true));
     this.link.send(this.buf);
   }
   shot(w, dirs) {

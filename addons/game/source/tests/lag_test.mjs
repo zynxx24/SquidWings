@@ -35,7 +35,7 @@ const s = await page.evaluate(async () => {
       if (Math.random() < 0.03) { r.I.onKey('Space'); jumps++; }
       let best = null, bd = 40;
       for (const o of B.sim.bots) { const d = Math.hypot(o.x - P.x, o.z - P.z); if (o.alive && !o.air && d < bd && B.arena.los(P.x, P.h + 1.6, P.z, o.x, o.y + 1.2, o.z)) { best = o; bd = d; } }
-      if (best) { seen++; P.yaw = Math.atan2(-(best.x - P.x), -(best.z - P.z)); P.pitch = Math.atan2(best.y + 1.1 - P.h - 1.62, bd); P.rp = P.ry = 0; }
+      if (best) { seen++; P.yaw = Math.atan2(-(best.x - P.x), -(best.z - P.z)); P.pitch = Math.atan2(best.y + 1.1 - P.h - 1.62, bd); r.gun.tp = r.gun.ty = r.gun.rp = r.gun.ry = 0; }
       r.I.fire = !!best; // pelatuk ditahan: laju tembak mengikuti senjata, seperti pemain biasa
     }
     if (!B.pl.alive) r.I.fire = false;

@@ -37,7 +37,7 @@ check('BR: mendarat di dalam zona lalu bisa main', s.phase === 'play' && !s.drop
 // rompi & helm
 s = await ev(() => { const r = window.__riso, H = r.battle.H; const a = H.pickup({ type: 'vest2' }), b = H.pickup({ type: 'helm1' }), c = H.pickup({ type: 'vest1' }); return { a, b, c, v: r.battle.pl.vest.lv, h: r.battle.pl.helm.lv }; });
 check('BR: ambil rompi LV2 + helm LV1, rompi LV1 ditolak', s.v === 2 && s.h === 1 && s.c === null, s);
-await sleep(300);
+await page.waitForFunction(() => document.querySelector('#gVest b').textContent !== '-', { timeout: 10000, polling: 50 }).catch(() => {}); // render perangkat lunak bisa di bawah 2 fps
 s = await ev(() => ({ v: document.querySelector('#gVest b').textContent, h: document.querySelector('#gHelm b').textContent }));
 check('BR: HUD perlengkapan', s.v === 'LV2' && s.h === 'LV1', s);
 // damage dipotong rompi
@@ -47,8 +47,8 @@ check('BR: rompi LV2 memotong 40% damage badan', Math.abs(s.lost - 12) < 0.01 &&
 s = await ev(() => { const b = window.__riso.battle; b.time = 80.5; return b.drops.length; });
 await sleep(600);
 s = await ev(() => { const b = window.__riso.battle, P = window.__riso.P; const d = b.drops[0]; if (!d) return { none: true }; d.y = 0; d.landed = true; P.x = d.x + 1; P.z = d.z; return { id: d.id }; });
-await sleep(900);
-s = await ev(() => { const r = window.__riso, b = r.battle; return { taken: b.drops[0] && b.drops[0].taken, v: b.pl.vest.lv, h: b.pl.helm.lv, amr: r.own[3] }; });
+await page.waitForFunction(() => window.__riso.battle.drops[0].taken, { timeout: 10000, polling: 50 }).catch(() => {});
+s = await ev(() => { const r = window.__riso, b = r.battle; return { fase: b.phase, h0: r.P.h, hp: b.pl.hp, taken: b.drops[0] && b.drops[0].taken, v: b.pl.vest.lv, h: b.pl.helm.lv, amr: r.own[3] }; });
 check('BR: paket suplai muncul dan bisa direbut (LV3 + AMR)', s.taken && s.v === 3 && s.h === 3 && s.amr, s);
 await snap('br-play');
 // akhir BR (menang)

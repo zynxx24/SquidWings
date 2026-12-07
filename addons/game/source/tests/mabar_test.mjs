@@ -65,7 +65,7 @@ try {
       const b = b0, P = r.P, B = r.battle;
       if (B.pl.alive && B.phase === 'play' && b.alive && !b.air) {
         const dx = b.x - P.x, dz = b.z - P.z, d = Math.hypot(dx, dz), ey = P.h + 1.62;
-        P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(b.y + 1.15 - ey, d); P.rp = P.ry = 0;
+        P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(b.y + 1.15 - ey, d); r.gun.tp = r.gun.ty = r.gun.rp = r.gun.ry = 0;
         if (d > 25 || !B.arena.los(P.x, ey, P.z, b.x, b.y + 1.2, b.z)) {
           // mentok di rumah atau batu: putar ke samping sebentar, makin lama kalau mentok lagi
           r.I.keys.add('KeyW');

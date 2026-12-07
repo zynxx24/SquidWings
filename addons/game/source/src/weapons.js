@@ -1,38 +1,12 @@
 import * as THREE from 'three';
 import { HEX } from './tex.js';
 import { modelGeometry, rangesOf, vmMaterial, vmMesh, VM, LIGHT } from './models.js';
+import { WEAPONS } from './gun.js';
 
 const T = THREE;
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (t) => t * t * (3 - 2 * t);
-
-export const WEAPONS = [
-  {
-    id: 'pistol', name: 'PISTOL', mag: 12, auto: false, interval: 0.17, pellets: 1,
-    base: 0.010, adsMul: 0.35, bloomShot: 0.008, bloomMax: 0.04, bloomRec: 0.08,
-    kickP: 0.011, kickY: 0.003, kickRec: 14, zooms: [1.5], reload: 1.15,
-    pen: 1, ptsMul: 1, boardMul: 1, hole: 0.011, vib: 12, tracerW: 0.014, flash: 0.55,
-  },
-  {
-    id: 'ar', name: 'AR', mag: 30, auto: true, interval: 0.095, pellets: 1,
-    base: 0.013, adsMul: 0.4, bloomShot: 0.0035, bloomMax: 0.05, bloomRec: 0.09,
-    kickP: 0.0075, kickY: 0.0035, kickRec: 9, zooms: [2, 3, 4], reload: 1.9,
-    pen: 1, ptsMul: 1, boardMul: 1, hole: 0.010, vib: 8, tracerW: 0.014, flash: 0.7,
-  },
-  {
-    id: 'shotgun', name: 'SHOTGUN', mag: 6, auto: false, interval: 0.85, pellets: 8,
-    base: 0.034, adsMul: 0.7, bloomShot: 0, bloomMax: 0, bloomRec: 0.1,
-    kickP: 0.05, kickY: 0.012, kickRec: 7, zooms: [1.4], reload: 0.46, perShell: true,
-    pen: 1, ptsMul: 1, boardMul: 0.4, hole: 0.008, vib: 40, tracerW: 0.012, flash: 1.15, shell: 'red',
-  },
-  {
-    id: 'amr', name: 'AMR', mag: 5, auto: false, interval: 1.35, pellets: 1,
-    base: 0.04, adsMul: 0.035, bloomShot: 0, bloomMax: 0, bloomRec: 0.1,
-    kickP: 0.06, kickY: 0.012, kickRec: 5.5, zooms: [4, 8], reload: 2.6,
-    pen: 3, ptsMul: 1.25, boardMul: 1.25, hole: 0.02, vib: 60, tracerW: 0.035, flash: 1.5, shell: 'brass',
-  },
-];
 
 // Model Forma memakai cm dengan X = depan, Z = atas, Y = kiri. Di game: x = kanan, y = atas, z = belakang.
 const F = (x, y, z) => new T.Vector3(-y / 100, z / 100, -x / 100);
@@ -113,8 +87,8 @@ export class Viewmodels {
     this.flashT = 0;
 
     this.cur = 0; this.nextW = 0; this.phase = ''; this.sw = 1;
-    this.sp = { kz: new Spring(260, 24), krx: new Spring(240, 20), kry: new Spring(200, 20), krz: new Spring(180, 18), ky: new Spring(220, 22), lx: new Spring(150, 17), ly: new Spring(150, 17), roll: new Spring(90, 15), land: new Spring(150, 15), run: new Spring(90, 17), slide: new Spring(900, 46) };
-    this.inspT = -1;
+    this.sp = { kz: new Spring(260, 24), krx: new Spring(240, 20), kry: new Spring(200, 20), krz: new Spring(180, 18), ky: new Spring(220, 22), lx: new Spring(150, 17), ly: new Spring(150, 17), roll: new Spring(90, 15), land: new Spring(150, 15), slide: new Spring(900, 46) };
+    this.relT = 0; this.lookT = 0;
     this._v = V3(0, 0, 0); this._w = V3(0, 0, 0); this._q = new T.Quaternion(); this._e = new T.Euler(0, 0, 0, 'YXZ'); this._m = new T.Matrix4(); this._z = V3(0, 0, 1);
     this.aspect = 16 / 9; this.setAspect(this.aspect);
     this.use(0);
@@ -150,7 +124,6 @@ export class Viewmodels {
     d.group.add(this.flash);
     this.flash.position.copy(d.muzzle);
     this.flash.visible = false;
-    this.inspT = -1;
     // warna sarung tangan mengikuti aksen senjata
     this.handMat.uniforms.uMatC.value[4].copy(d.mat.uniforms.uMatC.value[4]);
   }
@@ -159,16 +132,14 @@ export class Viewmodels {
 
   switchTo(i) {
     if (i === this.cur && !this.phase) return false;
-    this.nextW = i; this.phase = 'down'; this.inspT = -1;
+    this.nextW = i; this.phase = 'down';
     return true;
   }
   get switching() { return this.phase !== ''; }
-  inspect() { if (!this.phase && this.inspT < 0) this.inspT = 0; }
   land(v) { this.sp.land.v -= clamp(v, 0, 12) * 0.16; }
 
   fire(ads) {
     const d = this.defs[this.cur], s = this.sp, k = ads > 0.5 ? 0.55 : 1, r = () => Math.random() - 0.5;
-    this.inspT = -1;
     s.kz.v += d.kick.z * k; s.krx.v += d.kick.rx * k * (0.9 + Math.random() * 0.2); s.ky.v += d.kick.y * k;
     s.kry.v += r() * d.kick.rx * 0.35 * k; s.krz.v += r() * d.kick.rx * 0.7 * k;
     s.slide.x = 1; s.slide.v = 0;
@@ -199,7 +170,8 @@ export class Viewmodels {
     arm.quaternion.setFromUnitVectors(this._z, this._w);
   }
 
-  // S: { ads, mv, lx, ly, reload(-1..1), cycle(-1..1), scoped, hide, time, bob, strafe(-1..1), sprint, vy, shells }
+  // S: { ads, mv, lx, ly, reload(-1..1), relP(0..1), cycle(-1..1), scoped, hide, time, bob, strafe(-1..1), sprint, run(0..1), look(-1..1), lookP(0..1), vy }
+  // run, relP, dan lookP dipegang gun.js: peluru baru keluar saat semuanya 0, jadi laras yang tampil selalu searah tembakan
   update(dt, S) {
     if (this.phase === 'down') {
       this.sw -= dt / 0.12;
@@ -213,7 +185,7 @@ export class Viewmodels {
     // ayunan mouse: senjata tertinggal sedikit lalu menyusul; gerak samping memiringkan
     const iv = dt > 0 ? 1 / Math.max(dt, 1 / 240) : 0;
     const lx = s.lx.step(dt, clamp(-S.lx * iv * 0.000022, -0.075, 0.075) * d.mass), ly = s.ly.step(dt, clamp(S.ly * iv * 0.000022, -0.06, 0.06) * d.mass);
-    const roll = s.roll.step(dt, -(S.strafe || 0) * 0.075), run = s.run.step(dt, S.sprint && !a && S.reload < 0 && !this.phase ? 1 : 0);
+    const roll = s.roll.step(dt, -(S.strafe || 0) * 0.075), run = ease(S.run || 0);
     const land = s.land.step(dt, clamp(-(S.vy || 0) * 0.005, -0.03, 0.03));
     const kz = s.kz.step(dt), krx = s.krx.step(dt), kry = s.kry.step(dt), krz = s.krz.step(dt), ky = s.ky.step(dt), sl = clamp(s.slide.step(dt), 0, 1);
 
@@ -221,8 +193,8 @@ export class Viewmodels {
     const b = S.bob || 0, bobA = S.mv * (0.12 + 0.88 * h) * (1 + run * 0.9);
     const bx = Math.sin(b) * 0.0075 * bobA, by = -Math.abs(Math.cos(b)) * 0.0085 * bobA + Math.sin(S.time * 1.7) * 0.0013 * h;
 
-    let px = d.hip.x * h + bx + lx * 0.32 * (0.3 + 0.7 * h), py = d.hip.y * h - (d.sight / 100) * a + by - ly * 0.3 * (0.3 + 0.7 * h) + land + ky * 0.35, pz = d.hip.z * h + d.adsZ * a + kz;
-    let rx = d.hipR[0] * h + krx + ly * 1.1 * (0.25 + 0.75 * h), ry = d.hipR[1] * h + kry + lx * 1.25 * (0.25 + 0.75 * h), rz = d.hipR[2] * h + krz + roll * (0.2 + 0.8 * h) + lx * 0.7 + Math.sin(b) * 0.014 * bobA;
+    let px = d.hip.x * h + bx + lx * 0.32 * (0.12 + 0.88 * h), py = d.hip.y * h - (d.sight / 100) * a + by - ly * 0.3 * (0.12 + 0.88 * h) + land * (0.08 + 0.92 * h) + ky * 0.35, pz = d.hip.z * h + d.adsZ * a + kz;
+    let rx = d.hipR[0] * h + krx + ly * 1.1 * (0.1 + 0.9 * h), ry = d.hipR[1] * h + kry + lx * 1.25 * (0.1 + 0.9 * h), rz = d.hipR[2] * h + krz + roll * (0.2 + 0.8 * h) + lx * 0.7 + Math.sin(b) * 0.014 * bobA;
 
     // lari: laras turun dan menyilang
     rx += run * d.sprint[0]; ry += run * d.sprint[1]; rz += run * d.sprint[2]; py -= run * 0.018; px -= run * 0.015;
@@ -232,29 +204,31 @@ export class Viewmodels {
     py -= (1 - sw) * 0.26; rx -= (1 - sw) * 0.95 - os; rz += (1 - sw) * 0.5; ry += (1 - sw) * 0.3;
 
     // isi ulang
-    const r = S.reload, P = d.parts;
+    // dibatalkan di tengah jalan (menembak, ganti senjata): pose terakhir memudar, tidak meloncat
+    if (S.reload >= 0) this.relT = S.reload;
+    const rw = ease(S.relP || 0), r = rw > 0 ? this.relT : -1, P = d.parts;
     let mag = 0, magOut = 0, handK = 0, boltK = 0, shell = 0;
     if (r >= 0) {
       if (WEAPONS[this.cur].perShell) {
-        const t = clamp(S.shells ?? r, 0, 1), up = 0.85;
-        rx += 0.2 * up; rz += -0.5 * up; py += 0.012; ry += 0.1;
-        handK = Math.sin(t * Math.PI) ** 0.8; shell = handK;
+        const t = r, up = 0.85 * rw;
+        rx += 0.2 * up; rz += -0.5 * up; py += 0.012 * rw; ry += 0.1 * rw;
+        handK = Math.sin(t * Math.PI) ** 0.8 * rw; shell = handK;
       } else {
-        const tilt = seg(r, 0, 0.14) * (1 - seg(r, 0.8, 0.97));
+        const tilt = seg(r, 0, 0.14) * (1 - seg(r, 0.8, 0.97)) * rw;
         rx += tilt * 0.3; rz += tilt * (d.id === 'pistol' ? 0.42 : -0.34); py += tilt * 0.018; px -= tilt * 0.02; ry += tilt * 0.12;
-        mag = seg(r, 0.16, 0.34) * (1 - seg(r, 0.5, 0.66)); magOut = r > 0.36 && r < 0.48 ? 1 : 0;
-        handK = seg(r, 0.06, 0.18) * (1 - seg(r, 0.7, 0.82));
-        const tap = Math.exp(-(((r - 0.67) / 0.022) ** 2)); py += tap * 0.014; rx += tap * 0.05;
-        boltK = seg(r, 0.76, 0.84) * (1 - seg(r, 0.86, 0.9));
+        mag = seg(r, 0.16, 0.34) * (1 - seg(r, 0.5, 0.66)) * rw; magOut = S.reload > 0.36 && S.reload < 0.48 ? 1 : 0;
+        handK = seg(r, 0.06, 0.18) * (1 - seg(r, 0.7, 0.82)) * rw;
+        const tap = Math.exp(-(((r - 0.67) / 0.022) ** 2)) * rw; py += tap * 0.014; rx += tap * 0.05;
+        boltK = seg(r, 0.76, 0.84) * (1 - seg(r, 0.86, 0.9)) * rw;
         rz += boltK * 0.1; pz += boltK * 0.012;
       }
     }
 
     // lihat senjata (tombol Y)
-    if (this.inspT >= 0) {
-      this.inspT += dt / 3.2;
-      if (this.inspT >= 1 || a > 0.1 || r >= 0 || S.sprint) this.inspT = -1;
-      else { const t = this.inspT, i1 = seg(t, 0, 0.2) * (1 - seg(t, 0.46, 0.6)), i2 = seg(t, 0.46, 0.6) * (1 - seg(t, 0.86, 1)); ry += i1 * 0.85 - i2 * 0.5; rz += i1 * 0.35 + i2 * -1.0; rx += i1 * 0.2 + i2 * 0.28; px -= (i1 + i2) * 0.07; py += (i1 + i2) * 0.035; pz -= (i1 + i2) * 0.07; }
+    if (S.look >= 0) this.lookT = S.look;
+    if (S.lookP > 0) {
+      const t = this.lookT, lw = ease(S.lookP), i1 = seg(t, 0, 0.2) * (1 - seg(t, 0.46, 0.6)) * lw, i2 = seg(t, 0.46, 0.6) * (1 - seg(t, 0.86, 1)) * lw;
+      ry += i1 * 0.85 - i2 * 0.5; rz += i1 * 0.35 + i2 * -1.0; rx += i1 * 0.2 + i2 * 0.28; px -= (i1 + i2) * 0.07; py += (i1 + i2) * 0.035; pz -= (i1 + i2) * 0.07;
     }
 
     g.position.set(px, py, pz);
@@ -287,7 +261,7 @@ export class Viewmodels {
       if (shell) p.lerp(this._w.copy(d.mag).add(F(0, 2, -9 * (1 - shell))), shell);
       else { this._w.copy(d.mag); this._w.y -= mag * 0.2; this._w.x -= mag * 0.03; this._w.z += mag * 0.05; p.lerp(this._w, handK); }
     }
-    if (boltK && d.id === 'ar') p.lerp(this._w.copy(F(11 - boltK * 7, 3.4, 5.6)), seg(S.reload, 0.72, 0.78) * (1 - seg(S.reload, 0.88, 0.96)));
+    if (boltK && d.id === 'ar') p.lerp(this._w.copy(F(11 - boltK * 7, 3.4, 5.6)), seg(r, 0.72, 0.78) * (1 - seg(r, 0.88, 0.96)) * rw);
     hL.position.copy(p).applyMatrix4(g.matrix);
     hL.quaternion.copy(gq);
     if (L.cup) { hL.quaternion.multiply(CUP); } else if (handK && !shell) hL.quaternion.multiply(this._q.setFromEuler(this._e.set(0, 0, -handK * 0.9, 'YXZ')));

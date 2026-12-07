@@ -260,7 +260,8 @@ export class Battle {
   }
 
   // ---------------------------------------------------------------- mulai
-  start(P, round = null) {
+  start(P, round = null, size = this.NB + 1) {
+    this.bots = clamp(size, 2, this.NB + 1) - 1;
     this.ensure(round ? round.info.seed : undefined);
     this.net = round; this.sim = round || this.solo;
     const R = this.arena.rand;
@@ -277,7 +278,7 @@ export class Battle {
       this.phase = 'play';
       this.zone = { cx: 0, cz: 0, r: this.R + 60 }; this.next = null; this.zst = 'none'; this.zp = 0; this.zt = 0;
       this.sim.pl.alive = false;
-      this.sim.spawn(this.NB, { air: false });
+      this.sim.spawn(this.bots, { air: false });
       this.placePlayer(P);
       this.pl.vest = newGear(1, VEST);
       this.sim.pl.alive = true;
@@ -290,7 +291,7 @@ export class Battle {
       this.phase = 'plane';
       this.setPlanePos(P);
       P.yaw = Math.atan2(-dx, -dz); P.pitch = -0.35;
-      this.sim.spawn(this.NB);
+      this.sim.spawn(this.bots);
       this.sim.pl.alive = false;
       this.zone = { cx: 0, cz: 0, r: this.R + 2 }; // seluruh pulau aman di awal
       this.zp = 0; this.zst = 'wait'; this.zt = PHASES[0].wait; this.zfrom = null;
@@ -740,7 +741,7 @@ export class Battle {
       const b = bots[i], dx = b.x - cam.x, dz = b.z - cam.z, d = Math.hypot(dx, dz);
       if (b.hidden) continue; // masih di pesawat
       const aim = b.alive && (b.state === 'engage' || b.fireAnim > 0 || b.aiming) ? 1 : 0;
-      b.aimW += (aim - b.aimW) * Math.min(1, dt * 9);
+      b.aimW += (aim - b.aimW) * Math.min(1, dt * (b.fireAnim > 0 ? 30 : 9)); // menembak: laras langsung ke sasaran
       if (b.cgear !== b.vest.lv * 4 + b.helm.lv) { b.cgear = b.vest.lv * 4 + b.helm.lv; C.gear(i, GEAR_COL.vest[b.vest.lv] || 0xffffff, GEAR_COL.helm[b.helm.lv] || 0xffffff); }
       b.ph += cadence(b.alive ? b.speed : 0) * dt;
       if (b.alive && b.speed > 1.2 && b.air <= 0) {
@@ -832,7 +833,7 @@ export class Battle {
   rankOfPlayer() { const b = this.board(); return b.findIndex((r) => r.you) + 1; }
   summary(win) {
     const pl = this.pl;
-    const out = { mode: this.mode, win, place: win ? 1 : pl.place, kills: pl.kills, head: pl.head, time: this.time, dmg: Math.round(pl.dmg), total: this.NB + 1,
+    const out = { mode: this.mode, win, place: win ? 1 : pl.place, kills: pl.kills, head: pl.head, time: this.time, dmg: Math.round(pl.dmg), total: this.bots + 1,
       deaths: pl.deaths, bestStreak: pl.bestStreak, longest: Math.round(pl.longest), taken: Math.round(pl.taken), drops: pl.dropsTaken,
       accuracy: pl.shots ? Math.round((100 * pl.hits) / pl.shots) : 0, killedBy: this.killedBy || '', target: this.target };
     if (this.net) return this.net.summary(Object.assign(out, { winner: this.winner || '' }));
