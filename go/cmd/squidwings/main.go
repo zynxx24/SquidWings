@@ -35,6 +35,7 @@ func run() error {
 	port := flag.Int("port", 8080, "port gateway")
 	backendPort := flag.Int("backend-port", 8090, "port internal server Python")
 	attach := flag.String("attach", "", "pakai server Python yang sudah jalan di alamat ini (contoh http://127.0.0.1:8090), tanpa menyalakan yang baru")
+	gamePort := flag.Int("game-port", 8095, "port berisi game saja (add-on game) untuk link mabar ke teman, tanpa akses ke SquidWings; 0 = mati")
 	root := flag.String("root", "", "folder repo SquidWings (bawaan: induk folder go/)")
 	python := flag.String("python", "", "interpreter Python (bawaan: .venv repo)")
 	tunnel := flag.Bool("tunnel", false, "buka link Cloudflare untuk HP ke gateway ini; PIN akses tetap diperiksa Python, link dikirim ke Telegram")
@@ -75,18 +76,27 @@ func run() error {
 		return fmt.Errorf("alamat server Python tidak valid: %q", target)
 	}
 
-	server := &http.Server{
-		Addr:              net.JoinHostPort(*host, fmt.Sprint(*port)),
-		Handler:           gateway.New(backendURL, filepath.Join(repo, "web", "static")),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
+	gw := gateway.New(backendURL, filepath.Join(repo, "web", "static"))
+	server := newServer(*host, *port, gw)
 	listener, err := net.Listen("tcp", server.Addr)
 	if err != nil {
 		return fmt.Errorf("port %d sedang dipakai program lain; pilih yang lain dengan --port: %w", *port, err)
 	}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
+	if *gamePort != 0 {
+		game := newServer(*host, *gamePort, gw.GameOnly(filepath.Join(repo, "addons", "game", "web", "static")))
+		if gameListener, err := net.Listen("tcp", game.Addr); err != nil {
+			log.Printf("[gateway] port game %d sedang dipakai, link khusus mabar tidak tersedia (pilih yang lain dengan --game-port): %v", *gamePort, err)
+		} else {
+			go func() {
+				if err := game.Serve(gameListener); !errors.Is(err, http.ErrServerClosed) {
+					log.Printf("[gateway] port game berhenti: %v", err)
+				}
+			}()
+			defer game.Close()
+		}
+	}
 	log.Printf("[gateway] SquidWings siap di http://%s (Python di %s)", server.Addr, target)
 
 	var pythonDone <-chan error
@@ -106,6 +116,10 @@ func run() error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return server.Shutdown(shutdown)
+}
+
+func newServer(host string, port int, h http.Handler) *http.Server {
+	return &http.Server{Addr: net.JoinHostPort(host, fmt.Sprint(port)), Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second}
 }
 
 // repoRoot is --root, or the folder above go/ that holds main.py.

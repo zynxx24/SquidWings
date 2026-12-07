@@ -8,11 +8,13 @@ import { WEAPONS, Viewmodels } from './weapons.js';
 import { createInput } from './input.js';
 import * as A from './audio.js';
 import { Battle } from './battle.js';
-import { WSTAT, dmgAt, angDiff, DIFFS, VEST, HELM, newGear } from './ai.js';
+import { WSTAT, dmgAt, angDiff, DIFFS, VEST, HELM, newGear, BODY_S } from './ai.js';
+import { cadence } from './characters.js';
 import { createGyro } from './gyro.js';
 import { renderFinale } from './finale.js';
 import { createBoard } from './board.js';
 import { connectShell } from './embed.js';
+import { Link, mapSum } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -25,17 +27,22 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* tidak tersimpan */ } },
 };
 const settings = Object.assign({ sens: 1, vib: true, snd: true, q: 'auto', fps: 'max', fx: true, theme: 'lila', v: 0,
-  gyro: 'on', gsens: 1, assist: 1, auto: 2, marks: true, fov: 44, diff: 1, dmTarget: 100 }, store.get('riso.settings', {}));
+  gyro: 'on', gsens: 1, assist: 1, auto: 2, marks: true, fov: 70, view: 'fps', diff: 1, dmTarget: 100, name: '', online: true, room: { mode: 'dm', dm: 8, br: 20, sq: false } }, store.get('riso.settings', {}));
 if (settings.v < 2) { settings.v = 2; settings.fps = 'max'; } // v2: layar 120 Hz jadi bawaan
 if (settings.v < 3) { settings.v = 3; settings.theme = 'lila'; } // v3: tampilan baru, tema LILA jadi bawaan
 const saveSettings = () => store.set('riso.settings', settings);
 // HP dan tablet: layar padat piksel, GPU kecil, cepat panas. Dipakai untuk batas resolusi dan antialias.
 const MOBILE = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+if (settings.v < 4) {
+  // v4: sudut pandang selebar game tembak kompetitif (70 tegak = 102 mendatar di layar 16:9); laptop membidik sendiri
+  settings.v = 4; settings.fov = MOBILE ? 60 : 70;
+  if (!MOBILE) { settings.auto = 0; settings.assist = 0; }
+}
 
 async function boot() {
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: !MOBILE, alpha: false, stencil: false, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: false, alpha: false, stencil: false, powerPreference: 'high-performance' });
   } catch (e) {
     $('loading').innerHTML = '<div style="font-size:22px">WebGL tidak tersedia<br>di perangkat ini</div>';
     return;
@@ -55,7 +62,7 @@ async function boot() {
   const world = buildWorld(scene, grad);
   M.toonVC = world.toon;
   ['ink', 'blue', 'orange', 'paper', 'pink', 'teal', 'yellow'].forEach((k) => rimify(M[k], world.rim));
-  // di HP antialias dipegang render target pasca-proses (2x), bukan canvas: MSAA dua kali hanya membuang fill-rate
+  // antialias dipegang render target (2x di HP, 4x di laptop), bukan canvas: MSAA dua kali hanya membuang fill-rate
   const post = new Post(renderer, MOBILE ? 2 : 4);
 
   const fx = new FX(scene);
@@ -64,7 +71,7 @@ async function boot() {
     fx.emit(x, y, z, 8, { colors: [HEX.paper, HEX.pink], speed: 1.5, up: 2.2, life: 0.5, size: 0.08, grav: 2 });
     if (!field.silent) A.launch();
   };
-  const vm = new Viewmodels(camera, M);
+  const vm = new Viewmodels(camera);
   A.setEnabled(settings.snd);
 
   // elemen HUD
@@ -80,18 +87,18 @@ async function boot() {
     state: 'menu', prev: '', mode: 'timed', score: 0, shots: 0, hitShots: 0, streak: 0, bestStreak: 0, heads: 0, clays: 0,
     timeLeft: 90, cdT: 0, cdStep: -1, best: store.get('riso.best.timed', 0),
   };
-  const P = { x: 0, z: 2.4, yaw: 0, pitch: 0, rp: 0, ry: 0, bob: 0, h: 0, roll: 0, crouch: 0, vx: 0, vz: 0 };
+  const P = { x: 0, z: 2.4, yaw: 0, pitch: 0, rp: 0, ry: 0, bob: 0, h: 0, roll: 0, crouch: 0, vx: 0, vz: 0, vy: 0, air: false, ey: 0, jumpT: 0 };
   const inB = () => G.mode === 'battle';
   let battle = null;
   const battles = {};
   const isDM = () => inB() && battle && battle.mode === 'dm';
   const own = [true, false, false, false], res = [0, 0, 0, 0];
-  let crouchOn = false, crouchK = 0, healing = null, deadK = 0, sprinting = false;
+  let crouchOn = false, crouchK = 0, healing = null, deadK = 0, sprinting = false, landK = 0, spec = null;
   const ammo = WEAPONS.map((w) => w.mag);
   let cur = 0, ads = false, adsT = 0, cd = 0, queued = false, bloom = 0, burst = 0;
   let reloading = false, reloadT = 0, cycleT = -1, cycleDur = 1, autoReload = false, moveMag = 0, lastLX = 0, lastLY = 0;
   let time = 0, shownScore = -1, shownStreak = -1, shownSec = -1, scoped = false, lastGap = -1, resultTimer = 0;
-  let baseFov = 54, rangeFov = 54;
+  let baseFov = 54, rangeFov = 54, runK = 0, tpsK = 0;
   const zi = [0, 0, 0, 0];                       // indeks zoom terpilih per senjata
   const zoomOf = (i = cur) => WEAPONS[i].zooms[Math.min(zi[i], WEAPONS[i].zooms.length - 1)];
   const scopeOn = (i = cur) => zoomOf(i) >= 3.2;  // zoom besar = lensa teropong
@@ -102,25 +109,32 @@ async function boot() {
   const caps = MOBILE ? { eco: 0.85, auto: 1.25, high: 1.6 } : { eco: 1.0, auto: 1.5, high: 2.0 };
   const capNow = () => Math.min(DPR, caps[settings.q] || caps.auto);
   let pr = capNow();
+  // resolusi internal: adegan digambar paling banyak sekian juta piksel, lalu dibesarkan tajam ke resolusi layar
+  const BUDGET = MOBILE ? { eco: 0.5e6, auto: 1.1e6, high: 2.1e6 } : { eco: 1.0e6, auto: 2.1e6, high: 3.7e6 };
+  const SCALE_MIN = 0.5;
+  const scaleCap = () => clamp(Math.sqrt((BUDGET[settings.q] || BUDGET.auto) / (window.innerWidth * window.innerHeight * pr * pr)), SCALE_MIN, 1);
+  let rs = 1;
   let portrait = false, drawOnce = false, shellHidden = false;
   function resize() {
     drawOnce = true;
     const w = window.innerWidth, h = window.innerHeight;
     renderer.setPixelRatio(pr);
     renderer.setSize(w, h, false);
-    post.resize();
+    rs = Math.min(rs, scaleCap());
+    post.resize(rs);
     camera.aspect = w / h;
+    vm.setAspect(camera.aspect);
     rangeFov = clamp((2 * Math.atan(1 / camera.aspect) * 180) / Math.PI, 54, 76);
     setBase();
     applyFov(true);
     portrait = h > w;
     buildScopeTicks();
   }
-  // sudut pandang: mode battle lebih sempit (musuh tampak lebih besar), lapangan tembak tetap lebar
-  function setBase() { baseFov = inB() ? clamp(settings.fov, 34, 62) : rangeFov; }
+  // sudut pandang tegak: battle memakai pilihan pemain, lapangan tembak menyesuaikan bentuk layar
+  function setBase() { baseFov = inB() ? clamp(settings.fov, 50, 85) : rangeFov; }
   function setQuality(q) {
     settings.q = q; saveSettings();
-    pr = capNow();
+    pr = capNow(); rs = 1;
     applyFx();
     resize();
     gov.reset();
@@ -141,7 +155,7 @@ async function boot() {
   let lastFov = -1;
   function applyFov(force) {
     const zoom = lerp(1, zoomOf(), ease(adsT));
-    const fov = (2 * Math.atan(Math.tan((baseFov * Math.PI) / 360) / zoom) * 180) / Math.PI;
+    const fov = (2 * Math.atan((Math.tan((baseFov * Math.PI) / 360) * (1 + 0.07 * runK)) / zoom) * 180) / Math.PI; // lari: pandangan melebar sedikit
     if (force || Math.abs(fov - lastFov) > 0.004) { camera.fov = fov; camera.updateProjectionMatrix(); lastFov = fov; }
     return zoom;
   }
@@ -251,17 +265,31 @@ async function boot() {
   // tembak
   const hits = [];
   const tD = new THREE.Vector3(), tM = new THREE.Vector3(), tE = new THREE.Vector3(), tQ = new THREE.Vector3(), tR = new THREE.Vector3();
+  // kamera belakang bahu: dipakai saat dipilih (tombol V) dan tidak sedang membidik, atau saat menonton teman
+  const camO = new THREE.Vector3(), eyeV = new THREE.Vector3();
+  const tpsWanted = () => inB() && settings.view === 'tps' && battle && battle.phase === 'play' && !ads;
   function poseCamera(t) {
     const sway = scoped ? 1 : 0;
-    const bobY = Math.abs(Math.sin(P.bob)) * (sprinting ? 0.045 : 0.03) * moveMag;
+    const bobY = P.air ? 0 : Math.abs(Math.sin(P.bob)) * (sprinting ? 0.034 : 0.02) * moveMag;
     const eye = 1.62 - crouchK * 0.5;
-    const dk = ease(deadK);
-    camera.position.set(P.x, P.h + lerp(eye + bobY, 0.28, dk), P.z);
+    const dk = spec ? 0 : ease(deadK), strafe = (P.vx * Math.cos(P.yaw) - P.vz * Math.sin(P.yaw)) / 6;
+    camera.position.set(P.x, P.ey + lerp(eye + bobY - landK * 0.16, 0.28, dk), P.z);
     camera.rotation.set(
-      P.pitch + P.rp + Math.sin(t * 1.3) * 0.0011 * sway - dk * 0.35,
+      P.pitch + P.rp + Math.sin(t * 1.3) * 0.0011 * sway - dk * 0.35 - landK * 0.03,
       P.yaw + P.ry + Math.cos(t * 1.7) * 0.0009 * sway,
-      Math.sin(P.bob * 0.5) * 0.004 * moveMag + dk * 0.6
+      Math.sin(P.bob * 0.5) * 0.003 * moveMag + dk * 0.6 - (inB() ? strafe * 0.012 * (1 - adsT) : 0)
     );
+    eyeV.copy(camera.position);
+    const sp = spec && spec.b, k = sp ? 1 : ease(tpsK);
+    if (sp) eyeV.set(sp.x, sp.y + 1.7, sp.z);
+    if (k > 0.001) {
+      camO.set(sp ? 0.35 : 0.55 * k, 0.16 * k, (sp ? 3.4 : 2.7) * k).applyQuaternion(camera.quaternion);
+      // tarik kamera ke depan kalau ada dinding di belakang
+      const l = camO.length(); camO.multiplyScalar(1 / l);
+      const d = Math.min(l, battle.arena.ray(eyeV.x, eyeV.y, eyeV.z, camO.x, camO.y, camO.z, l + 0.3) - 0.22);
+      camera.position.copy(eyeV).addScaledVector(camO, Math.max(0.05, d));
+      if (camera.position.y < 0.25) camera.position.y = 0.25;
+    }
     camera.updateMatrixWorld();
   }
 
@@ -351,6 +379,7 @@ async function boot() {
     if (reloading || ammo[cur] >= w.mag || vm.switching || healing) return;
     if (inB() && res[cur] <= 0) return;
     reloading = true; reloadT = 0; ads = ads && scopeOn() ? false : ads;
+    if (inB() && battle.net) battle.net.reload(cur);
     A.reload(w.id, w.reload);
     updateAmmoHud();
   }
@@ -419,7 +448,21 @@ async function boot() {
     else if (code === 'KeyC' || code === 'ControlLeft') toggleCrouch();
     else if (code === 'KeyZ') cycleZoom();
     else if (code === 'KeyM') toggleMap();
+    else if (code === 'Space') doJump();
+    else if (code === 'KeyV') toggleView();
+    else if (code === 'KeyY') vm.inspect();
   };
+  function toggleView() {
+    if (!inB()) return;
+    settings.view = settings.view === 'tps' ? 'fps' : 'tps'; saveSettings(); A.ui(); refreshView();
+    bToast(settings.view === 'tps' ? 'KAMERA BELAKANG' : 'KAMERA MATA');
+  }
+  let refreshView = () => {};
+  function doJump() {
+    if (!inB() || G.state !== 'playing') return;
+    if (battle.phase === 'plane') { battle.jump(P); return; }
+    if (battle.phase === 'play' && battle.pl.alive) P.jumpT = 0.12; // diingat sebentar: tekan sedikit sebelum mendarat tetap melompat
+  }
   const lockMouse = () => { if (!MOBILE) I.lock(); };
 
   // gyro, bantuan bidik, penanda musuh
@@ -469,22 +512,22 @@ async function boot() {
   const AS = [{ fr: 1, mag: 0, tol: 0 }, { fr: 0.72, mag: 1.6, tol: 0.05 }, { fr: 0.5, mag: 3.2, tol: 0.1 }];
   function aimAssist(dt, push) {
     const a = AS[settings.assist] || AS[0];
-    battle.tol = a.tol;
+    battle.tol = battle.net ? 0 : a.tol; // online: yang dihitung kena harus sama dengan hitungan server
     if (!a.mag) return 1;
     const B = battle, bots = B.sim.bots;
     const cp = Math.cos(P.pitch), fx = -Math.sin(P.yaw) * cp, fy = Math.sin(P.pitch), fz = -Math.cos(P.yaw) * cp;
-    const ex = P.x, ey = camera.position.y, ez = P.z;
+    const ex = eyeV.x, ey = eyeV.y, ez = eyeV.z;
     let best = null, bestE = 1e9;
     for (let i = 0; i < bots.length; i++) {
       const b = bots[i];
       if (!b.alive || b.air > 0) continue;
-      const dx = b.x - ex, dz = b.z - ez, dy = 1.3 - ey, d = Math.hypot(dx, dy, dz);
-      if (d < 2 || d > 230) continue;
+      const dx = b.x - ex, dz = b.z - ez, dy = b.y + 1.3 - ey, d = Math.hypot(dx, dy, dz);
+      if (b.ally || d < 2 || d > 230) continue;
       const dot = (dx * fx + dy * fy + dz * fz) / d;
       if (dot < 0.9) continue;
       const ang = Math.acos(Math.min(1, dot)), rad = Math.atan(0.95 / d) + 0.01;
       if (ang > rad * 1.6) continue;
-      if (time - (b.pvT || -9) > 0.12) { b.pvT = time; b.pv = B.arena.los(ex, ey, ez, b.x, 1.3, b.z); }
+      if (time - (b.pvT || -9) > 0.12) { b.pvT = time; b.pv = B.arena.los(ex, ey, ez, b.x, b.y + 1.3, b.z); }
       if (!b.pv) continue;
       const e = ang / rad;
       if (e < bestE) { bestE = e; best = b; }
@@ -495,7 +538,7 @@ async function boot() {
       const dx = best.x - ex, dz = best.z - ez, h = Math.hypot(dx, dz);
       const k = Math.min(0.5, a.mag * dt * inside);
       P.yaw += angDiff(Math.atan2(-dx, -dz), P.yaw) * k;
-      P.pitch += (Math.atan2(1.3 - ey, h) - P.pitch) * k;
+      P.pitch += (Math.atan2(best.y + 1.3 - ey, h) - P.pitch) * k;
     }
     return lerp(1, a.fr, inside);
   }
@@ -521,9 +564,9 @@ async function boot() {
     const gap = time - autoLast;
     if (gap >= 0.022) {
       autoLast = time;
-      tD.set(0, 0, -1).applyQuaternion(camera.quaternion);
-      battle.trace(camera.position.x, camera.position.y, camera.position.z, tD.x, tD.y, tD.z, 1, hits);
-      const h = hits[0];
+      aimDir(tD);
+      battle.trace(eyeV.x, eyeV.y, eyeV.z, tD.x, tD.y, tD.z, 1, hits);
+      const h = hits[0] && !hits[0].bot.ally ? hits[0] : null;
       autoOn = h && h.t >= 1.5 && h.t <= WSTAT[w.id].fall[1] * 0.85 ? autoOn + Math.min(gap, 0.1) : 0;
     }
     return autoOn >= (w.id === 'amr' ? 0.14 : 0.07);
@@ -542,15 +585,15 @@ async function boot() {
     if (settings.marks && B.phase === 'play') {
       const bots = B.sim.bots;
       const cp = Math.cos(P.pitch), fx = -Math.sin(P.yaw) * cp, fy = Math.sin(P.pitch), fz = -Math.cos(P.yaw) * cp;
-      const ex = P.x, ey = camera.position.y, ez = P.z;
+      const ex = camera.position.x, ey = camera.position.y, ez = camera.position.z;
       mkList.length = 0;
       for (let i = 0; i < bots.length; i++) {
         const b = bots[i];
         if (!b.alive || b.air > 0) continue;
-        const dx = b.x - ex, dz = b.z - ez, dy = 1.7 - ey, d = Math.hypot(dx, dy, dz);
-        if (d < 6 || d > 190) continue;
+        const dx = b.x - ex, dz = b.z - ez, dy = b.y + 1.7 - ey, d = Math.hypot(dx, dy, dz);
+        if (!b.ally && (d < 6 || d > 190)) continue;
         if ((dx * fx + dy * fy + dz * fz) / d < 0.2) continue;
-        if (time - (b.mvT || -9) > 0.15) { b.mvT = time; b.mv = B.arena.los(ex, ey, ez, b.x, 1.55, b.z) || B.arena.los(ex, ey, ez, b.x, 1.0, b.z); }
+        if (time - (b.mvT || -9) > 0.15) { b.mvT = time; b.mv = b.ally || B.arena.los(ex, ey, ez, b.x, b.y + 1.55, b.z) || B.arena.los(ex, ey, ez, b.x, b.y + 1.0, b.z); }
         if (!b.mv) continue;
         b.mD = d; mkList.push(b);
       }
@@ -558,14 +601,15 @@ async function boot() {
       const W = window.innerWidth, H = window.innerHeight;
       for (let i = 0; i < mkList.length && n < MK; i++) {
         const b = mkList[i];
-        v3.set(b.x, 2.2, b.z).project(camera);
+        v3.set(b.x, b.y + 2.2, b.z).project(camera);
         if (v3.z > 1) continue;
         const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * H;
         if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
         const m = mkEls[n++];
         if (!m.shown) { m.d.style.display = ''; m.shown = true; }
         m.d.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0)`;
-        const txt = Math.round(b.mD) + 'M';
+        if (m.ally !== !!b.ally) { m.ally = !!b.ally; m.d.classList.toggle('ally', m.ally); }
+        const txt = b.human ? b.name + ' ' + Math.round(b.mD) + 'M' : Math.round(b.mD) + 'M';
         if (txt !== m.txt) { m.txt = txt; m.t.textContent = txt; }
       }
     }
@@ -573,7 +617,7 @@ async function boot() {
   }
 
   // alur layar
-  const screens = ['menu', 'pause', 'settings', 'result', 'fin'];
+  const screens = ['menu', 'rooms', 'lobby', 'pause', 'settings', 'result', 'fin'];
   function showScreen(name) { screens.forEach((n) => $(n).classList.toggle('on', n === name)); }
   function setHud(on) { el.hud.classList.toggle('on', on); document.body.classList.toggle('ingame', on); }
   document.body.classList.toggle('desk', !MOBILE);
@@ -593,7 +637,7 @@ async function boot() {
   }
 
   function startRound(mode) {
-    if (mode === 'battle') { startBattle(battle ? battle.mode : 'br'); return; }
+    if (mode === 'battle') { replay(); return; }
     leaveBattle();
     A.unlock(); A.setEnabled(settings.snd); A.ui();
     goFullscreen();
@@ -661,7 +705,7 @@ async function boot() {
 
   $('btnBattle').onclick = () => startBattle('br');
   $('btnDm').onclick = () => startBattle('dm');
-  $('brAgain').onclick = () => startBattle(battle ? battle.mode : 'br');
+  $('brAgain').onclick = () => replay();
   $('brMenu').onclick = () => { A.ui(); toMenu(); };
   $('btnTimed').onclick = () => startRound('timed');
   $('btnFree').onclick = () => startRound('free');
@@ -721,6 +765,8 @@ async function boot() {
   seg('segAssist', [[0, 'MATI'], [1, 'SEDANG'], [2, 'TINGGI']], () => settings.assist, (v) => { settings.assist = v; if (battle) battle.tol = AS[v].tol; });
   segAutoRefresh = () => seg('segAuto', AMODES, () => settings.auto, (v) => { settings.auto = v; autoOn = 0; refreshAutoUi(); });
   segAutoRefresh(); refreshAutoUi();
+  refreshView = () => seg('segView', [['fps', 'MATA'], ['tps', 'BELAKANG']], () => settings.view, (v) => { settings.view = v; });
+  refreshView();
   seg('segMarks', [[true, 'NYALA'], [false, 'MATI']], () => settings.marks, (v) => { settings.marks = v; });
   const diffOpts = DIFFS.map((d, i) => [i, d.name]);
   seg('segDiff', diffOpts, () => settings.diff, (v) => { settings.diff = v; diffChipsRefresh(); });
@@ -896,6 +942,7 @@ async function boot() {
     node.dataset.lv = g.lv;
     node.querySelector('s').style.transform = `scaleX(${g.lv ? Math.max(0, g.dur / T[g.lv].dur).toFixed(3) : 0})`;
   }
+  const itemLabel = (t) => (/^vest/.test(t) ? 'ROMPI LV' + t[4] : /^helm/.test(t) ? 'HELM LV' + t[4] : t === 'ammo' ? 'AMUNISI' : t === 'med' ? 'MEDKIT' : t.toUpperCase());
   const AMMO_GIVE = [12, 30, 8, 5], AMMO_CAP = [48, 120, 32, 20];
 
   function bToast(text, big) {
@@ -931,6 +978,7 @@ async function boot() {
     if (pl.hp >= 100) { bToast('HP SUDAH PENUH'); return; }
     ads = false; reloading = false; cycleT = -1; updateAmmoHud();
     healing = { t: 0, dur: 2.6 };
+    if (battle.net) battle.net.heal(true);
     A.healStart();
     bel.healI.style.width = '0%';
     bel.healbar.classList.add('on');
@@ -938,6 +986,7 @@ async function boot() {
   function cancelHeal(msg) {
     if (!healing) return;
     healing = null;
+    if (battle.net) battle.net.heal(false);
     bel.healbar.classList.remove('on');
     if (msg !== false) bToast('PENYEMBUHAN DIBATALKAN');
   }
@@ -982,8 +1031,22 @@ async function boot() {
       updateAmmoHud(); updateHealBtn();
       bToast('KAMU MUNCUL LAGI');
     },
+    // jawaban server saat online
+    hit: (x, y, z, dealt, head, killed) => hitFeedback(x, y, z, dealt, head, killed),
+    ammo(o, mag, rs_) {
+      o.forEach((v, i) => { own[i] = v; ammo[i] = mag[i]; res[i] = rs_[i]; });
+      if (reloading && ammo[cur] >= WEAPONS[cur].mag) reloading = false;
+      updateAmmoHud();
+    },
+    got(type) {
+      A.pickup();
+      const i = WEAPONS.findIndex((w) => w.id === type);
+      if (i >= 0 && !own[i]) { own[i] = true; ammo[i] = WEAPONS[i].mag; if (i > cur) selectWeapon(i); }
+      bToast('+ ' + itemLabel(type));
+    },
     lostTo(name, kills) { banner(name + ' MENANG', kills + ' KILL', 2600); },
-    died(name, wname, respawn) {
+    died(name, wname, respawn, watch) {
+      specT = watch ? 2.4 : 1e9;
       if (respawn) {
         cancelHeal(false); ads = false; I.fire = false; scoped = false; el.scope.classList.remove('on');
         document.body.classList.add('dead'); document.body.classList.remove('lowhp');
@@ -999,8 +1062,8 @@ async function boot() {
       post.kick(1); post.flash(0.6);
       if (settings.vib && navigator.vibrate) { try { navigator.vibrate([60, 40, 140]); } catch (e) { /* abaikan */ } }
     },
-    won() {
-      banner('JUARA!', 'KAMU PEMAIN TERAKHIR YANG BERTAHAN', 3000);
+    won(squad) {
+      banner('JUARA!', isDM() ? `PERTAMA MENCAPAI ${battle.target} KILL` : squad ? 'TIMMU YANG TERAKHIR BERTAHAN' : 'KAMU PEMAIN TERAKHIR YANG BERTAHAN', 3000);
       for (let i = 0; i < 4; i++) fx.emit(P.x, 1.2 + i * 0.4, P.z, 10, { colors: [HEX.orange, HEX.pink, HEX.yellow, HEX.paper, HEX.blue], speed: 4.5, up: 7, life: 1.6, size: 0.12, grav: 5, jit: 0.5 });
       post.flash(0.7);
     },
@@ -1052,12 +1115,28 @@ async function boot() {
   };
 
   function makeBattle(mode) {
-    return new Battle({ scene, camera, fx, toon: world.toon, rim: world.rim, mini: bel.mini, H: BH }, mode);
+    return new Battle({ scene, camera, fx, toon: world.toon, rim: world.rim, mini: bel.mini, H: BH, mobile: MOBILE, selfPose, ctl }, mode);
   }
 
+  // keadaan yang dikirim ke server bersama posisi
+  function ctl(o) { o.cur = cur; o.aim = ads || I.fire; o.crouch = crouchOn; o.ex = eyeV.x; o.ey = eyeV.y; o.ez = eyeV.z; }
+
+  // badan sendiri, terlihat dari kamera belakang
+  function selfPose(o) {
+    if (tpsK < 0.35 || battle.phase === 'dead') return false;
+    const sp = Math.hypot(P.vx, P.vz), pl = battle.pl;
+    selfPh += cadence(sp) * lastDt;
+    Object.assign(o, { x: P.x, y: P.ey, z: P.z, ground: B_floor(), yaw: P.yaw, pitch: P.pitch, vx: P.vx, vz: P.vz, phase: selfPh, mv: moveMag, crouch: crouchK, aim: sprinting ? 0 : 1, wid: cur,
+      vest: pl.vest.lv, helm: pl.helm.lv, flash: 0, fire: clamp(cd * 6, 0, 1), reload: reloading ? clamp(reloadT / WEAPONS[cur].reload, 0.01, 1) : 0, sc: BODY_S, dead: 0, air: P.air });
+    return true;
+  }
+  let selfPh = 0, lastDt = 0.016;
+  const B_floor = () => battle.arena.floorAt(P.x, P.z, 0.26, P.h + STEP);
+
   function battleEnd(win, sum) {
-    if (G.state !== 'playing') return;
+    if (!inB() || (G.state !== 'playing' && G.state !== 'paused')) return;
     G.state = 'result'; I.reset(); I.unlock(); ads = false;
+    link.leave();
     healing = null; bel.healbar.classList.remove('on'); setBoard(false);
     sum.accuracy = G.shots ? Math.round((100 * G.hitShots) / G.shots) : 0;
     if (sum.mode === 'dm') {
@@ -1085,17 +1164,121 @@ async function boot() {
   }
   refreshBattleBest();
 
-  function startBattle(mode = 'br') {
+  // ---------------------------------------------------------------- mabar: cari ruang, ruang tunggu, kabar sambungan
+  let joinMode = '', joinOpt = {}, joinTimer = 0, netNote = '', last = null;
+  const netEl = { btn: $('netBtn'), txt: $('netTxt'), name: $('netName'), note: $('netNote'), list: $('lobList'), left: $('lobT'), go: $('lobGo'), info: $('lobNote') };
+  const link = new Link({
+    status: refreshNet,
+    lobby(m) {
+      clearTimeout(joinTimer);
+      if (!$('lobby').classList.contains('on')) { exitArena(); G.state = 'menu'; setHud(false); showScreen('lobby'); I.unlock(); }
+      netEl.left.textContent = m.left;
+      netEl.list.textContent = '';
+      m.names.forEach((n, i) => { const li = document.createElement('li'); li.textContent = n; if (i === m.you) li.className = 'you'; netEl.list.appendChild(li); });
+      const n = m.names.length;
+      $('lobH').textContent = m.owner ? `ROOM ${m.owner.toUpperCase()}` : 'MENUNGGU PEMAIN';
+      netEl.info.textContent = (n > 1 ? `${n} orang dan ${m.total - n} bot. ` : `Orang yang membuka game ini bisa masuk. Sisanya ${m.total - 1} bot. `) + (m.sq ? 'Satu tim paling banyak 4 orang.' : 'Semua orang saling lawan.');
+      netEl.go.disabled = m.go;
+      netEl.go.textContent = m.go ? (n > 1 ? `SIAP ${m.ready}/${n}` : 'SIAP') : 'MULAI SEKARANG';
+    },
+    room(round) {
+      clearTimeout(joinTimer);
+      last = { size: round.slots.length, sq: round.info.sq, mode: round.mode };
+      enterBattle(round.mode, round);
+      if (mapSum(battle.arena) !== round.info.sum) { link.leave(); soloInstead('PETA SERVER BEDA VERSI · MAIN DENGAN BOT'); return; }
+      const n = round.humans();
+      bToast(n > 1 ? `MABAR · ${n} ORANG + ${round.slots.length - n} BOT` : round.mode === 'dm' ? `${round.slots.length - 1} BOT · ORANG LAIN BISA MASUK KAPAN SAJA` : `KAMU + ${round.slots.length - 1} BOT`, true);
+    },
+    refused(why) {
+      const named = joinOpt.room || joinOpt.make;
+      if ((why === 'started' || why === 'full') && !named) { joinRoom(joinMode, joinOpt); return; }
+      if (named && why !== 'server') {
+        clearTimeout(joinTimer); toMenu();
+        netNote = why === 'taken' || why === 'full' ? 'Room itu sudah penuh. Pilih room lain atau buat sendiri.' : why === 'busy' ? 'Server sedang penuh room. Gabung ke room yang ada, atau coba lagi sebentar lagi.' : 'Room itu sudah mulai atau sudah ditutup. Pilih room lain atau buat sendiri.';
+        refreshNet(); openRooms(); return;
+      }
+      if (inB() && battle.net) dropOut('Server mabar berhenti. Main lagi untuk masuk ruang baru.');
+      else soloInstead('SERVER MABAR PENUH · MAIN DENGAN BOT');
+    },
+    lost() { clearTimeout(joinTimer); dropOut('Sambungan ke server putus. Game mencoba menyambung lagi.'); },
+  });
+  function refreshNet() {
+    const s = link.state, n = link.online, on = settings.online;
+    netEl.btn.classList.toggle('on', on && s === 'on');
+    netEl.btn.setAttribute('aria-pressed', String(on));
+    netEl.txt.textContent = !on ? 'MAIN SENDIRI' : s === 'on' ? (n > 1 ? `MABAR · ${n} ONLINE` : 'MABAR · BARU KAMU') : s === 'wait' ? 'MENYAMBUNG…' : s === 'old' ? 'MUAT ULANG HALAMAN' : 'OFFLINE · LAWAN BOT';
+    netEl.note.textContent = $('rmErr').textContent = netNote;
+    $('roomN').textContent = on && s === 'on' && link.rooms.length ? `${link.rooms.length} BUKA` : 'BUAT';
+    if ($('rooms').classList.contains('on')) refreshRooms();
+  }
+  function setOnline(v) { settings.online = v; saveSettings(); netNote = ''; if (v) link.open(); else link.close(); refreshNet(); }
+  netEl.btn.onclick = () => { A.unlock(); A.ui(); setOnline(!settings.online); };
+  if (!settings.name) { settings.name = 'Pemain' + (100 + ((Math.random() * 900) | 0)); saveSettings(); }
+  netEl.name.value = settings.name;
+  netEl.name.onchange = () => { settings.name = netEl.name.value.trim() || settings.name; netEl.name.value = settings.name; saveSettings(); };
+  netEl.name.onkeydown = (e) => { if (e.key === 'Enter') netEl.name.blur(); };
+  netEl.go.onclick = () => { A.ui(); link.send({ t: 'go' }); };
+  $('lobNo').onclick = () => { A.ui(); toMenu(); };
+  function joinRoom(mode, opt = {}) {
+    joinMode = mode; joinOpt = opt;
+    clearTimeout(joinTimer);
+    joinTimer = setTimeout(() => { if (link.waiting) { link.leave(); soloInstead('SERVER TIDAK MENJAWAB · MAIN DENGAN BOT'); } }, 5000);
+    link.join(mode, { name: settings.name, diff: settings.diff, target: settings.dmTarget, ...opt });
+  }
+
+  // ---------------------------------------------------------------- room: buat sendiri dengan jumlah bebas, atau masuk ke room orang
+  const RM = settings.room, rmMax = { dm: 16, br: 50 };
+  function refreshRooms() {
+    const m = RM.mode, size = $('rmSize'), ready = settings.online && link.ok;
+    size.max = rmMax[m]; size.value = RM[m]; $('rmSizeV').textContent = RM[m];
+    $('rmSqRow').style.display = m === 'br' ? '' : 'none';
+    $('rmInfo').textContent = !ready ? 'Belum tersambung ke server. Nyalakan mabar di menu, lalu coba lagi.'
+      : `Kamu dan ${RM[m] - 1} bot. Tiap orang yang masuk menggantikan satu bot` + (m === 'br' && RM.sq ? ' dan jadi teman setim.' : ' dan jadi musuhmu.') + (m === 'br' ? ' Room terkunci begitu pesawat berangkat.' : '');
+    $('rmGo').disabled = !ready;
+    const list = $('rmList'), had = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.room : '';
+    list.textContent = '';
+    if (!link.rooms.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = 'Belum ada. Buat satu, lalu minta temanmu membuka game ini.'; list.appendChild(li); }
+    for (const r of link.rooms) {
+      const li = document.createElement('li'), n = document.createElement('div'), sm = document.createElement('small'), b = document.createElement('button');
+      n.className = 'rn'; n.textContent = r.owner ? `Room ${r.owner}` : 'Room umum';
+      sm.textContent = `${r.mode === 'dm' ? 'Tarung kill' : 'Battle royale'} · ${r.n} orang + ${r.size - r.n} bot · ${r.sq ? 'satu tim' : 'saling lawan'}`;
+      b.type = 'button'; b.dataset.room = r.id; b.disabled = !ready || r.n >= r.max; b.textContent = r.n >= r.max ? 'PENUH' : 'GABUNG';
+      b.setAttribute('aria-label', `Gabung ${n.textContent}`);
+      b.onclick = () => startBattle(r.mode, { room: r.id });
+      n.appendChild(sm); li.append(n, b); list.appendChild(li);
+      if (had === String(r.id)) b.focus();
+    }
+  }
+  function openRooms() { showScreen('rooms'); refreshRooms(); }
+  seg('segRm', [['dm', 'TARUNG KILL'], ['br', 'BATTLE ROYALE']], () => RM.mode, (v) => { RM.mode = v; refreshRooms(); });
+  seg('segSq', [[false, 'JADI MUSUH'], [true, 'SATU TIM']], () => RM.sq, (v) => { RM.sq = v; refreshRooms(); });
+  $('rmSize').oninput = () => { RM[RM.mode] = +$('rmSize').value; refreshRooms(); };
+  $('rmSize').onchange = saveSettings;
+  $('btnRoom').onclick = () => { A.unlock(); A.ui(); netNote = ''; refreshNet(); openRooms(); };
+  $('rmNo').onclick = () => { A.ui(); netNote = ''; refreshNet(); showScreen('menu'); };
+  $('rmGo').onclick = () => startBattle(RM.mode, { make: true, size: RM[RM.mode], sq: RM.sq });
+  // main lagi: masuk ke jenis room yang sama, jadi satu rombongan bertemu lagi
+  function replay() { const m = battle ? battle.mode : 'br'; startBattle(m, last && last.mode === m ? { size: last.size, sq: last.sq } : {}); }
+  function soloInstead(why) { enterBattle(joinMode, null); bToast(why, true); }
+  function dropOut(why) { netNote = why; toMenu(); refreshNet(); }
+  if (settings.online) link.open();
+  refreshNet();
+
+  function startBattle(mode = 'br', opt = {}) {
     A.unlock(); A.setEnabled(settings.snd); A.ui();
-    goFullscreen();
+    goFullscreen(); lockMouse();
+    netNote = ''; refreshNet();
+    if (settings.online && link.ok) joinRoom(mode, opt); else enterBattle(mode, null);
+  }
+  function enterBattle(mode, round) {
     clearTimeout(resultTimer);
     if (battle && battle.mode !== mode) battle.show(false);
     battle = battles[mode] || (battles[mode] = makeBattle(mode));
-    battle.ensure(); // mode tarung dibangun saat pertama dipilih, BR sudah dibangun saat memuat
-    battle.target = settings.dmTarget;
+    battle.ensure(round ? round.info.seed : undefined); // mode tarung dibangun saat pertama dipilih, BR sudah dibangun saat memuat
+    battle.target = round ? round.info.target : settings.dmTarget;
     Object.assign(G, { mode: 'battle', score: 0, shots: 0, hitShots: 0, streak: 0, bestStreak: 0, heads: 0, clays: 0 });
     setBase(); zi.fill(0); applyFov(true);
-    battle.sim.setDiff(settings.diff); battle.tol = (AS[settings.assist] || AS[0]).tol;
+    battle.solo.setDiff(settings.diff); battle.tol = (AS[settings.assist] || AS[0]).tol;
     gy.clear(); gyroOn();
     mkEls.forEach((m) => { m.d.style.display = 'none'; m.shown = false; });
     const cl = document.body.classList;
@@ -1109,7 +1292,7 @@ async function boot() {
     WEAPONS.forEach((w, i) => { ammo[i] = w.mag; res[i] = 0; });
     res[0] = 24;
     cur = 0; vm.use(0); vm.sw = 1; vm.phase = '';
-    P.rp = P.ry = 0; P.bob = 0; P.vx = P.vz = 0; P.roll = 0; P.crouch = 0;
+    P.rp = P.ry = 0; P.bob = 0; P.vx = P.vz = P.vy = 0; P.air = false; P.jumpT = 0; P.roll = 0; P.crouch = 0; I.spaceFire = false; spec = null; tpsK = 0;
     ads = false; adsT = 0; cd = 0; bloom = 0; burst = 0; reloading = false; cycleT = -1; queued = false; autoReload = false;
     healing = null; crouchOn = false; crouchK = 0; deadK = 0; sprinting = false; moveMag = 0; stepK = 0;
     bel.healbar.classList.remove('on'); bel.crch.classList.remove('on');
@@ -1117,7 +1300,7 @@ async function boot() {
     Object.assign(hudC, { alive: -1, kills: -1, zt: '', hp: -1, gear: '', alt: -1, hdg: -999, meds: -1, rsp: -1 });
     I.reset();
     battle.show(true);
-    battle.start(P);
+    battle.start(P, round);
     if (dm) dmLoadout();
     updateAmmoHud(); updateHealBtn();
     showScreen(null); setHud(true); lockMouse();
@@ -1126,39 +1309,53 @@ async function boot() {
     if (dm) banner('TARUNG!', `PERTAMA KE ${battle.target} KILL MENANG`, 1700);
     else banner('NAIK PESAWAT', 'TEKAN LOMPAT SAAT DI ATAS TEMPAT TUJUAN', 2200);
   }
-  function leaveBattle() {
+  function leaveBattle() { link.leave(); clearTimeout(joinTimer); exitArena(); }
+  function exitArena() {
     if (!battle) { G.mode = G.mode === 'battle' ? 'timed' : G.mode; return; }
     document.body.classList.remove('battle', 'dropping', 'dead', 'outz', 'lowhp', 'mode-dm', 'plane');
     setBoard(false);
-    world.setArena(false); battle.show(false); battle.phase = 'idle'; field.root.visible = true;
+    world.setArena(false); battle.show(false); battle.phase = 'idle'; battle.net = null; battle.sim = battle.solo; field.root.visible = true;
     healing = null; crouchOn = false; crouchK = 0; deadK = 0; sprinting = false;
-    P.h = 0; P.roll = 0; P.crouch = 0; P.vx = P.vz = 0;
+    P.h = P.ey = 0; P.roll = 0; P.crouch = 0; P.vx = P.vz = P.vy = 0; P.air = false; runK = tpsK = landK = 0; spec = null; I.spaceFire = true;
     bel.healbar.classList.remove('on'); bel.crch.classList.remove('on');
     if (G.mode === 'battle') G.mode = 'timed';
     setBase(); applyFov(true);
   }
 
+  // arah dari mata ke titik yang ditunjuk silang bidik; kamera belakang melihat titik itu dari tempat lain
+  const aimP = new THREE.Vector3(), aimHits = [];
+  function aimDir(out) {
+    out.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    if (tpsK < 0.01) return out;
+    const c = camera.position, skip = Math.max(0, (eyeV.x - c.x) * out.x + (eyeV.y - c.y) * out.y + (eyeV.z - c.z) * out.z) + 0.3;
+    const env = battle.trace(c.x + out.x * skip, c.y + out.y * skip, c.z + out.z * skip, out.x, out.y, out.z, 1, aimHits);
+    const t = skip + Math.max(2, aimHits.length ? aimHits[0].t : env.envT);
+    return out.set(c.x + out.x * t - eyeV.x, c.y + out.y * t - eyeV.y, c.z + out.z * t - eyeV.z).normalize();
+  }
+  const bx = new THREE.Vector3(), by = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   function shootBattle(w) {
     ammo[cur]--; G.shots++;
     A.shot(w.id);
     if (settings.vib && navigator.vibrate) { try { navigator.vibrate(w.vib); } catch (e) { /* abaikan */ } }
     battle.playerShot(P.x, P.z, w.id); battle.pl.shots++;
-    const sp = spreadNow();
-    const ox = camera.position.x, oy = camera.position.y, oz = camera.position.z;
-    vm.muzzleWorld(tM);
-    const k0 = battle.pl.kills;
+    const sp = spreadNow(), ox = eyeV.x, oy = eyeV.y, oz = eyeV.z;
+    if (tpsK > 0.5) { const q = battle.selfMuzzle(); tM.set(q[0], q[1], q[2]); } else vm.muzzleWorld(tM);
+    aimDir(aimP);
+    bx.crossVectors(aimP, UP).normalize(); by.crossVectors(bx, aimP);
+    const k0 = battle.pl.kills, dirs = [];
     let dealt = 0, head = false, first = null;
     for (let p = 0; p < w.pellets; p++) {
       const a = Math.random() * TAU, r = sp * Math.sqrt(Math.random()), sr = Math.sin(r);
-      tD.set(sr * Math.cos(a), sr * Math.sin(a), -Math.cos(r)).applyQuaternion(camera.quaternion);
+      tD.copy(aimP).multiplyScalar(Math.cos(r)).addScaledVector(bx, sr * Math.cos(a)).addScaledVector(by, sr * Math.sin(a));
+      dirs.push(tD.x, tD.y, tD.z);
       const env = battle.trace(ox, oy, oz, tD.x, tD.y, tD.z, w.pen, hits);
       let endT = hits.length >= w.pen ? hits[hits.length - 1].t : env.envT;
       for (let i = 0; i < hits.length; i++) {
         const h = hits[i];
-        const dm = dmgAt(w.id, h.t, h.head);
+        if (h.bot.ally) continue;
         if (!first) first = h; if (h.head) head = true;
         if (p < 3) fx.emit(h.x, h.y, h.z, 4, { colors: [HEX.pink, HEX.orange, HEX.paper], speed: 1.6, up: 1.8, life: 0.55, size: 0.07, grav: 8 });
-        dealt += battle.hitBot(h.bot, dm, h.head, w.id);
+        if (!battle.net) dealt += battle.hitBot(h.bot, dmgAt(w.id, h.t, h.head), h.head, w.id);
       }
       if (hits.length < w.pen && env.envType && env.envT < 400 && p < 4) {
         const ix = ox + tD.x * env.envT, iy = oy + tD.y * env.envT, iz = oz + tD.z * env.envT;
@@ -1168,20 +1365,54 @@ async function boot() {
       if (endT > 160) endT = 160;
       if (p < 3 && !scoped) fx.tracer(tM.x, tM.y, tM.z, ox + tD.x * endT, oy + tD.y * endT, oz + tD.z * endT, w.tracerW, w.id === 'amr' ? 0.14 : 0.06);
     }
-    if (first) {
-      G.hitShots++;
-      const killed = battle.pl.kills > k0;
-      hitMarker(head || killed);
-      A.hitFlesh(head);
-      showPop(first.x, first.y, first.z, '' + Math.round(dealt), '', head);
-      post.kick(head ? 0.6 : 0.3);
-    }
+    // main online: server yang menentukan kena atau tidak, jawabannya datang lewat BH.hit
+    if (battle.net) battle.net.shot(cur, dirs);
+    else if (first) hitFeedback(first.x, first.y, first.z, dealt, head, battle.pl.kills > k0);
+  }
+  function hitFeedback(x, y, z, dealt, head, killed) {
+    G.hitShots++;
+    hitMarker(head || killed);
+    A.hitFlesh(head);
+    showPop(x, y, z, '' + Math.round(dealt), '', head);
+    post.kick(head ? 0.6 : 0.3);
   }
 
   const bO = { x: 0, z: 0 };
+  // lompat, jatuh, dan naik ke peti atau atap
+  const STEP = 0.38, JUMP_V = 5.3, GRAV = 14.5;
+  function vertical(dt, B) {
+    P.jumpT -= dt;
+    const fl = B.arena.floorAt(P.x, P.z, 0.26, P.h + (P.air && P.vy > 0 ? 0.05 : STEP));
+    if (!P.air) {
+      if (P.jumpT > 0 && !healing) { P.jumpT = 0; P.vy = JUMP_V; P.air = true; crouchOn = false; bel.crch.classList.remove('on'); A.stepSelf(true); }
+      else if (P.h > fl + 0.06) { P.air = true; P.vy = 0; } else { P.h = fl; P.vy = 0; }
+    }
+    if (P.air) {
+      P.vy -= GRAV * dt; P.h += P.vy * dt;
+      const top = B.arena.ceilAt(P.x, P.z, 0.26, P.h + 1.2);
+      if (P.vy > 0 && P.h + 1.78 > top) { P.h = Math.max(fl, top - 1.78); P.vy = 0; }
+      const f2 = B.arena.floorAt(P.x, P.z, 0.26, P.h + (P.vy > 0 ? 0.05 : STEP));
+      if (P.vy <= 0 && P.h <= f2) {
+        const v = -P.vy; P.h = f2; P.vy = 0; P.air = false;
+        if (v > 3) { landK = Math.min(1, v / 9); vm.land(v); A.stepSelf(true); if (v > 7) { A.land(); fx.dust(P.x, P.h + 0.05, P.z); } if (!crouchOn) B.sim.noise(P.x, P.z, 12, null); }
+      }
+    }
+  }
+  // teman setim masih hidup: tonton mereka sampai tim habis
+  let specT = 1e9;
+  function spectate(dt) {
+    if (battle.phase !== 'dead' || !battle.net || battle.mode !== 'br') { spec = null; return; }
+    if (spec && spec.b.alive) { P.x = spec.b.x; P.z = spec.b.z; P.h = P.ey = spec.b.y; specT = 1.5; return; }
+    specT -= dt;
+    if (specT > 0) return;
+    const b = battle.net.allies()[0];
+    spec = b ? { b } : null;
+    if (b) { bToast('MENONTON ' + b.name.toUpperCase(), true); document.body.classList.remove('dead'); }
+  }
   function playBattle(dt) {
     const B = battle, w = WEAPONS[cur], ph = B.phase;
     const alive = ph === 'drop' || ph === 'play' || ph === 'plane';
+    spectate(dt);
     const active = G.state === 'playing';
 
     // arah bidik: putaran bebas 360°
@@ -1227,36 +1458,43 @@ async function boot() {
       if (r > B.R + 25) { P.x *= (B.R + 25) / r; P.z *= (B.R + 25) / r; }
       sprinting = false; moveMag = 0; ads = false;
     } else {
-      sprinting = alive && m > 0.93 && !ads && !crouchOn && !healing;
-      const base = crouchOn ? 2.2 : sprinting ? 6.4 : 4.3;
+      const slow = K.has('ShiftLeft') || K.has('ShiftRight'); // jalan pelan: langkah tidak terdengar
+      sprinting = alive && m > 0.93 && iy > -0.2 && !ads && !crouchOn && !healing && !slow;
+      const base = crouchOn ? 2.2 : slow ? 2.6 : sprinting ? 6.4 : 4.3;
       const spd = base * (1 - 0.45 * ease(adsT)) * (healing ? 0.4 : 1);
-      const k = 1 - Math.exp(-dt * (m > 0.05 ? 12 : 16));
+      const k = 1 - Math.exp(-dt * (P.air ? 2.4 : m > 0.05 ? 13 : 17)); // di udara arah hanya bisa sedikit diubah
       P.vx += ((cy * ix - sy * iy) * spd - P.vx) * k; P.vz += ((-sy * ix - cy * iy) * spd - P.vz) * k;
       if (alive) {
         P.x += P.vx * dt; P.z += P.vz * dt;
         bO.x = P.x; bO.z = P.z;
-        B.arena.push(bO, 0.36, 0.25, 1.7);
+        B.arena.push(bO, 0.36, P.h + STEP, P.h + 1.7);
         // tidak menembus pemain lain
         const bots = B.sim.bots;
         for (let i = 0; i < bots.length; i++) {
           const b = bots[i];
-          if (!b.alive || b.air > 0) continue;
+          if (!b.alive || b.air > 0 || Math.abs(b.y - P.h) > 1.6) continue;
           const dx = bO.x - b.x, dz = bO.z - b.z, d2 = dx * dx + dz * dz;
           if (d2 < 0.5625 && d2 > 1e-6) { const d = Math.sqrt(d2), pu = (0.75 - d); bO.x += (dx / d) * pu; bO.z += (dz / d) * pu; }
         }
         const r = Math.hypot(bO.x, bO.z);
         if (r > B.R - 1.2) { bO.x *= (B.R - 1.2) / r; bO.z *= (B.R - 1.2) / r; }
         P.x = bO.x; P.z = bO.z;
+        vertical(dt, B);
       }
       const sp = Math.hypot(P.vx, P.vz);
       moveMag += (clamp(sp / 4.3, 0, 1) - moveMag) * (1 - Math.exp(-dt * 10));
-      P.bob += dt * (sprinting ? 11 : crouchOn ? 5.5 : 8.5) * moveMag;
+      if (!P.air) P.bob += dt * (sprinting ? 11 : crouchOn || slow ? 5.5 : 8.5) * moveMag;
       const sk = Math.floor(P.bob / Math.PI);
       if (sk !== stepK) {
         stepK = sk;
-        if (moveMag > 0.3 && alive) { A.stepSelf(sprinting); if (!crouchOn) B.sim.noise(P.x, P.z, sprinting ? 16 : 7, null); }
+        if (moveMag > 0.3 && alive && !P.air) { if (!slow) A.stepSelf(sprinting); if (!crouchOn && !slow) B.sim.noise(P.x, P.z, sprinting ? 16 : 7, null); }
       }
     }
+    // mata mengikuti kaki dengan halus saat naik undakan; di udara dan saat terjun menempel langsung
+    if (P.air || ph !== 'play' || Math.abs(P.ey - P.h) > 1.5) P.ey = P.h; else P.ey += (P.h - P.ey) * (1 - Math.exp(-dt * 18));
+    landK *= Math.exp(-dt * 9);
+    runK += ((sprinting && !P.air ? 1 : 0) - runK) * (1 - Math.exp(-dt * 7));
+    tpsK = clamp(tpsK + (tpsWanted() ? 1 : -1) * (dt / 0.16), 0, 1);
     crouchK += ((crouchOn ? 1 : 0) - crouchK) * (1 - Math.exp(-dt * 12));
     P.crouch = crouchK;
     deadK += ((ph === 'dead' ? 1 : 0) - deadK) * (1 - Math.exp(-dt * 2.6));
@@ -1349,8 +1587,12 @@ async function boot() {
   }
   function toggleMap() { if (!battle || !inB()) return; battle.mzoom = !battle.mzoom; bel.minit.textContent = battle.mzoom ? 'ZOOM' : 'PETA'; battle.mT = 0; A.ui(); }
   hold(bel.crch, toggleCrouch);
+  hold($('jmp'), doJump);
+  hold($('viewb'), toggleView);
   hold(bel.minib, toggleMap);
 
+  // online tidak bisa dijeda: pertandingan jalan terus di belakang menu jeda
+  const netPaused = () => G.state === 'paused' && inB() && !!battle.net;
   function demoCam() {
     P.x = 0; P.z = 2.4;
     P.yaw = Math.sin(time * 0.17) * 0.5; P.pitch = 0.03 + Math.sin(time * 0.11) * 0.03;
@@ -1359,12 +1601,12 @@ async function boot() {
   }
 
   function update(dt) {
-    time += dt;
+    time += dt; lastDt = dt;
     let zoom = 1;
     const bat = inB();
     if (!MOBILE) document.body.classList.toggle('needlock', (G.state === 'playing' || G.state === 'countdown') && !I.locked);
     if (G.state === 'playing' || G.state === 'countdown') zoom = bat ? playBattle(dt) : play(dt);
-    else if (G.state === 'result' && bat) zoom = playBattle(dt);
+    else if ((G.state === 'result' || netPaused()) && bat) zoom = playBattle(dt);
     else if (G.state === 'menu' || G.state === 'result') demoCam();
     else { gy.clear(); return; } // jeda: bekukan semuanya
 
@@ -1373,13 +1615,13 @@ async function boot() {
     poseCamera(time);
     if (bat && battle) { battle.setYaw(P.yaw); battle.update(dt, P, camera); updateMarks(); }
     const w = WEAPONS[cur];
-    // senjata di tangan disesuaikan dengan sudut pandang dasar agar ukurannya di layar tetap
-    const vf = bat ? Math.tan((27 * Math.PI) / 180) / Math.tan((baseFov * Math.PI) / 360) : 1;
+    // arah gerak samping relatif pandangan: senjata ikut miring
+    const strafe = bat ? clamp((P.vx * Math.cos(P.yaw) - P.vz * Math.sin(P.yaw)) / 5, -1, 1) : clamp(I.mx + (I.keys.has('KeyD') ? 1 : 0) - (I.keys.has('KeyA') ? 1 : 0), -1, 1);
     vm.update(dt, {
-      ads: adsT, mv: moveMag, lx: lastLX, ly: lastLY, time,
-      reload: reloading ? (w.perShell ? 0.5 : clamp(reloadT / w.reload, 0, 1)) : -1,
+      ads: adsT, mv: P.air ? 0 : moveMag, lx: lastLX, ly: lastLY, time, bob: P.bob, strafe, sprint: sprinting, vy: P.vy || 0,
+      reload: reloading ? clamp(reloadT / w.reload, 0, 1) : -1, shells: clamp(reloadT / w.reload, 0, 1),
       cycle: cycleT >= 0 ? clamp(cycleT / cycleDur, 0, 1) : -1,
-      scoped, zoom: zoom * vf, hide: G.state === 'menu' || (G.state === 'result' && !bat) || (bat && battle && (battle.phase === 'drop' || battle.phase === 'dead' || battle.phase === 'plane')),
+      scoped, hide: G.state === 'menu' || (G.state === 'result' && !bat) || (bat && battle && (battle.phase === 'drop' || battle.phase === 'dead' || battle.phase === 'plane' || tpsK > 0.35 || spec)),
     });
     lastLX = lastLY = 0;
     world.tick(time, camera, renderer.domElement.height);
@@ -1404,13 +1646,13 @@ async function boot() {
   const rafDts = [];
   let fpsT = 0, fpsN = 0;
 
-  // Pengatur kualitas: menurunkan resolusi (lalu shader pasca-proses) saat frame telat, dan menaikkannya lagi
+  // Pengatur kualitas: menurunkan resolusi internal (lalu shader pasca-proses, lalu kanvas) saat frame telat, dan menaikkannya lagi
   // setelah lama stabil. Layar 120 Hz yang tidak sanggup 120 fps dikunci ke 60 fps yang rata dulu, baru resolusi turun:
   // 60 fps stabil terasa lebih mulus dan tidak membuat HP panas.
   const gov = {
     sum: 0, n: 0, settle: 60, good: 0, backoff: 6, lock60: false,
     reset() { this.sum = 0; this.n = 0; this.settle = 45; this.good = 0; this.backoff = 6; this.lock60 = false; },
-    round() { this.reset(); pr = capNow(); post.setEnabled(fxWanted()); resize(); applyPacing(); },
+    round() { this.reset(); pr = capNow(); rs = 1; post.setEnabled(fxWanted()); resize(); applyPacing(); },
     target() { return 1000 / (refresh / skip); },
     sample(ms) {
       if (ms > 100) return;                // tab baru kembali / jeda panjang: bukan ukuran beban
@@ -1425,15 +1667,15 @@ async function boot() {
     down() {
       this.settle = 30;
       if (skip === 1 && refresh > 75 && !this.lock60) { this.lock60 = true; applyPacing(); return; }
-      if (pr > 1.01) { pr = Math.max(1, pr - 0.125); resize(); }
+      if (rs > SCALE_MIN + 0.01) { rs = Math.max(SCALE_MIN, rs * 0.86); post.resize(rs); }
       else if (post.on) post.setEnabled(false);
-      else if (pr > 0.76) { pr = Math.max(0.75, pr - 0.1); resize(); }
+      else if (pr > 0.76) { pr = Math.max(0.75, pr - 0.2); resize(); }
     },
     up() {
       this.settle = 30;
-      if (pr < 1 - 0.01) { pr = Math.min(1, pr + 0.1); resize(); }
+      if (pr < capNow() - 0.01) { pr = Math.min(capNow(), pr + 0.2); resize(); }
       else if (!post.on && fxWanted()) post.setEnabled(true);
-      else if (pr < capNow() - 0.01) { pr = Math.min(capNow(), pr + 0.125); resize(); }
+      else if (rs < scaleCap() - 0.01) { rs = Math.min(scaleCap(), rs / 0.86); post.resize(rs); }
     },
   };
   function applyPacing() {
@@ -1459,9 +1701,9 @@ async function boot() {
     if (measured && ++skipC < skip) return;
     skipC = 0;
     if (portrait || shellHidden) { lastT = now; return; }
-    const live = G.state === 'playing' || G.state === 'countdown';
+    const live = G.state === 'playing' || G.state === 'countdown' || netPaused();
     // jeda: gambar terakhir tetap tampil, GPU istirahat. Menu: cukup 30 fps untuk kamera demo.
-    if (G.state === 'paused') {
+    if (G.state === 'paused' && !netPaused()) {
       lastT = now;
       if (drawOnce) { drawOnce = false; post.render(scene, camera); } // ganti ukuran/tema saat jeda menghapus canvas
       return;
@@ -1477,7 +1719,7 @@ async function boot() {
     if (live && measured) gov.sample(raw * 1000);
     if (showFps) {
       fpsT += raw; fpsN++;
-      if (fpsT > 0.5) { fpsEl.textContent = Math.round(fpsN / fpsT) + ' fps · ' + Math.round(refresh) + 'Hz/' + skip + ' · x' + pr.toFixed(2) + ' · ' + renderer.info.render.calls + ' dc · fx ' + (post.on ? 'on' : 'off'); fpsT = 0; fpsN = 0; }
+      if (fpsT > 0.5) { fpsEl.textContent = Math.round(fpsN / fpsT) + ' fps · ' + Math.round(refresh) + 'Hz/' + skip + ' · x' + pr.toFixed(2) + ' · ' + post.u.uRes.value.x + 'x' + post.u.uRes.value.y + ' · ' + renderer.info.render.calls + ' dc · fx ' + (post.on ? 'on' : 'off'); fpsT = 0; fpsN = 0; }
     }
   }
 
@@ -1492,13 +1734,8 @@ async function boot() {
   battle = battles.br = makeBattle('br');
   battle.show(true);
   try { renderer.compile(scene, camera); } catch (e) { /* abaikan */ }
-  // kompilasi kedua varian (ke layar & ke target pasca-proses) supaya pergantian shader tidak tersendat
-  {
-    const wasOn = post.on;
-    if (post.ensure()) { post.on = true; post.render(scene, camera); }
-    post.on = false; renderer.render(scene, camera);
-    post.on = wasOn && post.ok;
-  }
+  // kompilasi semua varian (pewarnaan penuh, ringan, pembesar) supaya pergantiannya tidak tersendat
+  { const on = post.on, sc = post.scale; for (const [a, b] of [[true, 1], [false, 1], [true, 0.7]]) { post.on = a && post.ok; post.resize(b); post.render(scene, camera); } post.on = on; post.resize(sc); }
   renderer.info.reset();
   post.render(scene, camera);
   battle.show(false);
@@ -1518,7 +1755,7 @@ async function boot() {
     });
   });
 
-  window.__riso = { A, G, P, field, vm, fx, I, settings, camera, renderer, world, post, get battle() { return battle; }, own, res, gy, zi, aimAssist, autoAimed, updateMarks, get baseFov() { return baseFov; }, startBattle, startHeal, dbg: { setCrouch: (v) => { crouchOn = v; } }, applyTheme, applyFx, start: startRound, select: selectWeapon, shoot: () => { cd = 0; return tryFire(); }, ammo, pause: pauseGame, resume: resumeGame, setAds: (v) => { ads = v; }, gov, get pr() { return pr; }, MOBILE, ready: true };
+  window.__riso = { link, A, G, P, field, vm, fx, I, settings, camera, renderer, world, post, get battle() { return battle; }, own, res, gy, zi, aimAssist, autoAimed, updateMarks, get baseFov() { return baseFov; }, startBattle, startHeal, dbg: { setCrouch: (v) => { crouchOn = v; } }, applyTheme, applyFx, start: startRound, select: selectWeapon, shoot: () => { cd = 0; return tryFire(); }, ammo, pause: pauseGame, resume: resumeGame, setAds: (v) => { ads = v; }, gov, get pr() { return pr; }, get rs() { return rs; }, setScale: (v) => { rs = v; post.resize(v); }, MOBILE, ready: true };
 }
 
 boot();

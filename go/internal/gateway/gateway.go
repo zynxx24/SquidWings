@@ -25,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/zynxx24/SquidWings/go/internal/mabar"
 )
 
 // DefaultCSP and SecurityHeaders mirror brain/security/headers.py (DEFAULT_CSP, DEFAULT_HEADERS).
@@ -62,6 +64,8 @@ const (
 // Gateway serves the static files itself and proxies the rest to Python.
 type Gateway struct {
 	staticDir string
+	backend   *url.URL
+	rooms     *mabar.Hub
 	proxy     *httputil.ReverseProxy
 	gz        *gzipCache
 }
@@ -69,7 +73,7 @@ type Gateway struct {
 // New makes a gateway for the Python server at backend, with the chat page's files in staticDir
 // (web/static in the repo).
 func New(backend *url.URL, staticDir string) *Gateway {
-	g := &Gateway{staticDir: staticDir, gz: newGzipCache(gzipCacheLimit)}
+	g := &Gateway{staticDir: staticDir, backend: backend, rooms: mabar.NewHub(), gz: newGzipCache(gzipCacheLimit)}
 	g.proxy = &httputil.ReverseProxy{
 		Rewrite:       func(pr *httputil.ProxyRequest) { rewrite(pr, backend) },
 		FlushInterval: -1, // stream SSE and long answers as they come
@@ -79,6 +83,10 @@ func New(backend *url.URL, staticDir string) *Gateway {
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == gameSocket {
+		g.serveGameSocket(w, r)
+		return
+	}
 	if g.servesStatic(r) {
 		g.serveStatic(w, r)
 		return
@@ -178,9 +186,18 @@ func (g *Gateway) serveStatic(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	info, err := os.Stat(full)
-	if err != nil || info.IsDir() {
+	if info, err := os.Stat(full); err != nil || info.IsDir() {
 		g.proxy.ServeHTTP(w, r)
+		return
+	}
+	g.serveFile(w, r, full)
+}
+
+// serveFile sends one file, compressed when the browser takes it.
+func (g *Gateway) serveFile(w http.ResponseWriter, r *http.Request, full string) {
+	info, err := os.Stat(full)
+	if err != nil {
+		http.NotFound(w, r)
 		return
 	}
 	// The page asks again each load and gets 304 when nothing changed, as with Python's StaticFiles.

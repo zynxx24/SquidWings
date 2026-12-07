@@ -9,8 +9,26 @@ python main.py web                  # lalu buka menu Game, atau tekan Alt+7
 
 Game tampil di dalam aplikasi, di frame seperti IDE dan Studio. Tombol **buka di tab baru** (atau alamat `/game/play`) membuka game di tab sendiri: layar penuh di HP, dan gyro untuk membidik. Di dalam frame, gyro mati karena server tidak meneruskan sensor ke frame. Selama kamu ada di halaman lain (chat, tim agent), game berhenti menggambar supaya laptop atau HP tidak panas.
 
+## Mabar
+Server gamenya ada di gateway Go (`go/internal/mabar`), jadi mabar jalan selama aplikasi dibuka lewat `./linux.sh` (bukan `python main.py web` saja). Tanpa server, game tetap bisa dimainkan lawan bot.
+
+- **Otomatis:** dua orang yang membuka game dan menekan mode yang sama masuk ke ruang yang sama, sebagai musuh. Tiap orang yang masuk menggantikan satu bot; kalau keluar dari Tarung Kill, bot masuk lagi.
+- **Room sendiri:** menu **ROOM**, pilih mode dan jumlah pemain (Tarung Kill 2 sampai 16, Battle Royale 2 sampai 50), lalu BUAT ROOM. Sisanya diisi bot. Orang lain melihat room itu di daftar dan menekan GABUNG. Di Battle Royale, orang yang masuk bisa diatur **jadi musuh** atau **satu tim** (paling banyak 4 orang per tim). Paling banyak 16 orang per room.
+- **Battle Royale** menunggu 15 detik di ruang tunggu, atau langsung mulai kalau semua menekan MULAI SEKARANG. Setelah pesawat berangkat room terkunci.
+- **Main lagi** memasukkan satu rombongan ke jenis room yang sama.
+
+Link untuk teman: gateway membuka port khusus game (`--game-port`, bawaan 8095, hanya di komputer ini) yang isinya cuma game, tanpa chat dan data lain. Buat link publiknya dengan
+
+```bash
+python main.py tunnel --port 8095
+```
+
+Bagikan link itu, bukan link utama SquidWings: link utama membuka seluruh aplikasi.
+
+Server yang menentukan: gerak, tembakan, damage, barang, dan zona dihitung di server; browser hanya mengirim input. Tembakan dinilai dari apa yang dilihat penembak saat itu (paling jauh 0,5 detik ke belakang), jadi orang dengan sambungan lambat tetap bisa kena sasaran. Gerak yang mustahil (teleport, terbang, tembus dinding) ditolak.
+
 ## Mode
-- **Battle Royale:** pulau radius 420 m, 50 pemain (49 bot). Naik pesawat, LOMPAT saat di atas pulau, zona menyusut 7 fase,
+- **Battle Royale:** pulau radius 420 m, 50 pemain (49 bot kalau sendirian). Naik pesawat, LOMPAT saat di atas pulau, zona menyusut 7 fase,
   paket suplai jatuh 4 kali (rompi + helm LV3, AMR, medkit) dan diperebutkan bot juga. Menang = terakhir hidup.
 - **Tarung Kill:** arena padat radius 82 m, 16 pemain, semua muncul lagi 4 detik setelah tumbang. Pertama mencapai target
   (bawaan 100, bisa 25/50 di PENGATURAN) menang. Papan mini di HUD, papan skor penuh: ketuk papan mini atau tahan Tab.
@@ -20,9 +38,10 @@ Game tampil di dalam aplikasi, di frame seperti IDE dan Studio. Tombol **buka di
 
 ## Kontrol
 - **HP:** jempol kiri = joystick, geser layar kanan = bidik, tombol ungu = tembak, gyro opsional.
-- **Laptop/PC:** klik MULAI langsung mengunci kursor. Gerak mouse = bidik, klik kiri = tembak, klik kanan tahan = zoom,
-  roda = ganti senjata, WASD = jalan, R = isi ulang, 1-4 = senjata, Z = level zoom, H/E = medkit, C = jongkok,
-  M = peta, Esc atau P = jeda (kursor lepas). Klik layar lagi kalau kursor sempat lepas.
+- **Laptop/PC:** klik MULAI langsung mengunci kursor. Gerak mouse = bidik, klik kiri = tembak, klik kanan atau F = bidik,
+  roda = ganti senjata, WASD = jalan, Shift = jalan pelan, Space = lompat, R = isi ulang, 1-4 = senjata, Z = level zoom,
+  H/E = medkit, C = jongkok, V = kamera orang pertama atau ketiga, Y = lihat senjata, Tab = papan skor, M = peta,
+  Esc atau P = jeda (kursor lepas; pertandingan online tetap jalan). Klik layar lagi kalau kursor sempat lepas.
 
 ## Isinya
 
@@ -31,6 +50,8 @@ Game tampil di dalam aplikasi, di frame seperti IDE dan Studio. Tombol **buka di
 | Halaman yang dilayani server (`/game`, `/game/play`, `/static/game/`) | `web/static/index.html`, `web/static/game.js` (hasil build, ikut di repo) |
 | Sumber game | `source/src/` |
 | Penghubung ke aplikasi (`sq-ready`, berhenti saat tersembunyi) | `source/src/embed.js` |
+| Server mabar | `go/internal/mabar/` (aturan, bot, peta), `go/internal/gateway/game.go` (`/game/ws`, port khusus game) |
+| Model 3D (senjata, tangan, karakter) | `source/assets/*.forma`, dipanggang ke `source/src/models.data.js` dengan skill Forma |
 | Rute dan header | `web/server.py` (`serve_game`, `serve_game_page`, `GAME_PERMISSIONS`) |
 
 CSP server hanya menjalankan skrip dari file (`script-src 'self'`), jadi build untuk add-on menulis JS ke `game.js`, bukan ke dalam HTML.
@@ -43,6 +64,8 @@ npm install
 npm run build          # menulis ../web/static/index.html dan game.js
 npm run build:file     # satu file HTML mandiri: dist/index.html (dan riso-range.html), bisa dibuka langsung
 npm run build:debug    # tanpa minify: dist/debug.html
+npm run models         # panggang ulang model setelah mengubah assets/*.forma
+npm run golden         # setelah mengubah arena.js: tulis ulang data uji, lalu samakan go/internal/mabar/arena.go
 ```
 
 ## Tes (puppeteer-core + Chrome headless, SwiftShader)
@@ -57,6 +80,10 @@ node tests/modes_test.mjs $PWD/dist/index.html  # pesawat, lompat, rompi/helm, p
 node tests/touch_test.mjs $PWD/dist/index.html  # kontrol sentuh: joystick, bidik, tembak, multi-jari, ukuran tombol
 node tests/gov_test.mjs   $PWD/dist/index.html  # pengatur kualitas, hemat render saat jeda dan menu
 node tests/mouse_test.mjs $PWD/dist/index.html  # mouse ala FPS (butuh layar, bukan headless)
+node tests/mabar_test.mjs [folder screenshot]   # dua browser + gateway Go asli: bertemu, room, lawan, satu tim, putus (npm run build dulu)
+node tests/lag_test.mjs [lag] [jitter]          # mabar lewat jaringan jelek: tidak ditarik balik, tembakan kena, gerak mulus
+node tests/attack_test.mjs                      # menyerang port game: path liar, spam room, banjir sambungan
+node tests/bench.mjs      $PWD/dist/index.html  # waktu render 720p sampai 4K
 node tests/gpu_bench.mjs  $PWD/dist/index.html  # biaya render satu frame di layar HP
 node tests/perf_profile.mjs                     # profil JS per frame (pakai dist/debug.html)
 node tests/shots.mjs $PWD/dist/index.html <folder>  # screenshot semua layar di 740x360, 892x411, 1280x720
@@ -66,7 +93,7 @@ Rute dan aturan CSP-nya dites di `tests/test_edition.py` (pytest).
 
 ## Performa di HP
 - HP terdeteksi lewat `pointer: coarse`. Resolusi dibatasi 1,25x (AUTO), antialias dipegang render target pasca-proses (2x), bukan canvas.
-- Pengatur kualitas di `main.js` (`gov`): layar 120 Hz yang tidak sanggup 120 fps dikunci ke 60 fps rata dulu, lalu resolusi turun, lalu shader pasca-proses mati. Kalau sudah lama lega, kualitas naik lagi.
+- Pengatur kualitas di `main.js` (`gov`): layar 120 Hz yang tidak sanggup 120 fps dikunci ke 60 fps rata dulu, lalu resolusi internal turun (tampilan tetap tajam lewat pembesaran), lalu shader pasca-proses mati, lalu resolusi kanvas. Kalau sudah lama lega, kualitas naik lagi.
 - Saat jeda tidak ada render; menu dibatasi 30 fps supaya HP tidak panas.
 - Tambahkan `#fps` di akhir URL untuk melihat fps, refresh layar, skala resolusi, dan draw call.
 
@@ -80,6 +107,8 @@ Arah g04-6b3d54 "Playful" dari `style_pick` SquidWings: Fraunces (judul, angka) 
 - `main.js`: alur game, input, gyro, bantuan bidik, tembak otomatis, HUD, pengatur kualitas
 - `finale.js`, `board.js`: layar akhir (judul, medali, podium) dan leaderboard tarung kill
 - `battle.js`, `ai.js`, `arena.js`: mode BR dan tarung kill, bot AI + rompi/helm, peta (ukuran per mode di `MAP`)
+- `net.js`: sambungan mabar, ruang, interpolasi pemain lain
+- `ground.js`, `scenery.js`, `items.js`, `characters.js`, `models.js`: tanah dan laut, rumah dan pohon, barang di tanah, karakter, bahan model
 - `weapons.js`, `targets.js`, `world.js`: senjata, target, dunia Range dan tema
 - `gyro.js`, `input.js`, `audio.js`, `fx.js`, `shaders.js`, `tex.js`
 - `embed.js`: penghubung ke aplikasi SquidWings saat tampil di frame

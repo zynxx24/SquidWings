@@ -1,5 +1,15 @@
 # Catatan perubahan
 
+## 2026-12-07: game Riso Range bisa mabar, map dan senjata baru
+
+- **Mabar otomatis.** Dua orang yang membuka game dan memilih mode yang sama langsung bertemu sebagai musuh. Tiap orang menggantikan satu bot.
+- **Room sendiri.** Menu ROOM: pilih mode dan jumlah pemain (2 sampai 16, atau 2 sampai 50 di Battle Royale), sisanya bot. Orang lain masuk dari daftar room. Di Battle Royale bisa saling lawan atau satu tim.
+- **Link khusus game.** `python main.py tunnel --port 8095` membuka link yang isinya cuma game, tanpa chat dan data lain. Link tetap untuk HP tidak tertimpa: tiap port punya catatannya sendiri.
+- **Map baru.** Pulau dengan rumput, jalan aspal, setapak, pantai, dan laut; pohon kelapa, cemara, dan pohon rindang; rumah dengan toren air, lampu, karpet, dan kaki dinding. Pohon dan batu tidak lagi tumbuh di jalan.
+- **Senjata, tangan, dan karakter 3D baru**, dibuat dengan skill Forma, dengan animasi isi ulang, kokang, bidik, dan lari. Barang di tanah memakai model aslinya.
+- **Sudut pandang lebih baik.** Lompat, kamera orang ketiga (V), dan HUD laptop yang tidak lagi menutupi senjata.
+- **Lebih ringan di resolusi tinggi.** Laptop Intel, kualitas tinggi: 1440p dari 92 ke 122 fps, 4K dari 41 ke 101 fps (digambar di 1440p lalu dibesarkan). Di 720p dan 1080p sedikit lebih berat dari versi lama karena modelnya jauh lebih detail (1080p 156 fps, dulu 170).
+
 ## 2026-12-07: panggilan tool yang terpecah tidak lagi gagal berulang
 
 - **"Unknown tool: unknown" berpuluh kali sudah beres.** Sebagian provider (kejadiannya di DeepSeek v4.1 flash) mengirim nama tool di satu potongan stream dan argumennya di potongan lain, kadang diawali `{}`. Dulu satu panggilan itu dibaca sebagai dua: tool tanpa argumen dan argumen tanpa tool. Sekarang keduanya disambung lagi, dengan atau tanpa streaming (`brain/model/connection/tool_calls.py`).

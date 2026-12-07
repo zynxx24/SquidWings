@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // Seluruh shader kustom ada di sini: post-process (satu pass), langit, bendera, debu, rim-light toon, tanah.
-// Semuanya sengaja murah: tanpa blur multi-pass, tanpa tekstur tambahan, uniform diubah hanya saat perlu.
+// Semuanya sengaja murah: tanpa blur multi-pass, uniform diubah hanya saat perlu.
 
 const GLSL_HASH = `
 float hash21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
@@ -16,36 +16,40 @@ const POST_VERT = `
 varying vec2 vUv;
 void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
+// keluaran selalu sRGB 8 bit yang dikodekan sendiri: pass berikutnya cukup menyalin
+const ENCODE = `
+vec3 enc(vec3 c){ c = clamp(c, 0.0, 1.0); return mix(1.055 * pow(c, vec3(0.41667)) - 0.055, c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308)))); }`;
+
 const POST_FRAG = `
 uniform sampler2D tDiffuse;
 uniform vec2 uRes;
-uniform float uTime, uKick, uFlash, uVig, uGlow, uThr, uCell, uHalf, uGrain, uSat, uLite;
+uniform float uTime, uKick, uFlash, uVig, uGlow, uThr, uCell, uHalf, uGrain, uSat;
 uniform vec3 uTintLo, uTintHi, uInk;
 varying vec2 vUv;
 ${GLSL_HASH}
+${ENCODE}
 float luma(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
 void main(){
   vec2 c = vUv - 0.5;
   float r2 = dot(c, c);
-
-  // salah-registrasi warna ala cetak riso: nol di tengah (bidikan tetap tajam), kuat di tepi
-  vec2 dir = c * (0.0055 + 0.016 * uKick) * min(r2 * 4.0, 1.5);
+#ifdef LITE
+  gl_FragColor = vec4(enc(texture2D(tDiffuse, vUv).rgb + uFlash * vec3(1.0, 0.82, 0.55) * (0.5 - r2 * 1.4)), 1.0);
+#else
+  // salah-registrasi warna ala cetak riso: nol di tengah (bidikan tetap tajam), hanya terasa di tepi
+  vec2 dir = c * (0.0026 + 0.014 * uKick) * min(r2 * 4.0, 1.5);
   // tembakan menyentak sedikit ke arah tengah
-  vec2 uv = vUv - c * uKick * 0.012;
+  vec2 uv = vUv - c * uKick * 0.01;
   vec3 col = vec3(texture2D(tDiffuse, uv + dir).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - dir).b);
 
-  // glow murah: 6 tap, hanya bagian yang sangat terang
+  // glow murah: 4 tap miring, hanya bagian yang sangat terang
   if (uGlow > 0.001) {
-    vec2 px = 5.0 / uRes;
-    vec3 g = vec3(0.0);
-    g += max(texture2D(tDiffuse, uv + px * vec2( 1.0,  0.0)).rgb - uThr, 0.0);
-    g += max(texture2D(tDiffuse, uv + px * vec2(-1.0,  0.0)).rgb - uThr, 0.0);
-    g += max(texture2D(tDiffuse, uv + px * vec2( 0.5,  0.87)).rgb - uThr, 0.0);
-    g += max(texture2D(tDiffuse, uv + px * vec2(-0.5,  0.87)).rgb - uThr, 0.0);
-    g += max(texture2D(tDiffuse, uv + px * vec2( 0.5, -0.87)).rgb - uThr, 0.0);
-    g += max(texture2D(tDiffuse, uv + px * vec2(-0.5, -0.87)).rgb - uThr, 0.0);
-    col += g * (uGlow / 6.0) * 2.2;
+    vec2 px = 4.5 / uRes;
+    vec3 g = max(texture2D(tDiffuse, uv + px * vec2( 1.0,  0.4)).rgb - uThr, 0.0);
+    g += max(texture2D(tDiffuse, uv + px * vec2(-1.0, -0.4)).rgb - uThr, 0.0);
+    g += max(texture2D(tDiffuse, uv + px * vec2(-0.4,  1.0)).rgb - uThr, 0.0);
+    g += max(texture2D(tDiffuse, uv + px * vec2( 0.4, -1.0)).rgb - uThr, 0.0);
+    col += g * uGlow * 0.5;
   }
 
   // kilatan moncong menerangi tengah layar
@@ -54,48 +58,72 @@ void main(){
   // split-tone + saturasi (bayangan dingin, sorotan hangat)
   float l = luma(col);
   col *= mix(uTintLo, uTintHi, smoothstep(0.05, 0.85, l));
-  col = mix(vec3(luma(col)), col, uSat);
+  col = mix(vec3(l), col, uSat);
 
-  // halftone: titik tinta di bayangan tengah (bukan di hitam pekat) dan di sudut layar
-  float pl = sqrt(clamp(luma(col), 0.0, 1.0));
+  // halftone: titik tinta halus di bayangan tengah dan di sudut layar
+  float pl = sqrt(clamp(l, 0.0, 1.0));
   vec2 p = gl_FragCoord.xy / uCell;
   vec2 q = vec2(p.x + p.y, p.x - p.y) * 0.7071;
   float dist = length(fract(q) - 0.5);
-  float aa = 0.1;
-  float dark = smoothstep(0.12, 0.3, pl) * (1.0 - smoothstep(0.4, 0.62, pl)) * uHalf;
+  float aa = 0.14;
+  float dark = smoothstep(0.12, 0.3, pl) * (1.0 - smoothstep(0.4, 0.62, pl)) * uHalf * 0.55;
   float rd = (1.0 - pl) * 0.55;
   float m1 = (1.0 - smoothstep(rd - aa, rd + aa, dist)) * dark;
-  float v = smoothstep(0.85, 1.6, length(c * vec2(1.0, 1.35)) * 1.7);
+  float v = smoothstep(0.95, 1.7, length(c * vec2(1.0, 1.35)) * 1.7);
   float rv = v * 0.85 - 0.08;
-  float m2 = (1.0 - smoothstep(rv - aa, rv + aa, dist)) * uVig * step(0.001, v);
+  float m2 = (1.0 - smoothstep(rv - aa, rv + aa, dist)) * uVig * 0.8 * step(0.001, v);
   col = mix(col, uInk * 0.55, clamp(m1 + m2, 0.0, 0.9));
 
   // butir kertas (kedip 24 Hz, murah)
   float n = hash21(floor(gl_FragCoord.xy / max(uCell * 0.45, 1.0)) + floor(uTime * 24.0) * 17.0);
   col *= 1.0 + (n - 0.5) * uGrain;
+  gl_FragColor = vec4(enc(col), 1.0);
+#endif
+}`;
 
-  gl_FragColor = vec4(col, 1.0);
-  #include <colorspace_fragment>
+// Pembesar gambar: Catmull-Rom 5 tap lalu penajaman terbatas. Adegan digambar di resolusi internal yang lebih kecil,
+// lalu dibesarkan ke resolusi layar; tepi tetap tajam dan tulisan HUD (DOM) selalu di resolusi asli.
+const UP_FRAG = `
+uniform sampler2D tDiffuse;
+uniform vec2 uIn;
+uniform float uSharp;
+varying vec2 vUv;
+void main(){
+  vec2 p = vUv * uIn, c = floor(p - 0.5) + 0.5, f = p - c, i = 1.0 / uIn;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+  vec2 w12 = w1 + w2, t0 = (c - 1.0) * i, t3 = (c + 2.0) * i, t12 = (c + w2 / w12) * i;
+  vec3 m = texture2D(tDiffuse, t12).rgb;
+  vec3 u = texture2D(tDiffuse, vec2(t12.x, t0.y)).rgb, d = texture2D(tDiffuse, vec2(t12.x, t3.y)).rgb;
+  vec3 l = texture2D(tDiffuse, vec2(t0.x, t12.y)).rgb, r = texture2D(tDiffuse, vec2(t3.x, t12.y)).rgb;
+  float wu = w12.x * w0.y, wd = w12.x * w3.y, wl = w0.x * w12.y, wr = w3.x * w12.y, wm = w12.x * w12.y;
+  vec3 col = (m * wm + u * wu + d * wd + l * wl + r * wr) / (wm + wu + wd + wl + wr);
+  col += (m - 0.25 * (u + d + l + r)) * uSharp;
+  vec3 lo = min(m, min(min(u, d), min(l, r))), hi = max(m, max(max(u, d), max(l, r)));
+  gl_FragColor = vec4(clamp(col, lo, hi), 1.0);
 }`;
 
 export class Post {
   constructor(renderer, samples = 4) {
     this.r = renderer;
     this.samples = samples;
-    this.on = false;
+    this.on = false;      // pewarnaan penuh; mati = versi ringan (LITE)
     this.ok = true;
-    this.rt = null;
+    this.rt = null; this.mid = null;
+    this.scale = 1;       // resolusi internal dibanding kanvas
     this.kickV = 0; this.flashV = 0;
     this.flashK = 0.3;
     const T = THREE;
     this.u = {
       tDiffuse: { value: null }, uRes: { value: new T.Vector2(1, 1) }, uTime: { value: 0 },
       uKick: { value: 0 }, uFlash: { value: 0 }, uVig: { value: 0.5 }, uGlow: { value: 0.35 }, uThr: { value: 0.86 },
-      uCell: { value: 4 }, uHalf: { value: 0.4 }, uGrain: { value: 0.05 }, uSat: { value: 1.08 }, uLite: { value: 1 },
+      uCell: { value: 4 }, uHalf: { value: 0.4 }, uGrain: { value: 0.05 }, uSat: { value: 1.08 },
       uTintLo: { value: new T.Vector3(0.95, 0.97, 1.06) }, uTintHi: { value: new T.Vector3(1.04, 1.0, 0.95) },
       uInk: { value: new T.Vector3(0.09, 0.08, 0.12) },
     };
-    this.mat = new T.ShaderMaterial({ uniforms: this.u, vertexShader: POST_VERT, fragmentShader: POST_FRAG, depthTest: false, depthWrite: false, toneMapped: false });
+    const mk = (fragmentShader, uniforms, defines = {}) => new T.ShaderMaterial({ uniforms, defines, vertexShader: POST_VERT, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false });
+    this.mat = mk(POST_FRAG, this.u);
+    this.lite = mk(POST_FRAG, this.u, { LITE: 1 });
+    this.up = mk(UP_FRAG, { tDiffuse: { value: null }, uIn: { value: new T.Vector2(1, 1) }, uSharp: { value: 0.3 } });
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     g.setAttribute('uv', new T.BufferAttribute(new Float32Array([0, 0, 2, 0, 0, 2]), 2));
@@ -107,32 +135,40 @@ export class Post {
     this.size = new T.Vector2();
   }
 
-  // dipanggil setelah renderer.setSize / setPixelRatio
-  resize() {
+  // dipanggil setelah renderer.setSize / setPixelRatio, atau saat skala internal berubah
+  resize(scale = this.scale) {
+    this.scale = scale;
     this.r.getDrawingBufferSize(this.size);
-    const w = Math.max(2, this.size.x | 0), h = Math.max(2, this.size.y | 0);
+    const w = Math.max(2, Math.round(this.size.x * scale)), h = Math.max(2, Math.round(this.size.y * scale));
     this.u.uRes.value.set(w, h);
-    this.u.uCell.value = Math.max(2.5, 3.4 * this.r.getPixelRatio());
-    if (this.rt) { if (this.rt.width !== w || this.rt.height !== h) this.rt.setSize(w, h); }
+    this.u.uCell.value = Math.max(2.5, 3.4 * this.r.getPixelRatio() * scale);
+    this.up.uniforms.uIn.value.set(w, h);
+    this.up.uniforms.uSharp.value = 0.18 + (1 - scale) * 0.5;
+    if (!this.rt) return;
+    if (this.rt.width !== w || this.rt.height !== h) {
+      // di atas 3 juta piksel, 2 sampel sudah halus dan jauh lebih ringan
+      const ms = this.msaa(w * h);
+      if (this.rt.samples !== ms) { this.rt.dispose(); this.rt.samples = ms; }
+      this.rt.setSize(w, h); this.mid.setSize(w, h);
+    }
   }
+  msaa(px) { return Math.min(px > 3e6 ? 2 : this.samples, this.r.capabilities.maxSamples || 0); }
 
   ensure() {
     if (this.rt || !this.ok) return this.ok;
     try {
-      const ms = Math.min(this.samples, this.r.capabilities.maxSamples || 0);
-      this.r.getDrawingBufferSize(this.size);
-      this.rt = new THREE.WebGLRenderTarget(Math.max(2, this.size.x | 0), Math.max(2, this.size.y | 0), {
-        samples: ms, depthBuffer: true, stencilBuffer: false, type: THREE.UnsignedByteType,
-      });
+      const w = this.u.uRes.value.x, h = this.u.uRes.value.y;
+      const o = { stencilBuffer: false, type: THREE.UnsignedByteType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
+      this.rt = new THREE.WebGLRenderTarget(w, h, { ...o, samples: this.msaa(w * h), depthBuffer: true });
       this.rt.texture.colorSpace = THREE.SRGBColorSpace; // simpan sebagai sRGB 8-bit: tanpa banding di area gelap
-      this.rt.texture.minFilter = this.rt.texture.magFilter = THREE.LinearFilter;
-      this.rt.texture.generateMipmaps = false;
+      this.mid = new THREE.WebGLRenderTarget(w, h, { ...o, depthBuffer: false });
       this.u.tDiffuse.value = this.rt.texture;
+      this.up.uniforms.tDiffuse.value = this.mid.texture;
     } catch (e) { this.ok = false; this.rt = null; }
     return this.ok;
   }
 
-  setEnabled(v) { this.on = !!v && this.ensure(); }
+  setEnabled(v) { this.ensure(); this.on = !!v && this.ok; }
 
   kick(v) { this.kickV = Math.min(1, Math.max(this.kickV, v)); }
   flash(v) { this.flashV = Math.min(1, Math.max(this.flashV, v)); }
@@ -145,12 +181,15 @@ export class Post {
     this.u.uTime.value = time;
   }
 
+  pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.scene, this.cam); }
   render(scene, camera) {
-    if (!this.on) { this.r.render(scene, camera); return; }
+    if (!this.ensure()) { this.r.render(scene, camera); return; }
     this.r.setRenderTarget(this.rt);
     this.r.render(scene, camera);
-    this.r.setRenderTarget(null);
-    this.r.render(this.scene, this.cam);
+    const grade = this.on ? this.mat : this.lite;
+    if (this.scale > 0.99) { this.pass(grade, null); return; }
+    this.pass(grade, this.mid);
+    this.pass(this.up, null);
   }
 }
 
@@ -216,9 +255,9 @@ export function makeSky() {
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uT1: { value: new THREE.Vector3(1, 0, 0) }, uT2: { value: new THREE.Vector3(0, 0, 1) },
     uRayCol: { value: new THREE.Color() }, uTime: { value: 0 }, uStars: { value: 0 }, uRays: { value: 1 }, uRayA: { value: 0.2 },
   };
-  const mat = new THREE.ShaderMaterial({ uniforms: u, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false });
+  const mat = new THREE.ShaderMaterial({ uniforms: u, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, depthFunc: THREE.LessEqualDepth, fog: false });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(400, 24, 16), mat);
-  mesh.renderOrder = -10;
+  mesh.renderOrder = 2; // paling akhir dari yang padat: hanya piksel langit yang benar-benar terlihat yang dihitung
   mesh.frustumCulled = false;
   return { mesh, u };
 }
@@ -356,19 +395,18 @@ export function rimify(mat, rim) {
 }
 
 // ------------------------------------------------------------------ tanah: variasi warna dunia + lajur berpangkas
-export function groundify(mat, laneU) {
+export function groundify(mat) {
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uLane = laneU || { value: 1 };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vWP;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vWP;\nuniform float uLane;\n${GLSL_HASH}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vWP;\n${GLSL_HASH}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         float gn = vnoise(vWP * 0.05) * 0.6 + vnoise(vWP * 0.19) * 0.4;
         diffuseColor.rgb *= mix(vec3(1.03, 0.95, 0.93), vec3(0.92, 0.96, 1.04), gn);
         float lane = step(0.5, fract(vWP.x / 4.0));
-        diffuseColor.rgb *= 1.0 - 0.045 * lane * uLane * (1.0 - smoothstep(40.0, 160.0, abs(vWP.y)));`);
+        diffuseColor.rgb *= 1.0 - 0.045 * lane * (1.0 - smoothstep(40.0, 160.0, abs(vWP.y)));`);
   };
   mat.customProgramCacheKey = () => 'ground';
   return mat;

@@ -73,7 +73,7 @@ await ev(() => { const b = window.__riso.battle; b.hurtPlayer(500, b.sim.bots[1]
 s = await ev(() => ({ phase: window.__riso.battle.phase, dead: document.body.classList.contains('dead'), rsp: getComputedStyle(document.getElementById('respawn')).display, by: document.getElementById('rspBy').textContent, deaths: window.__riso.battle.pl.deaths }));
 check('DM: tumbang menampilkan layar muncul lagi', s.phase === 'dead' && s.dead && s.rsp === 'flex' && s.deaths === 1, s);
 await snap('dm-dead');
-await ev(() => { window.__riso.battle.respawnT = 0.01; }); await sleep(900);
+await ev(() => { window.__riso.battle.respawnT = 0.01; }); await page.waitForFunction(() => window.__riso.battle.phase === 'play', { timeout: 15000, polling: 20 }).catch(() => {}); // render perangkat lunak bisa di bawah 2 fps
 s = await ev(() => ({ phase: window.__riso.battle.phase, dead: document.body.classList.contains('dead'), hp: window.__riso.battle.pl.hp, vest: window.__riso.battle.pl.vest.lv }));
 check('DM: muncul lagi dengan HP penuh + rompi LV1', s.phase === 'play' && !s.dead && s.hp === 100 && s.vest === 1, s);
 s = await ev(async () => { const b = window.__riso.battle; const v = b.sim.bots[0]; await new Promise((r) => setTimeout(r, 10)); b.sim.time += 0; return { deathT: v.deathT }; });

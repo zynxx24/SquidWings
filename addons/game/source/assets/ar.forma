@@ -1,0 +1,67 @@
+# Senapan serbu. X = arah laras, Z = atas, Y = samping. Satuan cm.
+units("cm")
+def plate(p, w, y=0) = extrude2d(p, -w / 2, w / 2) | rot(90, 0, 0) | move(0, y, 0)
+
+# badan bawah dan atas
+lower = plate([(-13,-3.4),(-11,-4.2),(1.5,-4.2),(2.6,-5.6),(11.6,-5.6),(12.6,-4.0),(19,-3.0),(19,0.6),(-14,0.6),(-14,-2.4)], 4.0)
+  | bevel(sharp, 0.35, segs=2) | mat("dark", color=(0.13,0.14,0.18), metallic=0.35, roughness=0.5)
+_port = box(8.6, 3, 2.1, at=(7.6,-2.6,2.9))
+_notch = box(3.2, 8, 1.1, at=(-9.4,0,5.5))
+upper = plate([(-14.5,0.4),(20,0.4),(22.5,1.2),(22.5,4.4),(20,5.4),(-7,5.4),(-12,4.6),(-14.5,3.2)], 4.5)
+  | bevel(sharp, 0.45, segs=2) | cut(_port) | cut(_notch)
+  | mat("shell", color=(0.90,0.91,0.95), metallic=0.1, roughness=0.42)
+bolt = box(8.0, 0.7, 1.7, at=(7.6,-1.25,2.9)) | bevel(sharp, 0.15) | mat("steel", color=(0.62,0.65,0.72), metallic=0.95, roughness=0.26)
+charge = box(1.6, 2.2, 0.9, at=(12.6,-2.7,4.2)) | bevel(sharp, 0.2) | mat("accent", color=(0.50,0.30,0.95), metallic=0.2, roughness=0.35)
+
+# panel samping berlapis
+sidep = plate([(-12,1.2),(1.6,1.2),(3.4,-0.6),(3.4,-2.6),(-9.8,-2.6),(-12,-0.8)], 5.0)
+  | bevel(sharp, 0.3, segs=2) | mat("mid", color=(0.30,0.32,0.40), metallic=0.3, roughness=0.45)
+strip = plate([(-10.6,0.5),(0.6,0.5),(1.5,-0.4),(-9.8,-0.4)], 5.2)
+  | mat("glow", color=(0.62,0.42,1.0), emissive=(0.55,0.32,1.0), emissive_strength=2.0, roughness=0.3)
+pins = cyl(0.55, 5.3, segs=14, axis=y, at=[(-11.2,0,-1.9),(5.0,0,-2.2),(14.8,0,-1.2)]) | mat("steel", color=(0.62,0.65,0.72), metallic=0.95, roughness=0.26)
+
+# pelindung laras dengan lubang miring
+_slot = box(4.2, 12, 1.25) | bevel(sharp, 0.3) | rot(0, -24, 0)
+guard = plate([(21.5,-2.0),(24,-2.9),(41.5,-2.2),(44.5,-0.6),(44.5,3.6),(42.5,4.9),(21.5,4.9)], 4.7)
+  | bevel(sharp, 0.6, segs=2) | cut(_slot, at=[(27,0,1.9),(32.4,0,1.9),(37.8,0,1.9)])
+  | mat("shell", color=(0.90,0.91,0.95), metallic=0.1, roughness=0.42)
+liner = box(21, 3.0, 4.6, at=(33,0,1.4)) | bevel(sharp, 0.3) | mat("dark", color=(0.13,0.14,0.18), metallic=0.35, roughness=0.5)
+under = plate([(24,-2.6),(39.5,-1.9),(38,-3.6),(26,-4.0)], 3.2) | bevel(sharp, 0.3) | mat("mid", color=(0.30,0.32,0.40), metallic=0.3, roughness=0.45)
+gstrip = plate([(40.4,-1.2),(42.3,-1.2),(42.3,3.9),(40.4,3.9)], 4.95) | bevel(sharp, 0.15) | mat("accent", color=(0.50,0.30,0.95), metallic=0.2, roughness=0.35)
+
+# laras dan rem moncong
+barrel = cyl(0.95, 18, segs=20, axis=x, at=(52,0,1.7)) | mat("steel", color=(0.42,0.45,0.52), metallic=0.95, roughness=0.3)
+_vent = box(1.0, 8, 1.3)
+brake = cyl(1.75, 8.6, segs=8, axis=x, at=(60.5,0,1.7)) | rot(22.5,0,0) | align(z, center, 1.7) | align(y, center, 0)
+  | bevel(sharp, 0.25) | cut(_vent, at=[(58.4,0,1.7),(60.6,0,1.7),(62.8,0,1.7)]) | cut(cyl(0.6, 14, segs=16, axis=x, at=(62,0,1.7)))
+  | mat("dark", color=(0.13,0.14,0.18), metallic=0.6, roughness=0.38)
+
+# rel atas
+rail = box(41, 1.9, 0.9, at=(20,0,5.7)) | bevel(sharp, 0.15) | cut(box(0.8, 4, 0.7), at=[(2.2 + i * 1.9, 0, 6.1) for i in range(20)])
+  | mat("dark", color=(0.13,0.14,0.18), metallic=0.35, roughness=0.5)
+
+# popor rangka
+_hole = plate([(-32,1.6),(-19.5,2.2),(-19.5,-0.6),(-28,-3.2),(-32,-3.6)], 10) | bevel(sharp, 0.5)
+rear = plate([(-14,4.4),(-35,4.0),(-37,3.2),(-37,-8.2),(-34.4,-8.8),(-32.6,-6.6),(-20,-2.6),(-14,-2.6)], 3.6)
+  | bevel(sharp, 0.5, segs=2) | cut(_hole) | mat("shell", color=(0.90,0.91,0.95), metallic=0.1, roughness=0.42)
+rear_pad = plate([(-36.6,3.4),(-38.6,2.8),(-38.6,-8.0),(-36.6,-8.4)], 4.0) | bevel(sharp, 0.4, segs=2) | mat("rubber", color=(0.10,0.10,0.13), metallic=0.0, roughness=0.8)
+rear_strip = plate([(-34.6,3.2),(-33.2,3.2),(-33.2,-6.2),(-34.6,-7.4)], 3.85) | mat("accent", color=(0.50,0.30,0.95), metallic=0.2, roughness=0.35)
+
+# gagang dan pelatuk
+grip = plate([(-9.6,-3.6),(-3.2,-3.6),(-4.6,-8),(-6.6,-14.2),(-11.8,-13.4),(-10.4,-8)], 3.3) | bevel(sharp, 0.8, segs=3) | mat("rubber", color=(0.10,0.10,0.13), metallic=0.0, roughness=0.8)
+_gin = plate([(-2.4,-4.6),(2.8,-5.0),(1.8,-7.0),(-1.8,-7.0)], 6)
+tguard = plate([(-3.8,-3.8),(3.6,-3.8),(3.6,-5.8),(2.2,-7.9),(-2.6,-7.9),(-4.2,-6.0)], 1.5) | bevel(sharp, 0.2) | cut(_gin) | mat("dark", color=(0.13,0.14,0.18), metallic=0.35, roughness=0.5)
+trigger = plate([(-0.6,-4.0),(0.9,-4.0),(0.5,-5.6),(1.1,-6.6),(0.3,-6.6),(-0.4,-5.6)], 0.8) | mat("accent", color=(0.50,0.30,0.95), metallic=0.2, roughness=0.35)
+
+# magasin melengkung (bagian bergerak)
+_rib = box(12, 4.2, 0.5)
+mag = plate([(4.0,-4.6),(10.4,-4.6),(11.0,-9),(12.4,-13.4),(14.6,-18.6),(8.6,-20.2),(6.2,-15),(4.8,-10)], 2.7)
+  | bevel(sharp, 0.5, segs=2) | mat("mid", color=(0.30,0.32,0.40), metallic=0.3, roughness=0.45)
+mag_win = plate([(7.0,-8),(8.2,-8),(9.0,-12),(10.6,-16.6),(9.4,-17),(7.8,-12.4)], 2.95) | mat("glow", color=(0.62,0.42,1.0), emissive=(0.55,0.32,1.0), emissive_strength=2.0, roughness=0.3)
+mag_base = plate([(8.0,-19.6),(15.0,-17.8),(15.6,-19.6),(8.6,-21.6)], 3.2) | bevel(sharp, 0.3) | mat("dark", color=(0.13,0.14,0.18), metallic=0.35, roughness=0.5)
+
+# bidikan titik
+_lens = box(12, 2.9, 3.0) | bevel(sharp, 0.6, segs=2)
+sight = plate([(1.6,6.0),(9.6,6.0),(10.4,7.2),(9.8,11.6),(8.8,12.4),(3.4,12.4),(2.4,11.4),(1.0,7.2)], 4.3)
+  | bevel(sharp, 0.45, segs=2) | cut(_lens, at=(6,0,9.6)) | mat("dark", color=(0.13,0.14,0.18), metallic=0.35, roughness=0.5)
+glass = box(0.12, 3.0, 3.1, at=(8.2,0,9.6)) | mat("glass", color=(0.55,0.75,1.0), alpha=0.18, roughness=0.1)

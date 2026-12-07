@@ -17,6 +17,19 @@ export function mkRng(seed) {
   };
 }
 
+// Server online (Go) membangun peta yang sama dari seed yang sama. Math.sin/cos/hypot boleh berbeda di digit terakhir
+// antar mesin, jadi penempatan memakai deret dan akar sendiri: hanya + - * / dan sqrt yang dijamin sama persis (IEEE 754).
+export function dsin(x) {
+  x -= Math.floor(x / 6.283185307179586 + 0.5) * 6.283185307179586;
+  if (x > 1.5707963267948966) x = 3.141592653589793 - x; else if (x < -1.5707963267948966) x = -3.141592653589793 - x;
+  const q = x * x;
+  let r = -1 / 39916800;
+  r = r * q + 1 / 362880; r = r * q - 1 / 5040; r = r * q + 1 / 120; r = r * q - 1 / 6; r = r * q + 1;
+  return r * x;
+}
+export const dcos = (x) => dsin(x + 1.5707963267948966);
+export const dlen = (x, z) => Math.sqrt(x * x + z * z);
+
 const C = { paper: 0xd6e1ff, cream: 0xf4f7ff, ink: 0x1e212b, blue: 0x2d3fe0, orange: 0xff5a2a, pink: 0xff8fb8, yellow: 0xffd23f, teal: 0x16a596 };
 const WALLS = [0xf4f7ff, 0xd6e1ff, 0xf7c9bf, 0xc9d1ff, 0xf4f7ff];
 const ROOFS = [C.orange, C.ink, C.blue, C.teal, 0xe8481f];
@@ -61,7 +74,7 @@ export function createArena(seed = 7, opt = {}) {
     const g = newGroup();
     const wallCol = pick(WALLS), roofCol = pick(ROOFS), trim = pick([C.orange, C.blue, C.ink, C.pink]);
     const doorSide = (R() * 4) | 0; // 0 N(-z) 1 S(+z) 2 W(-x) 3 E(+x)
-    const b = { cx, cz, w, d, g, doorSide, door: null, roofCol, wallCol };
+    const b = { cx, cz, w, d, g, doorSide, door: null, roofCol, wallCol, ops: [] };
     const sides = [
       { ax: 'x', f: cz - d / 2, n: -1, L: w + T }, { ax: 'x', f: cz + d / 2, n: 1, L: w + T },
       { ax: 'z', f: cx - w / 2, n: -1, L: d - T }, { ax: 'z', f: cx + w / 2, n: 1, L: d - T },
@@ -81,6 +94,7 @@ export function createArena(seed = 7, opt = {}) {
       };
       let cur = -s.L / 2;
       ops.forEach((o) => {
+        b.ops.push({ k: o.k, p: o.p, wd: o.wd, y0: o.y0, y1: o.y1, ax: s.ax, f: s.f }); // bukaan dinding, untuk kusen
         piece(cur, o.p - o.wd / 2, 0, H);
         if (o.y0 > 0) piece(o.p - o.wd / 2, o.p + o.wd / 2, 0, o.y0);
         piece(o.p - o.wd / 2, o.p + o.wd / 2, o.y1, H);
@@ -121,7 +135,7 @@ export function createArena(seed = 7, opt = {}) {
       const w = rr(6.5, 11), d = rr(6, 9);
       const [ww, dd] = R() < 0.5 ? [w, d] : [d, w];
       const x = cx + rr(-spread, spread), z = cz + rr(-spread, spread);
-      if (Math.hypot(x, z) > ARENA_R - 14) continue;
+      if (dlen(x, z) > ARENA_R - 14) continue;
       if (!free(x, z, ww, dd, 6.5)) continue;
       building(x, z, ww, dd);
       placed++;
@@ -131,7 +145,7 @@ export function createArena(seed = 7, opt = {}) {
     const a0 = R() * 6.28;
     for (let i = 0; i < n; i++) {
       const a = a0 + (i / n) * Math.PI * 2 + rr(-0.25, 0.25), rad = rr(r0, r1) * ARENA_R;
-      town(Math.cos(a) * rad, Math.sin(a) * rad, size + ((R() * 3) | 0), spread);
+      town(dcos(a) * rad, dsin(a) * rad, size + ((R() * 3) | 0), spread);
     }
   };
   if (kind === 'dm') {
@@ -151,24 +165,26 @@ export function createArena(seed = 7, opt = {}) {
   for (let i = 0; i < singles; i++) {
     for (let t = 0; t < 30; t++) {
       const a = R() * 6.28, rad = rr(0.23, 0.87) * ARENA_R;
-      const x = Math.cos(a) * rad, z = Math.sin(a) * rad;
+      const x = dcos(a) * rad, z = dsin(a) * rad;
       if (free(x, z, 6, 6, 12)) { building(x, z, rr(5, 6.5), rr(5, 6.5)); break; }
     }
   }
 
-  // jalan (visual saja): dari pusat ke tiap kota
+  // jalan: dari pusat ke tiap kota. Pohon, batu, dan tong tidak boleh tumbuh di atasnya (server memakai aturan yang sama).
   const roadDefs = [];
-  buildings.forEach((b) => { if (Math.hypot(b.cx, b.cz) > 60 && !roadDefs.some((r) => Math.hypot(r.x - b.cx, r.z - b.cz) < 40)) roadDefs.push({ x: b.cx, z: b.cz }); });
+  buildings.forEach((b) => { if (dlen(b.cx, b.cz) > 60 && !roadDefs.some((r) => dlen(r.x - b.cx, r.z - b.cz) < 40)) roadDefs.push({ x: b.cx, z: b.cz }); });
   const roads = roadDefs.map((r) => ({ x0: 0, z0: 0, x1: r.x, z1: r.z }));
+  const onRoad = (x, z) => roadDefs.some((r) => { const l2 = r.x * r.x + r.z * r.z, t = x * r.x + z * r.z, c = x * r.z - z * r.x; return t > 0 && t < l2 && c * c < 10.5 * l2; });
 
   // peti, batu, tong, barikade
   const propGroup = () => newGroup();
   const nProps = kind === 'dm' ? 60 : Math.round(70 * area);
   for (let i = 0; i < nProps; i++) {
     const a = R() * 6.28, rad = Math.sqrt(R()) * (ARENA_R - 10);
-    const x = Math.cos(a) * rad, z = Math.sin(a) * rad;
+    const x = dcos(a) * rad, z = dsin(a) * rad;
     if (!free(x, z, 2, 2, 1.5)) continue;
-    const kind = R();
+    let kind = R();
+    if (onRoad(x, z) && ((kind >= 0.3 && kind < 0.55) || kind >= 0.8)) kind = 0.6;
     const g = propGroup();
     if (kind < 0.3) { box(g, x, z, 1.3, 1.3, 1.3, C.orange, 0, 'crate'); if (R() < 0.5) box(g, x + 0.1, z, 1.0, 1.0, 1.0, C.yellow, 1.3, 'crate'); }
     else if (kind < 0.55) box(g, x, z, rr(1.6, 2.6), rr(1.2, 2.2), rr(1.0, 1.7), 0x9aa0c9, 0, 'rock');
@@ -179,14 +195,14 @@ export function createArena(seed = 7, opt = {}) {
 
   // pohon: batang jadi padat, tajuk hanya visual
   const centers = [];
-  const nGroves = kind === 'dm' ? 5 : Math.round(10 * area), nTrees = kind === 'dm' ? 70 : Math.round(150 * area);
-  for (let i = 0; i < nGroves; i++) { const a = R() * 6.28, rad = rr(0.1, 0.9) * ARENA_R; centers.push({ x: Math.cos(a) * rad, z: Math.sin(a) * rad }); }
+  const nGroves = kind === 'dm' ? 5 : Math.round(10 * area), nTrees = kind === 'dm' ? 120 : Math.round(200 * area);
+  for (let i = 0; i < nGroves; i++) { const a = R() * 6.28, rad = rr(0.1, 0.9) * ARENA_R; centers.push({ x: dcos(a) * rad, z: dsin(a) * rad }); }
   for (let i = 0; i < nTrees; i++) {
     const c = pick(centers);
     const x = c.x + (R() + R() + R() - 1.5) * 26, z = c.z + (R() + R() + R() - 1.5) * 26;
-    if (Math.hypot(x, z) > ARENA_R - 4) continue;
-    if (!free(x, z, 1, 1, 3.2)) continue;
-    if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 3.4)) continue;
+    if (dlen(x, z) > ARENA_R - 4) continue;
+    if (!free(x, z, 1, 1, 3.2) || onRoad(x, z)) continue;
+    if (trees.some((t) => dlen(t.x - x, t.z - z) < 3.4)) continue;
     const h = rr(3.4, 6.2);
     const g = newGroup();
     box(g, x, z, 0.5, 0.5, h * 0.4, C.ink, 0, 'trunk');
@@ -229,6 +245,29 @@ export function createArena(seed = 7, opt = {}) {
       if (dx * dx + dz * dz < r * r) return true;
     }
     return false;
+  }
+
+  // tinggi pijakan di bawah lingkaran: puncak benda tertinggi yang tidak lebih dari y (kaki + tinggi langkah)
+  function floorAt(x, z, r, y) {
+    const gx = Math.floor((x + HALF) / CELL), gz = Math.floor((z + HALF) / CELL);
+    if (gx < 0 || gz < 0 || gx >= GN || gz >= GN) return 0;
+    let f = 0;
+    for (const i of cells[gz * GN + gx]) {
+      const s = solids[i];
+      if (s.y1 <= y && s.y1 > f && s.kind !== 'trunk' && x > s.x0 - r && x < s.x1 + r && z > s.z0 - r && z < s.z1 + r) f = s.y1;
+    }
+    return f;
+  }
+  // sisi bawah benda terendah di atas ketinggian y (atap, kusen pintu)
+  function ceilAt(x, z, r, y) {
+    const gx = Math.floor((x + HALF) / CELL), gz = Math.floor((z + HALF) / CELL);
+    if (gx < 0 || gz < 0 || gx >= GN || gz >= GN) return 1e9;
+    let c = 1e9;
+    for (const i of cells[gz * GN + gx]) {
+      const s = solids[i];
+      if (s.y0 >= y && s.y0 < c && x > s.x0 - r && x < s.x1 + r && z > s.z0 - r && z < s.z1 + r) c = s.y0;
+    }
+    return c;
   }
 
   // grid kasar grup: setiap grup terdaftar di semua sel yang disentuh kotak batasnya
@@ -312,7 +351,7 @@ export function createArena(seed = 7, opt = {}) {
   function openPoint(rad = ARENA_R * 0.9, margin = 1.2) {
     for (let i = 0; i < 60; i++) {
       const a = R() * 6.28, r = Math.sqrt(R()) * rad;
-      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      const x = dcos(a) * r, z = dsin(a) * r;
       if (!blockedAt(x, z, margin, 0, 3.4)) return { x, z };
     }
     return { x: 0, z: 0 };
@@ -324,7 +363,7 @@ export function createArena(seed = 7, opt = {}) {
   for (let i = 0; i < nOpen; i++) { const p = openPoint(ARENA_R * 0.92, 1.0); loot.push({ x: p.x, z: p.z, b: -1 }); }
 
   return {
-    R: ARENA_R, kind, solids, groups, vis, buildings, trees, roads, loot, cells, push, blockedAt, ray, los, openPoint, groupsNear,
+    R: ARENA_R, kind, solids, groups, vis, buildings, trees, roads, loot, cells, push, blockedAt, floorAt, ceilAt, ray, los, openPoint, groupsNear,
     get lastHit() { return lastHit; }, rand: R,
   };
 }

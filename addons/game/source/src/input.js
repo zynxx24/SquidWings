@@ -3,7 +3,7 @@ export function createInput(o) {
   const I = {
     mx: 0, my: 0, lookDX: 0, lookDY: 0, fire: false, fireEdge: 0, keys: new Set(),
     onTouch: null, onAim: null, onReload: null, onWeapon: null, onPause: null,
-    locked: false, onAimHold: null, onWheel: null, onWantLock: null, onUnlock: null, onKey: null,
+    locked: false, onAimHold: null, onWheel: null, onWantLock: null, onUnlock: null, onKey: null, spaceFire: true, // lapangan tembak: spasi = tembak; battle: spasi = lompat
   };
   const R = 54;
   const stick = { id: -1, cx: 0, cy: 0 };
@@ -56,7 +56,7 @@ export function createInput(o) {
     const b = e.buttons, was = mb;
     mb = b;
     if (b & 1 && !(was & 1)) { I.fire = true; I.fireEdge++; }
-    if (!(b & 1) && was & 1 && fireIds.size === 0 && !I.keys.has('Space')) I.fire = false;
+    if (!(b & 1) && was & 1 && fireIds.size === 0 && !(I.spaceFire && I.keys.has('Space'))) I.fire = false;
     if ((b & 2) !== (was & 2) && I.onAimHold) I.onAimHold(!!(b & 2));
   }
   t.addEventListener('wheel', (e) => {
@@ -120,7 +120,7 @@ export function createInput(o) {
     });
     const up = (e) => {
       fireIds.delete(e.pointerId); looks.delete(e.pointerId);
-      if (fireIds.size === 0 && !I.keys.has('Space')) I.fire = false;
+      if (fireIds.size === 0 && !(I.spaceFire && I.keys.has('Space'))) I.fire = false;
       refresh();
     };
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((n) => b.addEventListener(n, up));
@@ -144,9 +144,10 @@ export function createInput(o) {
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
     I.keys.add(e.code);
-    if (e.code === 'Space') { I.fire = true; I.fireEdge++; e.preventDefault(); }
+    if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) { I.keys.delete(e.code); return; } // sedang mengetik nama
+    if (e.code === 'Space') { e.preventDefault(); if (I.spaceFire) { I.fire = true; I.fireEdge++; } else if (I.onKey) I.onKey('Space'); }
     else if (e.code === 'KeyR') I.onReload && I.onReload();
-    else if (e.code === 'KeyF' || e.code === 'ShiftLeft') I.onAim && I.onAim();
+    else if (e.code === 'KeyF') I.onAim && I.onAim();
     else if (e.code === 'Escape' || e.code === 'KeyP') {
       // Esc saat kursor terkunci sudah menjeda lewat pointerlockchange; jangan dihitung dua kali
       if (e.code === 'Escape' && (I.locked || performance.now() - unlockT < 400)) return;
@@ -157,7 +158,7 @@ export function createInput(o) {
   });
   window.addEventListener('keyup', (e) => {
     I.keys.delete(e.code);
-    if (e.code === 'Space' && fireIds.size === 0) I.fire = false;
+    if (e.code === 'Space' && I.spaceFire && fireIds.size === 0) I.fire = false;
   });
 
   // lepas semua masukan (dipakai saat jeda / ganti layar)

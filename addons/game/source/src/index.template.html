@@ -70,6 +70,8 @@
     <div id="healbar"><span>MENGGUNAKAN MEDKIT</span><div><i></i></div></div>
     <button id="heal" class="rb"><em>MEDKIT</em><b id="healN">1</b></button>
     <button id="crch" class="rb">JONG<br>KOK</button>
+    <button id="jmp" class="rb">LOMPAT</button>
+    <button id="viewb" class="chipb">KAMERA</button>
     <button id="jumpb" class="pb primary">LOMPAT <small>DARI PESAWAT</small></button>
     <div id="mboard" class="lb" role="button" aria-label="Buka papan skor"></div>
     <div id="respawn"><span>KAMU TUMBANG</span><b id="rspN">4</b><small id="rspBy">MUNCUL LAGI SEBENTAR LAGI</small></div>
@@ -87,15 +89,56 @@
     <div class="best">REKOR 90 DETIK <b id="bestTxt">0</b></div>
   </div>
   <div class="mbtns">
+    <div class="net">
+      <button id="netBtn" type="button" aria-pressed="true"><i></i><span id="netTxt">MENYAMBUNG…</span></button>
+      <input id="netName" type="text" maxlength="16" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="Nama kamu di permainan" placeholder="NAMA KAMU">
+    </div>
+    <p id="netNote" class="nnote" role="status"></p>
     <button class="pb hero" id="btnBattle">BATTLE ROYALE <small id="brBest">50 PEMAIN</small></button>
     <button class="pb primary" id="btnDm">TARUNG KILL <small id="dmBest">TARGET 100</small></button>
+    <div class="mrow">
+      <button class="pb" id="btnRoom">ROOM <small id="roomN">BUAT</small></button>
+      <button class="pb dark" id="btnSet">PENGATURAN</button>
+    </div>
     <div class="mrow">
       <button class="pb" id="btnTimed">90 DETIK <small>SKOR</small></button>
       <button class="pb" id="btnFree">LATIHAN <small>BEBAS</small></button>
     </div>
-    <button class="pb dark" id="btnSet">PENGATURAN</button>
     <div class="themes" id="themeRow"></div>
     <div class="themes diff" id="diffRow"></div>
+  </div>
+</div>
+
+<div id="rooms" class="wrap">
+  <div class="panel">
+    <h2>ROOM</h2>
+    <div class="sgrid">
+      <div class="row span2"><label>MODE</label><div class="seg" id="segRm"></div></div>
+      <div class="row span2"><label for="rmSize">JUMLAH PEMAIN</label><div class="sl"><input id="rmSize" type="range" min="2" max="16" step="1"><span id="rmSizeV" class="rv">8</span></div></div>
+      <div class="row span2" id="rmSqRow"><label>ORANG YANG MASUK</label><div class="seg" id="segSq"></div></div>
+    </div>
+    <p id="rmErr" class="nnote" role="status"></p>
+    <p id="rmInfo"></p>
+    <h3>ROOM TERBUKA</h3>
+    <ul id="rmList"></ul>
+    <div class="btns">
+      <button class="pb primary" id="rmGo">BUAT ROOM</button>
+      <button class="pb dark" id="rmNo">KEMBALI</button>
+    </div>
+  </div>
+</div>
+<div id="lobby" class="wrap">
+  <div class="panel">
+    <h2 id="lobH">MENUNGGU TEMAN</h2>
+    <div class="lobb">
+      <div class="lobt"><b id="lobT">15</b><span>DETIK LAGI TERBANG</span></div>
+      <ul id="lobList"></ul>
+    </div>
+    <p id="lobNote"></p>
+    <div class="btns">
+      <button class="pb primary" id="lobGo">MULAI SEKARANG</button>
+      <button class="pb dark" id="lobNo">BATAL</button>
+    </div>
   </div>
 </div>
 
@@ -118,11 +161,12 @@
       <div class="row span2"><label>SENSITIVITAS BIDIK</label><div class="sl"><input id="sSens" type="range" min="0.4" max="2.4" step="0.1"><span id="sensV" class="rv">1.0</span></div></div>
       <div class="row span2"><label>GYRO (SENSOR GERAK) <em id="gyroSt" class="gst">BELUM DICEK</em></label><div class="seg" id="segGyro"></div></div>
       <div class="row"><label>SENSITIVITAS GYRO</label><div class="sl"><input id="sGyro" type="range" min="0.4" max="3" step="0.1"><span id="gyroV" class="rv">1.0</span></div></div>
-      <div class="row"><label>FOV BATTLE</label><div class="sl"><input id="sFov" type="range" min="36" max="62" step="1"><span id="fovV" class="rv">44</span></div></div>
+      <div class="row"><label>SUDUT PANDANG</label><div class="sl"><input id="sFov" type="range" min="50" max="85" step="1"><span id="fovV" class="rv">70</span></div></div>
       <div class="row span2"><label>BANTUAN BIDIK</label><div class="seg" id="segAssist"></div></div>
       <div class="row span2"><label>TEMBAK OTOMATIS (BATTLE)</label><div class="seg" id="segAuto"></div></div>
       <div class="row span2"><label>KESULITAN BOT</label><div class="seg" id="segDiff"></div></div>
       <div class="row span2"><label>TARGET KILL (TARUNG)</label><div class="seg" id="segTarget"></div></div>
+      <div class="row"><label>KAMERA BATTLE</label><div class="seg" id="segView"></div></div>
       <div class="row"><label>PENANDA MUSUH</label><div class="seg" id="segMarks"></div></div>
       <div class="row"><label>GETAR</label><div class="seg" id="segVib"></div></div>
       <div class="row"><label>SUARA</label><div class="seg" id="segSnd"></div></div>

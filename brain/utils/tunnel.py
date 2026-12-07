@@ -211,22 +211,26 @@ CHECK_EVERY_S = 5.0
 ANNOUNCE_RETRY_S = 60.0
 
 
-def link_file() -> Path:
+GATEWAY_PORT = 8080
+
+
+def link_file(port: int = GATEWAY_PORT) -> Path:
+    """One file per port, so a second link (the game's own port) never replaces the app's link."""
     from brain.config.paths import user_data_root
 
-    return user_data_root() / "tunnel" / "link.json"
+    return user_data_root() / "tunnel" / ("link.json" if port == GATEWAY_PORT else f"link-{port}.json")
 
 
-def _read_state() -> dict[str, Any]:
+def _read_state(port: int) -> dict[str, Any]:
     try:
-        data = json.loads(link_file().read_text(encoding="utf-8"))
+        data = json.loads(link_file(port).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
 
 
 def _write_state(state: dict[str, Any]) -> None:
-    path = link_file()
+    path = link_file(state["port"])
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(state), encoding="utf-8")
@@ -257,7 +261,7 @@ def kept_link(port: int, wait: float = 30.0) -> str | None:
     is still opening it. None when no keeper runs for this port."""
     deadline = time.monotonic() + wait
     while True:
-        state = _read_state()
+        state = _read_state(port)
         if state.get("port") != port or not _alive(state.get("keeper_pid")):
             return None
         url = state.get("url")
@@ -285,7 +289,7 @@ def keep(port: int, announce: Callable[[str], bool], *, sleep: Callable[[float],
     """
     from brain.config.paths import log_file
 
-    previous = _read_state()
+    previous = _read_state(port)
     state: dict[str, Any] = {"port": port, "keeper_pid": os.getpid(), "url": None, "cloudflared_pid": None,
                              "announced": previous.get("announced")}
     url = previous.get("url")

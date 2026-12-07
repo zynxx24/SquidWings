@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HEX } from './tex.js';
+import { modelGeometry, rangesOf, vmMaterial, vmMesh, VM, LIGHT } from './models.js';
 
 const T = THREE;
 const TAU = Math.PI * 2;
@@ -33,151 +34,113 @@ export const WEAPONS = [
   },
 ];
 
-function box(g, mat, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) {
-  const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
-  m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
-  g.add(m); return m;
-}
-// silinder sepanjang sumbu z; rFront di sisi moncong (-z)
-function cyl(g, mat, rFront, rBack, len, x, y, z, seg = 10) {
-  const geo = new T.CylinderGeometry(rBack, rFront, len, seg);
-  geo.rotateX(Math.PI / 2);
-  const m = new T.Mesh(geo, mat);
-  m.position.set(x, y, z);
-  g.add(m); return m;
-}
+// Model Forma memakai cm dengan X = depan, Z = atas, Y = kiri. Di game: x = kanan, y = atas, z = belakang.
+const F = (x, y, z) => new T.Vector3(-y / 100, z / 100, -x / 100);
+const V3 = (x, y, z) => new T.Vector3(x, y, z);
 
-function buildPistol(M) {
-  const g = new T.Group(), parts = {};
-  const slide = new T.Group(); g.add(slide); parts.slide = slide;
-  box(slide, M.blue, 0.034, 0.04, 0.21, 0, 0.05, -0.07);
-  box(slide, M.ink, 0.02, 0.012, 0.2, 0, 0.076, -0.07);
-  box(slide, M.orange, 0.006, 0.016, 0.012, 0, 0.09, -0.168);
-  box(slide, M.orange, 0.008, 0.014, 0.012, -0.011, 0.09, 0.024);
-  box(slide, M.orange, 0.008, 0.014, 0.012, 0.011, 0.09, 0.024);
-  box(g, M.ink, 0.03, 0.022, 0.17, 0, 0.016, -0.045);
-  box(g, M.paper, 0.034, 0.1, 0.05, 0, -0.04, 0.035, 0.22, 0, 0);
-  box(g, M.ink, 0.008, 0.008, 0.05, 0, -0.004, -0.04);
-  box(g, M.pink, 0.052, 0.078, 0.064, 0.004, -0.044, 0.04, 0.22, 0, 0);
-  box(g, M.pink, 0.036, 0.03, 0.05, 0, 0.002, 0.07);
-  return {
-    group: g, parts, muzzle: new T.Vector3(0, 0.05, -0.18), eject: new T.Vector3(0.02, 0.06, -0.02),
-    hip: new T.Vector3(0.17, -0.165, -0.42), ads: new T.Vector3(0, -0.108, -0.28), scale: 0.8, hipYaw: 0.05,
-    kickBack: 0.03, kickRot: 0.1, kickDecay: 9,
-  };
-}
+// Setiap senjata: warna kulit, titik penting di model, tempat kedua tangan, dan pose.
+//  hip/ads: posisi titik (0,0,0) model di depan mata; hipR: putaran saat tidak membidik
+const DEFS = [
+  {
+    id: 'pistol', skin: { shell: [0xf4f0ff], accent: [0xff6f9f], glow: [0xff9cc0] },
+    muzzle: F(16.6, 0, 3.5), eject: F(3.4, -1.8, 5.2), sight: 6.55,
+    grip: { p: F(-4.4, 0, 0.4), tilt: 0.21 }, sup: { p: F(-4.2, 0.6, -4.6), cup: true, off: F(0.5, 0.5, 0) }, mag: F(-5, 0, -9),
+    hip: V3(0.12, -0.13, -0.44), hipR: [0.02, 0.06, 0.02], adsZ: -0.3, kick: { z: 1.5, rx: 7.5, y: 0.35 }, mass: 1.15, sprint: [-0.35, 0.18, 0.1],
+  },
+  {
+    id: 'ar', skin: {},
+    muzzle: F(65.4, 0, 1.7), eject: F(8, -2.4, 3), sight: 9.6,
+    grip: { p: F(-6.6, 0, -4.0), tilt: 0.2 }, sup: { p: F(32, 0, -1.7) }, mag: F(8, 0, -12),
+    hip: V3(0.135, -0.17, -0.42), hipR: [0.015, 0.045, 0.02], adsZ: -0.19, kick: { z: 1.25, rx: 2.6, y: 0.12 }, mass: 1, sprint: [-0.22, 0.62, 0.28],
+  },
+  {
+    id: 'shotgun', skin: { shell: [0xff6a3d], accent: [0xffd23f], glow: [0xffe27a] },
+    muzzle: F(65.2, 0, 2.6), eject: F(7, -2.7, 2.6), sight: 6.9,
+    grip: { p: F(-8.2, 0, -3.9), tilt: 0.2 }, sup: { p: F(33.4, 0, -2.9), pump: true }, mag: F(6, 0, -5),
+    hip: V3(0.135, -0.155, -0.42), hipR: [0.02, 0.05, 0.02], adsZ: -0.2, kick: { z: 3.6, rx: 8.5, y: 0.5 }, mass: 0.8, sprint: [-0.2, 0.6, 0.3],
+  },
+  {
+    id: 'amr', skin: { shell: [0x3a4bc9], accent: [0x16d0b4], glow: [0x7dffe6], mid: [0x27306b] },
+    muzzle: F(107, 0, 1.4), eject: F(-3.6, -2.9, 2.6), sight: 10.2,
+    grip: { p: F(-8.8, 0, -3.9), tilt: 0.2 }, sup: { p: F(37, 0, -1.3) }, mag: F(11, 0, -9),
+    hip: V3(0.15, -0.205, -0.44), hipR: [0.015, 0.05, 0.02], adsZ: -0.17, kick: { z: 4.4, rx: 7.2, y: 0.4 }, mass: 0.62, sprint: [-0.18, 0.55, 0.3],
+  },
+];
+const ELBOW_R = V3(0.3, -0.46, 0.06), ELBOW_L = V3(-0.3, -0.5, -0.02);
+const WRIST_R = F(-4.4, -2.2, -4.0), WRIST_L = F(-4.4, 2.0, -3.9);
+// telapak kiri memegang gagang pistol dari kiri: telapak menghadap kanan, jari melingkar ke depan
+const CUP = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(V3(0, 0, -1), V3(-1, 0, 0), V3(0, 1, 0)).transpose());
 
-function buildAR(M) {
-  const g = new T.Group(), parts = {};
-  box(g, M.ink, 0.046, 0.066, 0.26, 0, 0, -0.09);
-  box(g, M.blue, 0.03, 0.022, 0.22, 0, 0.044, -0.09);
-  box(g, M.ink, 0.008, 0.034, 0.014, -0.014, 0.078, 0.0);
-  box(g, M.ink, 0.008, 0.034, 0.014, 0.014, 0.078, 0.0);
-  box(g, M.orange, 0.004, 0.04, 0.006, 0, 0.074, -0.5);
-  box(g, M.orange, 0.054, 0.058, 0.26, 0, 0.004, -0.34);
-  box(g, M.ink, 0.04, 0.012, 0.26, 0, 0.038, -0.34);
-  cyl(g, M.ink, 0.011, 0.011, 0.2, 0, 0.012, -0.57);
-  cyl(g, M.orange, 0.019, 0.017, 0.06, 0, 0.012, -0.67);
-  const mag = new T.Group(); mag.position.set(0, 0, 0); g.add(mag); parts.mag = mag;
-  box(mag, M.paper, 0.032, 0.13, 0.052, 0, -0.09, -0.11, -0.12, 0, 0);
-  box(g, M.ink, 0.036, 0.09, 0.042, 0, -0.075, 0.035, 0.35, 0, 0);
-  const rear = new T.Group(); g.add(rear); parts.rear = rear;
-  box(rear, M.blue, 0.04, 0.07, 0.12, 0, -0.012, 0.14);
-  box(rear, M.orange, 0.044, 0.082, 0.02, 0, -0.012, 0.205);
-  box(g, M.pink, 0.05, 0.075, 0.06, 0.012, -0.082, 0.04, 0.35, 0, 0);
-  box(g, M.pink, 0.062, 0.058, 0.1, -0.012, -0.03, -0.34);
-  return {
-    group: g, parts, muzzle: new T.Vector3(0, 0.012, -0.7), eject: new T.Vector3(0.028, 0.02, -0.04),
-    hip: new T.Vector3(0.17, -0.185, -0.44), ads: new T.Vector3(0, -0.11, -0.3), scale: 0.85, hipYaw: 0.05,
-    kickBack: 0.022, kickRot: 0.05, kickDecay: 14,
-  };
+// pegas teredam: gerak terus halus walau target melompat (tembakan, mendarat, menoleh cepat)
+class Spring {
+  constructor(k, c) { this.k = k; this.c = c; this.x = 0; this.v = 0; }
+  step(dt, to = 0) { for (let n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n; n > 0; n--) { this.v += (-(this.x - to) * this.k - this.v * this.c) * h; this.x += this.v * h; } return this.x; }
 }
+const seg = (t, a, b) => ease(clamp((t - a) / (b - a), 0, 1));
 
-function buildShotgun(M) {
-  const g = new T.Group(), parts = {};
-  box(g, M.blue, 0.054, 0.074, 0.2, 0, 0, -0.02);
-  cyl(g, M.ink, 0.016, 0.016, 0.62, 0, 0.026, -0.43);
-  cyl(g, M.ink, 0.013, 0.013, 0.46, 0, -0.016, -0.36);
-  box(g, M.ink, 0.007, 0.007, 0.5, 0, 0.046, -0.44);
-  box(g, M.orange, 0.012, 0.016, 0.012, 0, 0.054, -0.73);
-  const rear = new T.Group(); g.add(rear); parts.rear = rear;
-  box(rear, M.paper, 0.044, 0.085, 0.16, 0, -0.03, 0.15, 0.08, 0, 0);
-  box(g, M.ink, 0.04, 0.08, 0.04, 0, -0.065, 0.05, 0.3, 0, 0);
-  box(g, M.pink, 0.05, 0.075, 0.06, 0.012, -0.075, 0.045, 0.3, 0, 0);
-  const pump = new T.Group(); g.add(pump); parts.pump = pump;
-  box(pump, M.orange, 0.058, 0.052, 0.17, 0, -0.016, -0.33);
-  box(pump, M.pink, 0.066, 0.056, 0.095, -0.006, -0.05, -0.33);
-  return {
-    group: g, parts, muzzle: new T.Vector3(0, 0.026, -0.745), eject: new T.Vector3(0.03, 0.02, -0.02),
-    hip: new T.Vector3(0.17, -0.18, -0.4), ads: new T.Vector3(0, -0.077, -0.27), scale: 0.8, hipYaw: 0.05,
-    kickBack: 0.06, kickRot: 0.16, kickDecay: 6,
-  };
-}
-
-function buildAMR(M) {
-  const g = new T.Group(), parts = {};
-  box(g, M.blue, 0.062, 0.078, 0.36, 0, 0, -0.04);
-  cyl(g, M.ink, 0.018, 0.018, 0.62, 0, 0.012, -0.62);
-  cyl(g, M.orange, 0.022, 0.022, 0.02, 0, 0.012, -0.45);
-  cyl(g, M.orange, 0.022, 0.022, 0.02, 0, 0.012, -0.6);
-  box(g, M.orange, 0.05, 0.042, 0.13, 0, 0.012, -0.97);
-  box(g, M.ink, 0.054, 0.01, 0.02, 0, 0.012, -0.95);
-  box(g, M.ink, 0.054, 0.01, 0.02, 0, 0.012, -0.99);
-  cyl(g, M.ink, 0.026, 0.026, 0.3, 0, 0.092, -0.06);
-  cyl(g, M.ink, 0.036, 0.03, 0.07, 0, 0.092, -0.235);
-  cyl(g, M.ink, 0.03, 0.03, 0.06, 0, 0.092, 0.11);
-  box(g, M.ink, 0.02, 0.034, 0.03, 0, 0.06, -0.1);
-  box(g, M.ink, 0.02, 0.034, 0.03, 0, 0.06, 0.02);
-  box(g, M.orange, 0.02, 0.022, 0.02, 0, 0.122, -0.06);
-  box(g, M.orange, 0.022, 0.02, 0.02, 0.04, 0.092, -0.06);
-  const rear = new T.Group(); g.add(rear); parts.rear = rear;
-  box(rear, M.ink, 0.05, 0.1, 0.16, 0, -0.03, 0.2);
-  box(rear, M.paper, 0.04, 0.03, 0.12, 0, 0.04, 0.2);
-  box(rear, M.orange, 0.056, 0.11, 0.02, 0, -0.03, 0.29);
-  box(g, M.ink, 0.04, 0.095, 0.05, 0, -0.075, 0.08, 0.3, 0, 0);
-  box(g, M.paper, 0.046, 0.09, 0.12, 0, -0.088, -0.04);
-  box(g, M.ink, 0.012, 0.012, 0.22, -0.034, -0.045, -0.5);
-  box(g, M.ink, 0.012, 0.012, 0.22, 0.034, -0.045, -0.5);
-  const bolt = new T.Group(); bolt.position.set(0.04, 0.022, 0.05); g.add(bolt); parts.bolt = bolt;
-  box(bolt, M.ink, 0.05, 0.01, 0.012, 0.022, 0, 0);
-  box(bolt, M.orange, 0.026, 0.026, 0.026, 0.056, 0, 0);
-  box(g, M.pink, 0.05, 0.075, 0.06, 0.01, -0.08, 0.085, 0.3, 0, 0);
-  box(g, M.pink, 0.066, 0.06, 0.11, -0.005, -0.06, -0.3);
-  return {
-    group: g, parts, muzzle: new T.Vector3(0, 0.012, -1.04), eject: new T.Vector3(0.04, 0.03, 0.05),
-    hip: new T.Vector3(0.19, -0.2, -0.46), ads: new T.Vector3(0, -0.12, -0.32), scale: 0.72, hipYaw: 0.06,
-    kickBack: 0.07, kickRot: 0.14, kickDecay: 4.5,
-  };
-}
+const VM_FOV = 56;
 
 export class Viewmodels {
-  constructor(camera, M) {
+  constructor(camera) {
+    this.camera = camera;
     this.root = new T.Group();
     camera.add(this.root);
-    this.defs = [buildPistol(M), buildAR(M), buildShotgun(M), buildAMR(M)];
-    this.defs.forEach((d) => { this.root.add(d.group); d.group.visible = false; });
+    this.handMat = vmMaterial({}, camera);
+    this.hands = new T.Group(); this.root.add(this.hands);
+    this.handR = vmMesh('handR', this.handMat); this.handL = vmMesh('handL', this.handMat);
+    this.armR = vmMesh('arm', this.handMat); this.armL = vmMesh('arm', this.handMat);
+    this.hands.add(this.handR, this.handL, this.armR, this.armL);
+    this.defs = DEFS.map((D) => this.build(D));
 
-    const star = new T.Shape();
-    const n = 10;
+    // kilatan moncong: dua bintang tipis berputar acak
+    const star = new T.Shape(), n = 8;
     for (let i = 0; i < n * 2; i++) {
-      const r = i % 2 ? 0.03 : 0.085, a = (i / (n * 2)) * TAU;
+      const r = i % 2 ? 0.022 : i % 4 ? 0.06 : 0.095, a = (i / (n * 2)) * TAU;
       if (i) star.lineTo(Math.cos(a) * r, Math.sin(a) * r); else star.moveTo(Math.cos(a) * r, Math.sin(a) * r);
     }
     star.closePath();
     const sg = new T.ShapeGeometry(star);
+    const fm = (color, o) => new T.ShaderMaterial({
+      uniforms: { ...VM, uC: { value: new T.Color(color) } }, depthTest: false, depthWrite: false, transparent: true, blending: T.AdditiveBlending,
+      vertexShader: 'uniform mat4 uVmProj; void main(){ gl_Position = uVmProj * modelViewMatrix * vec4(position, 1.0); gl_Position.z = -gl_Position.w; }',
+      fragmentShader: `uniform vec3 uC; void main(){ gl_FragColor = vec4(uC, ${o}); \n#include <colorspace_fragment>\n}`,
+    });
     this.flash = new T.Group();
-    const o = new T.Mesh(sg, new T.MeshBasicMaterial({ color: HEX.yellow, depthTest: false, fog: false }));
-    const inn = new T.Mesh(sg, new T.MeshBasicMaterial({ color: HEX.cream, depthTest: false, fog: false }));
-    inn.scale.setScalar(0.5); inn.position.z = 0.001;
-    o.renderOrder = 20; inn.renderOrder = 21;
+    const o = new T.Mesh(sg, fm(0xffa24a, '0.8')), inn = new T.Mesh(sg, fm(0xfff3cf, '0.95'));
+    inn.scale.setScalar(0.5); o.renderOrder = 20; inn.renderOrder = 21; o.frustumCulled = inn.frustumCulled = false;
     this.flash.add(o, inn);
     this.flash.visible = false;
     this.flashT = 0;
 
     this.cur = 0; this.nextW = 0; this.phase = ''; this.sw = 1;
-    this.kick = 0; this.swx = 0; this.swy = 0;
+    this.sp = { kz: new Spring(260, 24), krx: new Spring(240, 20), kry: new Spring(200, 20), krz: new Spring(180, 18), ky: new Spring(220, 22), lx: new Spring(150, 17), ly: new Spring(150, 17), roll: new Spring(90, 15), land: new Spring(150, 15), run: new Spring(90, 17), slide: new Spring(900, 46) };
+    this.inspT = -1;
+    this._v = V3(0, 0, 0); this._w = V3(0, 0, 0); this._q = new T.Quaternion(); this._e = new T.Euler(0, 0, 0, 'YXZ'); this._m = new T.Matrix4(); this._z = V3(0, 0, 1);
+    this.aspect = 16 / 9; this.setAspect(this.aspect);
     this.use(0);
-    this._v = new T.Vector3();
+  }
+
+  build(D) {
+    const g = new T.Group(), parts = {}, mat = vmMaterial(D.skin, this.camera), R = rangesOf(D.id);
+    let glass = null;
+    modelGeometry(D.id);
+    for (const k of Object.keys(R)) {
+      const m = vmMesh(D.id, k === 'glass' ? (glass = vmMaterial(D.skin, this.camera, true)) : mat, R[k]);
+      g.add(m); parts[k] = m;
+      if (k === 'glass') m.renderOrder = 10;
+    }
+    g.visible = false;
+    this.root.add(g);
+    return { ...D, group: g, parts, mat, glass };
+  }
+
+  // FOV senjata tetap; di layar sempit dilebarkan supaya senjata tidak memenuhi layar
+  setAspect(a) {
+    this.aspect = a;
+    const f = a < 1.5 ? VM_FOV + (1.5 - a) * 16 : VM_FOV;
+    const n = 0.012, top = n * Math.tan((f * Math.PI) / 360);
+    VM.uVmProj.value.makePerspective(-top * a, top * a, top, -top, n, 6);
+    this.tan = Math.tan((f * Math.PI) / 360);
   }
 
   use(i) {
@@ -187,80 +150,162 @@ export class Viewmodels {
     d.group.add(this.flash);
     this.flash.position.copy(d.muzzle);
     this.flash.visible = false;
+    this.inspT = -1;
+    // warna sarung tangan mengikuti aksen senjata
+    this.handMat.uniforms.uMatC.value[4].copy(d.mat.uniforms.uMatC.value[4]);
   }
 
   showAll(v) { this.defs.forEach((d, k) => { d.group.visible = v ? true : k === this.cur; }); }
 
   switchTo(i) {
     if (i === this.cur && !this.phase) return false;
-    this.nextW = i; this.phase = 'down';
+    this.nextW = i; this.phase = 'down'; this.inspT = -1;
     return true;
   }
   get switching() { return this.phase !== ''; }
+  inspect() { if (!this.phase && this.inspT < 0) this.inspT = 0; }
+  land(v) { this.sp.land.v -= clamp(v, 0, 12) * 0.16; }
 
   fire(ads) {
-    const d = this.defs[this.cur];
-    this.kick = 1;
-    this.flashT = 0.05;
+    const d = this.defs[this.cur], s = this.sp, k = ads > 0.5 ? 0.55 : 1, r = () => Math.random() - 0.5;
+    this.inspT = -1;
+    s.kz.v += d.kick.z * k; s.krx.v += d.kick.rx * k * (0.9 + Math.random() * 0.2); s.ky.v += d.kick.y * k;
+    s.kry.v += r() * d.kick.rx * 0.35 * k; s.krz.v += r() * d.kick.rx * 0.7 * k;
+    s.slide.x = 1; s.slide.v = 0;
+    this.flashT = 0.045;
     this.flash.visible = true;
     this.flash.rotation.z = Math.random() * TAU;
-    this.flash.scale.setScalar(WEAPONS[this.cur].flash * (ads > 0.5 ? 0.5 : 1));
+    this.flash.scale.setScalar((0.8 + Math.random() * 0.4) * WEAPONS[this.cur].flash * (ads > 0.5 ? 0.55 : 1));
+    VM.uFlashV.value = 0.9 * WEAPONS[this.cur].flash;
   }
 
-  muzzleWorld(out) { const d = this.defs[this.cur]; d.group.updateWorldMatrix(true, false); return d.group.localToWorld(out.copy(d.muzzle)); }
-  ejectWorld(out) { const d = this.defs[this.cur]; d.group.updateWorldMatrix(true, false); return d.group.localToWorld(out.copy(d.eject)); }
+  // titik di model -> titik di dunia yang jatuh di piksel yang sama (FOV senjata berbeda dari FOV dunia)
+  toWorld(out, p) {
+    const d = this.defs[this.cur], cam = this.camera;
+    this.root.updateWorldMatrix(true, false); d.group.updateMatrix();
+    out.copy(p).applyMatrix4(d.group.matrix);
+    const k = Math.tan((cam.fov * Math.PI) / 360) / this.tan;
+    out.x *= k; out.y *= k;
+    return out.applyMatrix4(cam.matrixWorld);
+  }
+  muzzleWorld(out) { return this.toWorld(out, this.defs[this.cur].muzzle); }
+  ejectWorld(out) { return this.toWorld(out, this.defs[this.cur].eject); }
 
-  // S: { ads(0..1), mv(0..1), lx, ly, reload(-1..1), cycle(-1..1), scoped, time }
+  placeArm(arm, hand, wrist, elbow) {
+    hand.updateMatrix();
+    this._v.copy(wrist).applyMatrix4(hand.matrix);
+    arm.position.copy(this._v);
+    this._w.copy(elbow).sub(this._v).normalize();
+    arm.quaternion.setFromUnitVectors(this._z, this._w);
+  }
+
+  // S: { ads, mv, lx, ly, reload(-1..1), cycle(-1..1), scoped, hide, time, bob, strafe(-1..1), sprint, vy, shells }
   update(dt, S) {
     if (this.phase === 'down') {
-      this.sw -= dt / 0.11;
+      this.sw -= dt / 0.12;
       if (this.sw <= 0) { this.sw = 0; this.use(this.nextW); this.phase = 'up'; }
     } else if (this.phase === 'up') {
-      this.sw += dt / 0.16;
+      this.sw += dt / 0.24;
       if (this.sw >= 1) { this.sw = 1; this.phase = ''; }
     }
-    const d = this.defs[this.cur], g = d.group;
-    const a = ease(clamp(S.ads, 0, 1));
-    const px = d.hip.x + (d.ads.x - d.hip.x) * a;
-    const py = d.hip.y + (d.ads.y - d.hip.y) * a;
-    const pz = d.hip.z + (d.ads.z - d.hip.z) * a;
+    const d = this.defs[this.cur], g = d.group, s = this.sp, a = ease(clamp(S.ads, 0, 1)), h = 1 - a;
 
-    const k = 1 - Math.exp(-dt * 9);
-    this.swx += (clamp(-S.lx * 0.0009, -0.05, 0.05) - this.swx) * k;
-    this.swy += (clamp(S.ly * 0.0009, -0.05, 0.05) - this.swy) * k;
-    const bobA = S.mv * (1 - a * 0.85);
-    const bx = Math.cos(S.time * 6) * 0.006 * bobA;
-    const by = Math.abs(Math.sin(S.time * 6)) * 0.009 * bobA;
-    const kk = this.kick * this.kick;
-    this.kick = Math.max(0, this.kick - dt * d.kickDecay);
+    // ayunan mouse: senjata tertinggal sedikit lalu menyusul; gerak samping memiringkan
+    const iv = dt > 0 ? 1 / Math.max(dt, 1 / 240) : 0;
+    const lx = s.lx.step(dt, clamp(-S.lx * iv * 0.000022, -0.075, 0.075) * d.mass), ly = s.ly.step(dt, clamp(S.ly * iv * 0.000022, -0.06, 0.06) * d.mass);
+    const roll = s.roll.step(dt, -(S.strafe || 0) * 0.075), run = s.run.step(dt, S.sprint && !a && S.reload < 0 && !this.phase ? 1 : 0);
+    const land = s.land.step(dt, clamp(-(S.vy || 0) * 0.005, -0.03, 0.03));
+    const kz = s.kz.step(dt), krx = s.krx.step(dt), kry = s.kry.step(dt), krz = s.krz.step(dt), ky = s.ky.step(dt), sl = clamp(s.slide.step(dt), 0, 1);
 
-    const sw = ease(this.sw);
-    let oy = -(1 - sw) * 0.32, rx = -(1 - sw) * 0.8, rz = 0;
-    if (S.reload >= 0) {
-      const e = Math.sin(clamp(S.reload, 0, 1) * Math.PI);
-      oy -= 0.1 * e; rx -= 0.45 * e; rz += 0.3 * e;
-      if (d.parts.mag) {
-        const p = S.reload;
-        d.parts.mag.position.y = p < 0.5 ? -0.16 * ease(clamp(p / 0.25, 0, 1)) : -0.16 * (1 - ease(clamp((p - 0.55) / 0.25, 0, 1)));
+    // langkah: angka delapan; napas saat diam
+    const b = S.bob || 0, bobA = S.mv * (0.12 + 0.88 * h) * (1 + run * 0.9);
+    const bx = Math.sin(b) * 0.0075 * bobA, by = -Math.abs(Math.cos(b)) * 0.0085 * bobA + Math.sin(S.time * 1.7) * 0.0013 * h;
+
+    let px = d.hip.x * h + bx + lx * 0.32 * (0.3 + 0.7 * h), py = d.hip.y * h - (d.sight / 100) * a + by - ly * 0.3 * (0.3 + 0.7 * h) + land + ky * 0.35, pz = d.hip.z * h + d.adsZ * a + kz;
+    let rx = d.hipR[0] * h + krx + ly * 1.1 * (0.25 + 0.75 * h), ry = d.hipR[1] * h + kry + lx * 1.25 * (0.25 + 0.75 * h), rz = d.hipR[2] * h + krz + roll * (0.2 + 0.8 * h) + lx * 0.7 + Math.sin(b) * 0.014 * bobA;
+
+    // lari: laras turun dan menyilang
+    rx += run * d.sprint[0]; ry += run * d.sprint[1]; rz += run * d.sprint[2]; py -= run * 0.018; px -= run * 0.015;
+
+    // keluar/masuk: diputar dari bawah, sedikit melewati lalu kembali
+    const sw = this.phase === 'down' ? ease(this.sw) : 1 - (1 - this.sw) ** 3, os = this.phase === 'up' ? Math.sin(this.sw * Math.PI) * 0.09 : 0;
+    py -= (1 - sw) * 0.26; rx -= (1 - sw) * 0.95 - os; rz += (1 - sw) * 0.5; ry += (1 - sw) * 0.3;
+
+    // isi ulang
+    const r = S.reload, P = d.parts;
+    let mag = 0, magOut = 0, handK = 0, boltK = 0, shell = 0;
+    if (r >= 0) {
+      if (WEAPONS[this.cur].perShell) {
+        const t = clamp(S.shells ?? r, 0, 1), up = 0.85;
+        rx += 0.2 * up; rz += -0.5 * up; py += 0.012; ry += 0.1;
+        handK = Math.sin(t * Math.PI) ** 0.8; shell = handK;
+      } else {
+        const tilt = seg(r, 0, 0.14) * (1 - seg(r, 0.8, 0.97));
+        rx += tilt * 0.3; rz += tilt * (d.id === 'pistol' ? 0.42 : -0.34); py += tilt * 0.018; px -= tilt * 0.02; ry += tilt * 0.12;
+        mag = seg(r, 0.16, 0.34) * (1 - seg(r, 0.5, 0.66)); magOut = r > 0.36 && r < 0.48 ? 1 : 0;
+        handK = seg(r, 0.06, 0.18) * (1 - seg(r, 0.7, 0.82));
+        const tap = Math.exp(-(((r - 0.67) / 0.022) ** 2)); py += tap * 0.014; rx += tap * 0.05;
+        boltK = seg(r, 0.76, 0.84) * (1 - seg(r, 0.86, 0.9));
+        rz += boltK * 0.1; pz += boltK * 0.012;
       }
-    } else if (d.parts.mag) d.parts.mag.position.y = 0;
-
-    // komp. zoom: senjata dijauhkan sebesar faktor zoom kamera agar ukurannya di layar tetap
-    const zc = S.zoom || 1;
-    g.position.set((px + bx + this.swx * 0.5) * zc, (py + by + oy - this.swy * 0.5) * zc, (pz + kk * d.kickBack) * zc);
-    g.rotation.set(rx + kk * d.kickRot + this.swy * 1.2, this.swx * 1.5 + d.hipYaw * (1 - a), rz);
-    g.scale.setScalar(d.scale * zc);
-
-    if (d.parts.rear) d.parts.rear.visible = a < 0.3;
-    if (d.parts.slide) d.parts.slide.position.z = kk * 0.045;
-    if (d.parts.pump) d.parts.pump.position.z = S.cycle >= 0 ? 0.14 * Math.sin(clamp(S.cycle, 0, 1) * Math.PI) : 0;
-    if (d.parts.bolt) {
-      const c = S.cycle >= 0 ? Math.sin(clamp(S.cycle, 0, 1) * Math.PI) : 0;
-      d.parts.bolt.position.z = 0.05 + 0.11 * c;
-      d.parts.bolt.rotation.z = 0.9 * Math.min(1, c * 2.2);
     }
 
+    // lihat senjata (tombol Y)
+    if (this.inspT >= 0) {
+      this.inspT += dt / 3.2;
+      if (this.inspT >= 1 || a > 0.1 || r >= 0 || S.sprint) this.inspT = -1;
+      else { const t = this.inspT, i1 = seg(t, 0, 0.2) * (1 - seg(t, 0.46, 0.6)), i2 = seg(t, 0.46, 0.6) * (1 - seg(t, 0.86, 1)); ry += i1 * 0.85 - i2 * 0.5; rz += i1 * 0.35 + i2 * -1.0; rx += i1 * 0.2 + i2 * 0.28; px -= (i1 + i2) * 0.07; py += (i1 + i2) * 0.035; pz -= (i1 + i2) * 0.07; }
+    }
+
+    g.position.set(px, py, pz);
+    g.rotation.set(rx, ry, rz, 'YXZ');
+
+    // bagian bergerak
+    const cyc = S.cycle >= 0 ? clamp(S.cycle, 0, 1) : -1;
+    const pumpK = cyc >= 0 ? Math.sin(seg(cyc, 0.18, 0.92) * Math.PI) : 0;
+    if (P.rear) P.rear.visible = a < 0.35 || S.scoped;
+    if (P.slide) P.slide.position.z = Math.max(sl * 0.042, boltK * 0.042);
+    if (P.hammer) P.hammer.rotation.x = 0;
+    if (P.pump) P.pump.position.z = pumpK * 0.1;
+    if (P.bolt) {
+      if (d.id === 'amr') { const lift = cyc >= 0 ? seg(cyc, 0.12, 0.3) * (1 - seg(cyc, 0.78, 0.95)) : boltK; const back = cyc >= 0 ? Math.sin(seg(cyc, 0.26, 0.84) * Math.PI) : boltK; this.turn(P.bolt, lift * 1.0, F(0, -1.6, 2.6)); P.bolt.position.z += back * 0.085; } else P.bolt.position.z = Math.max(sl, boltK, d.id === 'shotgun' ? pumpK : 0) * 0.06;
+    }
+    if (P.charge) P.charge.position.z = boltK * 0.07;
+    if (P.mag) { P.mag.position.set(-mag * 0.03, -mag * 0.2, mag * 0.05); P.mag.visible = !magOut; }
+
+    // tangan
+    g.updateMatrix();
+    const gq = g.quaternion, hR = this.handR, hL = this.handL;
+    hR.position.copy(d.grip.p); hR.rotation.set(d.grip.tilt, 0, 0);
+    let boltHand = 0;
+    if (d.id === 'amr' && cyc >= 0) boltHand = seg(cyc, 0.02, 0.14) * (1 - seg(cyc, 0.88, 1));
+    if (boltHand) { const back = Math.sin(seg(cyc, 0.26, 0.84) * Math.PI), lift = seg(cyc, 0.12, 0.3) * (1 - seg(cyc, 0.78, 0.95)); this._v.copy(F(-9, -5.6 - lift * 1.2, 4.2 + lift * 4.6)); this._v.z += back * 0.085; hR.position.lerp(this._v, boltHand); hR.rotation.set(d.grip.tilt, 0, -boltHand * 0.9); }
+    hR.position.applyMatrix4(g.matrix); hR.quaternion.premultiply(gq);
+    const L = d.sup, p = this._v.copy(L.p);
+    if (L.pump) p.z += pumpK * 0.1;
+    if (handK) {
+      if (shell) p.lerp(this._w.copy(d.mag).add(F(0, 2, -9 * (1 - shell))), shell);
+      else { this._w.copy(d.mag); this._w.y -= mag * 0.2; this._w.x -= mag * 0.03; this._w.z += mag * 0.05; p.lerp(this._w, handK); }
+    }
+    if (boltK && d.id === 'ar') p.lerp(this._w.copy(F(11 - boltK * 7, 3.4, 5.6)), seg(S.reload, 0.72, 0.78) * (1 - seg(S.reload, 0.88, 0.96)));
+    hL.position.copy(p).applyMatrix4(g.matrix);
+    hL.quaternion.copy(gq);
+    if (L.cup) { hL.quaternion.multiply(CUP); } else if (handK && !shell) hL.quaternion.multiply(this._q.setFromEuler(this._e.set(0, 0, -handK * 0.9, 'YXZ')));
+    if (L.cup && d.id === 'pistol') hL.position.add(this._w.set(-0.006 - handK * 0.02, 0, 0));
+    this.placeArm(this.armR, hR, WRIST_R, ELBOW_R);
+    this.placeArm(this.armL, hL, WRIST_L, ELBOW_L);
+
+    VM.uFlashV.value *= Math.exp(-dt * 34);
+    // cahaya kunci: separuh matahari dunia, separuh lampu tetap dari kiri atas, supaya senjata tidak pernah gelap total
+    this._w.copy(LIGHT.uSun.value).applyQuaternion(this._q.copy(this.camera.quaternion).invert());
+    VM.uSunV.value.set(-0.45, 0.8, 0.55).normalize().addScaledVector(this._w, 0.8).normalize();
     if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) this.flash.visible = false; }
     this.root.visible = !(S.scoped || S.hide);
+  }
+  // putar bagian di sekitar sumbu laras yang lewat titik c
+  turn(m, ang, c) {
+    m.rotation.set(0, 0, -ang);
+    this._v.copy(c).applyQuaternion(m.quaternion);
+    m.position.set(c.x - this._v.x, c.y - this._v.y, 0);
   }
 }

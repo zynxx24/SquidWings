@@ -98,7 +98,7 @@ def test_kept_link_is_announced_once_and_adopted_by_the_app(tmp_path, monkeypatc
 
     from brain.utils import tunnel as tunnels
 
-    monkeypatch.setattr(tunnels, "link_file", lambda: tmp_path / "link.json")
+    monkeypatch.setattr(tunnels, "link_file", lambda port=8080: tmp_path / f"link-{port}.json")
     monkeypatch.setattr(tunnels, "_cloudflared_alive", tunnels._alive)   # the fake cloudflared is this process
     urls = iter(["https://satu.trycloudflare.com", "https://dua.trycloudflare.com"])
     pids = iter([os.getpid(), os.getpid()])
@@ -122,7 +122,7 @@ def test_kept_link_is_announced_once_and_adopted_by_the_app(tmp_path, monkeypatc
     assert sent == ["https://satu.trycloudflare.com", "https://satu.trycloudflare.com", "https://dua.trycloudflare.com"]
     assert "https://satu.trycloudflare.com" in seen and "https://dua.trycloudflare.com" in seen
     assert tunnels.kept_link(8080, wait=0) is None          # the keeper stopped: nothing to adopt
-    state = tunnels._read_state()
+    state = tunnels._read_state(8080)
     assert state["announced"] == "https://dua.trycloudflare.com" and state["keeper_pid"] is None
 
 
@@ -131,7 +131,7 @@ def test_app_adopts_a_running_keeper(tmp_path, monkeypatch):
 
     from brain.utils import tunnel as tunnels
 
-    monkeypatch.setattr(tunnels, "link_file", lambda: tmp_path / "link.json")
+    monkeypatch.setattr(tunnels, "link_file", lambda port=8080: tmp_path / f"link-{port}.json")
     monkeypatch.setattr(tunnels, "_ADOPTED_PORT", None)      # restored to None after the test
     monkeypatch.setattr(tunnels, "_cloudflared_alive", tunnels._alive)
     tunnels._write_state({"port": 8080, "keeper_pid": os.getpid(), "cloudflared_pid": os.getpid(),
@@ -149,7 +149,7 @@ def test_keeper_adopts_a_running_cloudflared_without_a_new_message(tmp_path, mon
 
     from brain.utils import tunnel as tunnels
 
-    monkeypatch.setattr(tunnels, "link_file", lambda: tmp_path / "link.json")
+    monkeypatch.setattr(tunnels, "link_file", lambda port=8080: tmp_path / f"link-{port}.json")
     old = "https://lama.trycloudflare.com"
     tunnels._write_state({"port": 8080, "url": old, "cloudflared_pid": os.getpid(), "announced": old})
     alive = iter([True, True, False])
@@ -158,8 +158,23 @@ def test_keeper_adopts_a_running_cloudflared_without_a_new_message(tmp_path, mon
     monkeypatch.setattr(tunnels.CloudflareTunnel, "start", lambda self, timeout=20.0: started.append(1))
     seen: list[str | None] = []
     tunnels.keep(8080, lambda url: (_ for _ in ()).throw(AssertionError("sent again")),
-                 sleep=lambda _s: seen.append(tunnels._read_state().get("url")), rounds=1)
+                 sleep=lambda _s: seen.append(tunnels._read_state(8080).get("url")), rounds=1)
     assert seen[0] == old and started == [1]       # watched the old one, then opened a new one when it stopped
+
+
+def test_a_second_port_keeps_its_own_link(tmp_path, monkeypatch):
+    """The game's link (port 8095) must not replace the app's link, which the phone is using."""
+    import brain.config.paths as paths
+    from brain.utils import tunnel as tunnels
+
+    monkeypatch.setattr(paths, "user_data_root", lambda: tmp_path)
+    monkeypatch.setattr(tunnels, "_cloudflared_alive", tunnels._alive)
+    for port, name in ((8080, "app"), (8095, "game")):
+        tunnels._write_state({"port": port, "keeper_pid": os.getpid(), "cloudflared_pid": os.getpid(),
+                              "url": f"https://{name}.trycloudflare.com"})
+    assert tunnels.kept_link(8080, wait=0) == "https://app.trycloudflare.com"
+    assert tunnels.kept_link(8095, wait=0) == "https://game.trycloudflare.com"
+    assert (tmp_path / "tunnel" / "link.json").exists()      # the app's file keeps its name for running keepers
 
 
 @pytest.mark.skipif(not os.path.exists("/proc/self/cmdline"), reason="needs /proc")

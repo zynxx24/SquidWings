@@ -1,0 +1,31 @@
+# Tangan bersarung untuk sudut pandang pertama. X = depan, Z = atas, Y+ = kiri. Satuan cm.
+# Tangan kanan menggenggam batang tegak di (0,0); tangan kiri menopang batang mendatar di (0,0).
+units("cm")
+def ring(rx, ry, cx=0, cy=0, n=14) = [(cx + rx * cos(2 * pi * i / n), cy + ry * sin(2 * pi * i / n)) for i in range(n)]
+def ball(r, n=8) = revolve([(0,-r),(r*0.5,-r*0.866),(r*0.866,-r*0.5),(r,0),(r*0.866,r*0.5),(r*0.5,r*0.866),(0,r)], segs=n)
+def finger(a, b, c, d, r) = sweep(ring(r, r, 0, 0, 9), bezier([a, b, c, d], segs=7)) | add(ball(r*1.01), at=d) | add(ball(r*1.01), at=a)
+
+# ---- kanan
+r_palm = box(6.4, 2.9, 8.6, at=(-1.3,-2.9,-4.0)) | bevel(sharp, 1.1) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+r_web = box(3.8, 5.4, 4.4, at=(-4.2,-0.9,-1.2)) | bevel(sharp, 1.1) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+r_index = finger((1.4,-3.0,-0.4), (5.0,-3.6,0.4), (7.4,-2.8,0.6), (8.2,-0.9,0.2), 0.98) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+r_mid = finger((1.0,-3.0,-3.0), (5.6,-3.4,-3.0), (5.4,2.6,-3.2), (0.6,2.8,-3.0), 1.06) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+r_ringf = finger((0.4,-3.0,-5.1), (5.0,-3.3,-5.1), (4.8,2.5,-5.3), (0.2,2.7,-5.1), 1.02) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+r_pinky = finger((-0.2,-2.9,-7.1), (4.0,-3.1,-7.1), (3.8,2.3,-7.2), (-0.2,2.5,-7.1), 0.92) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+r_thumb = finger((-4.6,1.0,-0.8), (-3.4,3.6,0.2), (0.4,3.4,0.6), (3.0,2.9,0.5), 1.12) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+r_knuckle = box(2.2, 1.3, 6.6, at=(0.8,-4.4,-4.0)) | bevel(sharp, 0.45) | mat("accent", color=(0.50,0.30,0.95), metallic=0.2, roughness=0.35)
+
+# ---- kiri
+l_palm = box(8.6, 5.6, 2.8, at=(0,0,-3.5)) | bevel(sharp, 1.1) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+l_heel = box(5.0, 4.6, 3.4, at=(-3.4,2.0,-3.7)) | bevel(sharp, 1.2) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+l_index = finger((3.2,-1.4,-3.5), (3.6,-4.6,-3.8), (3.8,-4.3,0.2), (4.0,-3.2,1.6), 1.0) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+l_mid = finger((1.1,-1.4,-3.5), (1.2,-4.9,-3.8), (1.3,-4.5,0.5), (1.4,-3.3,2.0), 1.06) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+l_ringf = finger((-1.1,-1.4,-3.5), (-1.1,-4.8,-3.8), (-1.1,-4.4,0.3), (-1.1,-3.3,1.7), 1.02) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+l_pinky = finger((-3.1,-1.3,-3.4), (-3.2,-4.3,-3.6), (-3.3,-4.1,-0.2), (-3.3,-3.2,1.0), 0.9) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+l_thumb = finger((-2.2,2.4,-3.2), (0.2,4.6,-2.4), (2.6,4.2,-0.2), (3.8,3.3,0.9), 1.12) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+l_knuckle = box(7.0, 2.2, 1.2, at=(0,-1.6,-5.0)) | bevel(sharp, 0.4) | mat("accent", color=(0.50,0.30,0.95), metallic=0.2, roughness=0.35)
+
+# ---- lengan: dari pergelangan (0,0,0) ke belakang sepanjang -X; diarahkan ke siku saat game jalan
+arm_wrist = loft([(-1.5, ring(1.9, 2.3)), (1.5, ring(2.2, 2.5)), (4, ring(2.3, 2.5)), (6.4, ring(2.8, 3.0)), (7.4, ring(3.2, 3.4))], segs=14) | rot(0, -90, 0) | mat("glove", color=(0.16,0.17,0.22), roughness=0.7)
+arm_cuff = loft([(6.8, ring(3.5, 3.7)), (7.2, ring(3.75, 3.95)), (9.2, ring(3.85, 4.05)), (9.6, ring(3.6, 3.8))], segs=14) | rot(0, -90, 0) | mat("accent", color=(0.50,0.30,0.95), metallic=0.2, roughness=0.35)
+arm_sleeve = loft([(9.2, ring(3.2, 3.4)), (10, ring(4.0, 4.2)), (12, ring(4.3, 4.5)), (14, ring(4.1, 4.3)), (19, ring(4.7, 4.9)), (23, ring(4.6, 4.8)), (32, ring(5.4, 5.5)), (46, ring(6.0, 6.0))], segs=14) | rot(0, -90, 0) | mat("sleeve", color=(0.30,0.33,0.55), roughness=0.75)

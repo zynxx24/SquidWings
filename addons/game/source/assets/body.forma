@@ -1,0 +1,51 @@
+# Karakter berdiri, tangan lurus ke bawah. X = depan, Z = atas, Y+ = kiri. Satuan cm.
+# Nama bagian = tulang + keterangan; sisi kanan dicerminkan saat dipanggang (tools/bake_models.mjs).
+units("cm")
+def ring(rx, ry, cx=0, cy=0, n=12) = [(cx + rx * cos(2 * pi * i / n), cy + ry * sin(2 * pi * i / n)) for i in range(n)]
+
+def ball(r, n=12) = revolve([(0,-r),(r*0.5,-r*0.866),(r*0.866,-r*0.5),(r,0),(r*0.866,r*0.5),(r*0.5,r*0.866),(0,r)], segs=n)
+
+# panggul, badan, jaket
+hips_pants = loft([(82, ring(8.5, 10.5)), (87, ring(11.2, 15.6)), (94, ring(11.4, 15.8)), (101, ring(10.4, 14.2)), (103, ring(9.6, 13.2))], segs=12) | mat("pants", color=(0.18,0.19,0.28))
+hips_belt = loft([(98.6, ring(11.2, 15.0)), (99.2, ring(11.7, 15.5)), (101.8, ring(11.5, 15.2)), (102.4, ring(11.0, 14.6))], segs=12) | mat("dark", color=(0.13,0.14,0.18))
+hips_pouch = box(4.2, 7.0, 7.5, at=(2.0,16.4,95)) | bevel(sharp, 1.1) | mat("dark", color=(0.13,0.14,0.18))
+chest_jacket = loft([(98, ring(10.6, 14.2)), (101, ring(11.8, 15.4)), (110, ring(11.6, 15.6)), (122, ring(12.8, 18.0)), (134, ring(12.8, 19.4, 0.4)), (142, ring(10.8, 17.6)), (147, ring(7.8, 11.6, -0.4)), (150, ring(6.4, 7.6, -0.6))], segs=12) | mat("shirt", color=(0.90,0.45,0.30))
+chest_hood = loft([(140, ring(8.0, 11.0, -5.0)), (145, ring(9.6, 12.4, -4.0)), (150, ring(9.0, 10.8, -2.6)), (154, ring(7.6, 8.8, -1.6))], segs=12) | mat("shirt2", color=(0.80,0.38,0.25))
+chest_zip = box(1.2, 1.6, 34, at=(12.3,0,120)) | bevel(sharp, 0.4) | mat("dark", color=(0.13,0.14,0.18))
+# rompi pelindung
+vest_body = loft([(107, ring(13.2, 17.2)), (108.4, ring(14.0, 18.0)), (122, ring(15.0, 19.8)), (133, ring(15.2, 20.2, 0.4)), (139, ring(13.6, 17.0, 0.2)), (140.4, ring(12.6, 15.6, 0.2))], segs=12) | mat("vest", color=(0.5,0.55,0.7))
+vest_plate = box(4.0, 21, 20, at=(14.6,0,126)) | bevel(sharp, 2.0) | mat("vest", color=(0.5,0.55,0.7))
+vest_pouch = box(4.4, 5.6, 8.4, at=[(17.0,-7.0,113.6),(17.0,0,113.6),(17.0,7.0,113.6)]) | bevel(sharp, 0.9) | mat("dark", color=(0.13,0.14,0.18))
+# ransel
+pack_main = box(13, 25, 34, at=(-18.4,0,124)) | bevel(sharp, 3.6) | mat("pack", color=(0.20,0.21,0.27))
+pack_pocket = box(5, 19, 14, at=(-26.0,0,117)) | bevel(sharp, 1.8) | mat("packb", color=(0.30,0.32,0.40))
+pack_roll = cyl(5.0, 25, segs=14, axis=y, at=(-18.4,0,144.4)) | bevel(sharp, 1.0) | mat("packb", color=(0.30,0.32,0.40))
+
+# kepala
+head_neck = loft([(144, ring(5.6, 6.0, -0.8)), (152, ring(5.0, 5.4, 0))], segs=12) | mat("skin", color=(0.94,0.71,0.61))
+head_face = loft([(151.6, ring(4.4, 3.8, 3.2)), (154, ring(6.8, 5.6, 2.0)), (158, ring(8.4, 7.2, 1.0)), (164, ring(9.2, 7.8, 0.4)), (169, ring(9.2, 7.8, 0.0)), (173, ring(7.6, 6.6, -0.4)), (175.4, ring(4.2, 3.8, -0.6))], segs=12) | mat("skin", color=(0.94,0.71,0.61))
+head_hair = loft([(160, ring(7.2, 7.8, -3.2)), (165, ring(9.0, 8.9, -2.0)), (170, ring(10.2, 9.0, -0.4)), (175, ring(9.0, 7.6, -0.4)), (178, ring(5.0, 4.6, -0.8)), (178.8, ring(2.0, 2.0, -0.8))], segs=12) | mat("hair", color=(0.15,0.12,0.16))
+head_visor = loft([(162.6, ring(9.8, 8.4, 0.5)), (163.2, ring(10.4, 8.8, 0.6)), (167.2, ring(10.4, 8.8, 0.5)), (167.8, ring(9.8, 8.4, 0.4))], segs=12) | mat("visor", color=(0.10,0.10,0.16))
+head_ear = cyl(3.1, 19.6, segs=14, axis=y, at=(-0.8,0,164.4)) | bevel(sharp, 0.7) | mat("packb", color=(0.30,0.32,0.40))
+# helm
+helm_shell = loft([(166.4, ring(11.0, 10.2, -1.0)), (167.4, ring(11.8, 10.8, -0.8)), (173, ring(11.8, 10.6, -0.8)), (178, ring(9.8, 8.8, -1.0)), (181.4, ring(5.8, 5.4, -1.0)), (182.6, ring(2.2, 2.2, -1.0))], segs=12) | mat("helm", color=(0.5,0.55,0.7))
+helm_brim = box(5.0, 13, 1.8, at=(11.6,0,168.6)) | bevel(sharp, 0.7) | mat("helm", color=(0.5,0.55,0.7))
+
+# lengan (kiri)
+uarm_sleeve = loft([(116, ring(4.8, 4.8, 0, 21.4)), (118.6, ring(5.3, 5.2, 0, 21.4)), (128, ring(5.6, 5.4, 0, 20.8)), (138, ring(6.8, 6.2, 0, 19.6)), (143.6, ring(6.4, 5.6, 0, 18.2)), (147, ring(3.8, 3.4, 0, 16.6))], segs=12) | mat("shirt", color=(0.90,0.45,0.30))
+uarm_band = loft([(125, ring(5.9, 5.7, 0, 21.0)), (125.6, ring(6.2, 6.0, 0, 21.0)), (128.6, ring(6.2, 6.0, 0, 20.9)), (129.2, ring(5.9, 5.7, 0, 20.8))], segs=12) | mat("accent", color=(0.50,0.30,0.95))
+farm_elbow = ball(5.15) | move(0, 21.4, 118) | mat("shirt", color=(0.90,0.45,0.30))
+farm_sleeve = loft([(99, ring(3.9, 3.7, 0, 21.8)), (100.4, ring(4.3, 4.1, 0, 21.8)), (108, ring(4.7, 4.5, 0, 21.6)), (118, ring(5.1, 5.0, 0, 21.4))], segs=12) | mat("shirt", color=(0.90,0.45,0.30))
+farm_glove = loft([(90, ring(3.2, 2.5, 0, 22)), (95, ring(3.1, 2.7, 0, 22)), (99.6, ring(4.0, 3.8, 0, 21.8)), (101.2, ring(4.5, 4.3, 0, 21.8))], segs=12) | mat("glove", color=(0.16,0.17,0.22))
+hand_palm = box(7.2, 4.0, 8.6, at=(0.6,22,88)) | bevel(sharp, 1.5) | mat("glove", color=(0.16,0.17,0.22))
+hand_fing = box(5.4, 5.6, 6.0, at=(3.0,20.8,83.6)) | bevel(sharp, 1.6) | mat("glove", color=(0.16,0.17,0.22))
+
+# kaki (kiri)
+thigh_leg = loft([(49, ring(6.2, 5.9, 0.4, 9.4)), (53, ring(6.7, 6.3, 0.6, 9.4)), (66, ring(7.8, 7.4, 0.4, 9.2)), (80, ring(9.2, 8.6, 0, 8.8)), (90, ring(9.0, 8.0, 0, 8.0)), (94, ring(6.6, 5.8, 0, 7.8))], segs=12) | mat("pants", color=(0.18,0.19,0.28))
+thigh_strap = loft([(68, ring(8.2, 7.8, 0.4, 9.2)), (68.6, ring(8.6, 8.2, 0.4, 9.2)), (71.4, ring(8.7, 8.3, 0.4, 9.1)), (72, ring(8.4, 8.0, 0.3, 9.1))], segs=12) | mat("dark", color=(0.13,0.14,0.18))
+shin_knee = ball(6.3) | move(0.4, 9.4, 50.5) | mat("pants", color=(0.18,0.19,0.28))
+shin_pad = box(4.6, 8.6, 11, at=(6.0,9.4,50.5)) | bevel(sharp, 1.9) | mat("accent2", color=(0.30,0.32,0.40))
+shin_leg = loft([(22, ring(5.2, 4.9, -0.6, 9.4)), (34, ring(6.2, 5.6, -0.8, 9.4)), (44, ring(6.2, 5.8, 0, 9.4)), (50, ring(6.2, 5.9, 0.4, 9.4))], segs=12) | mat("pants", color=(0.18,0.19,0.28))
+shin_boot = loft([(7, ring(5.6, 4.7, -1.0, 9.4)), (14, ring(5.4, 4.8, -1.0, 9.4)), (24, ring(6.0, 5.5, -0.8, 9.4)), (26, ring(6.4, 5.8, -0.8, 9.4)), (26.8, ring(5.8, 5.3, -0.8, 9.4))], segs=12) | mat("boot", color=(0.13,0.14,0.18))
+foot_boot = box(25, 9.6, 8.8, at=(4.8,9.4,5.2)) | bevel(sharp, 2.8) | mat("boot", color=(0.13,0.14,0.18))
+foot_sole = box(26, 10.2, 2.4, at=(5.0,9.4,1.2)) | bevel(sharp, 0.9) | mat("sole", color=(0.85,0.87,0.95))

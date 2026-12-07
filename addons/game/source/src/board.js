@@ -3,7 +3,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 
 function row(r, rank, target) {
   const d = el('div', 'lb-row' + (r.you ? ' you' : '') + (r.alive ? '' : ' down'));
-  d.append(el('em', '', String(rank)), el('b', '', r.you ? 'KAMU' : r.name), el('span', '', String(r.kills)));
+  d.append(el('em', '', String(rank)), el('b', r.human ? 'hum' : '', r.you ? 'KAMU' : r.name), el('span', '', String(r.kills)));
   const bar = el('i');
   const fill = el('s');
   fill.style.transform = `scaleX(${Math.min(1, r.kills / target).toFixed(3)})`;

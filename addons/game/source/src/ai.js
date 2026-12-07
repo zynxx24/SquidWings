@@ -63,9 +63,9 @@ export function raySphere(ox, oy, oz, dx, dy, dz, cx, cy, cz, r) {
 // uji sinar terhadap tubuh (silinder) + kepala (bola); kembalikan {t, head} atau null
 const HIT = { t: 0, head: false };
 export function hitBody(e, ox, oy, oz, dx, dy, dz, tol = 0) {
-  const crouch = e.crouch || 0, sc = e.sc || 1;
-  const th = raySphere(ox, oy, oz, dx, dy, dz, e.x, 1.62 * sc - crouch * 0.5, e.z, 0.21 * sc + tol * 0.7);
-  const tb = rayCyl(ox, oy, oz, dx, dy, dz, e.x, e.z, 0.34 * sc + tol, 0, 1.46 * sc - crouch * 0.4);
+  const crouch = e.crouch || 0, sc = e.sc || 1, y = e.y || 0;
+  const th = raySphere(ox, oy, oz, dx, dy, dz, e.x, y + 1.62 * sc - crouch * 0.5, e.z, 0.21 * sc + tol * 0.7);
+  const tb = rayCyl(ox, oy, oz, dx, dy, dz, e.x, e.z, 0.34 * sc + tol, y, y + 1.46 * sc - crouch * 0.4);
   if (th === Infinity && tb === Infinity) return null;
   if (th <= tb) { HIT.t = th; HIT.head = true; } else { HIT.t = tb; HIT.head = false; }
   return HIT;
@@ -74,15 +74,15 @@ export function hitBody(e, ox, oy, oz, dx, dy, dz, tol = 0) {
 const NAMES = ['Rafi', 'Bima77', 'Sinta', 'NoobMaster', 'Dewi_X', 'Joko', 'Tegar', 'Ayu', 'Kevin_ID', 'Putra', 'Nadia', 'Reza', 'Siti', 'Dimas', 'Fajar', 'Lala', 'Agus', 'Wulan', 'Hendra', 'Bayu', 'Mega', 'Yoga', 'Rina', 'Andi', 'Vina', 'Galih', 'Tika', 'Ilham', 'Citra', 'Dani',
   'Kadek', 'Komang', 'Ketut', 'Wayan_Sniper', 'Made', 'Gede', 'Ratu', 'Ucok', 'Butet', 'Asep', 'Ujang', 'Teddy', 'Nyoman', 'Iqbal', 'Zaki', 'Salsa', 'Rizky', 'Aldi', 'Nanda', 'Pevita',
   'Bagas', 'Satria', 'Langit', 'Senja', 'Arya', 'Kirana', 'Raka', 'Dika', 'Febri', 'Oki'];
-const SHIRT = [0xff5a2a, 0x2d3fe0, 0xff8fb8, 0x16a596, 0xffd23f, 0xd6336c, 0xf3a8a0, 0x0f7f75, 0x8c55c1, 0x627acf];
-const PANTS = [0x17141f, 0x2a3aa8, 0x3b2f5e, 0x1f4f4a];
+export const SHIRT = [0xff5a2a, 0x2d3fe0, 0xff8fb8, 0x16a596, 0xffd23f, 0xd6336c, 0xf3a8a0, 0x0f7f75, 0x8c55c1, 0x627acf];
+export const PANTS = [0x17141f, 0x2a3aa8, 0x3b2f5e, 0x1f4f4a];
 
 export class BotSim {
   constructor(arena, hooks = {}) {
     this.arena = arena;
     this.h = hooks;
     this.bots = [];
-    this.pl = { isPlayer: true, x: 0, z: 0, vx: 0, vz: 0, alive: true, crouch: 0, name: 'KAMU' };
+    this.pl = { isPlayer: true, x: 0, y: 0, z: 0, vx: 0, vz: 0, alive: true, crouch: 0, name: 'KAMU' };
     this.time = 0;
     this.shotsBudget = 0;
     this.diff = DIFFS[1];
@@ -326,8 +326,8 @@ export class BotSim {
       // pilih target yang lebih dekat; bertahan pada target lama kecuali ada yang jauh lebih dekat
       const eff = o === b.tgt ? d * 0.7 : d;
       if (eff >= bd) return;
-      const cy = 1.2 - (o.crouch || 0) * 0.4;
-      if (!A.los(ex, ey, ez, o.x, cy, o.z) && !A.los(ex, ey, ez, o.x, 1.62, o.z)) return;
+      const oy = o.y || 0, cy = oy + 1.2 - (o.crouch || 0) * 0.4;
+      if (!A.los(ex, ey, ez, o.x, cy, o.z) && !A.los(ex, ey, ez, o.x, oy + 1.62, o.z)) return;
       best = o; bd = eff;
     };
     cand(this.pl);
@@ -430,7 +430,7 @@ export class BotSim {
     const wob = Math.sin(this.time * 3.1 + b.id * 2.3) * 0.012 * (1.2 - b.skill);
     b.aimYaw = turnTo(b.aimYaw, wantYaw + wob, aimSpeed * dt);
     const aimErr = Math.abs(angDiff(wantYaw, b.aimYaw));
-    const dy = (R() < 0.12 * b.skill ? 1.58 : 1.18) - 1.4;
+    const ty = t.y || 0, dy = ty + (R() < 0.12 * b.skill ? 1.58 : 1.18) - 1.4;
     b.aimPitch += (Math.atan2(dy, d) - b.aimPitch) * Math.min(1, dt * 9);
 
     // gerakan tempur
@@ -454,7 +454,7 @@ export class BotSim {
     const needErr = b.wid === 'amr' ? 0.012 : 0.07 + 0.05 * b.skill;
     if (aimErr > needErr) return;
     if (b.burstPause > 0) { b.burstPause -= dt; return; }
-    if (!A.los(b.x, 1.4, b.z, t.x, 1.2, t.z) && !A.los(b.x, 1.4, b.z, t.x, 1.6, t.z)) return;
+    if (!A.los(b.x, 1.4, b.z, t.x, ty + 1.2, t.z) && !A.los(b.x, 1.4, b.z, t.x, ty + 1.6, t.z)) return;
     this.fire(b, W, d);
     b.cd = 1 / W.rate * (0.9 + R() * 0.25);
     if (b.wid === 'ar') { b.burst++; if (b.burst >= 3 + ((R() * 5) | 0)) { b.burst = 0; b.burstPause = (0.18 + R() * 0.45 * (1.2 - b.skill)) * this.diff.pause; } }
@@ -499,10 +499,10 @@ export class BotSim {
         else this.damage(victim, dm, vhead, b, b.wid);
       } else if (this.pl.alive) {
         // peluru lewat dekat pemain: desing
-        const px = this.pl.x - sx, py = 1.3 - sy, pz = this.pl.z - sz;
+        const ph = (this.pl.y || 0) + 1.3, px = this.pl.x - sx, py = ph - sy, pz = this.pl.z - sz;
         const tc = px * dx + py * dy + pz * dz;
         if (tc > 2 && tc < bestT) {
-          const cx = sx + dx * tc - this.pl.x, cy = sy + dy * tc - 1.3, cz = sz + dz * tc - this.pl.z;
+          const cx = sx + dx * tc - this.pl.x, cy = sy + dy * tc - ph, cz = sz + dz * tc - this.pl.z;
           if (cx * cx + cy * cy + cz * cz < 2.6 && this.h.whiz) this.h.whiz(sx, sz, Math.sqrt(cx * cx + cy * cy + cz * cz));
         }
       }

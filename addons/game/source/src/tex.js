@@ -76,7 +76,7 @@ export function groundTex() {
     g.fillStyle = i % 3 ? 'rgba(255,90,42,0.20)' : 'rgba(45,63,224,0.13)';
     g.beginPath(); g.arc(R() * size, R() * size, 1 + R() * 2.2, 0, TAU); g.fill();
   }
-  return toTex(c, { repeat: [528, 528], aniso: 4 }); // kepadatan sama dengan tanah 1000 m lama
+  return toTex(c, { repeat: [198, 198], aniso: 4 });
 }
 
 export function skyTex() {

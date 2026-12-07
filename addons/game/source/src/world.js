@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HEX, PAL, FONT_D, rng, halftoneTex, groundTex, labelTex, wordmarkTex } from './tex.js';
+import { LIGHT } from './models.js';
+import { SUN } from './scenery.js';
 import { makeSky, makeMotes, FlagBuilder, groundify } from './shaders.js';
 
 // Kumpulan geometri statis digabung jadi satu mesh (vertex color) supaya draw call sedikit.
@@ -75,7 +77,7 @@ export const THEMES = {
   },
   malam: {
     sky: { top: '#080a2c', mid: '#1b1a5e', low: '#4b2a88', hor: '#7a2f93', ray: '#c04a9a', rayA: 0.0, rays: 0, stars: 1 },
-    sun: { pos: [95, 132, -330], col: '#fbf5e6', ring: '#ff8fb8', s: 0.62 },
+    sun: { pos: [-95, 132, -330], col: '#fbf5e6', ring: '#ff8fb8', s: 0.62 },
     cloud: '#3a2a78', ghost: '#2b1d66', hills: ['#4a2a86', '#2c1c6e', '#1a1450'],
     ground: [0.46, 0.5, 0.88], prop: [0.5, 0.55, 0.9],
     hemi: ['#9a9dff', '#4a3490', 1.9], dir: ['#b4bfff', 1.7], fog: [42, 270], rim: ['#7df9ff', 0.42],
@@ -208,9 +210,8 @@ export function buildWorld(scene, grad) {
   }
 
   // tanah (shader: variasi warna dunia + lajur pangkasan)
-  const laneU = { value: 1 };
-  const groundMat = groundify(new THREE.MeshBasicMaterial({ map: groundTex() }), laneU);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), groundMat); // cukup untuk peta battle royale 840 m + kabut
+  const groundMat = groundify(new THREE.MeshBasicMaterial({ map: groundTex() }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), groundMat); // lapangan tembak; peta battle punya tanah sendiri
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
 
@@ -307,7 +308,9 @@ export function buildWorld(scene, grad) {
   }
   function setArena(on) {
     arenaOn = on;
-    range.visible = !on; extraG.visible = on; laneU.value = on ? 0 : 1;
+    range.visible = !on; ground.visible = !on; extraG.visible = on;
+    if (on) sun.position.copy(SUN).multiplyScalar(60); else sun.position.set(-30, 55, 30);
+    LIGHT.uSun.value.copy(sun.position).normalize();
     if (!on) skyG.position.set(0, 0, 0);
     applyFog();
   }
@@ -339,6 +342,9 @@ export function buildWorld(scene, grad) {
     hemi.color.set(T.hemi[0]); hemi.groundColor.set(T.hemi[1]); hemi.intensity = T.hemi[2];
     sun.color.set(T.dir[0]); sun.intensity = T.dir[1];
     rim.col.value.set(T.rim[0]); rim.k.value = T.rim[1];
+    LIGHT.uSun.value.copy(sun.position).normalize(); LIGHT.uSunCol.value.set(T.dir[0]).multiplyScalar(T.dir[1] * 0.3);
+    LIGHT.uSky.value.set(T.hemi[0]).lerp(tc.set(T.sky.mid), 0.35).multiplyScalar(T.hemi[2] * 0.38); LIGHT.uGnd.value.set(T.hemi[1]).multiplyScalar(T.hemi[2] * 0.3);
+    LIGHT.uHor.value.set(T.sky.hor).lerp(tc.set(T.hemi[1]), T.prop[0] < 1 ? 0.5 : 0); LIGHT.uRim.value.set(T.rim[0]);
     motes.u.uC0.value.set(T.motes.c[0]); motes.u.uC1.value.set(T.motes.c[1]); motes.u.uC2.value.set(T.motes.c[2]); motes.u.uTw.value = T.motes.tw;
     return T;
   }

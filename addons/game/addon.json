@@ -1,7 +1,7 @@
 {
   "name": "game",
   "title": "Game Riso Range",
-  "description": "Game tembak 3D (Three.js) yang jalan di HP dan laptop: Battle Royale 50 pemain dengan pesawat dan paket suplai, Tarung Kill sampai 100 kill dengan leaderboard, rompi dan helm, lapangan tembak 90 detik. Buka lewat menu Game di aplikasi.",
+  "description": "Game tembak 3D (Three.js) yang jalan di HP dan laptop: mabar otomatis dan room buatan sendiri yang sisanya diisi bot, Battle Royale 50 pemain dengan pesawat dan paket suplai, Tarung Kill sampai 100 kill dengan leaderboard, rompi dan helm, lapangan tembak 90 detik. Buka lewat menu Game di aplikasi.",
   "files": [
     "addons/game/web/static/index.html",
     "addons/game/web/static/game.js",

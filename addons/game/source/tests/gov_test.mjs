@@ -26,15 +26,16 @@ const gov = await page.evaluate(() => {
   const r = window.__riso, g = r.gov, log = [];
   g.reset(); g.settle = 0;
   const feed = (k, windows) => { for (let i = 0; i < windows * 40; i++) g.sample(Math.min(99, g.target() * k)); };
-  feed(2, 1); log.push(['lambat 1x', r.pr, r.post.on]);
-  feed(2, 3); log.push(['lambat 3x lagi', r.pr, r.post.on]);
-  feed(2, 6); log.push(['lambat terus', r.pr, r.post.on]);
-  const low = r.pr;
-  feed(0.95, 400); log.push(['lega lama', r.pr, r.post.on]);
-  return { log, low, back: r.pr };
+  const now = (n) => log.push([n, +r.rs.toFixed(2), r.post.on, r.pr]);
+  const cap = r.rs;
+  feed(2, 1); now('lambat 1x');
+  feed(2, 24); now('lambat terus'); const low = [r.rs, r.post.on, r.pr];
+  feed(0.95, 900); now('lega lama');
+  return { log, cap, low, back: [r.rs, r.post.on, r.pr] };
 });
-check('turun bertahap sampai batas bawah', gov.low <= 0.8, gov.log);
-check('naik lagi setelah lama lega', gov.back === 1.25, { back: gov.back });
+check('langkah pertama: kunci 60 fps atau resolusi internal, kanvas dan efek tetap', gov.log[0][2] === true && gov.log[0][3] === 1.25, gov.log);
+check('turun bertahap sampai batas bawah', gov.low[0] <= 0.51 && gov.low[1] === false && gov.low[2] <= 0.8, gov.low);
+check('naik lagi setelah lama lega', gov.back[0] >= gov.cap - 0.01 && gov.back[1] === true && gov.back[2] === 1.25, gov.back);
 
 // jeda: berhenti menggambar
 const paused = await page.evaluate(async () => { const r = window.__riso; r.pause(); await new Promise((s) => setTimeout(s, 300)); const f0 = r.renderer.info.render.frame; await new Promise((s) => setTimeout(s, 1500)); return r.renderer.info.render.frame - f0; });

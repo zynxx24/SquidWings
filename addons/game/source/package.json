@@ -6,6 +6,8 @@
   "type": "module",
   "license": "AGPL-3.0-only",
   "scripts": {
+    "models": "node tools/bake_models.mjs",
+    "golden": "node tools/golden.mjs",
     "build": "node build.mjs --addon",
     "build:file": "node build.mjs",
     "build:debug": "node build_dbg.mjs"
@@ -16,5 +18,8 @@
     "esbuild": "^0.28.2",
     "puppeteer-core": "^25.19.0",
     "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "forma-3d": "^0.4.6"
   }
 }
