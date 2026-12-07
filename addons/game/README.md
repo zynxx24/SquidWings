@@ -87,6 +87,7 @@ Tes yang membuka halaman menerima path file (`$PWD/dist/index.html`) atau alamat
 cd addons/game/source
 node tests/gun_test.mjs                         # aturan senjata dengan tombol acak di 20 sampai 240 fps, angka sama dengan server (ikut scripts/check_all.sh)
 node tests/combo_test.mjs $PWD/dist/index.html  # kombinasi lari, lompat, bidik, tembak, isi ulang di game sungguhan, tiap frame diperiksa
+node tests/audio_test.mjs $PWD/dist/index.html  # semua suara berbunyi, beban audio tidak menumpuk, menyambung sendiri setelah terhenti
 node tests/arena_test.mjs                       # ray grid = ray brute force di semua ukuran peta, pintu bebas
 node tests/sim_big.mjs                          # AI 49 bot di peta besar + 15 bot respawn, tidak tembus dinding
 node tests/modes_test.mjs $PWD/dist/index.html  # pesawat, lompat, rompi/helm, paket suplai, tarung kill, layar akhir
@@ -124,6 +125,7 @@ Arah g04-6b3d54 "Playful" dari `style_pick` SquidWings: Fraunces (judul, angka) 
 - `ground.js`, `scenery.js`, `items.js`, `characters.js`, `models.js`: tanah dan laut, rumah dan pohon, barang di tanah, karakter, bahan model
 - `gun.js`: keadaan dan aturan senjata pemain (lari, bidik, isi ulang, recoil, sebaran), tanpa Three.js
 - `weapons.js`, `targets.js`, `world.js`: senjata, target, dunia Range dan tema
-- `gyro.js`, `input.js`, `audio.js`, `fx.js`, `shaders.js`, `tex.js`
+- `audio.js`: suara sintetis, dibuat sekali di awal lalu diputar. Suara baru: tambah di `RECIPES`, putar dengan `play()`
+- `gyro.js`, `input.js`, `fx.js`, `shaders.js`, `tex.js`
 - `embed.js`: penghubung ke aplikasi SquidWings saat tampil di frame
 - `index.template.html`, `style.css`: antarmuka

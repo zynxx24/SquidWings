@@ -1,5 +1,13 @@
 # Catatan perubahan
 
+## 2026-12-08: game: suara tidak lagi hilang di tengah main
+
+- **Penyebabnya:** tiap tembakan musuh meninggalkan rantai audio yang tidak pernah dilepas. Bebannya menumpuk selama baku tembak sampai suara putus-putus lalu hilang.
+- **Sekarang ringan dan rata.** Tiap suara dibuat sekali saat halaman dibuka lalu tinggal diputar, dilepas begitu selesai, dan paling banyak 28 yang berbunyi bersamaan (yang jauh dan pelan mengalah). Enam tembakan musuh tiap 0,13 detik: dari sekitar 870 jadi 50 ms CPU per detik suara.
+- **Suara menyambung sendiri** kalau browser menghentikannya. Di laptop dulu suara baru kembali di pertandingan berikutnya.
+- Ledakan yang bertumpuk tidak lagi pecah.
+- Tes baru: `addons/game/source/tests/audio_test.mjs`.
+
 ## 2026-12-07: game: senjata tidak lagi rusak saat gerakan digabung, recoil, dan room tanpa server
 
 - **Laras selalu searah peluru.** Menembak sambil lari atau lompat dulu keluar dari pose lari, jadi senjatanya miring sekitar 40 derajat. Sekarang laras diangkat dulu (0,11 detik), baru menembak. Klik pendek saat lari tetap dihitung.
