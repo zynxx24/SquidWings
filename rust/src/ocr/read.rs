@@ -33,6 +33,13 @@ const MAX_GAPS: usize = 12;
 const BLANK_STD: f64 = 4.0;
 const MIN_WORD_PIECE: f64 = 3.0;
 const BOX_PAD: f64 = 0.3;
+const SLANT_RATIO: f64 = 4.0;
+const SLANT_MIN_LINES: usize = 4;
+const SLANT_SPREAD: f64 = 0.06;
+const SLANT_RIDGE: f64 = 0.05;
+const SLANT_WORTH: f64 = 0.25;
+/// Lines read again between two looks at the clock.
+const LINES_PER_ROUND: usize = 12;
 /// local_ocr.py `PHOTO_COLOURFUL`: a colour photo with no text found the first time is not retried,
 /// and missed lines are looked for only on grey pages.
 const PHOTO_COLOURFUL: f64 = 15.0;
@@ -214,19 +221,14 @@ fn upside_down(engine: &Engine, img: &Bgr, boxes: &[TextBox]) -> Result<bool, St
     if lines.len() < 2 {
         return Ok(false);
     }
-    let mut flipped = 0;
-    for line in &lines {
-        let crop = crop_box(img, &line.corners, 0);
-        if crop.width.min(crop.height) < 4 {
-            continue;
-        }
-        let best = |found: Vec<TextBox>| found.iter().map(|b| b.score).fold(0.0, f64::max);
-        let s0 = best(run(engine, &crop, false, false)?);
-        let s1 = best(run(engine, &filters::rotate(&crop, 2), false, false)?);
-        if s1 > s0 + 0.05 {
-            flipped += 1;
-        }
-    }
+    let both_ways: Vec<Bgr> = lines
+        .iter()
+        .map(|line| crop_box(img, &line.corners, 0))
+        .filter(|crop| crop.width.min(crop.height) >= 4)
+        .flat_map(|crop| [filters::rotate(&crop, 2), crop])
+        .collect();
+    let read = engine.run_each(&both_ways)?;
+    let flipped = read.chunks(2).filter(|pair| pair[0].score > pair[1].score + 0.05).count();
     Ok(flipped as f64 / lines.len() as f64 >= FLIP_SHARE)
 }
 
@@ -283,28 +285,37 @@ fn refine_lines(engine: &Engine, img: &Bgr, reading: &mut Reading, deadline: Ins
         (0..reading.boxes.len()).filter(|&i| reading.boxes[i].score < LINE_RETRY_BELOW).collect();
     unsure.sort_by(|&a, &b| reading.boxes[a].score.total_cmp(&reading.boxes[b].score));
     let mut improved = 0;
-    for &i in unsure.iter().take(MAX_LINE_RETRIES) {
+    unsure.truncate(MAX_LINE_RETRIES);
+    for round in unsure.chunks(LINES_PER_ROUND) {
         if Instant::now() > deadline {
             break;
         }
-        let crop = crop_box(img, &reading.boxes[i].corners, LINE_PAD);
-        if crop.width.min(crop.height) < 6 {
-            continue;
-        }
-        let (text, score) = (reading.boxes[i].text.clone(), reading.boxes[i].score);
-        let (mut best_text, mut best_score) = (text, score);
-        for variant in line_variants(&crop) {
-            for found in run(engine, &variant, false, false)? {
-                if !found.text.trim().is_empty() && found.score > best_score {
-                    best_text = found.text;
-                    best_score = found.score;
-                }
+        let mut owners = Vec::new();
+        let mut copies = Vec::new();
+        for &i in round {
+            let crop = crop_box(img, &reading.boxes[i].corners, LINE_PAD);
+            if crop.width.min(crop.height) < 6 {
+                continue;
+            }
+            for variant in line_variants(&crop) {
+                owners.push(i);
+                copies.push(variant);
             }
         }
-        if best_score >= score + 0.05 && !best_text.trim().is_empty() {
-            reading.boxes[i].text = best_text;
-            reading.boxes[i].score = best_score;
-            improved += 1;
+        let read: Vec<TextBox> = engine.run_each(&copies)?.into_iter().map(boxed).collect();
+        for &i in round {
+            let score = reading.boxes[i].score;
+            let mut best: Option<&TextBox> = None;
+            for (_, found) in owners.iter().zip(&read).filter(|(owner, _)| **owner == i) {
+                if !found.text.trim().is_empty() && found.score > best.map_or(score, |b| b.score) {
+                    best = Some(found);
+                }
+            }
+            if let Some(found) = best.filter(|b| b.score >= score + 0.05) {
+                reading.boxes[i].text = found.text.clone();
+                reading.boxes[i].score = found.score;
+                improved += 1;
+            }
         }
     }
     Ok(improved)
@@ -488,10 +499,74 @@ fn lines_text(mut boxes: Vec<(f64, f64, f64, String)>) -> String {
         .join("  \n")
 }
 
+/// The boxes moved up or down so that the cells of one row sit level, on a page photographed at an
+/// angle (`_straightened`): the slope of a line at (x, y) is `a + b*x + c*y`, fitted to the long lines.
+fn straightened(boxes: &[TextBox]) -> Vec<TextBox> {
+    struct Slope {
+        x: f64,
+        y: f64,
+        slope: f64,
+        width: f64,
+    }
+    let same = || boxes.to_vec();
+    let mut lines = Vec::new();
+    let mut heights = Vec::new();
+    for b in boxes {
+        let &[p, q, r, s] = b.corners.as_slice() else { return same() };
+        let (width, rise) = ((q[0] - p[0] + r[0] - s[0]) / 2.0, (q[1] - p[1] + r[1] - s[1]) / 2.0);
+        let height = (p[0] - s[0]).hypot(p[1] - s[1]).min((q[0] - r[0]).hypot(q[1] - r[1]));
+        heights.push(height);
+        if height > 0.0 && width >= SLANT_RATIO * height {
+            let (x, y) = ((p[0] + q[0] + r[0] + s[0]) / 4.0, (p[1] + q[1] + r[1] + s[1]) / 4.0);
+            lines.push(Slope { x, y, slope: rise / width, width });
+        }
+    }
+    if lines.len() < SLANT_MIN_LINES {
+        return same();
+    }
+    let mut slopes: Vec<f64> = lines.iter().map(|l| l.slope).collect();
+    slopes.sort_by(f64::total_cmp);
+    let middle = slopes[slopes.len() / 2];
+    lines.retain(|l| (l.slope - middle).abs() <= SLANT_SPREAD);
+    let total: f64 = lines.iter().map(|l| l.width).sum();
+    let mean = |f: fn(&Slope) -> f64| lines.iter().map(|l| f(l) * l.width).sum::<f64>() / total;
+    let (x0, y0, a) = (mean(|l| l.x), mean(|l| l.y), mean(|l| l.slope));
+    let reach = lines.iter().map(|l| (l.x - x0).abs().max((l.y - y0).abs())).fold(0.0, f64::max);
+    let size = if reach > 0.0 { reach } else { 1.0 };
+    let (mut xx, mut yy) = (total * SLANT_RIDGE, total * SLANT_RIDGE);
+    let (mut xy, mut xs, mut ys) = (0.0, 0.0, 0.0);
+    for l in &lines {
+        let (u, v) = ((l.x - x0) / size, (l.y - y0) / size);
+        xx += l.width * u * u;
+        yy += l.width * v * v;
+        xy += l.width * u * v;
+        xs += l.width * u * l.slope;
+        ys += l.width * v * l.slope;
+    }
+    let det = xx * yy - xy * xy;
+    let (b, c) = ((xs * yy - ys * xy) / det, (ys * xx - xs * xy) / det);
+    let shifts: Vec<f64> = boxes
+        .iter()
+        .map(|t| {
+            let u = (t.corners.iter().map(|p| p[0]).sum::<f64>() / 4.0 - x0) / size;
+            let v = (t.corners.iter().map(|p| p[1]).sum::<f64>() / 4.0 - y0) / size;
+            size * u * (a + b * u / 2.0 + c * v)
+        })
+        .collect();
+    heights.sort_by(f64::total_cmp);
+    if shifts.iter().fold(0.0, |m: f64, s| m.max(s.abs())) < SLANT_WORTH * heights[heights.len() / 2] {
+        return same();
+    }
+    let mut out = same();
+    for (t, shift) in out.iter_mut().zip(shifts) {
+        t.corners.iter_mut().for_each(|p| p[1] -= shift);
+    }
+    out
+}
+
 /// Lines in reading order, a column at a time (`_text`).
 fn text_of(reading: &Reading) -> String {
-    let spans: Vec<Span> = reading
-        .boxes
+    let spans: Vec<Span> = straightened(&reading.boxes)
         .iter()
         .map(|b| {
             let c = &b.corners;
@@ -544,6 +619,39 @@ mod tests {
         assert_eq!(spaced("tahunenampuluhan", &pieces), "tahun enampuluhan");
         let letters = ["P".to_string(), "R".to_string()];
         assert_eq!(spaced("PR", &letters), "PR", "letter-spaced pieces are not words");
+    }
+
+    #[test]
+    fn rows_of_a_tilted_page_stay_together() {
+        // Two columns 900 pixels apart on a page turned 2 degrees: the right end of a row sits 31 pixels
+        // lower, more than the 24 pixels between two rows.
+        let slope = 0.035;
+        let cell = |x: f64, row: f64, text: String| {
+            let (w, h) = (200.0, 20.0);
+            let y = 100.0 + row * 24.0 + slope * x;
+            let corners = vec![[x, y], [x + w, y + slope * w], [x + w, y + slope * w + h], [x, y + h]];
+            TextBox { corners, text, score: 0.99 }
+        };
+        let mut boxes = Vec::new();
+        for row in 0..6 {
+            boxes.push(cell(50.0, row as f64, format!("label{row}")));
+            boxes.push(cell(950.0, row as f64, format!("{row}00")));
+        }
+        let wanted: Vec<String> = (0..6).map(|row| format!("label{row}  {row}00")).collect();
+        assert_eq!(text_of(&Reading { boxes }), wanted.join("  \n"));
+    }
+
+    #[test]
+    fn a_straight_page_is_left_as_it_is() {
+        let boxes: Vec<TextBox> = (0..6)
+            .map(|row| {
+                let y = 40.0 * row as f64;
+                let corners = vec![[0.0, y], [300.0, y + 1.0], [300.0, y + 21.0], [0.0, y + 20.0]];
+                TextBox { corners, text: "baris".into(), score: 0.9 }
+            })
+            .collect();
+        let after = straightened(&boxes);
+        assert!(boxes.iter().zip(&after).all(|(a, b)| a.corners == b.corners));
     }
 
     #[test]

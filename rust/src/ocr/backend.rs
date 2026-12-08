@@ -28,6 +28,11 @@ fn openvino_core(library: &Path) -> Result<&'static Mutex<openvino::Core>, Strin
         .map_err(Clone::clone)
 }
 
+/// Two thirds of the processor's threads: the rest keep the desktop moving while pictures are read.
+pub fn threads() -> usize {
+    (std::thread::available_parallelism().map_or(1, |n| n.get()) * 2 / 3).max(1)
+}
+
 impl Runner {
     pub fn ort(session: Session) -> Self {
         Runner::Ort(Mutex::new(session), false)
@@ -45,6 +50,12 @@ impl Runner {
         let path = model.to_str().ok_or("path model bukan UTF-8")?;
         core.set_property(&openvino::DeviceType::CPU, &openvino::RwPropertyKey::NumStreams, &streams.to_string())
             .map_err(|e| format!("OpenVINO menolak NUM_STREAMS: {e}"))?;
+        core.set_property(
+            &openvino::DeviceType::CPU,
+            &openvino::RwPropertyKey::InferenceNumThreads,
+            &threads().to_string(),
+        )
+        .map_err(|e| format!("OpenVINO menolak INFERENCE_NUM_THREADS: {e}"))?;
         let read =
             core.read_model_from_file(path, "").map_err(|e| format!("OpenVINO tidak bisa membaca {path}: {e}"))?;
         let compiled = core

@@ -27,7 +27,8 @@ What it does today, measured against the code it replaces (docs/RUST_MIGRATION.m
   line retries, reading order) on RapidOCR's PP-OCRv6 models, run by OpenVINO or the ONNX Runtime
   library the Python packages installed, or on an NVIDIA GPU through the CUDA build setup installs
   (brain/utils/hardware.py: NVIDIA when there is one, else the CPU). Python decodes each image.
-  On 39 real images: 98% of the words the same (16 images identical), 18% faster in all.
+  On 39 real images: 98% of the words the same (16 images identical), 18% faster in all. The lines of a
+  full page are recognised two batches at a time on two thirds of the threads (rust/src/ocr/mod.rs ``Many``).
 """
 
 from __future__ import annotations

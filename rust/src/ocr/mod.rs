@@ -10,6 +10,7 @@ pub mod read;
 mod rec;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use ort::environment::Environment;
@@ -39,7 +40,29 @@ pub struct Engine {
     det: backend::Runner,
     cls: backend::Runner,
     rec: backend::Runner,
+    /// The recogniser again, split over the cores, for a page with many lines (`Many`).
+    many: Option<Many>,
     characters: Vec<String>,
+}
+
+/// Recognition is about 80% of the time of a full page: some 25 batches one after the other, each too
+/// small to keep every core busy. Here batches run side by side. Each batch holds what it held before,
+/// so the text is the same; a picture with few lines stays on `rec`, which is faster for one batch.
+struct Many {
+    rec: backend::Runner,
+    pool: rayon::ThreadPool,
+}
+
+const MANY_BATCHES: usize = 4;
+/// Two: as fast as six on a 12-thread laptop, with a third of the threads to juggle.
+const MANY_STREAMS: usize = 2;
+
+impl Many {
+    fn load(library: &Path, model: &Path) -> Result<Self, String> {
+        let streams = MANY_STREAMS.min(backend::threads());
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(streams).build().map_err(|e| e.to_string())?;
+        Ok(Self { rec: backend::Runner::openvino(library, model, streams)?, pool })
+    }
 }
 
 static ENVIRONMENT: OnceLock<Environment> = OnceLock::new();
@@ -100,6 +123,7 @@ impl Engine {
                     det: backend::Runner::cuda(cuda_session(env, det_model)?),
                     cls: backend::Runner::cuda(cuda_session(env, cls_model)?),
                     rec: backend::Runner::cuda(cuda_session(env, rec_model)?),
+                    many: None,
                     characters: characters.clone(),
                 })
             })();
@@ -114,6 +138,8 @@ impl Engine {
                     det: backend::Runner::openvino(ov, det_model, streams)?,
                     cls: backend::Runner::openvino(ov, cls_model, streams)?,
                     rec: backend::Runner::openvino(ov, rec_model, streams)?,
+                    // Several pictures at once already use every core.
+                    many: if streams == 1 { Some(Many::load(ov, rec_model)?) } else { None },
                     characters: characters.clone(),
                 })
             })();
@@ -126,6 +152,7 @@ impl Engine {
             det: backend::Runner::ort(session(env, det_model)?),
             cls: backend::Runner::ort(session(env, cls_model)?),
             rec: backend::Runner::ort(rec),
+            many: None,
             characters,
         })
     }
@@ -207,29 +234,73 @@ impl Engine {
         Ok(())
     }
 
+    /// Each picture read as one line, without detection or direction, as `run(img, false, false)` does.
+    pub fn run_each(&self, images: &[Bgr]) -> Result<Vec<Line>, String> {
+        let work: Vec<Bgr> = images.iter().map(|img| within_bounds(img).0).collect();
+        let batches: Vec<Vec<&Bgr>> = work.iter().map(|img| vec![img]).collect();
+        let read = self.batches(&batches)?.into_iter().flatten();
+        Ok(images
+            .iter()
+            .zip(read)
+            .map(|(img, r)| {
+                let (w, h) = (img.width as f32, img.height as f32);
+                let corners = [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]];
+                Line { corners, text: r.text, score: r.score, words: r.words }
+            })
+            .collect())
+    }
+
     fn recognize(&self, crops: &[Bgr]) -> Result<Vec<rec::Recognized>, String> {
         let order = rec::by_ratio(crops);
+        let batches: Vec<Vec<&Bgr>> =
+            order.chunks(rec::REC_BATCH).map(|batch| batch.iter().map(|&i| &crops[i]).collect()).collect();
         let mut out: Vec<Option<rec::Recognized>> = vec![None; crops.len()];
-        for batch in order.chunks(rec::REC_BATCH) {
-            let ratios: Vec<f64> = batch.iter().map(|&i| crops[i].width as f64 / crops[i].height as f64).collect();
-            let max_ratio = ratios.iter().fold(rec::REC_WIDTH as f64 / rec::REC_HEIGHT as f64, |a, &b| a.max(b));
-            let width = (rec::REC_HEIGHT as f64 * max_ratio) as usize;
-            let mut input = Vec::with_capacity(batch.len() * 3 * rec::REC_HEIGHT * width);
-            for &i in batch {
-                input.extend(rec::resize_pad(&crops[i], rec::REC_HEIGHT, width));
-            }
-            let (shape, probs) = self
-                .rec
-                .run(input, [batch.len(), 3, rec::REC_HEIGHT, width])
-                .map_err(|e| format!("pengenalan gagal: {e}"))?;
-            let (steps, classes) = (shape[1], shape[2]);
-            for (k, &i) in batch.iter().enumerate() {
-                let line = &probs[k * steps * classes..(k + 1) * steps * classes];
-                let line_len = steps as f64 * ratios[k] / max_ratio;
-                out[i] = Some(rec::ctc_decode(line, steps, classes, &self.characters, line_len));
-            }
+        for (&i, read) in order.iter().zip(self.batches(&batches)?.into_iter().flatten()) {
+            out[i] = Some(read);
         }
         Ok(out.into_iter().map(|r| r.expect("every crop is read")).collect())
+    }
+
+    /// The batches in order, side by side when there are enough of them and the engine can. The widest go
+    /// first: one left for last would hold the page up alone, on a slow core at that.
+    fn batches(&self, batches: &[Vec<&Bgr>]) -> Result<Vec<Vec<rec::Recognized>>, String> {
+        let Some(many) = self.many.as_ref().filter(|_| batches.len() >= MANY_BATCHES) else {
+            return batches.iter().map(|batch| self.batch(&self.rec, batch)).collect();
+        };
+        let widest = |batch: &[&Bgr]| batch.iter().map(|c| c.width as f64 / c.height as f64).fold(0.0, f64::max);
+        let mut order: Vec<usize> = (0..batches.len()).collect();
+        order.sort_by(|&a, &b| widest(&batches[b]).total_cmp(&widest(&batches[a])));
+        let next = AtomicUsize::new(0);
+        let done = many.pool.broadcast(|_| {
+            let mut mine = Vec::new();
+            while let Some(&i) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
+                mine.push((i, self.batch(&many.rec, &batches[i])));
+            }
+            mine
+        });
+        let mut read: Vec<_> = done.into_iter().flatten().collect();
+        read.sort_by_key(|(i, _)| *i);
+        read.into_iter().map(|(_, lines)| lines).collect()
+    }
+
+    fn batch(&self, runner: &backend::Runner, crops: &[&Bgr]) -> Result<Vec<rec::Recognized>, String> {
+        let ratios: Vec<f64> = crops.iter().map(|c| c.width as f64 / c.height as f64).collect();
+        let max_ratio = ratios.iter().fold(rec::REC_WIDTH as f64 / rec::REC_HEIGHT as f64, |a, &b| a.max(b));
+        let width = (rec::REC_HEIGHT as f64 * max_ratio) as usize;
+        let mut input = Vec::with_capacity(crops.len() * 3 * rec::REC_HEIGHT * width);
+        for crop in crops {
+            input.extend(rec::resize_pad(crop, rec::REC_HEIGHT, width));
+        }
+        let (shape, probs) = runner
+            .run(input, [crops.len(), 3, rec::REC_HEIGHT, width])
+            .map_err(|e| format!("pengenalan gagal: {e}"))?;
+        let (steps, classes) = (shape[1], shape[2]);
+        let lines = probs.chunks(steps * classes).zip(&ratios);
+        Ok(lines
+            .map(|(line, ratio)| {
+                rec::ctc_decode(line, steps, classes, &self.characters, steps as f64 * ratio / max_ratio)
+            })
+            .collect())
     }
 }
 

@@ -57,7 +57,10 @@ How an image is read, so that nearly every image with text gives its text
    and the surest of those readings replaces it. One smudged line no longer costs the page.
 8. Spaces: on a justified line the recogniser may write two words as one when the gap between them is wide;
    its word boxes still split there, so the space is put back (``_spaced``).
-9. Reading order: the lines are put in the order a person reads them (brain/utils/reading_order.py), a column
+9. Slant: on a photo of a page the lines run up or down a little, so the far end of one row sits level with the
+   next row and a number would land beside the wrong label. The slant is measured from the long lines and taken
+   out before boxes are grouped into rows (``_straightened``).
+10. Reading order: the lines are put in the order a person reads them (brain/utils/reading_order.py), a column
    at a time on a page set in columns, with drop caps and letter-spaced headings joined back into words.
 
 It reads text only. It cannot describe a photo or a chart.
@@ -121,6 +124,11 @@ ICON_CHARS = 4            # (0.6 to 1.1 s each, 2026-12-01), so it is not retrie
 TIERS = ("max", "best", "latin", "fast")
 MIN_WORD_PIECE = 3        # word boxes shorter than this on average are letters of letter-spaced text
 BOX_PAD = 0.3             # share of a line box's height the detector adds on each side of its text
+SLANT_RATIO = 4.0         # a box this many times wider than tall shows which way its line runs
+SLANT_MIN_LINES = 4       # fewer such lines than this: the slant is not known
+SLANT_SPREAD = 0.06       # a line whose slope is further than this from the page's is on another paper
+SLANT_RIDGE = 0.05        # pulls the bend of the page to zero where the lines do not show it
+SLANT_WORTH = 0.25        # a page whose boxes move less than this share of a line is straight: left as it is
 
 _engines: dict[str, Any] = {}
 _failed: set[str] = set()
@@ -610,12 +618,55 @@ def _lines(boxes: list[tuple[float, float, float, str]]) -> str:
     return "  \n".join("  ".join(item[3] for item in sorted(row, key=lambda item: item[1])) for row in rows)
 
 
+def _straightened(boxes: list[Box]) -> list[Box]:
+    """The boxes moved up or down so that the cells of one row sit level, on a page photographed at an angle.
+
+    The slope of a line at (x, y) is taken as ``a + b*x + c*y`` (a turned page, and the fan a camera held at an
+    angle gives), fitted to the long lines by least squares, each counting by its width."""
+    lines: list[tuple[float, float, float, float]] = []          # centre x, centre y, slope, width
+    heights: list[float] = []
+    for corners, _, _ in boxes:
+        if len(corners) != 4:
+            return boxes
+        (ax, ay), (bx, by), (cx, cy), (dx, dy) = corners
+        width, rise = (bx - ax + cx - dx) / 2, (by - ay + cy - dy) / 2
+        height = min(math.hypot(ax - dx, ay - dy), math.hypot(bx - cx, by - cy))
+        heights.append(height)
+        if height > 0 and width >= SLANT_RATIO * height:
+            lines.append(((ax + bx + cx + dx) / 4, (ay + by + cy + dy) / 4, rise / width, width))
+    if len(lines) < SLANT_MIN_LINES:
+        return boxes
+    middle = sorted(line[2] for line in lines)[len(lines) // 2]
+    lines = [line for line in lines if abs(line[2] - middle) <= SLANT_SPREAD]
+    total = sum(line[3] for line in lines)
+    x0, y0 = sum(line[0] * line[3] for line in lines) / total, sum(line[1] * line[3] for line in lines) / total
+    size = max(max(abs(line[0] - x0), abs(line[1] - y0)) for line in lines) or 1.0
+    a = sum(line[2] * line[3] for line in lines) / total          # x and y are centred: the mean stands alone
+    xx = yy = total * SLANT_RIDGE
+    xy = xs = ys = 0.0
+    for x, y, slope, width in lines:
+        u, v = (x - x0) / size, (y - y0) / size
+        xx, yy, xy = xx + width * u * u, yy + width * v * v, xy + width * u * v
+        xs, ys = xs + width * u * slope, ys + width * v * slope
+    det = xx * yy - xy * xy
+    b, c = (xs * yy - ys * xy) / det, (ys * xx - xs * xy) / det
+    shifts = []
+    for corners, _, _ in boxes:
+        u = (sum(p[0] for p in corners) / 4 - x0) / size
+        v = (sum(p[1] for p in corners) / 4 - y0) / size
+        shifts.append(size * u * (a + b * u / 2 + c * v))
+    if max(abs(shift) for shift in shifts) < SLANT_WORTH * sorted(heights)[len(heights) // 2]:
+        return boxes
+    return [([[x, y - shift] for x, y in corners], text, score)
+            for (corners, text, score), shift in zip(boxes, shifts, strict=True)]
+
+
 def _text(reading: Reading) -> str:
     """Lines in reading order, a column at a time (brain/utils/reading_order.py). A tilted line's upright frame
     is taller than its text, so rows are grouped by each box's centre and its real text height (the short side
     of the box)."""
     spans = []
-    for corners, text, _ in reading.boxes:
+    for corners, text, _ in _straightened(reading.boxes):
         pts = np.asarray(corners, dtype=float)
         height = min(float(np.linalg.norm(pts[0] - pts[3])), float(np.linalg.norm(pts[1] - pts[2])))
         if len(pts) != 4 or height <= 0:

@@ -1,5 +1,12 @@
 # Catatan perubahan
 
+## 2026-12-09: tombol klien di Menu cepat, dan OCR foto miring yang benar
+
+- **Tombol khusus klien di Menu cepat.** Pilih foto rekening PLN (boleh beberapa), angkanya dibaca OCR lokal tanpa token, dicek dengan hitungan tagihannya sendiri, lalu masuk ke CSV di folder proyek klien. Angka yang tidak cocok ditahan, tagihan yang sudah ada tidak masuk dua kali, dan bisa juga diisi manual. Cara memasangnya: `menu.json` di folder proyek (lihat `web/README.md`).
+- **OCR: angka di foto miring tidak lagi pindah baris.** Dulu stand akhir bisa terbaca di baris stand awal. Pada tiga foto rekening sungguhan, angka yang benar naik dari 25 menjadi 33 dari 33.
+- **OCR lebih cepat dan tidak bikin laptop tersendat.** Halaman penuh sekitar 20% lebih cepat dengan teks yang sama. OCR di CPU Intel dan AMD kini memakai paling banyak dua pertiga thread, dan worker Rust berjalan dengan prioritas rendah.
+- **Diperbaiki:** bagian atas panel Menu cepat tertutup bar atas di chat yang masih kosong.
+
 ## 2026-12-08: Tim agent dibaca seperti program, dan Grup AI
 
 - **Tab Langkah di Tim agent (tampilan bawaan).** Alur ditulis dari atas ke bawah dengan nomor: MULAI, MINTA, AI, BERSAMAAN, JIKA, MAKA, KALAU TIDAK, ULANGI, SELESAI. Klik satu langkah untuk mengubahnya di tempat, tombol + di antara langkah untuk menyisipkan. Kanvas yang lama tetap ada di tab **Peta**; keduanya menampilkan alur yang sama.

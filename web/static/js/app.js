@@ -1297,9 +1297,9 @@
     const panel = $('quick-panel');
     if (!panel || panel.hidden) return;
     const box = $('composer').getBoundingClientRect();
-    const above = box.top - 16;
+    const above = box.top - $('view-chat').getBoundingClientRect().top - 16;   // not under the top bar
     const below = innerHeight - box.bottom - 16;
-    const down = above < 360 && below > above;
+    const down = above < 420 && below > above;
     panel.classList.toggle('opens-down', down);
     panel.style.maxHeight = `${Math.round(Math.max(220, Math.min(560, down ? below : above)))}px`;
   }
@@ -1323,6 +1323,7 @@
         <button type="button" class="icon-btn icon-small qm-close" aria-label="Tutup menu cepat">${icon('x', 16)}</button>
       </div>
       <p class="qm-lead">Tempel link atau lampirkan file, menu yang cocok muncul sendiri di atas kotak ketik.</p>
+      <div id="qm-clients" class="qc-cards"></div>
       <div class="qm-grid">${QM.actions.map(a => `
         <button type="button" class="qm-card" data-action="${esc(a.id)}">
           <span class="qm-ico">${icon(a.icon, 20)}</span>
@@ -1335,6 +1336,7 @@
       b.onclick = () => quickForm(QM.actions.find(a => a.id === b.dataset.action), {});
     });
     $('quick-panel').querySelector('.qm-card')?.focus();
+    window.SQClients?.mount($('qm-clients'), { back: quickList, close: quickClose, place: quickPlace });
   }
 
   function quickMatches(action) {

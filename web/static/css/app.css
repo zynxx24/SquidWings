@@ -785,6 +785,30 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .qs-chip svg { color: var(--accent); flex: none; }
 .qs-chip small { color: var(--muted); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
 .qs-chip:hover { border-color: var(--accent); }
+/* a client's own button (clientmenu.js) */
+.qc-cards:not(:empty) { display: grid; gap: 8px; margin-bottom: 8px; }
+.qc-card { border-color: var(--line-strong); }
+.qc-pick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.qc-items { display: grid; gap: 8px; }
+.qc-item { position: relative; padding: 10px 44px 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); }
+.qc-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 14px; }
+summary.qc-row { cursor: pointer; list-style: none; }
+.qc-name { font-weight: 650; overflow-wrap: anywhere; }
+.qc-total { font-variant-numeric: tabular-nums; }
+.qc-status { font-size: 12.5px; font-weight: 650; color: var(--muted); }
+.qc-status[data-status="ok"] { color: var(--ok); }
+.qc-status[data-status="check"], .qc-status[data-status="error"], .qc-problem { color: var(--err); }
+.qc-problem { margin: 6px 0 0; font-size: 13px; }
+.qc-drop { position: absolute; top: 5px; right: 6px; }
+.qc-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; margin: 10px 0 6px; }
+.qc-fields label { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; font-weight: 650; color: var(--muted); }
+.qc-fields input, .qc-fields select { width: 100%; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+.qc-wide { grid-column: 1 / -1; }
+.qc-note { margin: 10px 0 8px; font-size: 13px; color: var(--ok); }
+.qc-note:empty { margin: 0 0 12px; }
+#qc-foot { position: sticky; bottom: -14px; margin: 0 -14px -14px; padding: 10px 14px 14px; background: var(--surface); border-top: 1px solid var(--line); }
+#qc-foot a { color: inherit; text-decoration: none; }
+.qc-accept { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 @media (max-width: 560px) {
   .qm-grid { grid-template-columns: 1fr; }
   .quick-btn .quick-btn-label { display: none; }

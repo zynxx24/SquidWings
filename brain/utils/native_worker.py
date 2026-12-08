@@ -252,6 +252,8 @@ class NativeWorker:
                 # Buffered: unbuffered, each answer line was read a byte at a time (7 MB: 1.7 s, now 35 ms).
                 # Every request is flushed, so nothing waits in the buffer.
                 stderr=None, cwd=ROOT, bufsize=PIPE_BUFFER, env=self._run_env(),
+                # Below what the person is doing: a page being read must not make the desktop stutter.
+                **platform_compat.low_priority_kwargs(),
             )
         except OSError as exc:
             self._note(f"tidak bisa dijalankan ({type(exc).__name__}: {exc})")
