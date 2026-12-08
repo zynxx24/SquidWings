@@ -15,7 +15,28 @@ Agar model murah juga sampai ke video:
 
 ## Editor alur
 
-Tim disusun di kanvas yang dibaca dari kiri ke kanan, seperti editor workflow n8n. Bagian atas punya empat tab: **Editor**, **Eksekusi**, **Data**, dan **Kredensial**.
+Satu alur punya tiga tab: **Langkah**, **Peta**, dan **Riwayat**. Langkah dan Peta menampilkan alur yang sama, jadi yang diubah di satu tab berubah juga di tab lain. Tabel data dan Kredensial ada di halaman daftar alur.
+
+### Langkah
+
+Alur ditulis seperti program, dibaca dari atas ke bawah.
+
+| Kata | Artinya |
+|---|---|
+| MULAI | Kapan alur berjalan: tombol Jalankan, jadwal, atau pesan Telegram |
+| MINTA | Pertanyaan yang harus diisi sebelum mulai. Tanpa pertanyaan, alur memakai satu kotak tugas. Jawabannya disisipkan ke tugas AI dengan `{{form.nama}}` (ada tombolnya) |
+| AI | Satu AI dengan tugas dan modelnya. Tombol − dan + mengatur berapa AI yang bekerja di langkah itu |
+| BERSAMAAN | Beberapa AI bekerja sekaligus, hasil semuanya dibawa ke langkah berikutnya |
+| JIKA, MAKA, KALAU TIDAK | Syarat, dan langkah untuk masing-masing hasilnya |
+| PILIH | Beberapa kemungkinan. Aturan pertama yang cocok yang dijalankan |
+| ULANGI | Kembali ke langkah sebelumnya, paling banyak sekian kali |
+| SELESAI | Hasil akhirnya |
+
+Klik satu langkah untuk mengubahnya. Tanda + di antara langkah menyisipkan langkah baru, panah memindahkan urutan. AI membaca hasil langkah sebelumnya; **+ baca juga** menambah hasil langkah lain yang lebih awal. Saat berjadwal atau lewat Telegram tidak ada yang mengisi pertanyaan, jadi jawabannya memakai isi bawaan atau kosong.
+
+### Peta
+
+Kanvas yang dibaca dari kiri ke kanan, seperti editor workflow n8n.
 
 **Tanpa klik dua kali.** Semua perubahan lewat klik kanan, atau tombol Menu / Shift+F10 pada elemen yang sedang fokus, atau tekan lama di layar sentuh. Node juga punya tombol ⋯ di pojoknya.
 

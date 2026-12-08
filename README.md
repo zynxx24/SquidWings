@@ -130,7 +130,8 @@ Lalu `systemctl --user enable --now squidwings-tunnel`. Jangan me-restart layana
 | 📶 Wi-Fi rumah | Pantau dan atur router dari jauh: perangkat yang sedang dipakai atau tidur, kecepatan, blokir, password, channel. Baru ONT Huawei (diuji di EG8145V5) |
 | 📑 Buat dokumen | Word, PowerPoint, Excel, CSV, dan PDF yang rapi, langsung muncul di chat untuk diunduh |
 | 🗺️ Google Maps | Impor hasil scrape, saring dan rangking tempat, jarak, dan ekspor ke Excel atau GeoJSON |
-| 👥 Tim agent | Kanvas alur seperti n8n: delay, gate OR, jadwal, bot Telegram, dan database |
+| 👥 Tim agent | Alur ditulis sebagai langkah bernomor atau kanvas seperti n8n: minta input, beberapa AI bersamaan, syarat, jadwal, bot Telegram, dan database |
+| 💬 Grup AI | Grup chat berisi AI dengan kerjaan masing-masing: admin membagi tugas, yang lain mengerjakan |
 | 🔎 Riset web | Mencari (SearXNG, Brave), membuka beberapa halaman, membaca isinya, dan mencantumkan sumber |
 | 🖥️ Terminal web | Terminal per chat di browser; agent bisa memakai sudo bila kamu izinkan |
 | 🎙️ Suara dan brief | Bicara ke agent, jawaban dibacakan, dan ringkasan harian otomatis |
@@ -394,7 +395,8 @@ uv tool install graphifyy    # graph kode
 |---|---|
 | [Cara kerja agent](docs/cara-kerja-agent.md) | Harness, tier model, dan skill |
 | [Router model](docs/router.md) | Provider, URL, dan API key dari web; rotasi, model default, dan pemakaian token |
-| [Tim agent](docs/tim-agent.md) | Kanvas alur, jadwal, Telegram, dan database |
+| [Tim agent](docs/tim-agent.md) | Langkah, kanvas alur, jadwal, Telegram, dan database |
+| [Grup AI](docs/grup-ai.md) | Grup chat berisi AI dengan kerjaan masing-masing |
 | [Trading](docs/trading.md) | Panel, EA MT4, adapter MT5, model kuant, dan batas risiko |
 | README per segmen | Lihat tabel di [Struktur file](#-struktur-file) |
 | [Catatan perubahan](docs/CHANGELOG.md) | Apa yang berubah dan kapan |

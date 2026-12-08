@@ -25,6 +25,8 @@
     stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/>',
     team: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5a3.2 3.2 0 0 1 0 6M21 20a6 6 0 0 0-4-5.6"/>',
     chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+    group: '<path d="M3 4h12v9H8l-5 3.5z"/><path d="M18 9h3v11l-4-3h-6v-1"/>',
+    reply: '<path d="M9 6 4 11l5 5"/><path d="M4 11h9a7 7 0 0 1 7 7"/>',
     chart: '<path d="M4 19V5M4 19h16M8 15l4-5 3 3 5-6"/>',
     theme: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>',
     layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
@@ -1657,13 +1659,14 @@
   }
 
   function showView(name, opts = {}) {
-    if (name === 'team' && S.features.teams === false) name = 'chat';
-    if (!['chat', 'team'].includes(name) && !APPS[name]) name = 'chat';
+    if (['team', 'group'].includes(name) && S.features.teams === false) name = 'chat';
+    if (!['chat', 'team', 'group'].includes(name) && !APPS[name]) name = 'chat';
     const app = APPS[name];
     const was = S.view;
     S.view = name;
     $('view-chat').classList.toggle('hidden', name !== 'chat');
     $('view-team').classList.toggle('hidden', name !== 'team');
+    $('view-group').classList.toggle('hidden', name !== 'group');
     $('view-app').classList.toggle('hidden', !app);
     $('nav-chat').classList.toggle('hidden', name === 'chat');
     $('open-inspector').classList.toggle('hidden', name !== 'chat');
@@ -1674,9 +1677,10 @@
       el.classList.toggle('active', on);
       if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
     });
-    $('chat-title').textContent = name === 'team' ? 'Tim agent' : app ? app.title : sessionTitle();
+    $('chat-title').textContent = name === 'team' ? 'Tim agent' : name === 'group' ? 'Grup AI' : app ? app.title : sessionTitle();
     document.title = app ? `${app.title} · SquidWings` : 'SquidWings';
     if (name === 'team' && window.SQTeam) window.SQTeam.open();
+    if (name === 'group' && window.SQGroups) window.SQGroups.open();
     if (was && was !== name && !app && Date.now() - (S.modelsAt || 0) > 3000) refreshModels(true);
     if (name !== 'chat') closeDrawers();
     if (app) openApp(name);
@@ -1868,7 +1872,7 @@
     S.pages = [];
     const before = document.querySelector('.rail-foot .rail-prefs');
     for (const p of list) {
-      if (!p || !p.name || !p.path || APPS[p.name] || ['chat', 'team'].includes(p.name)) continue;
+      if (!p || !p.name || !p.path || APPS[p.name] || ['chat', 'team', 'group'].includes(p.name)) continue;
       APPS[p.name] = { title: p.title, path: p.path, loading: `Membuka ${p.title}`, src: () => `${p.path}?embed=1`, newTab: () => p.path };
       const link = document.createElement('a');
       link.id = `nav-${p.name}`;
@@ -1892,6 +1896,7 @@
   }
 
   $('nav-team').onclick = () => showView('team');
+  $('nav-group').onclick = () => showView('group');
   $('nav-chat').onclick = () => showView('chat');
   document.querySelectorAll('a[data-view]').forEach(link => link.addEventListener('click', e => {
     // Ctrl/Cmd/Shift/middle click still opens the page in its own tab.
@@ -1899,10 +1904,10 @@
     e.preventDefault();
     showView(link.dataset.view);
   }));
-  // Alt+1 chat, Alt+2 team, Alt+3 trading, Alt+4 router, Alt+5 studio, Alt+6 IDE, Alt+7 game.
+  // Alt+1 chat, Alt+2 team, Alt+3 trading, Alt+4 router, Alt+5 studio, Alt+6 IDE, Alt+7 game, Alt+8 groups.
   window.addEventListener('keydown', e => {
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
-    const name = { 1: 'chat', 2: 'team', 3: 'trading', 4: 'router', 5: 'studio', 6: 'ide', 7: 'game' }[e.key];
+    const name = { 1: 'chat', 2: 'team', 3: 'trading', 4: 'router', 5: 'studio', 6: 'ide', 7: 'game', 8: 'group' }[e.key];
     if (name === 'game' && !S.features.game) return;
     if (name) { e.preventDefault(); showView(name); }
   });
@@ -2035,6 +2040,7 @@
       { group: 'Aksi', label: 'Pintasan keyboard', hint: 'Ctrl+/', icon: 'keyboard', run: () => showShortcuts() },
       { group: 'Halaman', label: 'Chat', hint: 'Alt+1', icon: 'chat', run: go('chat') },
       { group: 'Halaman', label: 'Tim agent', hint: 'Alt+2', icon: 'team', run: go('team') },
+      { group: 'Halaman', label: 'Grup AI', hint: 'Alt+8', icon: 'group', run: go('group') },
       { group: 'Halaman', label: 'Trading', hint: 'Alt+3', icon: 'chart', run: go('trading') },
       { group: 'Halaman', label: 'Router & token', hint: 'Alt+4', icon: 'router', run: go('router') },
       { group: 'Halaman', label: 'Studio video', hint: 'Alt+5', icon: 'film', run: go('studio') },
@@ -2107,7 +2113,7 @@
     if (document.querySelector('.kbd-sheet')) return;
     const rows = [
       ['Ctrl+K', 'Palet perintah: cari chat dan aksi'], ['Ctrl+Shift+O', 'Chat baru'], ['Ctrl+B', 'Tampilkan/sembunyikan daftar chat'],
-      ['Ctrl+`', 'Terminal'], ['Alt+1 … Alt+7', 'Chat, tim, trading, router, studio, IDE, game'], ['Enter', 'Kirim'], ['Shift+Enter', 'Baris baru'],
+      ['Ctrl+`', 'Terminal'], ['Alt+1 … Alt+8', 'Chat, tim, trading, router, studio, IDE, game, grup'], ['Enter', 'Kirim'], ['Shift+Enter', 'Baris baru'],
       ['Esc', 'Tutup panel atau menu'], ['Ctrl+/', 'Daftar ini'], ['Klik kanan chat', 'Ganti nama, sematkan, ekspor, hapus'],
     ];
     const wrap = document.createElement('div');
@@ -2169,6 +2175,8 @@
       const config = await api('/api/config').catch(() => ({ features: {} }));
       S.features = config.features || {};
       $('nav-team').classList.toggle('hidden', S.features.teams === false);
+      $('nav-group').classList.toggle('hidden', S.features.teams === false);
+      if (S.features.teams !== false && window.SQGroups) window.SQGroups.count();
       // Trading is an optional module: without it the link goes, and /trading shows what it is.
       $('nav-trading').classList.toggle('hidden', S.features.trading === false);
       $('nav-ide').classList.toggle('hidden', !S.features.ide);
@@ -2192,7 +2200,7 @@
     } catch (e) {
       toast(e.message);
     } finally {
-      showView(viewFromPath() || (store.get('view') === 'team' ? 'team' : 'chat'), { replace: true });
+      showView(viewFromPath() || (['team', 'group'].includes(store.get('view')) ? store.get('view') : 'chat'), { replace: true });
       S.booting = false;
       checkUpdate();
     }

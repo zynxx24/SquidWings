@@ -30,10 +30,13 @@ from brain.agent.team_flow import (
     clock_values,
     json_values,
     next_run_after,
+    normalize_inputs,
     normalize_node_config,
     normalize_schedule,
     parse_decision,
+    read_inputs,
     render_template,
+    task_with_inputs,
     telegram_message,
     telegram_task,
     to_flow,
@@ -61,6 +64,7 @@ from brain.config import credentials
 from brain.config.constants import ResponseStatus
 from brain.config.edition import STUDIO_NOTE, addon_enabled, studio_enabled, studio_module
 from brain.harness import RunLimits, Tier, tier_for
+from brain.security import taint
 from brain.utils import (
     file_history,
     quick_actions,
@@ -115,7 +119,7 @@ OUTPUT_KINDS = {"telegram", "database"}
 # A bot that answers the public: several customers at once, each one at a time, on a small budget.
 MAX_PUBLIC_RUNS = 3
 MAX_LOOP_TIMES = 20
-# An agent node in full-harness mode may leave the model choice to Auto, as the chat does.
+# An agent node may leave the model choice to Auto, as the chat does.
 AUTO_MODEL = "auto"
 MAX_WAITING_PER_CHAT = 3
 PUBLIC_MESSAGE_CHARS = 1000
@@ -284,6 +288,8 @@ class Team:
     folder: str = "team"
     # Lines back up the flow: when a gate or switch takes ``branch``, run again from ``to``, at most ``max`` times.
     loops: list[dict[str, Any]] = field(default_factory=list)
+    # What the flow asks before it starts: [{key, label, type, required, default, options}]. {{form.key}} in a step.
+    inputs: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -314,6 +320,8 @@ class TeamRun:
     session: str = ""
     files: list[str] = field(default_factory=list)
     files_sent: list[str] = field(default_factory=list)
+    # The answers to the flow's questions, by key.
+    inputs: dict[str, str] = field(default_factory=dict)
 
     @property
     def finished(self) -> bool:
@@ -1127,6 +1135,11 @@ def team_templates(model_ids: list[str]) -> list[dict[str, Any]]:
             "key": "research",
             "name": "Riset dan tulis",
             "description": "Dua peneliti bekerja paralel, penulis menyatukan, pemeriksa fakta memverifikasi.",
+            "inputs": normalize_inputs([
+                {"label": "Topik atau pertanyaannya", "type": "long", "required": True},
+                {"label": "Untuk siapa tulisannya", "default": "pembaca umum"},
+                {"label": "Panjangnya", "type": "choice", "options": ["1 halaman", "3 halaman", "5 halaman"], "default": "3 halaman"},
+            ]),
             "members": [
                 {**member("sources", "Pencari sumber", "Mencari sumber utama dan fakta penting", lite),
                  "instructions": (
@@ -1228,6 +1241,11 @@ def team_templates(model_ids: list[str]) -> list[dict[str, Any]]:
                 "Riset tren dan audiens, kalender 7 hari, caption, tiga desain poster satu seri dengan gaya baru, "
                 "lalu semuanya dirangkum dalam satu file Excel."
             ),
+            "inputs": normalize_inputs([
+                {"label": "Usaha atau akunnya", "type": "long", "required": True},
+                {"label": "Target pembacanya", "required": True},
+                {"label": "Platform", "type": "choice", "options": ["Instagram", "TikTok", "Facebook"], "default": "Instagram"},
+            ]),
             "members": [
                 {**member("trend", "Peneliti tren", "Audiens, topik yang sedang dicari, dan contoh konten yang berhasil", mid),
                  "instructions": f"Cari apa yang dibicarakan audiens ini sekarang. Beri 7 ide konten dengan alasan masing-masing. {real_answers}"},
@@ -1297,6 +1315,10 @@ def team_templates(model_ids: list[str]) -> list[dict[str, Any]]:
                 "Fakta dulu, lalu pendukung, penentang, dan analis risiko bekerja paralel. Hakim dengan model terkuat "
                 "menulis memo keputusan."
             ),
+            "inputs": normalize_inputs([
+                {"label": "Keputusan yang harus diambil", "type": "long", "required": True},
+                {"label": "Batasannya (dana, waktu, syarat)", "type": "long"},
+            ]),
             "members": [
                 {**member("facts", "Pengumpul fakta", "Fakta dan angka yang menentukan keputusan", mid),
                  "instructions": f"Kumpulkan fakta, biaya, angka, dan aturan yang relevan. {real_answers}"},
@@ -1346,6 +1368,11 @@ def team_templates(model_ids: list[str]) -> list[dict[str, Any]]:
                 "Kerangka, riset dengan sumber nyata, lalu file Word yang rapi (formal untuk sekolah dan kampus). "
                 "Pemeriksa mencocokkan setiap klaim dengan sumbernya."
             ),
+            "inputs": normalize_inputs([
+                {"label": "Judul atau topik", "required": True},
+                {"label": "Jenis tulisan", "type": "choice", "options": ["Makalah", "Laporan", "Proposal", "Esai"], "default": "Makalah"},
+                {"label": "Ketentuan dari dosen atau guru", "type": "long"},
+            ]),
             "members": [
                 {**member("outline", "Penyusun kerangka", "Struktur sesuai jenis tulisan", mid),
                  "instructions": (
@@ -1471,6 +1498,7 @@ class TeamOrchestrator:
         active: bool = True,
         folder: str = "team",
         loops: list[dict[str, Any]] | None = None,
+        inputs: list[dict[str, Any]] | None = None,
     ) -> Team:
         style = self._style(style)
         if style == "flow":
@@ -1491,6 +1519,7 @@ class TeamOrchestrator:
             layout=self._layout(parsed, layout),
             folder=self._folder(folder),
             loops=self._loops(parsed, loops, style),
+            inputs=normalize_inputs(inputs),
         )
         if not team.name:
             raise ValueError("Team name cannot be empty.")
@@ -1528,8 +1557,8 @@ class TeamOrchestrator:
                 raise ValueError(f"Node \"{label}\": {exc}") from None
             model_id = str(member.get("model_id") or "")
             needs_model = kind == "agent" or uses_ai(config)
-            # A full-harness agent may leave the model to Auto, like the chat does.
-            auto_ok = kind == "agent" and config.get("harness") and model_id in {"", AUTO_MODEL}
+            # An agent may leave the model to Auto, like the chat does. Only a full-harness one may leave it empty.
+            auto_ok = kind == "agent" and (model_id == AUTO_MODEL or (config.get("harness") and not model_id))
             if auto_ok:
                 model_id = AUTO_MODEL
             elif needs_model and self.orchestrator.registry.get(model_id) is None:
@@ -1712,6 +1741,7 @@ class TeamOrchestrator:
         active: bool = True,
         folder: str = "team",
         loops: list[dict[str, Any]] | None = None,
+        inputs: list[dict[str, Any]] | None = None,
     ) -> Team:
         # A customer's chat is a run too, but it must not lock the owner out of changing the bot.
         if any(not run.finished and run.trigger.get("audience") != "public" for run in self.store.list_runs(team_id)):
@@ -1743,6 +1773,7 @@ class TeamOrchestrator:
             schedule=normalize_schedule(schedule),
             last_scheduled_at=existing.last_scheduled_at,
             mode=self._mode(mode),
+            inputs=normalize_inputs(inputs),
         )
         self.store.put_team(replacement)
         if replacement.folder == "team" and replacement.name != existing.name:
@@ -1843,8 +1874,10 @@ class TeamOrchestrator:
         exclusive: bool = True,
         budget: dict[str, Any] | None = None,
         title: str = "",
+        inputs: dict[str, Any] | None = None,
     ) -> TeamRun:
-        """Start a run. A team normally has one at a time; a bot for customers (``exclusive=False``) has several."""
+        """Start a run. A team normally has one at a time; a bot for customers (``exclusive=False``) has several.
+        ``inputs`` are the answers to the flow's questions; None when nobody was asked (a schedule, Telegram)."""
         async with self._lock:
             team = self.store.get_team(team_id)
             if team is None:
@@ -1854,8 +1887,10 @@ class TeamOrchestrator:
             if team.style == "flow" and not team.starts:
                 raise ValueError("Belum ada node yang tersambung ke Pemicu. Tarik garis dari Pemicu ke node pertama.")
             now = time.time()
+            answers = read_inputs(team.inputs, inputs)
             run = TeamRun(
-                id=f"run-{uuid.uuid4().hex[:12]}", team_id=team_id, task=task.strip(),
+                id=f"run-{uuid.uuid4().hex[:12]}", team_id=team_id, task=task_with_inputs(task, team.inputs, answers),
+                inputs=answers,
                 agents={member.id: {
                     "member_id": member.id, "name": member.name, "role": member.role,
                     "model_id": member.model_id, "status": "queued", "content": "",
@@ -1895,6 +1930,8 @@ class TeamOrchestrator:
         stack = session_stack.enter(session_id, workspace=place)
         self._workspaces[run.id] = Path(stack.workspace)
         run.session = session_id
+        if not any(m.config.get("harness") for m in team.members):   # a full-harness agent counts the message itself
+            taint.new_turn(session_id, f"{run.id} {self._message(run)}")
         shared_before = set(shared_files.shared(stack.workspace))
         self._shared_at_start[run.id] = shared_before
         # What the run changes in its folder, as in a chat turn: the IDE's "Perubahan AI" shows it and can undo it.
@@ -2228,6 +2265,24 @@ class TeamOrchestrator:
             return all(reached)
         return any(reached)
 
+    @classmethod
+    def _arrived(cls, run: TeamRun, team: Team, member: TeamMember) -> list[str]:
+        """The dependencies whose output really reaches this node.
+
+        A gate only passes on what it was given, so on the branch not taken it brings nothing. A node fed by every
+        way out of a gate ("kalau tidak" left empty) reads what the taken way made, not the gate's input as well.
+        """
+        if team.style != "flow":
+            return list(member.depends_on)
+        by_id = {m.id: m for m in team.members}
+        kinds = {m.id: m.kind for m in team.members}
+        arrived = [d for d in member.depends_on if cls._reached(run, kinds, member, d)]
+        if member.branch:
+            return arrived
+        worked = [d for d in arrived if kinds[d] not in BRANCHING_KINDS]
+        passed = set().union(*(cls._upstream(by_id, d) for d in worked)) if worked else set()
+        return [d for d in arrived if kinds[d] not in BRANCHING_KINDS or d not in passed]
+
     @staticmethod
     def _node_input(run: TeamRun, member: TeamMember, team: Team | None = None) -> str:
         """What arrives at a node: its dependencies' text, else the answer.
@@ -2237,8 +2292,9 @@ class TeamOrchestrator:
         Only a node that starts the flow reads the task, and never an output: the task
         must not be sent on as if it were an answer.
         """
+        arrived = member.depends_on if team is None else TeamOrchestrator._arrived(run, team, member)
         parts = [
-            run.agents[d]["content"] for d in member.depends_on
+            run.agents[d]["content"] for d in arrived
             if run.agents[d]["status"] in REPORTABLE and run.agents[d]["content"]
         ]
         if team is not None and team.style == "flow":
@@ -2268,6 +2324,9 @@ class TeamOrchestrator:
         ends = [m for m in made if m.id not in followed] or made
         if not ends:
             return ""
+        if len(ends) > 1 and all(m.kind == "agent" for m in ends):
+            # Several AIs side by side at the end: all their answers are the result, not only the slowest one's.
+            return "\n\n".join(f"## {m.name}\n\n{run.agents[m.id]['content']}" for m in ends)
         last = max(ends, key=lambda m: run.agents[m.id].get("completed_at") or 0)
         return str(run.agents[last.id]["content"])
 
@@ -2368,7 +2427,11 @@ class TeamOrchestrator:
                   **clock_values(datetime.now())}
         for member_id, state in run.agents.items():
             values[f"node.{member_id}"] = str(state.get("content") or "")
-        return values
+        return {**values, **TeamOrchestrator._form_values(run)}
+
+    @staticmethod
+    def _form_values(run: TeamRun) -> dict[str, str]:
+        return {f"form.{key}": value for key, value in run.inputs.items()}
 
     async def _node_effect(self, run: TeamRun, team: Team, member: TeamMember, text: str, state: dict[str, Any],
                            wait: bool = True) -> None:
@@ -2850,12 +2913,13 @@ class TeamOrchestrator:
             context += f"\n\n[YOUR DRAFT]\n{draft[-MAX_DRAFT_CHARS:]}\n\n[REVIEW]\n{feedback[-MAX_CONTEXT_CHARS:]}"
         if mode == "reviewer":
             context += f"\n\n[DRAFT TO REVIEW]\n{run.agents[team.lead_id]['content'][-MAX_DRAFT_CHARS:]}"
-        if mode in {"worker", "after"} and member.depends_on:
+        arrived = self._arrived(run, team, member) if mode in {"worker", "after"} else []
+        if arrived:
             reports = "\n\n".join(
-                self._report(run.agents[d]) for d in member.depends_on
+                self._report(run.agents[d]) for d in arrived
                 if d in run.agents and run.agents[d]["status"] in REPORTABLE
             )
-            files = ", ".join(f"{REPORTS_DIR}/{d}.md" for d in member.depends_on if d in run.agents)
+            files = ", ".join(f"{REPORTS_DIR}/{d}.md" for d in arrived if d in run.agents)
             context += (f"\n\n[REPORTS FROM EARLIER STEPS]\n(Full text in the work folder: {files})\n"
                         f"{reports[-MAX_CONTEXT_CHARS:]}")
         return context
@@ -2959,6 +3023,9 @@ class TeamOrchestrator:
         feedback: str = "",
         round_number: int = 0,
     ) -> None:
+        if run.inputs and member.instructions:
+            # The answers to the flow's questions, where an instruction names them: {{form.topik}}.
+            member = replace(member, instructions=render_template(member.instructions, self._form_values(run)))
         agent = run.agents[member.id]
         agent["status"] = "running"
         agent["error"] = ""
@@ -2980,14 +3047,14 @@ class TeamOrchestrator:
             else:
                 # The task made inside inherits this access, so every tool call of this agent sees only what its node
                 # was granted.
-                with data_access.restrict(access):
+                with data_access.restrict(access), taint.one_message():
                     call = self.orchestrator.process(
                         user_input=self._member_prompt(
                             member, run.task, mode, public, self._flow_role(team, member),
                             chat=run.trigger.get("source") == "telegram" and bool(run.trigger.get("text")),
                         ),
                         session_id=f"{run.id}-{member.id}-{suffix}",
-                        override_model=member.model_id,
+                        override_model=None if member.model_id == AUTO_MODEL else member.model_id,
                         stream=False,
                         workspace_context=self._member_context(run, team, member, mode, feedback),
                         task_hint=run.task,

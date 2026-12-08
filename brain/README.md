@@ -4,7 +4,7 @@ Otak dan harness SquidWings dalam satu folder: memahami permintaan, memilih mode
 
 | Folder | Isi |
 |---|---|
-| `agent/` | Menjalankan percakapan: `orchestrator.py` (satu giliran dari awal sampai akhir), `agent_loop.py` (model → tool → hasil), sesi per chat, tim agent (`team_flow.py` aturan node dan alur, `team_orchestrator.py` menjalankan alur persis mengikuti sambungannya), `telegram_quick.py` (Menu cepat di Telegram: /menu, kartu untuk link dan file, tombol khusus pemilik), `telegram_widgets.py` (keyboard pemilik yang bisa diatur, /start, /baru, /status, /tombol) |
+| `agent/` | Menjalankan percakapan: `orchestrator.py` (satu giliran dari awal sampai akhir), `agent_loop.py` (model → tool → hasil), sesi per chat, tim agent (`team_flow.py` aturan node dan alur, `team_orchestrator.py` menjalankan alur persis mengikuti sambungannya), Grup AI (`group_chat.py` siapa yang menjawab dan pembagian tugas, `group_presets.py` daftar kerjaan dan grup contoh), `telegram_quick.py` (Menu cepat di Telegram: /menu, kartu untuk link dan file, tombol khusus pemilik), `telegram_widgets.py` (keyboard pemilik yang bisa diatur, /start, /baru, /status, /tombol) |
 | `harness/` | Kecerdasan di sekitar model: autopilot Auto, pesan error model, pemilihan skill dan tool, ranking relevansi, tier, verifier, guard. Lihat [harness/README.md](harness/README.md) |
 | `classifier/` | Jenis tugas dan tingkat kesulitan. Hasil LLM classifier di-cache, jadi pesan yang sama tidak memanggil model dua kali |
 | `memory/` | Riwayat chat, memori proyek, ringkasan, recall antar chat (data di `memory/chat_store/`, `memory/store/`, tidak ikut Git) |

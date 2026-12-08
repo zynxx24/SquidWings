@@ -35,9 +35,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from brain.agent import session_stack
+from brain.agent.group_chat import GroupChat, GroupStore
 from brain.agent.orchestrator import Orchestrator
 from brain.agent.team_orchestrator import TeamOrchestrator, TeamStore
 from brain.browser import session as browser_session
+from brain.config import paths
 from brain.config.constants import upload_limit_bytes
 from brain.config.settings import get_settings
 from brain.model.router.groups import group_of, provider_labels
@@ -80,6 +82,7 @@ from brain.utils.workspace_context import (
 from tools.code_intel import quality_tools
 from web import live_turns, pending_uploads
 from web.data_api import router as data_router
+from web.group_api import router as group_router
 from web.team_api import pages_router as team_pages_router
 from web.team_api import router as team_router
 
@@ -93,6 +96,9 @@ _override_models: dict[str, str] = {}  # session_id → model_id
 async def shutdown_event() -> None:
     """Clean up on shutdown."""
     global _orchestrator
+    if app.state.group_chat:
+        await app.state.group_chat.close()
+        app.state.group_chat = None
     if app.state.team_orchestrator:
         await app.state.team_orchestrator.close()
         app.state.team_orchestrator = None
@@ -160,6 +166,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     brief_task = asyncio.create_task(_brief_loop())
     if app.state.team_orchestrator:
         app.state.team_orchestrator.start_scheduler()
+    if app.state.group_chat:
+        app.state.group_chat.ensure_examples()
     web_terminal.enable(True)
     _start_addon_pages()
     yield
@@ -179,6 +187,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.state.team_orchestrator = None
+app.state.group_chat = None
 
 # The team canvas is a development-optional feature: it is not mounted at all
 # when disabled, so the endpoints 404 instead of leaking a half-wired surface.
@@ -194,6 +203,7 @@ if _TEAMS_ENABLED:
     app.include_router(team_router)
     app.include_router(team_pages_router)
     app.include_router(data_router)
+    app.include_router(group_router)
 
 # Trading: the MT5 panel, the MT4 EA bridge and the quant API. They are mounted only when the
 # trading module's files are all present; without them there are no trading routes at all.
@@ -430,6 +440,11 @@ async def access_set_pin(payload: AccessPin, request: Request) -> dict[str, Any]
         raise HTTPException(422, str(exc)) from exc
 
 
+def _read_group_file(name: str, data: bytes, group_id: str) -> dict[str, Any]:
+    """A file sent in a Grup AI chat: checked, kept in the group's folder and read, as in a normal chat."""
+    return _upload_payload(name, Path(name).suffix.lower(), data, group_id)
+
+
 def get_orchestrator() -> Orchestrator:
     """Get or create the global Orchestrator instance."""
     global _orchestrator
@@ -440,6 +455,7 @@ def get_orchestrator() -> Orchestrator:
             app.state.team_orchestrator = TeamOrchestrator(
                 _orchestrator, TeamStore(Path(__file__).parent / "data" / "teams")
             )
+            app.state.group_chat = GroupChat(_orchestrator, GroupStore(paths.data_dir() / "groups"), _read_group_file)
         logger.info("[web] Orchestrator initialized")
     return _orchestrator
 

@@ -13,6 +13,8 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <link rel="stylesheet" href="/static/css/team.css">
+<link rel="stylesheet" href="/static/css/teamsteps.css">
+<link rel="stylesheet" href="/static/css/groups.css">
 <link rel="stylesheet" href="/static/css/data.css">
 <link rel="stylesheet" href="/static/css/soft.css">
 <link rel="stylesheet" href="/static/css/page.css">
@@ -35,6 +37,7 @@
     <div class="rail-foot">
       <a id="nav-home" href="/" data-view="chat" class="rail-link" title="Alt+1"><span data-icon="chat"></span>Chat</a>
       <button id="nav-team" data-view="team" class="rail-link hidden" title="Alt+2"><span data-icon="team"></span>Tim agent</button>
+      <button id="nav-group" data-view="group" class="rail-link hidden" title="Alt+8"><span data-icon="group"></span>Grup AI<em id="nav-group-count" class="rail-count hidden"></em></button>
       <a id="nav-trading" href="/trading" data-view="trading" class="rail-link" title="Alt+3 · Ctrl+klik untuk tab baru"><span data-icon="chart"></span>Trading</a>
       <a id="nav-router" href="/router" data-view="router" class="rail-link" title="Alt+4 · Ctrl+klik untuk tab baru"><span data-icon="router"></span>Router &amp; token</a>
       <a id="nav-studio" href="/studio" data-view="studio" class="rail-link" title="Alt+5 · editor video motion"><span data-icon="film"></span>Studio video</a>
@@ -115,13 +118,50 @@
       <div id="term-screen" class="term-screen"></div>
     </section>
 
+    <section id="view-group" class="view hidden">
+      <div class="grp" data-pane="list">
+        <aside class="grp-side" aria-label="Daftar grup">
+          <div class="grp-side-top">
+            <label class="search"><span data-icon="search"></span><input id="grp-search" type="search" placeholder="Cari grup atau anggota" aria-label="Cari grup atau anggota"></label>
+            <button id="grp-new" class="btn btn-primary" type="button"><span data-icon="plus"></span>Grup baru</button>
+          </div>
+          <div id="grp-offline" class="grp-offline hidden" role="alert"><span></span><button id="grp-retry" class="btn btn-ghost btn-small" type="button">Coba lagi</button></div>
+          <div id="grp-list" class="grp-list"></div>
+        </aside>
+        <section id="grp-chat" class="grp-chat empty" aria-label="Obrolan grup">
+          <div class="grp-blank"><h2>Pilih grup di sebelah kiri</h2><p>Tiap grup berisi AI dengan kerjaan masing-masing. Admin membagi tugas, yang lain mengerjakan, dan kamu tinggal mengobrol.</p><button id="grp-new-empty" class="btn btn-primary" type="button">Buat grup baru</button></div>
+          <header class="grp-head">
+            <button id="grp-back" class="icon-btn" type="button" aria-label="Kembali ke daftar grup" data-icon="back"></button>
+            <button id="grp-open-info" class="grp-head-main" type="button" aria-label="Info grup"><span id="grp-head-av"></span><span class="grp-head-text"><b id="grp-head-name"></b><small id="grp-head-sub"></small></span></button>
+            <button id="grp-stop" class="btn btn-ghost btn-small hidden" type="button"><span data-icon="stop"></span>Hentikan</button>
+            <button id="grp-info-btn" class="icon-btn" type="button" aria-label="Anggota dan pengaturan grup" title="Anggota dan pengaturan" data-icon="team"></button>
+          </header>
+          <div id="grp-log" class="grp-log" role="log" aria-label="Pesan grup" tabindex="0"></div>
+          <button id="grp-down" class="grp-down hidden" type="button"><span data-icon="down"></span>Pesan baru</button>
+          <div id="grp-typing" class="grp-typing hidden" aria-live="off"></div>
+          <form id="grp-form" class="grp-form">
+            <div id="grp-mention" class="grp-mention hidden" role="listbox" aria-label="Sebut anggota"></div>
+            <div id="grp-reply" class="grp-reply hidden"></div>
+            <div id="grp-files" class="grp-files hidden"></div>
+            <div class="grp-write">
+              <button id="grp-attach" class="icon-btn" type="button" aria-label="Lampirkan file" title="Lampirkan file" data-icon="clip"></button>
+              <input id="grp-file" type="file" multiple hidden>
+              <textarea id="grp-input" rows="1" maxlength="50000" placeholder="Tulis pesan, @ untuk memanggil anggota" aria-label="Pesan" role="combobox" aria-autocomplete="list" aria-controls="grp-mention" aria-expanded="false"></textarea>
+              <button class="grp-send" type="submit" aria-label="Kirim" data-icon="send"></button>
+            </div>
+          </form>
+        </section>
+        <aside id="grp-info" class="grp-info hidden" aria-label="Info grup"></aside>
+      </div>
+    </section>
+
     <section id="view-team" class="view hidden">
       <!-- Overview, like n8n's: flows, data tables and keys. -->
       <div id="wf-home" class="wf-home">
         <header class="home-top">
           <div class="home-title">
             <h1>Alur kerja</h1>
-            <p class="hint">Sambungkan pemicu, agent AI, tabel data, dan pengiriman. Yang tersambung itulah yang jalan.</p>
+            <p class="hint">Susun langkah dari atas ke bawah: minta input, AI mengerjakan, lalu kirim hasilnya.</p>
           </div>
           <div class="home-actions">
             <button id="home-import" class="btn btn-ghost" type="button">Impor JSON</button>
@@ -178,8 +218,9 @@
             <button id="wf-issues" class="wf-issues hidden" type="button" aria-haspopup="true"></button>
           </div>
           <nav id="wf-tabs" class="wf-tabs" role="tablist" aria-label="Bagian alur">
-            <button data-tab="editor" class="on" role="tab" aria-selected="true">Editor</button>
-            <button data-tab="runs" role="tab" aria-selected="false">Eksekusi</button>
+            <button data-tab="steps" class="on" role="tab" aria-selected="true" title="Alur sebagai daftar langkah">Langkah</button>
+            <button data-tab="editor" role="tab" aria-selected="false" title="Alur yang sama sebagai kotak dan garis">Peta</button>
+            <button data-tab="runs" role="tab" aria-selected="false">Riwayat</button>
           </nav>
           <div class="wf-actions">
             <label id="wf-active-wrap" class="wf-switch" title="Jadwal dan pemicu Telegram berjalan sendiri bila aktif">
@@ -193,9 +234,10 @@
         </header>
 
         <div class="wf-body">
-          <div id="wf-editor" class="wf-pane wf-editor">
+          <div id="wf-editor" class="wf-pane wf-editor" data-show="steps">
+            <div id="wf-note" class="wf-note hidden" role="status"></div>
+            <div id="wf-steps" class="wf-steps" tabindex="-1" aria-label="Langkah alur"><div id="prog" class="prog"></div></div>
             <div id="board" class="board" tabindex="0" aria-label="Kanvas alur. Klik kanan untuk menu, seret latar untuk menggeser, Ctrl+scroll untuk zoom, Tab untuk menambah node.">
-              <div id="wf-note" class="wf-note hidden" role="status"></div>
               <div id="canvas" class="canvas">
                 <svg id="edges" class="edges" width="8000" height="6000" aria-hidden="true">
                   <defs>
@@ -220,23 +262,24 @@
                 <button id="zoom-in" type="button" title="Perbesar (+)" aria-label="Perbesar">+</button>
                 <button id="zoom-tidy" type="button" title="Rapikan tata letak" aria-label="Rapikan tata letak">⇶</button>
               </div>
-              <div class="wf-run">
-                <div id="run-info" class="run-info hidden" aria-live="polite"></div>
-                <div id="result" class="prose result hidden"></div>
-                <form id="run-form" class="run-form">
-                  <input id="task" placeholder="Input untuk Pemicu (boleh kosong)" aria-label="Input untuk alur" maxlength="50000">
-                  <button id="result-toggle" class="btn btn-ghost hidden" type="button">Hasil</button>
-                  <button id="cancel" class="btn btn-ghost hidden" type="button">Batalkan</button>
-                  <button id="run" class="btn btn-primary run-btn" type="submit">▶ Jalankan alur</button>
-                </form>
-              </div>
+            </div>
+            <div class="wf-run">
+              <div id="run-info" class="run-info hidden" aria-live="polite"></div>
+              <div id="run-fields" class="run-fields hidden"></div>
+              <div id="result" class="prose result hidden"></div>
+              <form id="run-form" class="run-form">
+                <input id="task" placeholder="Tulis tugasnya di sini (boleh kosong)" aria-label="Input untuk alur" maxlength="50000">
+                <button id="result-toggle" class="btn btn-ghost hidden" type="button">Hasil</button>
+                <button id="cancel" class="btn btn-ghost hidden" type="button">Batalkan</button>
+                <button id="run" class="btn btn-primary run-btn" type="submit">▶ Jalankan</button>
+              </form>
             </div>
             <aside id="creator" class="creator hidden" aria-label="Tambah node">
               <div class="creator-head">
-                <h3>Tambah node</h3>
+                <h3>Tambah langkah</h3>
                 <button id="creator-close" class="icon-btn" type="button" aria-label="Tutup" data-icon="x"></button>
               </div>
-              <input id="creator-search" class="creator-search" placeholder="Cari node… (Enter memilih yang pertama)" aria-label="Cari node">
+              <input id="creator-search" class="creator-search" placeholder="Cari langkah…" aria-label="Cari langkah">
               <p id="creator-context" class="hint creator-context"></p>
               <div id="creator-list" class="creator-list"></div>
             </aside>
@@ -310,8 +353,11 @@
 <script src="/static/vendor/katex/katex.min.js"></script>
 <script src="/static/js/ctxmenu.js"></script>
 <script src="/static/js/telegram.js"></script>
+<script src="/static/js/flowsteps.js"></script>
 <script src="/static/js/app.js"></script>
 <script src="/static/js/team.js"></script>
+<script src="/static/js/teamsteps.js"></script>
+<script src="/static/js/groups.js"></script>
 <script src="/static/js/chatwidgets.js"></script>
 <script src="/static/js/data.js"></script>
 <script src="/static/js/voice.js"></script>

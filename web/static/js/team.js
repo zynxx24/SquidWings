@@ -1,7 +1,8 @@
-/* Tim agent, built like n8n.
+/* Tim agent.
 
    Overview: the list of flows (open, switch on or off, duplicate, export, delete), templates, the Tabel data tab
-   and the Kredensial tab. Editor: one flow on a canvas that reads left to right, and its executions.
+   and the Kredensial tab. One flow has three tabs: Langkah, the flow as numbered steps (teamsteps.js), Peta, the same
+   flow on a canvas that reads left to right, and Riwayat, its runs.
 
    A flow runs exactly along the lines drawn: the trigger starts the nodes it is connected to, each node gets what
    its incoming lines bring, and a node no line reaches does not run. There is no hidden lead or reviewer. Drag from
@@ -47,28 +48,28 @@
 
   const CATALOG = [
     { key: 'ai', label: 'AI', items: [
-      { kind: 'agent', label: 'AI Agent', desc: 'Model AI dengan tool: riset web, menulis file, menjalankan kode, membaca tabel data.' },
+      { kind: 'agent', label: 'AI', desc: 'Satu AI dengan tugasnya sendiri. Bisa riset web, menulis file, menjalankan kode, membaca tabel data.' },
     ] },
     { key: 'data', label: 'Data', items: [
-      { kind: 'datatable', label: 'Tabel data', desc: 'Ambil, tambah, ubah, upsert, atau hapus baris. Bisa ikut membawa baris yang berelasi.' },
-      { kind: 'set', label: 'Edit teks', desc: 'Susun teks dari {{input}}, {{json.kolom}}, {{date}}, dan hasil node lain.' },
-      { kind: 'http', label: 'HTTP Request', desc: 'GET atau POST ke alamat publik. Balasannya diteruskan.' },
+      { kind: 'datatable', label: 'Tabel data', desc: 'Ambil, tambah, ubah, atau hapus baris tabel.' },
+      { kind: 'set', label: 'Tulis teks', desc: 'Susun teks dari hasil langkah sebelumnya, isian awal, dan tanggal.' },
+      { kind: 'http', label: 'Ambil dari internet', desc: 'HTTP GET atau POST ke alamat publik. Balasannya diteruskan.' },
     ] },
     { key: 'logic', label: 'Alur', items: [
-      { kind: 'gate', label: 'IF', desc: 'Cek syarat (AND/OR). Benar lewat jalur atas, salah lewat jalur bawah.' },
-      { kind: 'switch', label: 'Switch', desc: 'Aturan pertama yang cocok memilih jalur A, B atau C. Sisanya ke D.' },
-      { kind: 'merge', label: 'Merge', desc: 'Gabungkan beberapa jalur: tunggu salah satu atau semua.' },
-      { kind: 'delay', label: 'Wait', desc: 'Jeda beberapa detik sebelum lanjut.' },
+      { kind: 'gate', label: 'Jika', desc: 'Cek syarat (IF). Kalau cocok kerjakan ini, kalau tidak kerjakan itu.' },
+      { kind: 'switch', label: 'Pilih jalur', desc: 'Beberapa kemungkinan sekaligus (Switch). Aturan pertama yang cocok yang dijalankan.' },
+      { kind: 'merge', label: 'Gabung jalur', desc: 'Tunggu salah satu atau semua jalur sebelum lanjut (Merge).' },
+      { kind: 'delay', label: 'Tunggu', desc: 'Jeda sebelum lanjut.' },
     ] },
     { key: 'output', label: 'Kirim', items: [
-      { kind: 'telegram', label: 'Telegram', desc: 'Kirim input ke chat atau channel Telegram.' },
-      { kind: 'database', label: 'Log ke database', desc: 'Catat input ke tabel log di SQLite, PostgreSQL, MySQL atau MongoDB. Tabelnya dibuat otomatis.' },
+      { kind: 'telegram', label: 'Kirim ke Telegram', desc: 'Kirim hasil ke chat atau channel Telegram.' },
+      { kind: 'database', label: 'Catat ke database', desc: 'Catat hasil ke tabel log di SQLite, PostgreSQL, MySQL atau MongoDB. Tabelnya dibuat otomatis.' },
     ] },
   ];
   const CATEGORY = Object.fromEntries(CATALOG.flatMap(group => group.items.map(item => [item.kind, group.key])));
   const LABEL = Object.fromEntries(CATALOG.flatMap(group => group.items.map(item => [item.kind, item.label])));
   const TRIGGERS = [
-    { mode: 'off', label: 'Manual', desc: 'Berjalan saat tombol Jalankan alur ditekan.' },
+    { mode: 'off', label: 'Manual', desc: 'Berjalan saat tombol Jalankan ditekan.' },
     { mode: 'interval', label: 'Berulang', desc: 'Tiap beberapa menit.' },
     { mode: 'daily', label: 'Jam tertentu', desc: 'Satu atau beberapa jam setiap hari yang dipilih.' },
     { mode: 'cron', label: 'Cron', desc: 'Pola jadwal lengkap, misalnya 0 7 * * 1-5.' },
@@ -77,14 +78,14 @@
   ];
   const NODE_DEFAULTS = {
     agent: { name: 'AI Agent', role: 'Asisten', config: {} },
-    delay: { name: 'Wait', config: { seconds: 30 } },
-    gate: { name: 'IF', config: { combine: 'and', conditions: [{ mode: 'contains', value: '' }] } },
-    switch: { name: 'Switch', config: { rules: [{ mode: 'contains', value: '' }, { mode: 'contains', value: '' }] } },
-    merge: { name: 'Merge', config: { mode: 'any' } },
-    set: { name: 'Edit teks', config: { text: '{{input}}' } },
-    http: { name: 'HTTP Request', config: { method: 'GET', url: '', body: '' } },
+    delay: { name: 'Tunggu', config: { seconds: 30 } },
+    gate: { name: 'Jika', config: { combine: 'and', conditions: [{ mode: 'contains', value: '' }] } },
+    switch: { name: 'Pilih jalur', config: { rules: [{ mode: 'contains', value: '' }, { mode: 'contains', value: '' }] } },
+    merge: { name: 'Gabung jalur', config: { mode: 'any' } },
+    set: { name: 'Tulis teks', config: { text: '{{input}}' } },
+    http: { name: 'Ambil dari internet', config: { method: 'GET', url: '', body: '' } },
     telegram: { name: 'Kirim ke Telegram', config: { chat_id: '' } },
-    database: { name: 'Log ke database', config: { database: 'sqlite', table: 'hasil_alur' } },
+    database: { name: 'Catat ke database', config: { database: 'sqlite', table: 'hasil_alur' } },
     datatable: { name: 'Tabel data', config: { source: '', table: '', operation: 'get' } },
   };
   const OPERATIONS = [
@@ -198,7 +199,7 @@
     const out = [];
     switch (kindOf(member)) {
       case 'agent':
-        if (!modelKnown(member.model_id) && !(c.harness && [undefined, '', 'auto'].includes(member.model_id))) out.push('Model belum dipilih');
+        if (!modelKnown(member.model_id) && member.model_id !== 'auto' && !(c.harness && !member.model_id)) out.push('Model belum dipilih');
         break;
       case 'datatable': {
         if (!c.source) out.push('Tabel data belum dipilih');
@@ -246,7 +247,7 @@
     renderIssues();
   }
 
-  const snapshot = () => JSON.stringify({ members: S.members, starts: S.starts, schedule: S.schedule, trigger: S.trigger, loops: S.loops, folder: S.folder });
+  const snapshot = () => JSON.stringify({ members: S.members, starts: S.starts, schedule: S.schedule, trigger: S.trigger, loops: S.loops, folder: S.folder, inputs: S.inputs });
   /* Called before every change. Typing in one box within a second counts as one step. */
   function checkpoint(merge = '') {
     const now = Date.now();
@@ -265,6 +266,7 @@
     S.trigger = data.trigger;
     S.loops = data.loops || [];
     S.folder = data.folder || 'team';
+    S.inputs = data.inputs || [];
     if (S.ndv && S.ndv !== TRIGGER && !memberById(S.ndv)) closeNdv();
     markDirty();
     render();
@@ -373,6 +375,7 @@
     renderEdges();
     paintRun();
     renderIssues();
+    if (window.SQTeamSteps) window.SQTeamSteps.render();
   }
 
   function outPorts(member, id) {
@@ -975,24 +978,28 @@
     // While searching, one list with name matches first, so Enter picks what was typed.
     const score = item => (item.label.toLowerCase().startsWith(q) ? 3 : item.label.toLowerCase().includes(q) ? 2 : 1);
     const groups = q
-      ? [{ key: 'found', label: 'Hasil', items: CATALOG.flatMap(g => g.items.filter(match).map(item => ({ ...item, cat: g.key })))
+      ? [{ key: 'found', label: 'Hasil', items: [...(pending.extra || []).filter(match), ...CATALOG.flatMap(g => g.items.filter(match).map(item => ({ ...item, cat: g.key })))]
         .sort((a, b) => score(b) - score(a)) }].filter(g => g.items.length)
       : CATALOG.map(group => ({ ...group, items: group.items.filter(match) })).filter(g => g.items.length);
     const triggers = TRIGGERS.filter(t => !q || `${t.label} ${t.desc} pemicu trigger jadwal`.toLowerCase().includes(q));
     const into = pending.to ? memberById(pending.to) : null;
     $('creator-context').textContent = into ? `Disisipkan antara ${from ? from.name : '?'} dan ${into.name}`
       : from ? `Disambung setelah ${from.name}${pending.branch ? `, jalur ${pending.branch}` : ''}` : 'Ditaruh tanpa sambungan. Sambungkan sendiri nanti.';
-    $('creator-list').innerHTML = groups.map(group => `
+    if (pending.where) $('creator-context').textContent = pending.where;
+    if (pending.insert && !q) groups.unshift({ key: 'ai', label: 'Cepat', items: pending.extra || [] });
+    $('creator-list').innerHTML = groups.filter(group => group.items.length).map(group => `
       <div class="creator-group"><h4>${esc(group.label)}</h4>
         ${group.items.map(item => `<button class="creator-item" data-kind="${item.kind}" data-cat="${item.cat || group.key}" type="button">
           <span class="node-icon">${nodeIcon(item.kind, 18)}</span><span><b>${esc(item.label)}</b><small>${esc(item.desc)}</small></span></button>`).join('')}
-      </div>`).join('') + (triggers.length && !pending.to ? `
+      </div>`).join('') + (triggers.length && !pending.to && !pending.insert ? `
       <div class="creator-group"><h4>Ganti pemicu</h4>
         ${triggers.map(t => `<button class="creator-item" data-trigger="${t.mode}" data-cat="trigger" type="button">
           <span class="node-icon">${nodeIcon('trigger', 18)}</span><span><b>${esc(t.label)}</b><small>${esc(t.desc)}</small></span></button>`).join('')}
-      </div>` : '') || '<p class="hint">Tidak ada node yang cocok.</p>';
+      </div>` : '') || '<p class="hint">Tidak ada langkah yang cocok.</p>';
     $('creator-list').querySelectorAll('[data-kind]').forEach(button => {
       button.onclick = () => {
+        const place = S.pending && S.pending.insert;
+        if (place) { closeCreator(); place(button.dataset.kind); return; }
         const member = addNode(button.dataset.kind, S.pending || {});
         closeCreator();
         if (member) openNdv(member.id);
@@ -1256,7 +1263,7 @@
   }
 
   const TEMPLATE_CHIPS = ['input', 'json.kolom', 'task', 'date', 'time', 'day', 'team'];
-  const chipsRow = () => `<div class="chips-row">${TEMPLATE_CHIPS.map(v => `<button class="chip-btn" type="button" data-insert="{{${v}}}">{{${v}}}</button>`).join('')}</div>`;
+  const chipsRow = () => `<div class="chips-row">${[...TEMPLATE_CHIPS, ...(S.inputs || []).filter(q => q.key).map(q => `form.${q.key}`)].map(v => `<button class="chip-btn" type="button" data-insert="{{${v}}}">{{${v}}}</button>`).join('')}</div>`;
 
   function kindFields(member) {
     const config = member.config || {};
@@ -1760,7 +1767,7 @@
   function bindParams(box, member) {
     box.querySelectorAll('[data-tpl]').forEach(el => { el.addEventListener('focus', () => { S.lastTpl = el; }); });
     const harness = Boolean((member.config || {}).harness);
-    box.querySelectorAll('[data-field="model_id"]').forEach(select => fillModelOptions(select, member.model_id || (harness ? 'auto' : ''), harness));
+    box.querySelectorAll('[data-field="model_id"]').forEach(select => fillModelOptions(select, member.model_id || (harness ? 'auto' : ''), kindOf(member) === 'agent'));
     box.querySelectorAll('[data-harness]').forEach(check => {
       check.onchange = () => {
         checkpoint();
@@ -1770,7 +1777,6 @@
           if (!modelKnown(member.model_id)) member.model_id = 'auto';
         } else {
           delete member.config.harness;
-          if (member.model_id === 'auto') member.model_id = defaultModel();
         }
         markDirty();
         refreshNodeCard(member);
@@ -2090,6 +2096,7 @@
       node.title = agent.error || agent.note || node.title;
     });
     renderEdges();
+    if (window.SQTeamSteps) window.SQTeamSteps.paint();
   }
 
   function showRun(run) {
@@ -2152,7 +2159,7 @@
       S.openResult = false;
       showRun(run);
       const from = sourceLabel(run);
-      toast(`Alur berjalan${from ? ` dari ${from}` : ''}. Ikuti di kanvas.`);
+      toast(`Alur berjalan${from ? ` dari ${from}` : ''}. Ikuti di sini.`);
       if (S.tab === 'runs') loadRuns();
     };
   }
@@ -2172,16 +2179,18 @@
   $('run-form').onsubmit = async e => {
     e.preventDefault();
     if (!S.starts.length) {
-      toast('Tarik garis dari Pemicu ke node pertama dulu. Node yang tidak tersambung tidak dijalankan.');
+      toast(S.tab === 'steps' ? 'Tambahkan langkah pertama dulu.' : 'Tarik garis dari Pemicu ke node pertama dulu. Node yang tidak tersambung tidak dijalankan.');
       selectNode(TRIGGER);
       return;
     }
+    if (!formReady()) return;
     $('run').disabled = true;
     try {
       await saveTeam();
       S.openResult = true;
       S.tests = {};
-      const run = await post(`/api/teams/${S.team}/runs`, { task: $('task').value.trim() });
+      const run = await post(`/api/teams/${S.team}/runs`, { task: S.inputs.length ? '' : $('task').value.trim(), inputs: formAnswers() });
+      showForm(false);
       showRun(run);
       watchRun(run);
     } catch (err) {
@@ -2189,6 +2198,52 @@
       $('run').disabled = false;
     }
   };
+
+  /* The questions the flow asks before it starts. Jalankan opens them; a second press starts the run. */
+  function showForm(open) {
+    S.formOpen = open && S.inputs.length > 0;
+    renderForm();
+  }
+  function renderForm() {
+    const asked = S.inputs.length > 0;
+    $('task').classList.toggle('hidden', asked);
+    $('run-form').classList.toggle('asking', asked);
+    $('run').textContent = S.formOpen ? '▶ Mulai' : '▶ Jalankan';
+    const box = $('run-fields');
+    box.classList.toggle('hidden', !S.formOpen);
+    if (!S.formOpen) { box.innerHTML = ''; return; }
+    S.answers ||= {};
+    box.innerHTML = `<div class="run-fields-head"><b>Isi dulu</b><button class="icon-btn" type="button" aria-label="Tutup isian">×</button></div>
+      ${S.inputs.map((q, i) => {
+        const value = S.answers[q.key] ?? q.default ?? '';
+        const id = `ask-${i}`;
+        const control = q.type === 'long' ? `<textarea id="${id}" data-ask="${esc(q.key)}" rows="4" maxlength="20000">${esc(value)}</textarea>`
+          : q.type === 'choice' ? `<select id="${id}" data-ask="${esc(q.key)}"><option value="">Pilih…</option>${(q.options || []).map(o => `<option ${o === value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+            : `<input id="${id}" data-ask="${esc(q.key)}" ${q.type === 'number' ? 'inputmode="decimal"' : ''} maxlength="2000" value="${esc(value)}">`;
+        return `<label class="field" for="${id}"><span>${esc(q.label)}${q.required ? ' <em>wajib</em>' : ''}</span>${control}</label>`;
+      }).join('')}`;
+    box.querySelector('.icon-btn').onclick = () => showForm(false);
+    box.querySelectorAll('[data-ask]').forEach(input => {
+      input.oninput = () => { S.answers[input.dataset.ask] = input.value; input.removeAttribute('aria-invalid'); };
+      input.onkeydown = e => { if (e.key === 'Enter' && input.tagName === 'INPUT') { e.preventDefault(); $('run-form').requestSubmit(); } };
+    });
+  }
+  const formAnswers = () => Object.fromEntries(S.inputs.map(q => [q.key, String((S.answers || {})[q.key] ?? q.default ?? '')]));
+  function formReady() {
+    if (!S.inputs.length) return true;
+    const unfinished = S.inputs.find(q => !q.key || !String(q.label || '').trim());
+    if (unfinished) { toast('Ada pertanyaan di awal alur yang belum ditulis.'); return false; }
+    if (!S.formOpen) { showForm(true); $('run-fields').querySelector('[data-ask]')?.focus(); return false; }
+    const answers = formAnswers();
+    const missing = S.inputs.findIndex(q => q.required && !answers[q.key].trim());
+    if (missing < 0) return true;
+    const input = $('run-fields').querySelectorAll('[data-ask]')[missing];
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+    toast(`"${S.inputs[missing].label}" wajib diisi.`);
+    return false;
+  }
+
   $('cancel').onclick = async () => {
     if (!S.run) return;
     try { showRun(await api(`/api/teams/runs/${S.run.id}/cancel`, { method: 'POST' })); } catch (e) { toast(e.message); }
@@ -2214,6 +2269,10 @@
     S.active = source.active !== false;
     S.folder = source.folder || 'team';
     S.loops = clone(source.loops || []);
+    S.inputs = clone(source.inputs || []);
+    S.answers = {};
+    S.openStep = null;
+    S.fitted = false;
     const flow = source.style === 'flow' ? source : (source.as_flow || source);
     S.members = clone(flow.members || []).map(m => ({ ...m, depends_on: m.depends_on || [], config: m.config || {} }));
     S.starts = [...(flow.starts || [])];
@@ -2229,11 +2288,12 @@
     if (S.ndv) closeNdv();
     resetRunView();
     autoLayout();
+    showForm(false);
     showNote(note);
     showPage('editor');
     watchTeam(teamId);
     render();
-    requestAnimationFrame(fitView);
+    if (S.tab === 'editor') requestAnimationFrame(() => { S.fitted = true; fitView(); });
     markDirty(Boolean(note) || !teamId);
     paintHistory();
     paintActive();
@@ -2260,7 +2320,7 @@
     const team = S.teams.find(t => t.id === id);
     if (!team) { blankFlow(); return; }
     const legacy = team.style !== 'flow';
-    loadInto(team, team.id, legacy ? 'Alur ini dibuat dengan model lama (Lead dan Reviewer). Sekarang setiap sambungan terlihat di kanvas dan alur berjalan persis mengikuti garis. Periksa, lalu Simpan untuk memakai format baru.' : '');
+    loadInto(team, team.id, legacy ? 'Alur ini dibuat dengan model lama (Lead dan Reviewer). Sekarang setiap langkahnya terlihat dan alur berjalan persis seperti yang tertulis. Periksa, lalu Simpan untuk memakai format baru.' : '');
     store.set('wf:last', team.id);
     showLatestRun(team.id);
   }
@@ -2343,6 +2403,7 @@
       active: S.active !== false,
       folder: S.folder || 'team',
       loops: (S.loops || []).filter(l => memberById(l.from) && memberById(l.to)),
+      inputs: S.inputs || [],
     };
   }
 
@@ -2355,6 +2416,7 @@
       : await post('/api/teams', body);
     if (S.team !== saved.id) watchTeam(saved.id);
     S.team = saved.id;
+    S.inputs = clone(saved.inputs || []);
     store.set('wf:last', saved.id);
     S.teams = (await api('/api/teams')).teams;
     showNote('');
@@ -2386,7 +2448,8 @@
   function exportFlow(source) {
     const data = source || { ...saveBody(), members: S.members.map(serializeMember) };
     const body = { squidwings_flow: 1, name: data.name, mode: data.mode, schedule: data.schedule, members: (data.style === 'flow' || !data.as_flow ? data : data.as_flow).members,
-      starts: (data.style === 'flow' || !data.as_flow ? data : data.as_flow).starts || [], layout: data.layout || {} };
+      starts: (data.style === 'flow' || !data.as_flow ? data : data.as_flow).starts || [], layout: data.layout || {},
+      loops: data.loops || [], inputs: data.inputs || [] };
     const blob = new Blob([JSON.stringify(body, null, 2)], { type: 'application/json' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
@@ -2474,7 +2537,7 @@
     S.page = page;
     $('wf-home').classList.toggle('hidden', page !== 'home');
     $('wf-page').classList.toggle('hidden', page !== 'editor');
-    if (page === 'editor') showTab(S.tab === 'runs' ? 'runs' : 'editor');
+    if (page === 'editor') showTab(S.tab || 'steps');
   }
 
   function showHome(tab = S.homeTab || 'flows') {
@@ -2623,9 +2686,10 @@
       else if (S.ndv) closeNdv();
       return;
     }
-    if (S.tab !== 'editor' || typing()) return;
+    if (S.tab === 'runs' || typing()) return;
     if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
     if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); redo(); return; }
+    if (S.tab !== 'editor') return;
     if (S.ndv) return;
     if (mod && key === 'c' && S.selected && S.selected !== TRIGGER) { e.preventDefault(); copyNode(S.selected); return; }
     if (mod && key === 'v' && S.clipboard) { e.preventDefault(); pasteNode(); return; }
@@ -2652,9 +2716,16 @@
       b.classList.toggle('on', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    ['editor', 'runs'].forEach(tab => $(`wf-${tab}`).classList.toggle('hidden', tab !== name));
+    $('wf-editor').classList.toggle('hidden', name === 'runs');
+    $('wf-runs').classList.toggle('hidden', name !== 'runs');
+    $('wf-editor').dataset.show = name;
+    $('wf-steps').classList.toggle('hidden', name !== 'steps');
+    $('board').classList.toggle('hidden', name !== 'editor');
+    if (name !== 'runs') { S.flowTab = name; store.set('wf:tab', name); }
+    closeCreator();
     if (name === 'runs') loadRuns();
-    if (name === 'editor' && S.trigger) requestAnimationFrame(applyView);
+    if (name === 'steps' && S.trigger && window.SQTeamSteps) window.SQTeamSteps.render();
+    if (name === 'editor' && S.trigger) requestAnimationFrame(() => { if (S.fitted) applyView(); else { S.fitted = true; fitView(); } });
   }
   document.querySelectorAll('#wf-tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
 
@@ -2673,7 +2744,7 @@
           <span class="run-dot" data-status="${esc(run.status)}"></span>
           <span class="run-main"><b>${esc(RUN_STATUS[run.status] || run.status)}</b><small>${esc(when)} · ${esc(source)}</small></span>
           <span class="run-meta">${esc(took)}<small>${formatTokens(run.total_tokens || 0)} token</small></span></button>`;
-      }).join('') : '<p class="io-empty">Belum ada eksekusi. Jalankan alur dari tab Editor.</p>';
+      }).join('') : '<p class="io-empty">Belum ada eksekusi. Jalankan alur ini dulu.</p>';
       box.querySelectorAll('[data-run]').forEach(row => { row.onclick = () => showRunDetail(row.dataset.run); });
       if ((!S.runDetail || !S.runs.some(r => r.id === S.runDetail)) && S.runs[0]) showRunDetail(S.runs[0].id);
     } catch (e) { box.innerHTML = `<p class="hint hint-warn">${esc(e.message)}</p>`; }
@@ -2692,7 +2763,7 @@
     }).join('');
     $('run-detail').innerHTML = `
       <div class="run-detail-head"><div><h3>${esc(RUN_STATUS[run.status] || run.status)}</h3><p class="hint">${esc(new Date(run.created_at * 1000).toLocaleString('id-ID'))}</p></div>
-        <button id="run-open" class="btn btn-ghost" type="button">Lihat di kanvas</button></div>
+        <button id="run-open" class="btn btn-ghost" type="button">Lihat di alur</button></div>
       <div class="io-block"><div class="io-head">Input</div>${ioView(run.task, `run-task-${run.id}`) || '<p class="io-empty">Tanpa input.</p>'}</div>
       ${nodes ? `<table class="run-table"><thead><tr><th>Node</th><th>Status</th><th>Waktu</th><th>Token</th><th>Catatan</th></tr></thead><tbody>${nodes}</tbody></table>` : ''}
       ${run.error ? `<div class="notice" style="white-space: pre-line">${esc(run.error)}</div>` : ''}
@@ -2706,7 +2777,7 @@
     S.openResult = false;
     S.tests = {};
     showRun(run);
-    showTab('editor');
+    showTab(S.flowTab || 'steps');
     if (!finished(run.status)) watchRun(run);
   }
 
@@ -2716,7 +2787,7 @@
     if (!run) return null;
     return [
       { label: 'Lihat rincian', run: () => showRunDetail(run.id) },
-      { label: 'Lihat di kanvas', run: () => openRunOnCanvas(run) },
+      { label: 'Lihat di alur', run: () => openRunOnCanvas(run) },
       { separator: true },
       { label: 'Salin input', run: () => copyText(run.task || '') },
       { label: 'Salin hasil', disabled: run.result ? false : 'Eksekusi ini belum punya hasil', run: () => copyText(run.result || '') },
@@ -2921,8 +2992,15 @@
   }
 
   /* ── Export to app.js and data.js ────────────────── */
-  Object.assign(S, { starts: [], past: [], future: [], tests: {}, ioMode: {}, dtTables: {}, page: 'home', homeTab: 'flows', tab: 'editor' });
+  Object.assign(S, { starts: [], past: [], future: [], tests: {}, ioMode: {}, dtTables: {}, inputs: [], page: 'home', homeTab: 'flows',
+    tab: store.get('wf:tab') === 'editor' ? 'editor' : 'steps' });
   window.SQTeam = {
+    /* What the step view (teamsteps.js) shares with the canvas: one flow, two ways to look at it. */
+    editor: {
+      CATALOG, CATEGORY, LABEL, NODE_DEFAULTS, CONDITION_LABEL, STATUS, MODEL_AUTO: 'auto', newId, clone, kindOf, memberById, conditionsOf, nodeIcon,
+      nodeDetail, issuesOf, scheduleLabel, defaultModel, modelKnown, checkpoint, markDirty, afterChange, autoLayout, openNdv, openCreator, renderParams,
+      refreshNodeCard, insertTemplate, runState, isAncestor, renderForm,
+    },
     open() {
       if (S.page !== 'editor') showHome(S.homeTab || 'flows');
       loadTeams();

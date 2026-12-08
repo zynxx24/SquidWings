@@ -1,5 +1,18 @@
 # Catatan perubahan
 
+## 2026-12-08: Tim agent dibaca seperti program, dan Grup AI
+
+- **Tab Langkah di Tim agent (tampilan bawaan).** Alur ditulis dari atas ke bawah dengan nomor: MULAI, MINTA, AI, BERSAMAAN, JIKA, MAKA, KALAU TIDAK, ULANGI, SELESAI. Klik satu langkah untuk mengubahnya di tempat, tombol + di antara langkah untuk menyisipkan. Kanvas yang lama tetap ada di tab **Peta**; keduanya menampilkan alur yang sama.
+- **Jumlah AI tinggal ditambah atau dikurangi** dengan tombol − dan + di langkahnya. Dua atau lebih bekerja bersamaan, masing-masing dengan tugas dan model sendiri.
+- **Alur bisa bertanya dulu.** Tambah pertanyaan (teks, angka, atau pilihan) di MINTA. Jawabannya ikut ke semua langkah, dan bisa disisipkan di tugas AI sebagai `{{form.nama}}`. Empat templat sudah memakainya.
+- **Hasil tampil di langkahnya** selama alur berjalan, dan hasil akhir di SELESAI.
+- **Model Auto** kini bisa dipilih di setiap langkah AI, bukan hanya yang memakai harness penuh.
+- **Baru: Grup AI.** Grup chat seperti WhatsApp yang anggotanya AI dengan kerjaan masing-masing. Admin membagi tugas, yang lain bekerja bersamaan, lalu admin merangkum. Ada tiga grup contoh untuk diubah, 15 kerjaan siap pakai, sebutan `@`, balas pesan, lampiran file, dan tombol Hentikan. Panduan: `docs/grup-ai.md`.
+- **Diperbaiki:** langkah setelah JIKA kadang ikut menerima isi dari cabang yang tidak dijalankan.
+- **Diperbaiki:** beberapa AI yang berakhir bersamaan hanya menampilkan jawaban yang paling akhir selesai. Sekarang semuanya tampil.
+- **Diperbaiki:** ekspor JSON membuang ulangan (loop) alurnya.
+- **Keamanan:** tanda "baru membaca konten luar" dulu habis setelah dua agent dalam satu alur. Sekarang dihitung per pesan pengguna, jadi perintah berisiko tetap menunggu izin sampai alurnya selesai.
+
 ## 2026-12-08: referensi diperiksa harness, cari dulu baru tulis, semua skill GitHub yang cocok dipakai
 
 - **Referensi palsu ditahan.** Setiap referensi, DOI, sitasi, dan tautan di jawaban dicocokkan dengan sumber yang dibaca atau dengan indeks ilmiah (DOAJ, Crossref, arXiv, Open Library, OpenAlex). Yang salah dikembalikan ke model beserta data yang benar.

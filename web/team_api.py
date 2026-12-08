@@ -53,6 +53,7 @@ class TeamInput(BaseModel):
     active: bool = True
     folder: str = Field(default="team", max_length=300)
     loops: list[dict[str, Any]] = Field(default_factory=list, max_length=MAX_TEAM_MEMBERS)
+    inputs: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
 
 
 def team_view(team: Any) -> dict[str, Any]:
@@ -73,6 +74,8 @@ def template_view(template: dict[str, Any]) -> dict[str, Any]:
 class RunInput(BaseModel):
     # Empty is fine: a flow that starts with a table or a template needs no typed input.
     task: str = Field(default="", max_length=50_000)
+    # The answers to the flow's questions, by key.
+    inputs: dict[str, str] = Field(default_factory=dict)
 
 
 def service(request: Request) -> Any:
@@ -370,7 +373,7 @@ async def create_team(payload: TeamInput, request: Request) -> dict[str, Any]:
         team = service(request).create_team(
             payload.name, payload.description, [member_data(m) for m in payload.members], payload.lead_id,
             payload.reviewer_id, payload.schedule, payload.mode, payload.style, payload.starts, payload.layout,
-            payload.active, payload.folder, payload.loops,
+            payload.active, payload.folder, payload.loops, payload.inputs,
         )
         return team_view(team)
     except ValueError as exc:
@@ -383,7 +386,7 @@ async def update_team(team_id: str, payload: TeamInput, request: Request) -> dic
         team = await service(request).update_team(
             team_id, payload.name, payload.description, [member_data(m) for m in payload.members], payload.lead_id,
             payload.reviewer_id, payload.schedule, payload.mode, payload.style, payload.starts, payload.layout,
-            payload.active, payload.folder, payload.loops,
+            payload.active, payload.folder, payload.loops, payload.inputs,
         )
         return team_view(team)
     except KeyError as exc:
@@ -424,8 +427,8 @@ async def start_run(team_id: str, payload: RunInput, request: Request) -> dict[s
     try:
         manager = service(request)
         team = manager.store.get_team(team_id)
-        title = "" if payload.task.strip() or team is None else team.name[:28]
-        run = await manager.start_run(team_id, payload.task, title=title)
+        title = "" if payload.task.strip() or payload.inputs or team is None else team.name[:28]
+        run = await manager.start_run(team_id, payload.task, title=title, inputs=payload.inputs)
         return asdict(run)
     except KeyError as exc:
         raise HTTPException(404, "Team not found") from exc

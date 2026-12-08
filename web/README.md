@@ -6,11 +6,14 @@ Server web (FastAPI) dan halaman chat. Halaman add-on (trading, Studio, IDE) ada
 |---|---|
 | `server.py` | Server utama: chat, upload, terminal, preview, halaman, pemasangan API add-on, dan perubahan file per giliran (`/api/session/{id}/changes`) |
 | `team_api.py` | API alur kerja (tim agent): simpan, aktif/nonaktif, jalankan, tes satu node, kredensial |
+| `group_api.py` | API Grup AI: grup, anggota, pesan, dan aliran kabar (SSE) |
 | `router_api.py` | API halaman Router (provider, model default, harga, token) |
 | `quick_api.py` | Menu cepat di chat: daftar aksi, saran otomatis untuk link dan file, instruksi aksi AI, info video. Download-nya berjalan sebagai giliran chat `{"type": "quick"}` di WebSocket |
 | `data_api.py` | API Tabel data: sumber, tabel, baris, kolom, dan relasi antar tabel |
 | `browser_api.py` | Formulir login asisten digital (`/browser/login`): email dan password situs disimpan terenkripsi, tidak lewat chat |
 | `static/` | Halaman chat (`index.html`, `js/`, `css/`), halaman Router (`router/`), formulir login asisten (`browser/`), font (`vendor/`) |
+| `static/js/flowsteps.js` | Menerjemahkan garis alur jadi langkah bernomor dan sebaliknya, tanpa DOM (dites lewat node di `tests/test_flow_steps.py`). `teamsteps.js` menggambarnya, `team.js` kanvas dan sisanya |
+| `static/js/groups.js` | Halaman Grup AI |
 | `static/js/chatwidgets.js` | Blok di jawaban AI yang digambar jadi sesuatu untuk diketuk: ` ```pilihan ` (tombol jawaban, `@lokasi` untuk lokasi pengguna), ` ```tempat ` (kartu tempat bertab dengan peta) dan ` ```rute ` (peta rute, Google Maps, langkah). Kartu diambil dari `/api/session/<chat>/widget/<id>` (`brain/utils/chat_widgets.py`); peta memakai Leaflet di `vendor/leaflet/` dan tile OpenStreetMap |
 | `tailwind/` | Konfigurasi Tailwind (prefix `tw-`) |
 | `data/` | Kredensial dari web, provider router, run tim (tidak ikut Git) |

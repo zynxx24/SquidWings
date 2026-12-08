@@ -171,7 +171,9 @@ func duel(t *testing.T, mode string) (*room, *player, *ent, *player, *ent) {
 	}
 	for range 4000 {
 		p := r.arena.openPoint(r.arena.R*0.8, 1)
-		if r.arena.los(p.x, 1.4, p.z, p.x, 1.4, p.z-10) && !r.arena.blockedAt(p.x, p.z-10, 1, 0, 3) {
+		// The town is random: the line to a target that stepped aside must be free too, down to chest height.
+		if r.arena.los(p.x, 1.4, p.z, p.x, 1.4, p.z-10) && r.arena.los(p.x, 1.62, p.z, p.x, 1, p.z-10) &&
+			r.arena.los(p.x, 1.62, p.z, p.x+0.6, 1, p.z-10) && !r.arena.blockedAt(p.x, p.z-10, 1, 0, 3) {
 			ea.x, ea.z, eb.x, eb.z = p.x, p.z, p.x, p.z-10
 			return r, a, ea, b, eb
 		}

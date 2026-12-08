@@ -16,10 +16,15 @@ logic and the per-chat state are in Rust (``rust/core/src/taint.rs``); this modu
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from brain.utils import cache, rust_core
 
+# True while several agents answer one message of the user: whoever runs them counts that message, once.
+_one_message: ContextVar[bool] = ContextVar("taint_one_message", default=False)
 _state = cache.cache("taint", max_entries=2048, ttl=6 * 3600)
 
 
@@ -57,7 +62,21 @@ def mark(session: str, tool_name: str) -> None:
 def new_turn(session: str, user_text: str, number: int | None = None) -> None:
     """Called once per user message: count down the taint, and take a yes for the commands and actions asked
     about. ``number`` (the message's place in the chat) tells a retried turn from a second "ya" in a row."""
+    if _one_message.get():
+        return
     _chat(session).new_turn(user_text or "", number)
+
+
+@contextmanager
+def one_message() -> Iterator[None]:
+    """Agents that work on the same message of the user (a flow, a group chat). What they are told is written by the
+    app or by another AI, so it must not count as a message: the taint would be gone after two agents, and an AI
+    could say "ya" for the user. The caller counts the user's own message with ``new_turn`` before this."""
+    token = _one_message.set(True)
+    try:
+        yield
+    finally:
+        _one_message.reset(token)
 
 
 def wait_for_yes(session: str, action: str) -> None:

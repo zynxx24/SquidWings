@@ -12,6 +12,7 @@ any of them or all of them.
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -42,6 +43,11 @@ MAX_CONDITIONS = 20
 MAX_SWITCH_RULES = 3
 MAX_DAILY_TIMES = 48
 MAX_TEMPLATE_CHARS = 8000
+# The questions a flow asks before it starts: one line, several lines, a number, or one of a few choices.
+INPUT_TYPES = ("text", "long", "number", "choice")
+MAX_INPUTS = 20
+MAX_INPUT_OPTIONS = 30
+MAX_INPUT_CHARS = 20_000
 MAX_DELAY_SECONDS = 3600
 MIN_INTERVAL_MINUTES = 5
 MAX_INTERVAL_MINUTES = 7 * 24 * 60
@@ -503,6 +509,68 @@ def _datatable_config(config: dict[str, Any]) -> dict[str, Any]:
         if include:
             kept["include"] = list(dict.fromkeys(include))
     return kept
+
+
+def input_key(label: str) -> str:
+    """The name a question's answer has in a template: "Topik makalah" is {{form.topik_makalah}}."""
+    plain = unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "_", plain.lower()).strip("_")[:40]
+
+
+def normalize_inputs(raw: Any) -> list[dict[str, Any]]:
+    """Check the questions a flow asks at the start. Raises ValueError with a message for the user."""
+    items = [item for item in raw or [] if isinstance(item, dict)]
+    if len(items) > MAX_INPUTS:
+        raise ValueError(f"Maksimal {MAX_INPUTS} pertanyaan di awal alur.")
+    kept: list[dict[str, Any]] = []
+    for number, item in enumerate(items, 1):
+        label = " ".join(str(item.get("label") or "").split())[:120]
+        if not label:
+            raise ValueError(f"Pertanyaan {number} di awal alur belum ditulis.")
+        # A saved key stays, so rewording a question does not break the steps that use its answer.
+        key = input_key(str(item.get("key") or "")) or input_key(label) or f"isian_{number}"
+        if any(other["key"] == key for other in kept):
+            raise ValueError(f'Pertanyaan "{label}" sama dengan pertanyaan lain. Bedakan tulisannya.')
+        kind = str(item.get("type") or "text")
+        if kind not in INPUT_TYPES:
+            raise ValueError(f"Jenis isian tidak dikenal: {kind}.")
+        entry: dict[str, Any] = {"key": key, "label": label, "type": kind, "required": bool(item.get("required")),
+                                 "default": str(item.get("default") or "").strip()[:2000]}
+        if kind == "choice":
+            options = item.get("options") or []
+            if isinstance(options, str):
+                options = options.split(",")
+            entry["options"] = list(dict.fromkeys(str(o).strip()[:120] for o in options if str(o).strip()))[:MAX_INPUT_OPTIONS]
+            if len(entry["options"]) < 2:
+                raise ValueError(f'Pertanyaan "{label}" butuh minimal dua pilihan.')
+            if entry["default"] not in entry["options"]:
+                entry["default"] = ""
+        kept.append(entry)
+    return kept
+
+
+def read_inputs(questions: list[dict[str, Any]], given: dict[str, Any] | None) -> dict[str, str]:
+    """The answers of one run. ``given`` is None when nobody was asked (a schedule, Telegram): the defaults apply.
+    Raises ValueError naming the question that is missing or wrong."""
+    values: dict[str, str] = {}
+    for item in questions:
+        raw = None if given is None else given.get(item["key"])
+        value = str(item["default"] if raw is None else raw).strip()[:MAX_INPUT_CHARS]
+        if given is not None:
+            if not value and item["required"]:
+                raise ValueError(f'"{item["label"]}" wajib diisi.')
+            if value and item["type"] == "number" and not re.fullmatch(r"-?\d+([.,]\d+)?", value):
+                raise ValueError(f'"{item["label"]}" harus berupa angka.')
+            if value and item["type"] == "choice" and value not in item["options"]:
+                raise ValueError(f'"{item["label"]}" harus salah satu pilihannya.')
+        values[item["key"]] = value
+    return values
+
+
+def task_with_inputs(task: str, questions: list[dict[str, Any]], values: dict[str, str]) -> str:
+    """What the agents read as the task: what was typed, then each answered question on its own line."""
+    lines = [f"{item['label']}: {values[item['key']]}" for item in questions if values.get(item["key"])]
+    return "\n".join(part for part in (task.strip(), *lines) if part)
 
 
 def json_values(text: str) -> dict[str, str]:

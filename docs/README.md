@@ -4,6 +4,7 @@
 |---|---|
 | [cara-kerja-agent.md](cara-kerja-agent.md) | Alur satu giliran chat: klasifikasi, model, skill, tool, verifikasi |
 | [router.md](router.md) | Provider, rotasi, model default, harga, dan token |
-| [tim-agent.md](tim-agent.md) | Tim agent: node, alur, kredensial, jadwal |
+| [tim-agent.md](tim-agent.md) | Tim agent: langkah, peta, kredensial, jadwal |
+| [grup-ai.md](grup-ai.md) | Grup AI: grup chat berisi AI dengan kerjaan masing-masing |
 | [trading.md](trading.md) | Add-on trading: EA MT4, MT5, model kuant, simulasi, auto trade |
 | [CHANGELOG.md](CHANGELOG.md) | Catatan semua perubahan |
