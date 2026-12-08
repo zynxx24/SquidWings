@@ -4,9 +4,10 @@ import { rimify } from './shaders.js';
 import { buildScenery } from './scenery.js';
 import { Crowd, WID, cadence } from './characters.js';
 import { createArena, MAP } from './arena.js';
-import { BotSim, WSTAT, hitBody, WNAME, BODY_S, VEST, HELM, absorb, newGear } from './ai.js';
+import { BotSim, VIEW, WIDS, WSTAT, hitBody, WNAME, BODY_S, VEST, HELM, absorb, newGear } from './ai.js';
 import { ItemView } from './items.js';
-import { daySeed } from './net.js';
+import { DoorView } from './doors.js';
+import { LOUD, REACH, REACH_Y, better, scatter, deathDrop } from './loot.js';
 import * as A from './audio.js';
 import { HEX } from './tex.js';
 
@@ -35,20 +36,13 @@ const PLANE_H = 150, PLANE_V = 38;
 const HAIR = [0x2b2333, 0x4a2c22, 0x1e212b, 0x7a4a2a, 0x8c55c1, 0xd9c9a0], ACC = [0x8c55c1, 0xffd23f, 0x16a596, 0xff8fb8, 0xf4f7ff];
 const ease3 = (t) => t * t * (3 - 2 * t);
 const GEAR_COL = { vest: [0, 0x9db2f2, 0x627acf, 0x1e212b], helm: [0, 0xd6e1ff, 0x8c55c1, 0x1e212b] };
-const ITEM = {
-  ammo: { col: 0xffd23f, label: 'AMUNISI' },
-  med: { col: 0xff8fb8, label: 'MEDKIT' },
-  pistol: { col: 0xf4f7ff, label: 'PISTOL' },
-  ar: { col: 0x8c55c1, label: 'AR' },
-  shotgun: { col: 0x16a596, label: 'SHOTGUN' },
-  amr: { col: 0x1e212b, label: 'AMR' },
-  vest1: { col: GEAR_COL.vest[1], label: 'ROMPI LV1' }, vest2: { col: GEAR_COL.vest[2], label: 'ROMPI LV2' }, vest3: { col: GEAR_COL.vest[3], label: 'ROMPI LV3' },
-  helm1: { col: GEAR_COL.helm[1], label: 'HELM LV1' }, helm2: { col: GEAR_COL.helm[2], label: 'HELM LV2' }, helm3: { col: GEAR_COL.helm[3], label: 'HELM LV3' },
+const ITEM_COL = {
+  ammo: 0xffd23f, med: 0xff8fb8, pistol: 0xf4f7ff, ar: 0x8c55c1, shotgun: 0xff6a3d, amr: 0x3a4bc9, smg: 0x2f8f86, revolver: 0xb3364a, dmr: 0xb59a6c,
+  vest1: GEAR_COL.vest[1], vest2: GEAR_COL.vest[2], vest3: GEAR_COL.vest[3], helm1: GEAR_COL.helm[1], helm2: GEAR_COL.helm[2], helm3: GEAR_COL.helm[3],
 };
-const WEIGHT = {
-  br: [['ammo', 30], ['med', 15], ['ar', 15], ['shotgun', 10], ['amr', 4], ['pistol', 6], ['vest1', 7], ['vest2', 4], ['vest3', 1], ['helm1', 7], ['helm2', 4], ['helm3', 1]],
-  dm: [['ammo', 34], ['med', 18], ['shotgun', 12], ['amr', 6], ['vest1', 6], ['vest2', 5], ['helm1', 6], ['helm2', 5], ['vest3', 1], ['helm3', 1]],
-};
+const NOTE_D = 110, HEAR = VIEW + 30; // tembakan sejauh ini diberitahukan; lebih jauh dari HEAR tidak terdengar dan tidak terlihat
+const TOWARDS = ['UTARA', 'TIMUR LAUT', 'TIMUR', 'TENGGARA', 'SELATAN', 'BARAT DAYA', 'BARAT', 'BARAT LAUT'];
+export const newSeed = () => 1 + Math.floor(Math.random() * 0x7ffffffe);
 
 export class Battle {
   constructor(env, mode = 'br') {
@@ -73,11 +67,12 @@ export class Battle {
       place: 0, streak: 0, bestStreak: 0, longest: 0, taken: 0, dropsTaken: 0, isPlayer: true, name: 'KAMU' };
   }
 
-  // ---------------------------------------------------------------- bangun (sekali per mode)
-  ensure(seed = this.seed || daySeed(this.mode)) {
+  // ---------------------------------------------------------------- bangun
+  // Tiap pertandingan memakai peta baru. fresh: peta ini belum pernah dimainkan.
+  ensure(seed = this.seed || newSeed()) {
     if (this.ready && seed === this.seed) return;
     if (this.ready) this.dispose();
-    this.ready = true; this.seed = seed;
+    this.ready = true; this.seed = seed; this.fresh = true;
     const arena = (this.arena = createArena(seed, { R: this.R, kind: this.cfg.kind }));
     this.group = new THREE.Group();
     this.group.visible = false;
@@ -94,18 +89,27 @@ export class Battle {
       hitPlayer: (dm, b, head) => this.hurtPlayer(dm, b, head),
       whiz: (x, z, d) => this.onWhiz(x, z, d),
       claim: (b, d) => this.claimDrop(b, d),
+      take: (b, bi, want) => this.botTakes(bi, want),
+      door: (id) => this.doorSound(id),
     });
+    if (this.diff !== undefined) this.solo.setDiff(this.diff); // peta baru, tingkat bot tetap pilihan pemain
     this.buildMini();
   }
 
-  // peta berganti (server memakai peta hari lain): lepaskan yang lama dari GPU
+  setDiff(d) { this.diff = d; this.solo.setDiff(d); }
+
+  // peta berganti: lepaskan yang lama dari GPU
   dispose() {
     this.scene.remove(this.group);
     this.group.traverse((o) => {
       if (o.geometry) o.geometry.dispose();
       if (o.isInstancedMesh) o.dispose();
       const m = o.material;
-      if (m && m !== this.toon) { for (const k in m) if (m[k] && m[k].isTexture && k !== 'gradientMap') m[k].dispose(); m.dispose(); }
+      if (m && m !== this.toon) {
+        for (const k in m.uniforms || {}) { const t = m.uniforms[k].value; if (t && t.isTexture && !t.userData.shared) t.dispose(); }
+        for (const k in m) if (m[k] && m[k].isTexture && k !== 'gradientMap') m[k].dispose();
+        m.dispose();
+      }
     });
     this.crowd.dispose();
     this.items.length = 0; this.drops.length = 0; this.ready = false;
@@ -115,11 +119,12 @@ export class Battle {
   buildStatic() {
     const sc = buildScenery(this.arena, this.group, { mobile: this.mobile });
     this.tiles = sc.tiles;
+    this.doorView = new DoorView(this.arena, this.group, this.mobile);
     this.tileT = 0;
   }
   cullTiles(cam) {
     const far = (this.scene.fog ? this.scene.fog.far : 400) + 8;
-    for (const t of this.tiles) t.m.visible = Math.hypot(t.x - cam.position.x, t.z - cam.position.z) - t.r < far;
+    for (const t of this.tiles) t.m.visible = Math.hypot(t.x - cam.position.x, t.z - cam.position.z) - t.r < Math.min(far, t.far);
   }
 
   buildZone() {
@@ -262,12 +267,14 @@ export class Battle {
   // ---------------------------------------------------------------- mulai
   start(P, round = null, size = this.NB + 1) {
     this.bots = clamp(size, 2, this.NB + 1) - 1;
-    this.ensure(round ? round.info.seed : undefined);
+    this.ensure(round ? round.info.seed : this.fresh ? this.seed : newSeed());
+    this.fresh = false; this.group.visible = true;
+    this.arena.resetDoors(); this.doorView.reset();
     this.net = round; this.sim = round || this.solo;
     const R = this.arena.rand;
     this.time = 0; this.chute = false; this.endT = 0; this.deathT = 0; this.ended = false; this.respawnT = 0;
     this.pl = this.freshPl();
-    this.feedQ = []; this.shotMarks.length = 0; this.hb = 0; this.zoneAcc = 0; this.lootT = 0;
+    this.feedQ = []; this.shotMarks.length = 0; this.hb = 0; this.zoneAcc = 0; this.lootT = 0; this.noteT = 0;
     this.items.length = 0; this.freeI = 0;
     this.drops.length = 0; this.dropI = 0;
     this.dropObjs.forEach((o) => { o.g.visible = false; });
@@ -353,23 +360,41 @@ export class Battle {
   }
 
   spawnLoot(share) {
-    const R = this.arena.rand, W = WEIGHT[this.mode];
-    const total = W.reduce((s, w) => s + w[1], 0);
-    for (const p of this.arena.loot) {
-      if (R() > (p.b >= 0 ? 0.85 : 0.5) * share) continue;
-      let r = R() * total, t = 'ammo';
-      for (const [k, w] of W) { r -= w; if (r <= 0) { t = k; break; } }
-      this.addItem(t, p.x, p.z);
-    }
+    scatter(this.arena, this.mode, share, Math.random, (k, x, y, z) => this.addItem(k, x, y, z));
   }
-  addItem(type, x, z, ttl = 0) {
+  addItem(type, x, y, z, ttl = 0) {
     let it = null;
     if (this.items.length >= this.MAXI || this.freeI > 0) for (let i = 0; i < this.items.length; i++) if (!this.items[i].alive) { it = this.items[i]; this.freeI--; break; }
     if (!it) { if (this.items.length >= this.MAXI) return null; it = { i: this.items.length }; this.items.push(it); }
-    Object.assign(it, { type, x, z, alive: true, ph: Math.random() * TAU, ttl });
+    Object.assign(it, { type, x, y, z, alive: true, ph: Math.random() * TAU, ttl });
     return it;
   }
   hideItem(it) { it.alive = false; this.freeI++; }
+  // bot mengambil senjata yang benar-benar tergeletak di bangunan ini; AMR bukan untuk bot
+  botTakes(bi, want) {
+    const b = this.arena.buildings[bi];
+    let best = null;
+    for (const it of this.items) if (it.alive && it.type !== 'amr' && WIDS.includes(it.type) && want(it.type) && Math.abs(it.x - b.cx) < b.w / 2 && Math.abs(it.z - b.cz) < b.d / 2 && (!best || better(it.type, best.type))) best = it;
+    if (best) this.hideItem(best);
+    return best && best.type;
+  }
+
+  // ---------------------------------------------------------------- pintu
+  doorSound(id) {
+    const q = this.arena.doors[id], dx = q.x - this.camera.position.x, dz = q.z - this.camera.position.z, d = Math.hypot(dx, dz), yaw = this._yaw || 0;
+    this.doorView.moved(q);
+    A.door(q.open !== 0, Math.hypot(d, this.camera.position.y - 1.5), d > 0.5 ? clamp((dx * Math.cos(yaw) - dz * Math.sin(yaw)) / d, -1, 1) : 0);
+  }
+  setDoor(id, open, loud) {
+    if (!this.arena.setDoor(id, open)) return false;
+    if (loud) this.doorSound(id); else this.doorView.moved(this.arena.doors[id]);
+    return true;
+  }
+  // badan pemain mendorong pintu; online, server diberi tahu dan mengembalikan keadaan yang benar kalau menolak
+  pushDoors(P, vx, vz) {
+    const q = this.arena.doorPush(P.x, P.z, vx, vz, P.h, 0.36);
+    if (q && this.setDoor(q.id, q.dir, true) && this.net) this.net.door(q.id, q.dir);
+  }
 
   // ---------------------------------------------------------------- per-frame
   update(dt, P, cam) {
@@ -386,6 +411,8 @@ export class Battle {
 
     this.updateItems(dt, P);
     this.updateBots(dt, P);
+    this.doorView.update(dt);
+    this.noteT -= dt;
     this.zu.uTime.value = this.time;
     this.tileT -= dt;
     if (this.tileT <= 0) { this.tileT = 0.25; this.cullTiles(cam || this.camera); }
@@ -430,6 +457,7 @@ export class Battle {
   }
   netTick(dt, P) {
     this.net.tick(dt, P);
+    this.arena.tickDoors(dt, null);
     if (this.mode !== 'br') { this.outsideNow = false; return; }
     if (this.phase === 'plane') this.setPlanePos(P);
     else if (!this.plane.gone) { this.setPlanePos({}); if (this.plane.t > this.plane.len * 1.6) { this.plane.gone = true; this.planeMesh.visible = false; } }
@@ -512,7 +540,7 @@ export class Battle {
       A.pickup();
       this.H.toast('PAKET SUPLAI: ROMPI LV3 · HELM LV3 · AMR', true);
     } else {
-      if (!this.net) { who.vest = newGear(3, VEST); who.helm = newGear(3, HELM); who.wid = 'amr'; who.mag = WSTAT.amr.mag; who.meds += 2; }
+      if (!this.net) { who.vest = newGear(2, VEST); who.helm = newGear(2, HELM); this.sim.arm(who, 'dmr'); who.meds += 2; } // isi terbaik hanya untuk pemain
       if (Math.hypot(d.x - this.px, d.z - this.pz) < 160) this.H.toast(who.name + ' MEREBUT PAKET SUPLAI');
     }
   }
@@ -534,7 +562,7 @@ export class Battle {
     for (const b of this.sim.bots) if (!b.alive && b.deathT > 4) this.sim.respawn(b);
     // loot baru muncul berkala supaya arena tidak kering
     this.lootT += dt;
-    if (this.lootT > 25) { this.lootT = 0; let n = 0; for (const it of this.items) if (it.alive) n++; if (n < 70) this.spawnLoot(0.35); }
+    if (this.lootT > 25) { this.lootT = 0; let n = 0; for (const it of this.items) if (it.alive) n++; if (n < 45) this.spawnLoot(0.35); }
   }
   // peringkat: pemain + semua bot, kill terbanyak di atas, kematian sedikit sebagai pemecah seri
   board() {
@@ -616,7 +644,7 @@ export class Battle {
     if (this.mode === 'br') pl.place = this.sim.alive() + 1;
     else this.respawnT = 4;
     this.H.died(src ? src.name : 'ZONA BIRU', src ? WNAME[src.wid] : '', this.mode === 'dm');
-    this.feed(src ? src.name : null, 'KAMU', src ? src.wid : '', false, true);
+    this.feed(src ? src.name : null, 'KAMU', src ? src.wid : '', false, true, src ? Math.hypot(src.x - this.px, src.z - this.pz) : 0);
     if (src) this.checkTarget(src);
   }
   useMed() {
@@ -634,14 +662,10 @@ export class Battle {
     if (byPlayer) {
       this.scored(v, head);
     }
-    this.feed(k ? (k.isPlayer ? 'KAMU' : k.name) : null, v.name, wid, head, byPlayer);
+    this.feed(k ? (k.isPlayer ? 'KAMU' : k.name) : null, v.name, wid, head, byPlayer, k ? Math.hypot(k.x - v.x, k.z - v.z) : 0);
     // jatuhkan loot (di mode kill hilang sendiri setelah semenit)
     const ttl = this.mode === 'dm' ? 60 : 0;
-    if (v.wid !== 'pistol') this.addItem(v.wid, v.x + 0.5, v.z + 0.3, ttl);
-    this.addItem('ammo', v.x - 0.4, v.z - 0.3, ttl);
-    if (v.meds > 0 && this.arena.rand() < 0.6) this.addItem('med', v.x, v.z + 0.7, ttl);
-    if (v.vest.lv) this.addItem('vest' + v.vest.lv, v.x - 0.6, v.z + 0.5, ttl);
-    if (v.helm.lv) this.addItem('helm' + v.helm.lv, v.x + 0.6, v.z - 0.6, ttl);
+    deathDrop(this.arena, v, Math.random, (kind, x, y, z) => this.addItem(kind, x, y, z, ttl));
     // kill pemain dihitung di this.pl, kill bot di objek bot itu sendiri
     if (this.mode === 'dm') { this.checkTarget(byPlayer ? this.pl : k && k.kills !== undefined ? k : null); return; }
     if (this.sim.alive() === 0 && pl.alive && this.phase === 'play') { this.phase = 'won'; this.endT = 0; this.ended = false; pl.place = 1; A.win(); this.H.won(); }
@@ -653,7 +677,8 @@ export class Battle {
     pl.longest = Math.max(pl.longest, Math.hypot(v.x - this.px, v.z - this.pz));
     A.kill(head); this.H.kill(head, v.name, pl.streak);
   }
-  feed(killer, victim, wid, head, involved) { this.H.feed(killer, victim, wid ? WNAME[wid] || '' : '', head, involved); }
+  // dist: jarak penembak dan korban, ditulis kalau jauh
+  feed(killer, victim, wid, head, involved, dist = 0) { this.H.feed(killer, victim, (wid ? WNAME[wid] || '' : '') + (dist >= NOTE_D ? ` ${Math.round(dist)} M` : ''), head, involved); }
 
   hitBot(b, dmg, head, wid) {
     this.sim.damage(b, dmg, head, this.sim.pl, wid);
@@ -661,7 +686,7 @@ export class Battle {
     this.pl.dmg += real; this.pl.hits++;
     return real;
   }
-  playerShot(x, z, wid) { this.sim.noise(x, z, wid === 'amr' ? 70 : wid === 'shotgun' ? 55 : 48, null); }
+  playerShot(P, wid) { this.sim.noise(P.x, P.z, LOUD[WIDS.indexOf(wid)], null, P.h); }
 
   // sinar pemain vs bot & lingkungan
   trace(ox, oy, oz, dx, dy, dz, pen, hits) {
@@ -686,23 +711,32 @@ export class Battle {
   onBotShot(b, x0, y0, z0, x1, y1, z1, kind, p) {
     const cam = this.camera, dx = b.x - cam.position.x, dz = b.z - cam.position.z, d = Math.hypot(dx, dz);
     if (p === 0) {
-      if (d > 260) return; // terlalu jauh untuk terdengar atau terlihat
+      if (d > HEAR) return;
       const yaw = this._yaw || 0, rx = Math.cos(yaw), rz = -Math.sin(yaw);
       const pan = d > 0.5 ? clamp((dx * rx + dz * rz) / d, -1, 1) : 0;
       const front = d > 0.5 ? (dx * -Math.sin(yaw) + dz * -Math.cos(yaw)) / d : 1;
       A.shotAt(b.wid, d, pan, front);
-      if (d < 130) {
+      if (WSTAT[b.wid].melee) { if (kind && d < 40) A.hitFlesh(false); return; }
+      if (d >= NOTE_D && !b.ally) this.farShot(b, dx, dz, d);
+      {
         const fx = this.fx, fwx = x1 - x0, fwz = z1 - z0, fl = Math.hypot(fwx, fwz) || 1;
         const bi = this.sim.bots.indexOf(b); let mx = x0 + (fwx / fl) * 0.9, my = y0, mz = z0 + (fwz / fl) * 0.9;
         if (bi >= 0 && d < 70) { const q = this.crowd.muzzle(bi, WID[b.wid], this._mz); if (Math.hypot(q[0] - x0, q[2] - z0) < 2.5) { mx = q[0]; my = q[1]; mz = q[2]; } }
         fx.emit(mx, my, mz, 2, { colors: [HEX.yellow, HEX.paper], speed: 0.4, up: 0.2, life: 0.07, size: 0.2, grav: 0, jit: 0.05 });
         fx.tracer(mx, my, mz, x1, y1, z1, 0.03, 0.07);
-        if (kind === 0 && y1 < 0.3) fx.dust(x1, 0.1, z1);
+        if (kind === 0 && y1 < 0.3 && d < 130) fx.dust(x1, 0.1, z1);
         else if (kind === 0 && d < 70) fx.emit(x1, y1, z1, 3, { colors: [HEX.paper, HEX.orange], speed: 1.2, up: 1.1, life: 0.4, size: 0.05, grav: 7 });
         else if (kind === 1 && d < 80) fx.emit(x1, y1, z1, 4, { colors: [HEX.pink, HEX.orange, HEX.paper], speed: 1.4, up: 1.4, life: 0.5, size: 0.06, grav: 8 });
       }
       if (d < 95) this.shotMarks.push({ x: b.x, z: b.z, t: 2.2 });
     }
+  }
+  // kabar tembakan dari jauh: jarak, arah, dan senjatanya. Paling sering sekali per 1,5 detik, yang terdekat didahulukan.
+  farShot(b, dx, dz, d) {
+    if (this.phase !== 'play' || (this.noteT > 0 && !(d < this.noteD - 25))) return;
+    this.noteT = 1.5; this.noteD = d;
+    const ang = Math.atan2(dx, -dz); // 0 = utara, searah jarum jam
+    this.H.farShot(Math.round(d), ang, TOWARDS[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8], WNAME[b.wid]);
   }
   onWhiz(x, z) {
     const cam = this.camera, dx = x - cam.position.x, dz = z - cam.position.z, dd = Math.hypot(dx, dz) || 1;
@@ -720,10 +754,10 @@ export class Battle {
       if (!it.alive) continue;
       if (it.ttl > 0 && (it.ttl -= dt) <= 0) { this.hideItem(it); continue; }
       const cx = it.x - c.x, cz = it.z - c.z;
-      V.put(it, ITEM[it.type].col, this.time, cx * cx + cz * cz);
-      if (this.net || this.phase !== 'play' || !pl.alive || P.h >= 1.5) continue;
+      V.put(it, ITEM_COL[it.type], this.time, cx * cx + cz * cz);
+      if (this.net || this.phase !== 'play' || !pl.alive || Math.abs(P.h - it.y) >= REACH_Y) continue;
       const dx = it.x - P.x, dz = it.z - P.z;
-      if (dx * dx + dz * dz > 1.9 * 1.9) continue;
+      if (dx * dx + dz * dz > REACH * REACH) continue;
       const txt = this.H.pickup(it);
       if (txt) { this.hideItem(it); A.pickup(); this.H.toast('+ ' + txt); }
     }
@@ -753,9 +787,10 @@ export class Battle {
       }
       // di balik kabut atau jelas di belakang kamera: tidak perlu dihitung
       if (d > far || (d > 6 && dx * fx + dz * fz < -3)) continue;
+      b.ground = b.y > 0.1 && b.air <= 0 ? this.arena.floorAt(b.x, b.z, 0.26, b.y + 0.3) : 0;
       let sink = 0;
       if (!b.alive) { if (b.deathT > gone + 1.2) continue; sink = Math.max(0, b.deathT - gone) * 0.45; }
-      o.x = b.x; o.y = b.y - sink; o.z = b.z; o.ground = b.ground || 0; o.yaw = b.yaw; o.pitch = b.aimPitch || 0; o.vx = b.alive ? b.vx : 0; o.vz = b.alive ? b.vz : 0;
+      o.x = b.x; o.y = b.y - sink; o.z = b.z; o.ground = b.ground; o.yaw = b.yaw; o.pitch = b.aimPitch || 0; o.vx = b.alive ? b.vx : 0; o.vz = b.alive ? b.vz : 0;
       o.phase = b.ph; o.mv = b.alive ? b.moveMag : 0; b.crW += ((b.crouch || 0) - b.crW) * Math.min(1, dt * 9); o.crouch = b.crW; o.aim = ease3(b.aimW); o.wid = WID[b.wid];
       o.vest = b.vest.lv; o.helm = b.helm.lv; o.flash = b.flash; o.fire = b.fireAnim; o.reload = b.reloadT > 0 ? 1 - b.reloadT / WSTAT[b.wid].reload : 0;
       o.sc = BODY_S; o.dead = b.alive ? 0 : b.deathT / 0.6; o.deadDir = b.fall || 1; o.air = b.air > 0 || b.y - o.ground > 0.15;

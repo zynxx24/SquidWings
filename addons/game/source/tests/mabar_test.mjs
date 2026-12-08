@@ -12,7 +12,7 @@ const check = (name, ok, info) => { console.log((ok ? 'PASS ' : 'FAIL ') + name 
 const srv = await startServer();
 const errs = [];
 async function person(name, w, h, mobile) {
-  const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox', '--enable-gpu', '--use-angle=gl', '--ignore-gpu-blocklist', '--mute-audio'] });
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox', '--enable-gpu', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--mute-audio'] });
   const page = await browser.newPage();
   await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile });
   page.on('pageerror', (e) => errs.push(name + ': ' + e.message));
@@ -58,19 +58,56 @@ try {
   });
   check('A menembak lima kali, peluru berkurang', s.shots >= 4 && s.m1 === s.m0 - s.shots, s);
 
+  // ---------- pintu: A berjalan ke rumah terdekat, mendorong pintunya, dan masuk; B melihat pintu yang sama
+  await A.ev(() => {
+    window.__way = (a, from, to) => {
+      const n = Math.ceil(a.R) * 2 + 1, o = (n - 1) / 2, id = (x, z) => (Math.round(z) + o) * n + Math.round(x) + o, prev = new Int32Array(n * n).fill(-1), goal = id(to.x, to.z), q = [id(from.x, from.z)]; prev[q[0]] = q[0];
+      for (let h = 0; h < q.length && prev[goal] < 0; h++) for (const st of [1, -1, n, -n]) { const c = q[h] + st, x = (c % n) - o, z = Math.floor(c / n) - o; if (c < 0 || c >= n * n || prev[c] >= 0 || (c !== goal && a.blockedAt(x, z, 0.5, 0.4, 1.7))) continue; prev[c] = q[h]; q.push(c); }
+      const out = []; if (prev[goal] < 0) return out;
+      for (let c = goal; prev[c] !== c; c = prev[c]) out.unshift([(c % n) - o, Math.floor(c / n) - o]);
+      return out;
+    };
+  });
+  s = await A.ev(async () => {
+    const r = window.__riso, P = r.P, B = r.battle, a = B.arena, N = B.net, wait = (ms) => new Promise((f) => setTimeout(f, ms)), t0 = performance.now();
+    const list = a.doors.filter((q) => !q.open).map((q) => ({ q, d: Math.hypot(q.ox - P.x, q.oz - P.z) })).sort((m, n) => m.d - n.d), q = list[0].q, f0 = N.tp; let path = [], at = -1e9, seen = 0;
+    while (performance.now() - t0 < 40000 && B.pl.alive && (P.x - q.ix) * q.nx + (P.z - q.iz) * q.nz > 0.1) {
+      const out = { x: q.ox + q.nx * 0.6, z: q.oz + q.nz * 0.6 }, near = Math.hypot(out.x - P.x, out.z - P.z) < 1.1 || a.buildingAt(P.x, P.z) === q.b || seen;
+      if (!near && performance.now() - at > 900) { path = window.__way(a, P, out); at = performance.now(); }
+      while (path.length > 1 && Math.hypot(path[0][0] - P.x, path[0][1] - P.z) < 0.9) path.shift();
+      if (near) seen = 1;
+      const t = near ? [q.ix - q.nx, q.iz - q.nz] : path[0] || [out.x, out.z];
+      P.yaw = Math.atan2(-(t[0] - P.x), -(t[1] - P.z)); r.I.keys.add('KeyW'); await wait(30);
+    }
+    r.I.keys.clear(); await wait(250);
+    return { id: q.id, open: q.open, alive: B.pl.alive, masuk: a.buildingAt(P.x, P.z) === q.b, ditarik: N.tp - f0, detik: Math.round((performance.now() - t0) / 1000) };
+  });
+  const seenB = await B.ev((id) => window.__riso.battle.arena.doors[id].open, s.id);
+  check('A masuk lewat pintu tanpa ditarik server, B melihat pintunya terbuka', s.masuk && s.open !== 0 && s.ditarik === 0 && seenB === s.open, { ...s, seenB });
+  const shutA = await A.page.waitForFunction((id) => window.__riso.battle.arena.doors[id].open === 0, { timeout: 12000 }, s.id).then(() => 1, () => 0), shutB = await B.ev((id) => window.__riso.battle.arena.doors[id].open, s.id);
+  check('pintu menutup sendiri di layar A dan B', shutA === 1 && shutB === 0, { shutA, shutB });
+
+  s = await A.ev(async (id) => {
+    const r = window.__riso, P = r.P, a = r.battle.arena, q = a.doors[id], f0 = r.battle.net.tp, t0 = performance.now();
+    for (const t of [[q.ix, q.iz], [q.ox + q.nx * 2, q.oz + q.nz * 2]]) while (performance.now() - t0 < 9000 && Math.hypot(t[0] - P.x, t[1] - P.z) > 0.6) { P.yaw = Math.atan2(-(t[0] - P.x), -(t[1] - P.z)); r.I.keys.add('KeyW'); await new Promise((f) => setTimeout(f, 30)); }
+    r.I.keys.clear(); return { luar: a.buildingAt(P.x, P.z) < 0, ditarik: r.battle.net.tp - f0, hidup: r.battle.pl.alive };
+  }, s.id);
+  check('A keluar lagi, pintu didorong dari dalam', (s.luar && s.ditarik === 0) || !s.hidup, s);
+
   // duel: A selalu membidik B (titik yang dilihat A di layarnya) sampai B tumbang
   const duel = async () => A.ev(async () => {
-    const r = window.__riso, b0 = r.battle.sim.bots.find((q) => q.human), t0 = performance.now(); let hits0 = r.battle.pl.hits, shot = 0, px = 0, pz = 0, stuck = 0, turn = 0, side = 1;
+    const r = window.__riso, b0 = r.battle.sim.bots.find((q) => q.human), t0 = performance.now(); const way = window.__way; let hits0 = r.battle.pl.hits, shot = 0, path = [], at = 0;
     while (performance.now() - t0 < 90000) {
       const b = b0, P = r.P, B = r.battle;
       if (B.pl.alive && B.phase === 'play' && b.alive && !b.air) {
         const dx = b.x - P.x, dz = b.z - P.z, d = Math.hypot(dx, dz), ey = P.h + 1.62;
         P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(b.y + 1.15 - ey, d); r.gun.tp = r.gun.ty = r.gun.rp = r.gun.ry = 0;
         if (d > 25 || !B.arena.los(P.x, ey, P.z, b.x, b.y + 1.2, b.z)) {
-          // mentok di rumah atau batu: putar ke samping sebentar, makin lama kalau mentok lagi
+          // jalan ke lawan lewat petak 1 m yang kosong, dicari ulang tiap detik
+          if (!path.length || performance.now() - at > 1000) { path = way(B.arena, P, b); at = performance.now(); }
+          while (path.length > 1 && Math.hypot(path[0][0] - P.x, path[0][1] - P.z) < 0.9) path.shift();
+          if (path.length) P.yaw = Math.atan2(-(path[0][0] - P.x), -(path[0][1] - P.z));
           r.I.keys.add('KeyW');
-          if (turn > 0) { turn--; P.yaw += side * 1.5; } else if (Math.hypot(P.x - px, P.z - pz) < 0.12) { if (++stuck % 4 === 0) { turn = 15 + stuck * 2; if (stuck % 12 === 0) side = -side; } }
-          px = P.x; pz = P.z;
         } else { r.I.keys.delete('KeyW'); await new Promise(requestAnimationFrame); if (r.shoot()) shot++; }
         if (B.pl.kills && B.pl.hits > hits0) { const k = document.querySelectorAll('#kfeed .kf.me').length; if (k && !b.alive) break; }
       } else r.I.keys.delete('KeyW');
@@ -130,7 +167,8 @@ try {
   // ---------- battle royale satu tim lewat room
   await A.click('btnRoom'); await pick(A, 'segRm', 1); await pick(A, 'segSq', 1); await size(A, 30);
   await A.click('rmGo'); await A.page.waitForSelector('#lobby.on', { timeout: 8000 });
-  await B.click('btnRoom'); await gabung(B); await B.page.waitForSelector('#lobby.on', { timeout: 8000 }); await sleep(400);
+  await B.click('btnRoom'); await gabung(B); await B.page.waitForSelector('#lobby.on', { timeout: 8000 });
+  await A.page.waitForFunction(() => document.querySelectorAll('#lobList li').length > 1, { timeout: 4000 }).catch(() => 0); // A mungkin sedang membangun peta
   s = await A.page.$$eval('#lobList li', (l) => l.map((e) => e.textContent));
   check('ruang tunggu berisi dua nama', s.length === 2 && s.includes('Ayu') && s.includes('Budi'), s);
   await A.snap('tunggu-laptop'); await B.snap('tunggu-hp');

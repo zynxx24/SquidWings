@@ -153,7 +153,7 @@ export function createInput(o) {
       if (e.code === 'Escape' && (I.locked || performance.now() - unlockT < 400)) return;
       I.onPause && I.onPause();
     }
-    else if (/^Digit[1-4]$/.test(e.code)) I.onWeapon && I.onWeapon(+e.code.slice(5) - 1);
+    else if (/^Digit[1-8]$/.test(e.code)) I.onWeapon && I.onWeapon(+e.code.slice(5) - 1);
     else if (I.onKey) I.onKey(e.code);
   });
   window.addEventListener('keyup', (e) => {

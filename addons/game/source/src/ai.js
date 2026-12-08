@@ -7,12 +7,23 @@ const dirOf = (yaw) => [-Math.sin(yaw), -Math.cos(yaw)];
 const yawOf = (dx, dz) => Math.atan2(-dx, -dz);
 
 // ---- statistik senjata (dipakai pemain & bot)
+// see: jarak bot bisa mengenali dan menembak sasaran; paling jauh VIEW, yaitu jarak yang masih digambar (kabut tertipis 270 m)
+export const VIEW = 270;
+export const WIDS = ['pistol', 'ar', 'shotgun', 'amr', 'smg', 'revolver', 'dmr', 'fist']; // urutan = angka di jaringan dan di server
 export const WSTAT = {
-  pistol: { dmg: 28, head: 2.0, rate: 5.2, mag: 12, spread: 0.022, pellets: 1, fall: [15, 70, 0.45], reload: 1.15, see: 55, pref: [10, 32] },
-  ar: { dmg: 24, head: 1.9, rate: 9.5, mag: 30, spread: 0.016, pellets: 1, fall: [30, 130, 0.55], reload: 1.9, see: 85, pref: [20, 55] },
+  pistol: { dmg: 28, head: 2.0, rate: 5.2, mag: 12, spread: 0.022, pellets: 1, fall: [15, 70, 0.45], reload: 1.15, see: 90, pref: [10, 32] },
+  ar: { dmg: 24, head: 1.9, rate: 9.5, mag: 30, spread: 0.016, pellets: 1, fall: [30, 130, 0.55], reload: 1.9, see: 220, pref: [20, 55] },
   shotgun: { dmg: 14, head: 1.5, rate: 1.1, mag: 6, spread: 0.05, pellets: 8, fall: [6, 24, 0.12], reload: 2.1, see: 50, pref: [3, 13] },
-  amr: { dmg: 98, head: 2.4, rate: 0.7, mag: 5, spread: 0.0016, pellets: 1, fall: [80, 300, 0.85], reload: 2.6, see: 150, pref: [60, 130] },
+  amr: { dmg: 98, head: 2.4, rate: 0.7, mag: 5, spread: 0.0016, pellets: 1, fall: [80, 300, 0.85], reload: 2.6, see: VIEW, pref: [60, 130] },
+  smg: { dmg: 17, head: 1.8, rate: 12.5, mag: 32, spread: 0.024, pellets: 1, fall: [12, 55, 0.45], reload: 1.6, see: 90, pref: [6, 24] },
+  revolver: { dmg: 46, head: 2.0, rate: 2.3, mag: 6, spread: 0.014, pellets: 1, fall: [20, 90, 0.5], reload: 2.0, see: 120, pref: [12, 36] },
+  dmr: { dmg: 40, head: 2.0, rate: 3.4, mag: 12, spread: 0.006, pellets: 1, fall: [60, 240, 0.7], reload: 2.2, see: VIEW, pref: [35, 90] },
+  fist: { dmg: 22, head: 1.5, rate: 1.9, mag: 1, spread: 0.02, pellets: 1, fall: [2, 3, 1], reload: 1, see: 9, pref: [0, 1.2], melee: 2 }, // melee: jangkauan (m)
 };
+// Senjata yang didapat bot dari rumah dan saat hidup lagi. AMR tidak ada: hanya dari paket suplai, dan hanya untuk pemain.
+const BOT_GUNS = [['smg', 26], ['pistol', 20], ['ar', 18], ['shotgun', 14], ['revolver', 12], ['dmr', 10]];
+// seberapa ingin bot menukar senjatanya dengan yang ditemukan
+const WORTH = { fist: 0, pistol: 1, revolver: 2, shotgun: 3, smg: 3, ar: 4, dmr: 4, amr: 5 };
 export function dmgAt(wid, dist, head) {
   const w = WSTAT[wid];
   const [n, f, m] = w.fall;
@@ -21,13 +32,14 @@ export function dmgAt(wid, dist, head) {
 }
 // ukuran tubuh bot dibuat sedikit lebih besar agar mudah terlihat di layar HP
 export const BODY_S = 1.12;
+const STEP = 0.38; // tinggi langkah, sama dengan pemain
 // tingkat kesulitan bot: pengali di atas perilaku dasar (SULIT = perilaku semula)
 export const DIFFS = [
   { name: 'MUDAH', pd: 0.5, react: 1.9, aim: 0.62, spread: 1.7, see: 0.72, skill: 0.7, hp: 0.75, pause: 1.8, lead: 0.2 },
   { name: 'SEDANG', pd: 0.72, react: 1.35, aim: 0.82, spread: 1.3, see: 0.88, skill: 0.88, hp: 0.9, pause: 1.25, lead: 0.6 },
   { name: 'SULIT', pd: 1, react: 1, aim: 1, spread: 1, see: 1, skill: 1, hp: 1, pause: 1, lead: 1 },
 ];
-export const WNAME = { pistol: 'PISTOL', ar: 'AR', shotgun: 'SHOTGUN', amr: 'AMR' };
+export const WNAME = { pistol: 'PISTOL', ar: 'AR', shotgun: 'SHOTGUN', amr: 'AMR', smg: 'SMG', revolver: 'REVOLVER', dmr: 'DMR', fist: 'TINJU' };
 
 // Rompi (badan) dan helm (kepala): level 1-3 memotong sebagian damage selama daya tahannya masih ada.
 // Daya tahan berkurang sebesar damage mentah yang ditahan, jadi perlengkapan bagus tetap bisa hancur.
@@ -114,17 +126,17 @@ export class BotSim {
       let p = { x: bd.door.ox + (R() - 0.5) * 5, z: bd.door.oz + (R() - 0.5) * 5 };
       if (A.blockedAt(p.x, p.z, 0.6, 0, 3.4)) p = { x: bd.door.ox, z: bd.door.oz };
       if (!air) p = this.spawnPoint(15);
-      const wid = this.randWeapon();
+      const wid = air ? 'fist' : this.randWeapon(); // terjun tanpa senjata, sama seperti pemain
       const skill = (0.3 + R() * 0.62) * this.diff.skill;
       this.bots.push({
         id: i, name: names[i % names.length] + (i >= names.length ? i : ''), x: p.x, z: p.z, y: 0, yaw: R() * TAU, aimYaw: 0, aimPitch: 0,
         vx: 0, vz: 0, hp: 100 * this.diff.hp, sc: BODY_S, alive: true, wid, mag: WSTAT[wid].mag, reloadT: 0, cd: 0, burst: 0, burstPause: 0,
-        skill, run: 4.1 + skill * 0.7, state: 'land', st: R() * 5 + 0.5, goal: null, path: [], pi: 0, tgt: null, lastSeen: null, hunt: 0,
+        skill, run: 4.1 + skill * 0.7, state: 'land', st: R() * 5 + 0.5, goal: null, nav: null, navT: 0, tgt: null, lastSeen: null, hunt: 0,
         seenT: 0, react: 0, strafe: R() < 0.5 ? 1 : -1, strafeT: 0, pauseT: 0, stuckT: 0, sx: p.x, sz: p.z, steerOff: 0, steerT: 0,
         phase: R() * 6, flash: 0, deathT: 0, kills: 0, meds: 1 + ((R() * 2) | 0), healT: 0, crouch: 0, lootT: 0, alertT: 0, scanT: R() * 0.3,
         rot: null, speed: 0, kick: 0, moveMag: 0, shirt: SHIRT[i % SHIRT.length], pants: PANTS[(R() * PANTS.length) | 0], lastHitBy: null, fireAnim: 0,
-        walkSpeed: 0, hurtDir: 0, bldg: -1, rotT: 0, coverT: 0, air: air ? 4 + R() * 12 : 0, lostT: 0, deaths: 0, streak: 0,
-        vest: newGear(this.randGearLv(), VEST), helm: newGear(this.randGearLv(), HELM), dropId: -1, t0: air ? 0 : -100,
+        walkSpeed: 0, hurtDir: 0, bldg: bi, looks: 0, fallV: 0, rotT: 0, coverT: 0, air: air ? 4 + R() * 12 : 0, lostT: 0, deaths: 0, streak: 0,
+        vest: newGear(air ? 0 : this.randGearLv(), VEST), helm: newGear(air ? 0 : this.randGearLv(), HELM), dropId: -1, t0: air ? 0 : -100,
       });
       const b = this.bots[i];
       b.aimYaw = b.yaw;
@@ -135,8 +147,9 @@ export class BotSim {
 
   alive() { let n = 0; for (const b of this.bots) if (b.alive) n++; return n; }
 
-  randWeapon() { const r = this.arena.rand(); return r < 0.5 ? 'ar' : r < 0.72 ? 'shotgun' : r < 0.86 ? 'pistol' : 'amr'; }
-  randGearLv() { const r = this.arena.rand(); return r < 0.45 ? 0 : r < 0.8 ? 1 : r < 0.96 ? 2 : 3; }
+  randWeapon() { let r = this.arena.rand() * 100; for (const [w, n] of BOT_GUNS) if ((r -= n) < 0) return w; return 'pistol'; }
+  arm(b, wid) { b.wid = wid; b.mag = WSTAT[wid].mag; b.reloadT = 0; b.burst = 0; b.cd = 0.5; }
+  randGearLv() { const r = this.arena.rand(); return r < 0.5 ? 0 : r < 0.86 ? 1 : 2; }
 
   // titik muncul yang bebas dan jauh dari pemain dan bot yang hidup (dipakai mode tarung kill)
   spawnPoint(minD) {
@@ -158,7 +171,7 @@ export class BotSim {
     const p = this.spawnPoint(22), wid = this.randWeapon();
     Object.assign(b, {
       x: p.x, z: p.z, y: 0, vx: 0, vz: 0, hp: 100 * this.diff.hp, alive: true, wid, mag: WSTAT[wid].mag, reloadT: 0, cd: 0, burst: 0, burstPause: 0,
-      state: 'rotate', st: 0, goal: null, path: [], pi: 0, tgt: null, lastSeen: null, hunt: 0, seenT: 0, react: 0, pauseT: 0, stuckT: 0, sx: p.x, sz: p.z,
+      state: 'rotate', st: 0, goal: null, nav: null, fallV: 0, tgt: null, lastSeen: null, hunt: 0, seenT: 0, react: 0, pauseT: 0, stuckT: 0, sx: p.x, sz: p.z,
       flash: 0, deathT: 0, meds: 1, healT: 0, crouch: 0, alertT: 0, lastHitBy: null, fireAnim: 0, air: 0, lostT: 0, streak: 0,
       vest: newGear(this.randGearLv(), VEST), helm: newGear(this.randGearLv(), HELM), dropId: -1, t0: -100, yaw: this.arena.rand() * TAU,
     });
@@ -166,12 +179,12 @@ export class BotSim {
   }
 
   // suara tembakan memberi petunjuk bagi bot di sekitar
-  noise(x, z, radius, src) {
+  noise(x, z, radius, src, y = 0) {
     for (const b of this.bots) {
-      if (!b.alive || b === src || b.tgt) continue;
+      if (!b.alive || b === src || b.tgt || b.wid === 'fist') continue; // tanpa senjata: cari senjata dulu
       const d = Math.hypot(b.x - x, b.z - z);
       if (d < radius && d > 4 && this.arena.rand() < 0.4) {
-        b.alertT = 5; b.lastSeen = { x: x + (this.arena.rand() - 0.5) * 8, z: z + (this.arena.rand() - 0.5) * 8 }; b.hunt = 5;
+        b.alertT = 5; b.lastSeen = { x: x + (this.arena.rand() - 0.5) * 8, y, z: z + (this.arena.rand() - 0.5) * 8 }; b.hunt = 5;
         if (b.state !== 'cover' && b.state !== 'heal') { b.state = 'hunt'; b.st = 0; }
       }
     }
@@ -183,7 +196,7 @@ export class BotSim {
     this.lastDealt = Math.min(dmg, b.hp);
     b.hp -= dmg; b.flash = 0.14; b.lastHitBy = killer;
     b.alertT = 6;
-    if (killer && !b.tgt) { b.lastSeen = { x: killer.x, z: killer.z }; b.hunt = 5; if (b.state !== 'cover' && b.state !== 'heal') { b.state = 'hunt'; b.st = 0; } }
+    if (killer && !b.tgt && b.wid !== 'fist') { b.lastSeen = { x: killer.x, y: killer.y || 0, z: killer.z }; b.hunt = 5; if (b.state !== 'cover' && b.state !== 'heal') { b.state = 'hunt'; b.st = 0; } }
     if (killer) b.hurtDir = Math.atan2(killer.x - b.x, killer.z - b.z);
     b.healT = 0;
     if (b.hp <= 0) {
@@ -199,7 +212,11 @@ export class BotSim {
   update(dt, ctx) {
     this.time += dt;
     this.ctx = ctx;
-    const A = this.arena;
+    const here = this._here || (this._here = []);
+    here.length = 0;
+    if (this.pl.alive) here.push(this.pl);
+    for (const b of this.bots) if (b.alive && b.air <= 0) here.push(b);
+    this.arena.tickDoors(dt, here, (id) => { if (this.h.door) this.h.door(id); });
     for (let i = 0; i < this.bots.length; i++) {
       const b = this.bots[i];
       if (!b.alive) { b.deathT += dt; b.vx *= 0.9; b.vz *= 0.9; continue; }
@@ -217,10 +234,9 @@ export class BotSim {
         const c = this.bots[j];
         if (!c.alive) continue;
         const dx = c.x - a.x, dz = c.z - a.z, d2 = dx * dx + dz * dz;
-        if (d2 < 0.64 && d2 > 1e-6) { const d = Math.sqrt(d2), p = (0.8 - d) * 0.5; a.x -= (dx / d) * p; a.z -= (dz / d) * p; c.x += (dx / d) * p; c.z += (dz / d) * p; }
+        if (d2 < 0.64 && d2 > 1e-6 && Math.abs(c.y - a.y) < 1.2) { const d = Math.sqrt(d2), p = (0.8 - d) * 0.5; a.x -= (dx / d) * p; a.z -= (dz / d) * p; c.x += (dx / d) * p; c.z += (dz / d) * p; }
       }
     }
-    void A;
   }
 
   // -------------------------------------------------------------- otak
@@ -228,7 +244,6 @@ export class BotSim {
     const A = this.arena, R = A.rand;
     const W = WSTAT[b.wid];
     if (b.air > 0) { b.air -= dt; b.y = Math.max(0, b.air * 8); b.desired = null; b.t0 = this.time; return; }
-    b.y = 0;
     b.st += dt;
     b.alertT = Math.max(0, b.alertT - dt);
 
@@ -236,7 +251,7 @@ export class BotSim {
     const zr = ctx.zone.r, zd = Math.hypot(b.x - ctx.zone.cx, b.z - ctx.zone.cz);
     const outside = zd > zr - 2;
     const nz = ctx.next;
-    const needRot = outside || (nz && Math.hypot(b.x - nz.cx, b.z - nz.cz) > nz.r - 4 && ctx.zoneSoon);
+    const needRot = outside || (nz && b.wid !== 'fist' && Math.hypot(b.x - nz.cx, b.z - nz.cz) > nz.r - 4 && ctx.zoneSoon);
 
     // persepsi (berkala)
     b.scanT -= dt;
@@ -281,21 +296,21 @@ export class BotSim {
         const d = b.goal;
         if (!d || d.taken || b.st > 60) { b.state = 'rotate'; b.st = 0; b.goal = null; break; }
         if (Math.hypot(d.x - b.x, d.z - b.z) < 1.8) { if (this.h.claim) this.h.claim(b, d); b.state = 'rotate'; b.st = 0; b.goal = null; break; }
-        this.goTo(b, d.x, d.z, needRot ? b.run + 0.8 : b.run);
+        this.travel(b, d.x, 0, d.z, needRot ? b.run + 0.8 : b.run);
         break;
       }
       case 'land': {
         b.desired = null;
-        if (b.st > 1.5 + (b.id % 6)) { this.chooseLoot(b); }
+        if (b.st > 0.6 + (b.id % 4) * 0.5) this.lootAt(b, b.bldg);
         break;
       }
       case 'loot': this.doLoot(b, dt); break;
       case 'rotate': this.doRotate(b, dt, needRot); break;
       case 'hunt': {
         b.hunt -= dt;
-        if (b.lastSeen) this.goTo(b, b.lastSeen.x, b.lastSeen.z, b.run * 0.9);
+        if (b.lastSeen) this.travel(b, b.lastSeen.x, b.lastSeen.y, b.lastSeen.z, b.run * 0.9);
         else { b.desired = null; b.yaw += (b.id % 2 ? 1 : -1) * 1.6 * dt; b.aimYaw = b.yaw; } // celingak-celinguk
-        if (b.hunt <= 0 || (b.lastSeen && Math.hypot(b.x - b.lastSeen.x, b.z - b.lastSeen.z) < 2)) { b.state = needRot ? 'rotate' : 'loot'; b.st = 0; b.path = []; if (b.state === 'loot') this.chooseLoot(b); }
+        if (b.hunt <= 0 || (b.lastSeen && Math.hypot(b.x - b.lastSeen.x, b.z - b.lastSeen.z) < 2 && Math.abs(b.y - b.lastSeen.y) < 1.5)) { b.state = needRot ? 'rotate' : 'loot'; b.st = 0; if (b.state === 'loot') this.chooseLoot(b); }
         break;
       }
       case 'cover': this.doCover(b, dt); break;
@@ -303,7 +318,7 @@ export class BotSim {
       default: b.desired = null;
     }
     // zona mendesak: selalu keluar dari lingkaran biru kecuali bertarung dekat
-    if (needRot && b.state !== 'engage' && b.state !== 'cover' && b.state !== 'rotate' && b.state !== 'hunt' && b.state !== 'land' && b.state !== 'drop') { b.state = 'rotate'; b.st = 0; b.path = []; }
+    if (needRot && b.state !== 'engage' && b.state !== 'cover' && b.state !== 'rotate' && b.state !== 'hunt' && b.state !== 'land' && b.state !== 'drop') { b.state = 'rotate'; b.st = 0; }
     if (needRot && b.state === 'land') { b.state = 'rotate'; b.st = 0; }
   }
 
@@ -312,7 +327,7 @@ export class BotSim {
   // cari musuh yang terlihat
   scan(b, W) {
     const A = this.arena;
-    const ex = b.x, ez = b.z, ey = 1.55;
+    const ex = b.x, ez = b.z, ey = b.y + 1.55;
     const [fx, fz] = dirOf(b.aimYaw);
     let best = null, bd = 1e9;
     const cand = (o) => {
@@ -322,7 +337,8 @@ export class BotSim {
       if (d > W.see * this.diff.see || d < 0.01) return;
       const near = d < 14 || b.alertT > 0 || b.state === 'engage';
       if (!near && (dx * fx + dz * fz) / d < 0.3) return;
-      if (d > 40 && o !== b.tgt && A.rand() > 0.55 - d / 300) return;
+      // sasaran jauh butuh waktu untuk dikenali, kecuali bot sedang waspada (mendengar atau kena tembakan)
+      if (d > 40 && o !== b.tgt && A.rand() > Math.max(b.alertT > 0 ? 0.3 : 0.06, 0.55 - d / 300)) return;
       // pilih target yang lebih dekat; bertahan pada target lama kecuali ada yang jauh lebih dekat
       const eff = o === b.tgt ? d * 0.7 : d;
       if (eff >= bd) return;
@@ -334,7 +350,7 @@ export class BotSim {
     for (let i = 0; i < this.bots.length; i++) cand(this.bots[i]);
     if (best) {
       if (b.tgt !== best) { b.tgt = best; b.react = (0.28 + (1 - b.skill) * 0.55) * this.diff.react; b.seenT = 0; }
-      b.lastSeen = { x: best.x, z: best.z }; b.lostT = 0;
+      b.lastSeen = { x: best.x, y: best.y || 0, z: best.z }; b.lostT = 0;
     } else if (b.tgt) {
       b.lostT = (b.lostT || 0) + 0.25;
       if (b.lostT > 0.6) { b.hunt = 4; b.tgt = null; }
@@ -351,26 +367,36 @@ export class BotSim {
       if (d < bs && Math.hypot(bd.cx - this.ctx.zone.cx, bd.cz - this.ctx.zone.cz) < this.ctx.zone.r - 6) { best = bi; bs = d; }
     }
     if (best == null) { b.state = 'rotate'; b.st = 0; return; }
-    const bd = A.buildings[best];
-    b.bldg = best; b.state = 'loot'; b.st = 0; b.pi = 0; b.lootT = 0;
-    b.path = [{ x: bd.door.ox, z: bd.door.oz }, { x: bd.door.x, z: bd.door.z }, { x: bd.door.ix, z: bd.door.iz }, { x: bd.in.x, z: bd.in.z }];
+    this.lootAt(b, best);
+  }
+  // masuk ke bangunan ini dan periksa satu titik barang; yang belum bersenjata langsung ke titik senjata
+  lootAt(b, bi) {
+    const spots = this.arena.buildings[bi].loot;
+    b.looks = b.bldg === bi && b.state === 'loot' ? b.looks + 1 : 0;
+    b.bldg = bi; b.state = 'loot'; b.st = 0; b.lootT = -1; b.nav = null;
+    b.goal = spots[b.wid === 'fist' ? 0 : (this.arena.rand() * spots.length) | 0];
   }
   doLoot(b, dt) {
-    if (b.pi >= b.path.length) {
-      b.desired = null; b.lootT -= dt;
-      b.aimYaw = turnTo(b.aimYaw, b.yaw + Math.sin(this.time * 0.7 + b.id) * 0.8, dt * 1.2);
-      if (b.lootT <= 0) { if (this.arena.rand() < 0.45) this.chooseLoot(b); else { b.state = 'rotate'; b.st = 0; b.path = []; b.goal = null; } }
-      return;
+    const g = b.goal;
+    if (!g || b.st > 60) { b.state = 'rotate'; b.st = 0; b.goal = null; return; }
+    if (b.lootT < 0) {
+      if (Math.hypot(g.x - b.x, g.z - b.z) > 1 || Math.abs(g.y - b.y) > 1) { this.travel(b, g.x, g.y, g.z, b.run * 0.8); return; }
+      b.lootT = g.y > 1 ? 2.5 + this.arena.rand() * 6 : 1.2 + this.arena.rand() * 3; // di lantai atas berjaga lebih lama
+      this.grab(b);
     }
-    const p = b.path[b.pi];
-    const d = Math.hypot(p.x - b.x, p.z - b.z);
-    if (d < (b.pi === 1 ? 0.7 : 1.1)) {
-      b.pi++;
-      if (b.pi >= b.path.length) b.lootT = 2 + this.arena.rand() * 4;
-      return;
-    }
-    this.goTo(b, p.x, p.z, b.pi >= 1 ? 2.4 : b.run * 0.8, b.pi >= 1);
-    if (b.st > 40) { b.state = 'rotate'; b.st = 0; }
+    b.desired = null; b.lootT = Math.max(0, b.lootT - dt);
+    b.aimYaw = turnTo(b.aimYaw, b.yaw + Math.sin(this.time * 0.7 + b.id) * 0.8, dt * 1.2);
+    if (b.lootT > 0) return;
+    if (b.wid !== 'fist' && b.looks < 3 && this.arena.buildings[b.bldg].nf > 1 && this.arena.rand() < 0.6) this.lootAt(b, b.bldg); // lantai lain di bangunan yang sama
+    else if (b.wid === 'fist' || this.arena.rand() < 0.45) this.chooseLoot(b); else { b.state = 'rotate'; b.st = 0; b.goal = null; }
+  }
+  // h.take(b, bangunan): senjata yang benar-benar tergeletak di bangunan itu (sekalian diambil), atau null
+  grab(b) {
+    const R = this.arena.rand, found = this.h.take ? this.h.take(b, b.bldg, (w) => WORTH[w] > WORTH[b.wid]) : null;
+    if (found) this.arm(b, found);
+    else if (b.wid === 'fist' && R() < 0.92) this.arm(b, this.randWeapon());
+    if (!b.vest.lv) b.vest = newGear(R() < 0.5 ? this.randGearLv() : 0, VEST);
+    if (!b.helm.lv) b.helm = newGear(R() < 0.5 ? this.randGearLv() : 0, HELM);
   }
   doRotate(b, dt, needRot) {
     const A = this.arena, R = A.rand, ctx = this.ctx;
@@ -383,16 +409,18 @@ export class BotSim {
       b.goal = p; b.rotT = 0;
     }
     const inside = Math.hypot(b.x - ctx.zone.cx, b.z - ctx.zone.cz) < ctx.zone.r - 6 && (!ctx.next || Math.hypot(b.x - ctx.next.cx, b.z - ctx.next.cz) < ctx.next.r - 5 || !ctx.zoneSoon);
-    this.goTo(b, b.goal.x, b.goal.z, needRot ? b.run + 0.8 : b.run * 0.85);
+    this.travel(b, b.goal.x, 0, b.goal.z, needRot ? b.run + 0.8 : b.run * 0.85);
     if (!needRot && inside && b.st > 6) { b.state = 'loot'; b.st = 0; this.chooseLoot(b); }
   }
   pickCover(b) {
     const A = this.arena;
+    if (b.y > 1) { b.goal = { x: b.x, y: b.y, z: b.z }; return; } // di lantai atas: berlindung di tempat
     const thr = b.lastSeen || { x: b.x - 10, z: b.z };
     let best = null, bs = 1e9;
     const near = A.groupsNear ? A.groupsNear(b.x, b.z, 32, this._near || (this._near = [])) : A.groups;
     for (let gi = 0; gi < near.length; gi++) {
       const g = near[gi];
+      if (g.y0 > 0.5 || g.y1 < 1 || !g.idx.length) continue; // harus berdiri di tanah dan menutupi badan
       const cx = (g.x0 + g.x1) / 2, cz = (g.z0 + g.z1) / 2;
       const d0 = Math.hypot(cx - b.x, cz - b.z);
       if (d0 > 30 || d0 < 1) continue;
@@ -409,7 +437,7 @@ export class BotSim {
     b.coverT += dt;
     if (!b.goal) this.pickCover(b);
     const d = Math.hypot(b.goal.x - b.x, b.goal.z - b.z);
-    if (d > 1.2 && b.coverT < 7) this.goTo(b, b.goal.x, b.goal.z, b.run + 0.4);
+    if (d > 1.2 && b.coverT < 7) this.travel(b, b.goal.x, b.goal.y || 0, b.goal.z, b.run + 0.4);
     else { b.state = 'heal'; b.healT = 0; b.desired = null; }
   }
 
@@ -430,42 +458,43 @@ export class BotSim {
     const wob = Math.sin(this.time * 3.1 + b.id * 2.3) * 0.012 * (1.2 - b.skill);
     b.aimYaw = turnTo(b.aimYaw, wantYaw + wob, aimSpeed * dt);
     const aimErr = Math.abs(angDiff(wantYaw, b.aimYaw));
-    const ty = t.y || 0, dy = ty + (R() < 0.12 * b.skill ? 1.58 : 1.18) - 1.4;
+    const ty = t.y || 0, dy = ty + (R() < 0.12 * b.skill ? 1.58 : 1.18) - 1.4 - b.y;
     b.aimPitch += (Math.atan2(dy, d) - b.aimPitch) * Math.min(1, dt * 9);
 
-    // gerakan tempur
+    // gerakan tempur: dari jauh bergantian lari mendekat dan berhenti untuk menembak
+    const [lo, hi] = W.pref, far = d > hi + 25;
     b.strafeT -= dt;
-    if (b.strafeT <= 0) { b.strafe = R() < 0.5 ? 1 : -1; b.strafeT = 0.6 + R() * 1.1; if (R() < 0.18 + b.skill * 0.15) b.pauseT = 0.35 + R() * 0.4; }
-    const [lo, hi] = W.pref;
+    if (b.strafeT <= 0) { b.strafe = R() < 0.5 ? 1 : -1; b.strafeT = 0.6 + R() * 1.1; if (far ? R() < 0.65 : R() < 0.18 + b.skill * 0.15) b.pauseT = far ? 1 + R() * 1.6 : 0.35 + R() * 0.4; }
     let fwd = 0;
     if (d > hi) fwd = 1; else if (d < lo) fwd = -1;
     const stand = b.pauseT > 0 || (b.burst > 0 && b.skill > 0.6 && R() < 0.02);
     const sp = stand ? 0 : 2.5;
-    let vx = -uz * b.strafe * sp * (b.wid === 'amr' ? 0.2 : 1) + ux * fwd * (d > hi + 25 ? b.run : 3.0);
-    let vz = ux * b.strafe * sp * (b.wid === 'amr' ? 0.2 : 1) + uz * fwd * (d > hi + 25 ? b.run : 3.0);
+    const side = b.strafe * sp * (b.wid === 'amr' || b.wid === 'dmr' ? 0.2 : W.melee ? 0 : 1), ahead = fwd * (far ? (stand ? 0 : b.run) : W.melee ? b.run : 3.0);
+    let vx = -uz * side + ux * ahead, vz = ux * side + uz * ahead;
     if (b.wid === 'shotgun' && d > 8) { vx = ux * b.run + -uz * b.strafe * 1.4; vz = uz * b.run + ux * b.strafe * 1.4; }
     b.desired = { vx, vz, steer: Math.hypot(vx, vz) > 0.1 };
-    b.crouch = b.wid === 'amr' && d > 50 ? 0.6 : 0;
+    b.crouch = (b.wid === 'amr' || b.wid === 'dmr') && d > 50 && stand ? 0.6 : 0;
 
     // menembak
     if (b.reloadT > 0) return;
     if (b.mag <= 0) { b.reloadT = W.reload * (1.15 - 0.25 * b.skill); b.burst = 0; return; }
-    if (b.react > 0 || b.cd > 0) return;
-    const needErr = b.wid === 'amr' ? 0.012 : 0.07 + 0.05 * b.skill;
+    if (b.react > 0 || b.cd > 0 || (far && b.speed > 2) || (W.melee && d > W.melee)) return; // sambil lari tidak menembak
+    const needErr = W.melee ? 0.4 : b.wid === 'amr' ? 0.012 : 0.07 + 0.05 * b.skill;
     if (aimErr > needErr) return;
     if (b.burstPause > 0) { b.burstPause -= dt; return; }
-    if (!A.los(b.x, 1.4, b.z, t.x, ty + 1.2, t.z) && !A.los(b.x, 1.4, b.z, t.x, ty + 1.6, t.z)) return;
+    if (!A.los(b.x, b.y + 1.4, b.z, t.x, ty + 1.2, t.z) && !A.los(b.x, b.y + 1.4, b.z, t.x, ty + 1.6, t.z)) return;
     this.fire(b, W, d);
     b.cd = 1 / W.rate * (0.9 + R() * 0.25);
-    if (b.wid === 'ar') { b.burst++; if (b.burst >= 3 + ((R() * 5) | 0)) { b.burst = 0; b.burstPause = (0.18 + R() * 0.45 * (1.2 - b.skill)) * this.diff.pause; } }
-    else if (b.wid === 'pistol') { b.cd += 0.05 + (1 - b.skill) * 0.25; }
+    if (b.wid === 'ar' || b.wid === 'smg') { b.burst++; if (b.burst >= 3 + ((R() * 5) | 0)) { b.burst = 0; b.burstPause = (0.18 + R() * 0.45 * (1.2 - b.skill)) * this.diff.pause; } }
+    else if (b.wid !== 'shotgun' && b.wid !== 'amr') b.cd += 0.05 + (1 - b.skill) * 0.25;
     else b.burst = 0;
   }
 
   fire(b, W, dist) {
     const A = this.arena, R = A.rand;
-    b.mag--; b.fireAnim = 1;
-    const sx = b.x, sy = 1.38 - b.crouch * 0.4, sz = b.z;
+    if (!W.melee) b.mag--;
+    b.fireAnim = 1;
+    const sx = b.x, sy = b.y + 1.38 - b.crouch * 0.4, sz = b.z;
     const moveF = Math.min(1.5, b.speed / 3.5);
     const spreadBase = W.spread * this.diff.spread * (1 + 2.4 * (1 - b.skill)) * (1 + moveF * 1.3) * (1 + 1.6 * Math.exp(-b.seenT * 1.4));
     const cp = Math.cos(b.aimPitch), spch = Math.sin(b.aimPitch);
@@ -480,7 +509,8 @@ export class BotSim {
       dx += (Math.cos(a) * rx) * r; dz += (Math.cos(a) * rz) * r; dy += Math.sin(a) * r;
       const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
       // rintangan
-      let tObs = A.ray(sx, sy, sz, dx, dy, dz, 260);
+      let tObs = A.ray(sx, sy, sz, dx, dy, dz, W.melee || VIEW + 30);
+      if (W.melee) tObs = Math.min(tObs, W.melee);
       if (dy < -1e-5) { const tg = -sy / dy; if (tg < tObs) tObs = tg; }
       // korban terdekat
       let bestT = tObs, victim = null, vhead = false;
@@ -508,11 +538,25 @@ export class BotSim {
       }
       if (this.h.shot && shown < 3) { shown++; this.h.shot(b, sx, sy, sz, ex, ey, ez, victim ? (victim.isPlayer ? 2 : 1) : 0, p); }
     }
-    this.noise(b.x, b.z, 42, b);
+    if (!W.melee) this.noise(b.x, b.z, 42, b, b.y);
     void hitPlayer; void dist;
   }
 
   // -------------------------------------------------------------- gerak
+  // Berjalan ke titik mana pun di peta. Beda bangunan atau beda lantai: ikuti rute lewat pintu dan tangga.
+  travel(b, x, y, z, speed) {
+    const A = this.arena, i0 = A.buildingAt(b.x, b.z), i1 = A.buildingAt(x, z);
+    const f1 = A.levelAt(i1, y), n = b.nav;
+    const fresh = n && n.i1 === i1 && n.f1 === f1 && n.k < n.path.length && this.time - b.navT < 0.6;
+    b.navT = this.time;
+    if (!fresh) {
+      if (i0 === i1 && A.levelAt(i0, b.y) === f1 && A.onStairs(i0, b.x, b.y, b.z) < 0) { b.nav = null; this.goTo(b, x, z, speed, i0 >= 0); return; }
+      b.nav = { i1, f1, k: 0, path: A.route(i0, b.y, b.x, b.z, i1, f1) };
+    }
+    const q = b.nav, p = q.path[q.k], d = Math.hypot(p.x - b.x, p.z - b.z);
+    if (d < 0.45) { q.k++; if (q.k >= q.path.length) { b.nav = null; return; } }
+    this.goTo(b, q.path[q.k].x, q.path[q.k].z, i0 >= 0 ? Math.min(speed, 3.6) : speed, i0 >= 0 || d < 4);
+  }
   goTo(b, gx, gz, speed, noAvoid) {
     const dx = gx - b.x, dz = gz - b.z, d = Math.hypot(dx, dz);
     if (d < 0.05) { b.desired = null; return; }
@@ -549,27 +593,29 @@ export class BotSim {
     if (al > acc) { b.vx += (ax / al) * acc; b.vz += (az / al) * acc; } else { b.vx = tvx; b.vz = tvz; }
     const sp = Math.hypot(b.vx, b.vz);
     b.speed = sp;
+    if (des) { const q = A.doorPush(b.x, b.z, tvx, tvz, b.y, 0.38); if (q && q.dir && A.setDoor(q.id, q.dir) && this.h.door) this.h.door(q.id); }
     b.x += b.vx * dt; b.z += b.vz * dt;
     // tabrakan
     const o = this._o || (this._o = { x: 0, z: 0 });
     o.x = b.x; o.z = b.z;
-    A.push(o, 0.38);
+    A.push(o, 0.38, b.y + STEP, b.y + 1.7);
     // tetap di dalam pulau/arena, sama seperti pemain
     const lim = (A.R || 150) - 1.2, rr = Math.hypot(o.x, o.z);
     if (rr > lim) { o.x *= lim / rr; o.z *= lim / rr; }
     b.x = o.x; b.z = o.z;
+    const fl = A.floorAt(b.x, b.z, 0.32, b.y + STEP);
+    if (fl >= b.y) { b.y = fl; b.fallV = 0; } else { b.fallV += 14.5 * dt; b.y = Math.max(fl, b.y - Math.max(2.5, b.fallV) * dt); }
     // arah badan: mengikuti bidik saat bertarung, mengikuti gerak saat berjalan
     if (b.state === 'engage' || b.state === 'heal') b.yaw = turnTo(b.yaw, b.aimYaw, 9 * dt);
     else if (sp > 0.4) { const wy = yawOf(b.vx, b.vz); b.yaw = turnTo(b.yaw, wy, 7 * dt); b.aimYaw = turnTo(b.aimYaw, wy, 8 * dt); }
     b.aimYaw = b.state === 'engage' ? b.aimYaw : turnTo(b.aimYaw, b.yaw, 8 * dt);
     b.phase += sp * dt * 2.3;
     b.moveMag += (clamp(sp / 4.5, 0, 1) - b.moveMag) * Math.min(1, dt * 10);
-    // deteksi macet
-    b.stuckT += dt;
-    if (b.stuckT > 0.9) {
-      const moved = Math.hypot(b.x - b.sx, b.z - b.sz);
-      if (des && Math.hypot(des.vx, des.vz) > 1 && moved < 0.35) { b.steerOff = (A.rand() < 0.5 ? 1 : -1) * (1.2 + A.rand()); b.steerT = 0.6; if (b.state === 'rotate') b.goal = null; if (b.state === 'loot' && b.st > 8) { b.state = 'rotate'; b.st = 0; } }
-      b.sx = b.x; b.sz = b.z; b.stuckT = 0;
+    // macet = mau berjalan, tapi 0,9 detik tidak pernah bergeser 35 cm. Bolak-balik lalu kembali ke titik yang sama bukan macet.
+    if (!des || Math.hypot(des.vx, des.vz) <= 1 || Math.hypot(b.x - b.sx, b.z - b.sz) > 0.35) { b.sx = b.x; b.sz = b.z; b.stuckT = 0; }
+    else if ((b.stuckT += dt) > 0.9) {
+      b.nav = null; b.steerOff = (A.rand() < 0.5 ? 1 : -1) * (1.2 + A.rand()); b.steerT = 0.6; if (b.state === 'rotate') b.goal = null; if (b.state === 'loot' && b.st > 25) { b.state = 'rotate'; b.st = 0; b.goal = null; }
+      b.stuckT = 0;
     }
   }
 }

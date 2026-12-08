@@ -1,59 +1,15 @@
 import * as THREE from 'three';
-import { LIGHT } from './models.js';
 import { mkRng } from './arena.js';
 import { buildGround } from './ground.js';
+import { drawHouses } from './houses.js';
+import { Geo, LAY, rgbOf, shade, surfaceMaterial } from './surface.js';
 
 // Isi peta yang diam. Cahaya dihitung sekali per titik (arah matahari, terhalang atau tidak, celah gelap), jadi
-// fragment shader hanya menulis warna dan kabut: biaya per piksel hampir nol, penting di layar 1440p dan 4K.
-// Tanah dan bayangannya ada di ground.js.
+// fragment shader hanya mengalikan warna dengan satu pola (surface.js): murah, penting di layar 1440p dan 4K.
+// Tanah dan bayangannya ada di ground.js, bangunan di houses.js.
 
 export const SUN = new THREE.Vector3(-0.46, 0.76, -0.46).normalize();
-const TILE = 96;
-
-class Geo {
-  constructor() { this.p = []; this.n = []; this.c = []; this.l = []; this.ix = []; this.k = 0; }
-  v(x, y, z, nx, ny, nz, rgb, ao, sun) {
-    this.p.push(x, y, z); this.n.push(nx * 127, ny * 127, nz * 127, 0); this.c.push(rgb[0], rgb[1], rgb[2], 255); this.l.push(ao * 255, sun * 255);
-    return this.k++;
-  }
-  quad(a, b, c, d) { this.ix.push(a, b, c, a, c, d); }
-  build(mat) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(this.n), 4, true));
-    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(this.c), 4, true));
-    g.setAttribute('aL', new THREE.BufferAttribute(new Uint8Array(this.l), 2, true));
-    g.setIndex(this.k > 65535 ? new THREE.Uint32BufferAttribute(this.ix, 1) : new THREE.Uint16BufferAttribute(this.ix, 1));
-    g.computeBoundingSphere();
-    return new THREE.Mesh(g, mat);
-  }
-}
-
-const VERT = `
-attribute vec2 aL;
-uniform vec3 uSun, uSunCol, uSky, uGnd;
-varying vec3 vC;
-#include <fog_pars_vertex>
-void main(){
-  vec3 N = normal, base = color.rgb * color.rgb * (color.rgb * 0.305 + 0.695);
-  float d = max(dot(N, uSun), 0.0);
-  vC = base * (mix(uGnd, uSky, N.y * 0.5 + 0.5) * aL.x * 1.02 + uSunCol * d * aL.y * (0.5 + 0.5 * aL.x) * 1.12);
-  vec4 mvPosition = viewMatrix * vec4(position, 1.0);
-  gl_Position = projectionMatrix * mvPosition;
-  #include <fog_vertex>
-}`;
-const FRAG = `
-varying vec3 vC;
-#include <common>
-#include <fog_pars_fragment>
-void main(){
-  gl_FragColor = vec4(vC, 1.0);
-  #include <colorspace_fragment>
-  #include <fog_fragment>
-}`;
-
-const rgbOf = (hex) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
-const shade = (c, k) => [Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k)];
+const TILE = 96, FINE = 48; // petak cangkang, dan petak hiasan kecil yang hanya digambar dari dekat
 
 // bola satuan dengan titik dipakai bersama
 function ball(detail) {
@@ -68,20 +24,21 @@ function ball(detail) {
 const SMALL = ball(1), TINY = ball(0);
 
 export function buildScenery(arena, group, { mobile = false } = {}) {
-  const fogU = () => THREE.UniformsUtils.clone(THREE.UniformsLib.fog);
-  const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, vertexColors: true, fog: true, uniforms: { ...fogU(), ...LIGHT } });
+  const mat = surfaceMaterial(mobile);
   const R = mkRng(91);
-  const tiles = new Map();
-  const at = (x, z) => {
-    const k = Math.floor(x / TILE) + ',' + Math.floor(z / TILE);
-    let t = tiles.get(k);
-    if (!t) tiles.set(k, (t = new Geo()));
+  const tiles = new Map(), fines = new Map();
+  const tile = (map, size) => (x, z) => {
+    const k = Math.floor(x / size) + ',' + Math.floor(z / size);
+    let t = map.get(k);
+    if (!t) map.set(k, (t = new Geo()));
     return t;
   };
+  const at = tile(tiles, TILE), fine = tile(fines, FINE);
   const lit = (x, y, z, nx, ny, nz) => (nx * SUN.x + ny * SUN.y + nz * SUN.z <= 0 ? 0 : arena.ray(x + nx * 0.06, y + ny * 0.06, z + nz * 0.06, SUN.x, SUN.y, SUN.z, 40) === Infinity ? 1 : 0);
 
   // kotak dengan sudut dipapas (b) dan gradasi gelap di dekat tanah; cuts = ketinggian tambahan untuk gradasi
-  function box(G, x0, x1, y0, y1, z0, z1, rgb, { b = 0, aoLo = 0.62, aoHi = 1, cuts = [], top = 1, bottom = y0 > 0.3, sun = true } = {}) {
+  function box(G, x0, x1, y0, y1, z0, z1, rgb, { b = 0, aoLo = 0.62, aoHi = 1, cuts = [], top = 1, bottom = y0 > 0.3, sun = true, lay = 0 } = {}) {
+    G.lay = lay;
     const ys = [y0 + (y0 > 0.3 ? b : 0), ...cuts.filter((c) => c > y0 + 0.05 && c < y1 - b - 0.05), y1 - b];
     const ao = (y) => { const g = Math.min(1, y / 0.8); return (aoLo + (1 - aoLo) * g) * (y > y1 - 0.5 && aoHi < 1 ? aoHi : 1); };
     const X0 = x0 + b, X1 = x1 - b, Z0 = z0 + b, Z1 = z1 - b;
@@ -111,6 +68,7 @@ export function buildScenery(arena, group, { mobile = false } = {}) {
         G.ix.push(G.v(ax, yl, az, nx, 0.5, nz, E, 1, s), G.v(bx, yl, bz, nx, 0.5, nz, E, 1, s), G.v(tx, y1, tz, nx, 0.5, nz, E, 1, s));
       }
     }
+    G.lay = 0;
   }
   // benda putar: profil [[r, y], ...] dari bawah ke atas, normal halus
   function lathe(G, cx, cz, prof, n, rgb, { jit = 0, sun = 1, aoLo = 0.65, ry = 0, yb = 0, flat = false } = {}) {
@@ -148,70 +106,37 @@ export function buildScenery(arena, group, { mobile = false } = {}) {
     }
   }
 
-  const hashCol = (x) => [0xff7a3c, 0x3f6fe0, 0xf2c14a][Math.abs(Math.floor(x * 7)) % 3];
-  const INK = rgbOf(0x2a2d42), PAPER = rgbOf(0xf4f7ff);
+  const INK = rgbOf(0x2a2d42), PAPER = rgbOf(0xf4f7ff), WOOD = { lay: LAY.wood }, CON = { lay: LAY.concrete };
   for (const s of arena.solids) {
-    const G = at((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2), rgb = rgbOf(s.col), w = s.x1 - s.x0, d = s.z1 - s.z0;
-    if (s.kind === 'wall') box(G, s.x0, s.x1, s.y0, s.y1, s.z0, s.z1, rgb, { cuts: [0.8, 2.7], aoLo: 0.58, aoHi: 0.82, bottom: s.y0 > 0.3 });
-    else if (s.kind === 'roof') { box(G, s.x0, s.x1, s.y0, s.y1, s.z0, s.z1, rgb, { b: 0.1, bottom: true }); }
-    else if (s.kind === 'crate') {
+    const cx = (s.x0 + s.x1) / 2, cz = (s.z0 + s.z1) / 2, w = s.x1 - s.x0, d = s.z1 - s.z0, G = at(cx, cz), rgb = rgbOf(s.col);
+    if (s.kind === 'crate') {
       // peti: panel sedikit masuk, bingkai di rusuk
-      const t = 0.09, i = 0.035, y0 = s.y0, y1 = s.y1, F = shade(rgb, 0.82);
-      box(G, s.x0 + i, s.x1 - i, y0, y1 - i, s.z0 + i, s.z1 - i, rgb, { aoLo: 0.7, bottom: false });
-      for (const [a, b2] of [[s.x0, s.x0 + t], [s.x1 - t, s.x1]]) for (const [c, e] of [[s.z0, s.z0 + t], [s.z1 - t, s.z1]]) box(G, a, b2, y0, y1, c, e, F, { bottom: false });
+      const t = 0.09, i = 0.035, y0 = s.y0, y1 = s.y1, inside = arena.buildingAt(cx, cz) >= 0, H = inside ? fine(cx, cz) : G, F = shade(rgb, 0.82), sun = !inside;
+      box(H, s.x0 + i, s.x1 - i, y0, y1 - i, s.z0 + i, s.z1 - i, rgb, { aoLo: 0.7, bottom: false, sun, ...WOOD });
+      for (const [a, b2] of [[s.x0, s.x0 + t], [s.x1 - t, s.x1]]) for (const [c, e] of [[s.z0, s.z0 + t], [s.z1 - t, s.z1]]) box(H, a, b2, y0, y1, c, e, F, { bottom: false, sun });
       for (const [a, b2] of [[y0, y0 + t], [y1 - t, y1]]) {
-        for (const [c, e] of [[s.z0, s.z0 + t], [s.z1 - t, s.z1]]) box(G, s.x0 + t, s.x1 - t, a, b2, c, e, F, { aoLo: 0.75 });
-        for (const [c, e] of [[s.x0, s.x0 + t], [s.x1 - t, s.x1]]) box(G, c, e, a, b2, s.z0 + t, s.z1 - t, F, { aoLo: 0.75 });
+        for (const [c, e] of [[s.z0, s.z0 + t], [s.z1 - t, s.z1]]) box(H, s.x0 + t, s.x1 - t, a, b2, c, e, F, { aoLo: 0.75, sun });
+        for (const [c, e] of [[s.x0, s.x0 + t], [s.x1 - t, s.x1]]) box(H, c, e, a, b2, s.z0 + t, s.z1 - t, F, { aoLo: 0.75, sun });
       }
-    } else if (s.kind === 'rock') rock(G, s, rgb);
+    } else if (s.kind === 'rock') { G.lay = LAY.plaster; rock(G, s, rgb); G.lay = 0; }
     else if (s.kind === 'barrier') {
       // pembatas jalan: kaki lebar, badan menyempit
       const lx = w > d, y = s.y1;
-      box(G, s.x0, s.x1, 0, 0.24, s.z0, s.z1, rgb, { b: 0.05 });
-      if (lx) box(G, s.x0 + 0.04, s.x1 - 0.04, 0.24, y, s.z0 + 0.11, s.z1 - 0.11, rgb, { b: 0.05, aoLo: 0.8, cuts: [0.7] });
-      else box(G, s.x0 + 0.11, s.x1 - 0.11, 0.24, y, s.z0 + 0.04, s.z1 - 0.04, rgb, { b: 0.05, aoLo: 0.8, cuts: [0.7] });
+      box(G, s.x0, s.x1, 0, 0.24, s.z0, s.z1, rgb, { b: 0.05, ...CON });
+      if (lx) box(G, s.x0 + 0.04, s.x1 - 0.04, 0.24, y, s.z0 + 0.11, s.z1 - 0.11, rgb, { b: 0.05, aoLo: 0.8, cuts: [0.7], ...CON });
+      else box(G, s.x0 + 0.11, s.x1 - 0.11, 0.24, y, s.z0 + 0.04, s.z1 - 0.04, rgb, { b: 0.05, aoLo: 0.8, cuts: [0.7], ...CON });
+      // garis peringatan di punggungnya
+      box(fine(cx, cz), s.x0 + 0.1, s.x1 - 0.1, y - 0.02, y + 0.03, s.z0 + 0.1, s.z1 - 0.1, rgbOf(0xe88a55), { aoLo: 1 });
     } else if (s.kind === 'tank') {
-      const cx = (s.x0 + s.x1) / 2, cz = (s.z0 + s.z1) / 2, r = w / 2 + 0.06, h = s.y1, D = shade(rgb, 0.78);
-      lathe(G, cx, cz, [[r, 0], [r, 0.12], [r * 0.97, 0.16], [r * 0.97, h * 0.48], [r, h * 0.5], [r, h * 0.54], [r * 0.97, h * 0.56], [r * 0.97, h - 0.2], [r * 0.9, h - 0.05], [r * 0.5, h + 0.06], [0.001, h + 0.08]], 18, rgb, { flat: true });
+      const r = w / 2 + 0.06, h = s.y1, C = rgbOf(0x5f86c4), D = shade(C, 0.78);
+      lathe(G, cx, cz, [[r, 0], [r, 0.12], [r * 0.97, 0.16], [r * 0.97, h * 0.48], [r, h * 0.5], [r, h * 0.54], [r * 0.97, h * 0.56], [r * 0.97, h - 0.2], [r * 0.9, h - 0.05], [r * 0.5, h + 0.06], [0.001, h + 0.08]], 18, C, { flat: true });
       lathe(G, cx, cz, [[r * 0.22, h], [r * 0.22, h + 0.22], [0.001, h + 0.24]], 10, D, { yb: -1, flat: true });
-      box(G, cx + r - 0.04, cx + r + 0.05, 0.1, h, cz - 0.2, cz - 0.15, INK, {}); box(G, cx + r - 0.04, cx + r + 0.05, 0.1, h, cz + 0.15, cz + 0.2, INK, {});
-      for (let y = 0.35; y < h - 0.1; y += 0.34) box(G, cx + r - 0.02, cx + r + 0.04, y, y + 0.04, cz - 0.15, cz + 0.15, INK, {});
-    } else if (s.kind !== 'trunk') box(G, s.x0, s.x1, s.y0, s.y1, s.z0, s.z1, rgb, { b: 0.04 });
-  }
-  for (const v of arena.vis) if (v.y > 3 && v.h > 1) {
-    // toren air di atap: kaki besi, badan bergelang
-    const G = at(v.x, v.z), y = v.y - v.h / 2, r = 0.5, c = rgbOf(hashCol(v.x)), W = [[r * 0.9, y + 0.32], [r, y + 0.4]];
-    for (let i = 0; i < 3; i++) W.push([r, y + 0.58 + i * 0.26], [r * 0.95, y + 0.61 + i * 0.26], [r, y + 0.64 + i * 0.26]);
-    lathe(G, v.x, v.z, [[0.001, y + 0.32], ...W, [r * 0.8, y + 1.34], [r * 0.3, y + 1.44], [r * 0.28, y + 1.52], [0.001, y + 1.54]], mobile ? 12 : 18, c, { flat: true });
-    for (const [ox, oz] of [[-0.36, -0.36], [0.36, -0.36], [-0.36, 0.36], [0.36, 0.36]]) box(G, v.x + ox - 0.035, v.x + ox + 0.035, y, y + 0.36, v.z + oz - 0.035, v.z + oz + 0.035, INK, { aoLo: 1 });
-  } else if (v.y > 3) box(at(v.x, v.z), v.x - v.w / 2, v.x + v.w / 2, v.y - v.h / 2, v.y + v.h / 2, v.z - v.d / 2, v.z + v.d / 2, rgbOf(v.col), { b: Math.min(0.04, v.h / 4), bottom: true });
-  // kusen jendela dan pintu, lis bawah dinding
-  for (const b of arena.buildings) {
-    const G = at(b.cx, b.cz), trim = b.roofCol === 0x1e212b ? rgbOf(0x627acf) : shade(rgbOf(b.roofCol), 0.92);
-    // kaki dinding, tiang sudut, talang, dan panel atap; semuanya menempel tipis di dinding yang padat
-    const wall = rgbOf(b.wallCol), foot = shade(wall, 0.66), post = shade(wall, 1.06), hw = b.w / 2 + 0.175, hd = b.d / 2 + 0.175, door = b.ops.find((o) => o.k === 'door');
-    for (const [ax, f, L, n] of [['x', b.cz - hd, hw, -1], ['x', b.cz + hd, hw, 1], ['z', b.cx - hw, hd, -1], ['z', b.cx + hw, hd, 1]]) {
-      const gap = door && door.ax === ax && Math.abs(f - door.f) < 0.3 ? [door.p - door.wd / 2 - 0.1, door.p + door.wd / 2 + 0.1] : null, lo = Math.min(f, f + n * 0.045), hi = Math.max(f, f + n * 0.045);
-      const put = (u0, u1, y0, y1, c) => { if (u1 - u0 < 0.05) return; if (ax === 'x') box(G, b.cx + u0, b.cx + u1, y0, y1, lo, hi, c, { bottom: y0 > 0.3 }); else box(G, lo, hi, y0, y1, b.cz + u0, b.cz + u1, c, { bottom: y0 > 0.3 }); };
-      for (const [u0, u1] of gap ? [[-L, gap[0]], [gap[1], L]] : [[-L, L]]) put(u0, u1, 0, 0.42, foot);
-      put(-L, -L + 0.24, 0.42, 3.2, post); put(L - 0.24, L, 0.42, 3.2, post); put(-L + 0.24, L - 0.24, 2.98, 3.2, shade(wall, 0.84));
-    }
-    for (let i = 0, n = Math.max(3, Math.round(b.w / 1.1)); i < n; i++) { const x = b.cx - b.w / 2 + (i + 0.5) * (b.w / n); box(G, x - 0.05, x + 0.05, 3.5, 3.56, b.cz - b.d / 2 - 0.2, b.cz + b.d / 2 + 0.2, shade(rgbOf(b.roofCol), 0.82), { aoLo: 1 }); }
-    for (const o of b.ops || []) {
-      const f = 0.1, e = 0.06 + 0.35 / 2, a0 = o.p - o.wd / 2, a1 = o.p + o.wd / 2;
-      const bar = (u0, u1, y0, y1) => { if (o.ax === 'x') box(G, b.cx + u0, b.cx + u1, y0, y1, o.f - e, o.f + e, trim, { bottom: true }); else box(G, o.f - e, o.f + e, y0, y1, b.cz + u0, b.cz + u1, trim, { bottom: true }); };
-      const t = 0.015; // menonjol sedikit ke dalam bukaan, supaya tidak berebut piksel dengan sisi dinding
-      bar(a0 - f, a0 + t, o.y0, o.y1 + f); bar(a1 - t, a1 + f, o.y0, o.y1 + f); bar(a0 + t, a1 - t, o.y1 - t, o.y1 + f);
-      if (o.k === 'win') { if (o.ax === 'x') box(G, b.cx + a0 - f * 1.6, b.cx + a1 + f * 1.6, o.y0 - 0.09, o.y0 + t, o.f - e - 0.07, o.f + e + 0.07, PAPER, { bottom: true }); else box(G, o.f - e - 0.07, o.f + e + 0.07, o.y0 - 0.09, o.y0 + t, b.cz + a0 - f * 1.6, b.cz + a1 + f * 1.6, PAPER, { bottom: true }); }
-      else {
-        // kanopi kecil di atas pintu, lampu di sampingnya, dan anak tangga
-        const lx = b.door.x + (o.ax === 'x' ? o.wd / 2 + 0.45 : b.door.nx * 0.24), lz = b.door.z + (o.ax === 'x' ? b.door.nz * 0.24 : o.wd / 2 + 0.45);
-        box(G, lx - 0.07, lx + 0.07, 1.95, 2.2, lz - 0.07, lz + 0.07, rgbOf(0xffe08a), { b: 0.02, aoLo: 1 }); box(G, lx - 0.09, lx + 0.09, 2.2, 2.25, lz - 0.09, lz + 0.09, INK, { aoLo: 1 });
-        const n = b.door.nx || b.door.nz, o0 = Math.min(o.f, o.f + n * 1.0), o1 = Math.max(o.f, o.f + n * 1.0);
-        if (o.ax === 'x') box(G, b.cx + a0 - 0.35, b.cx + a1 + 0.35, 2.62, 2.74, o0, o1, trim, { bottom: true }); else box(G, o0, o1, 2.62, 2.74, b.cz + a0 - 0.35, b.cz + a1 + 0.35, trim, { bottom: true });
-      }
+      const H = fine(cx, cz);
+      box(H, cx + r - 0.04, cx + r + 0.05, 0.1, h, cz - 0.2, cz - 0.15, INK, {}); box(H, cx + r - 0.04, cx + r + 0.05, 0.1, h, cz + 0.15, cz + 0.2, INK, {});
+      for (let y = 0.35; y < h - 0.1; y += 0.34) box(H, cx + r - 0.02, cx + r + 0.04, y, y + 0.04, cz - 0.15, cz + 0.15, INK, {});
     }
   }
+  drawHouses(arena, { base: at, fine, box, lathe, lit, mobile });
   // pohon: cemara, kelapa di pinggir pulau, dan pohon rindang. Satu kelompok memakai jenis yang sama.
   const BARK = rgbOf(0x6b4f5c), PALMBARK = rgbOf(0xb08d78), NUT = rgbOf(0x8a5a3c), leafC = [0x2f9e7e, 0x43b088, 0x1f8a78, 0x5dbb7f].map(rgbOf), palmC = [0x37a875, 0x58bd74].map(rgbOf);
   const hash = (x, z) => { const v = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return v - Math.floor(v); };
@@ -273,10 +198,6 @@ export function buildScenery(arena, group, { mobile = false } = {}) {
     const l = Math.hypot(r.x1 - r.x0, r.z1 - r.z0), ux = (r.x1 - r.x0) / l, uz = (r.z1 - r.z0) / l;
     for (let t = 3; t < l - 3; t += 4.8) { const x = r.x0 + ux * t, z = r.z0 + uz * t; if (!arena.roads.some((q) => { if (q === r) return false; const dx = q.x1 - q.x0, dz = q.z1 - q.z0, u = Math.max(0, Math.min(1, ((x - q.x0) * dx + (z - q.z0) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - q.x0 - dx * u, z - q.z0 - dz * u) < 4; })) flat(x, z, ux, uz, 1.1, 0.09, 0.02, PAPER); }
   }
-  for (const b of arena.buildings) {
-    const c = rgbOf([0xc94f6d, 0x4f6fc9, 0xd99a3c, 0x4a9c86][b.g % 4]), l = b.w * 0.26, w = b.d * 0.26;
-    flat(b.cx, b.cz, 1, 0, l, w, 0.02, c); flat(b.cx, b.cz, 1, 0, l - 0.14, w - 0.14, 0.028, shade(c, 1.35)); flat(b.cx, b.cz, 1, 0, l - 0.24, w - 0.24, 0.036, c);
-  }
   const blobLow = (G, x, y, z, r, rgb, sun) => { const { p, ix } = r > 0.1 ? SMALL : TINY, k = G.k; for (let i = 0; i < p.length; i += 3) G.v(x + p[i] * r, Math.max(0, y + p[i + 1] * r), z + p[i + 2] * r, p[i], p[i + 1], p[i + 2], rgb, 0.65 + 0.35 * Math.max(0, p[i + 1]), sun); for (const i of ix) G.ix.push(k + i); };
   // rumput pendek dan kerikil: hanya hiasan, tidak menutupi pemain
   const nT = Math.round(Math.min(arena.R * arena.R * 0.055, mobile ? 2600 : 7000)), TC = [0x7cc6a3, 0x5fb091, 0xa5dfb6, 0x4fa58e, 0xb6e3a8].map(rgbOf), FL = [0xff8fb8, 0xffd23f, 0xffffff, 0xff7a4a].map(rgbOf);
@@ -284,7 +205,7 @@ export function buildScenery(arena, group, { mobile = false } = {}) {
     const a = R() * 6.283, r = Math.sqrt(R()) * (arena.R + 6), x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (arena.blockedAt(x, z, 0.35, 0, 1) || arena.roads.some((q) => { const dx = q.x1 - q.x0, dz = q.z1 - q.z0, l2 = dx * dx + dz * dz, u = Math.max(0, Math.min(1, ((x - q.x0) * dx + (z - q.z0) * dz) / l2)); return Math.hypot(x - q.x0 - dx * u, z - q.z0 - dz * u) < 2.4; })) continue;
     if (arena.buildings.some((b) => Math.abs(x - b.cx) < b.w / 2 + 0.3 && Math.abs(z - b.cz) < b.d / 2 + 0.3)) continue;
-    const G = at(x, z), c = TC[(R() * TC.length) | 0], s = lit(x, 0.1, z, 0, 1, 0);
+    const G = fine(x, z), c = TC[(R() * TC.length) | 0], s = lit(x, 0.1, z, 0, 1, 0);
     for (let k = 0, m = 3 + ((R() * 3) | 0); k < m; k++) {
       const b = R() * 6.283, w = 0.022 + R() * 0.02, h = 0.13 + R() * 0.17, ox = x + (R() - 0.5) * 0.28, oz = z + (R() - 0.5) * 0.28, cx = Math.cos(b) * w, cz = Math.sin(b) * w, lx = (R() - 0.5) * 0.14, lz = (R() - 0.5) * 0.14;
       const p = G.v(ox - cx, 0, oz - cz, 0, 1, 0, c, 0.62, s), q = G.v(ox + cx, 0, oz + cz, 0, 1, 0, c, 0.62, s), t = G.v(ox + lx, h, oz + lz, 0, 1, 0, c, 1.0, s);
@@ -294,11 +215,12 @@ export function buildScenery(arena, group, { mobile = false } = {}) {
     if (i % 9 === 0) { const f = FL[(R() * 4) | 0]; for (let j = 0; j < 3; j++) blobLow(G, x + (R() - 0.5) * 0.7, 0.2 + R() * 0.12, z + (R() - 0.5) * 0.7, 0.055, f, s); }
     if (i % 23 === 0 && !arena.blockedAt(x, z, 0.8, 0, 1)) for (let j = 0; j < 3; j++) blobLow(G, x + (R() - 0.5) * 0.8, 0.14, z + (R() - 0.5) * 0.8, 0.26 + R() * 0.14, leafC[(R() * 4) | 0], s);
   }
-  const out = [];
-  for (const G of tiles.values()) {
-    const m = G.build(mat), bs = m.geometry.boundingSphere;
+  const out = [], see = mobile ? 62 : 105;
+  for (const [map, far] of [[tiles, Infinity], [fines, see]]) for (const G of map.values()) {
+    if (!G.ix.length) continue;
+    const m = new THREE.Mesh(G.geometry(), mat), bs = m.geometry.boundingSphere;
     m.matrixAutoUpdate = false;
-    out.push({ m, x: bs.center.x, z: bs.center.z, r: bs.radius });
+    out.push({ m, x: bs.center.x, z: bs.center.z, r: bs.radius, far });
     group.add(m);
   }
   const ground = buildGround(arena, SUN, mobile);

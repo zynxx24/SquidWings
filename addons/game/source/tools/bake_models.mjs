@@ -137,9 +137,9 @@ function pack(list, occ, dist) {
 const matId = (p, where) => { const i = MATS.indexOf(p.mat); if (i < 0) throw new Error(`${where}: bahan "${p.mat}" tidak dikenal (bagian ${p.name})`); return i; };
 
 // senjata: bagian bergerak disimpan sebagai rentang indeks sendiri
-const MOVING = { pistol: ['slide', 'mag', 'hammer'], ar: ['mag', 'bolt', 'charge'], shotgun: ['pump', 'bolt'], amr: ['bolt', 'mag'] };
+const MOVING = { pistol: ['slide', 'mag', 'hammer'], ar: ['mag', 'bolt', 'charge'], shotgun: ['pump', 'bolt'], amr: ['bolt', 'mag'], smg: ['mag', 'bolt', 'charge'], revolver: ['mag', 'hammer'], dmr: ['mag', 'bolt'] };
 const out = {}, farGuns = [];
-for (const w of ['pistol', 'ar', 'shotgun', 'amr']) {
+for (const w of Object.keys(MOVING)) {
   const parts = loadForma(w), groups = new Map(), occ = [];
   for (const p of parts) {
     const T = trisOf(p); if (p.mat !== 'glass') occ.push(...T);
@@ -155,14 +155,14 @@ for (const w of ['pistol', 'ar', 'shotgun', 'amr']) {
   process.stdout.write(`${w}: ${list.length} segitiga\n`);
 }
 {
-  const parts = loadForma('hands'), list = [], ranges = {}, occ = { r: [], l: [], arm: [] };
-  const by = { r: [], l: [], arm: [] };
+  const parts = loadForma('hands'), list = [], ranges = {}, occ = { r: [], l: [], fist: [], arm: [] };
+  const by = { r: [], l: [], fist: [], arm: [] };
   for (const p of parts) { const k = p.name.split('_')[0], T = trisOf(p); occ[k].push(...T); by[k].push(...corners(T).map((tri) => ({ tri, a: matId(p, 'hands'), b: 0 }))); }
-  for (const k of ['r', 'l', 'arm']) { ranges[k] = [list.length * 3, by[k].length * 3]; list.push(...by[k]); }
+  for (const k of ['r', 'l', 'fist', 'arm']) { ranges[k] = [list.length * 3, by[k].length * 3]; list.push(...by[k]); }
   // tangan kanan dan kiri dibuat di titik yang sama, jadi AO dihitung per tangan
   const packed = {};
-  for (const k of ['r', 'l', 'arm']) packed[k] = pack(by[k], occ[k], 0.04);
-  Object.assign(out, { handR: packed.r, handL: packed.l, arm: packed.arm });
+  for (const k of ['r', 'l', 'fist', 'arm']) packed[k] = pack(by[k], occ[k], 0.04);
+  Object.assign(out, { handR: packed.r, handL: packed.l, fist: packed.fist, arm: packed.arm });
   process.stdout.write(`tangan: ${list.length} segitiga\n`);
 }
 // badan dekat, dan versi jauh: sisi lebih sedikit, tanpa detail kecil, senjata tinggal siluetnya

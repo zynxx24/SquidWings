@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WIDS } from './ai.js';
 import { modelGeometry, matTable, LIGHT, SURFACE_PARS, MATS } from './models.js';
 
 // Semua pemain dan bot digambar dari satu kerangka: 14 tulang per karakter disimpan sebagai baris di tekstur float,
@@ -11,15 +12,19 @@ const FAR_D = 24;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = (t) => t * t * (3 - 2 * t);
-export const WID = { pistol: 0, ar: 1, shotgun: 2, amr: 3 };
-const GUNS = ['pistolFar', 'arFar', 'shotgunFar', 'amrFar'];
+export const WID = Object.fromEntries(WIDS.map((w, i) => [w, i]));
+const GUNS = WIDS.filter((w) => w !== 'fist').map((w) => w + 'Far');
 
-// titik pegang di model senjata (meter, sumbu game) dan letak senjata terhadap bahu saat membidik
+// titik pegang di model senjata (meter, sumbu game), letak senjata terhadap bahu saat membidik, dan moncong [y, z]. Urutannya WIDS.
 const HOLD = [
-  { grip: [0, -0.045, 0.05], sup: [0.005, -0.06, 0.035], at: [0.0, -0.04, -0.5] },
-  { grip: [0, -0.085, 0.075], sup: [0, -0.03, -0.3], at: [0.1, -0.06, -0.3] },
-  { grip: [0, -0.085, 0.09], sup: [0, -0.05, -0.32], at: [0.1, -0.06, -0.3] },
-  { grip: [0, -0.085, 0.095], sup: [0, -0.03, -0.34], at: [0.1, -0.06, -0.28] },
+  { grip: [0, -0.045, 0.05], sup: [0.005, -0.06, 0.035], at: [0.0, -0.04, -0.5], tip: [0.035, -0.17] },
+  { grip: [0, -0.085, 0.075], sup: [0, -0.03, -0.3], at: [0.1, -0.06, -0.3], tip: [0.017, -0.65], long: 1 },
+  { grip: [0, -0.085, 0.09], sup: [0, -0.05, -0.32], at: [0.1, -0.06, -0.3], tip: [0.026, -0.65], long: 1 },
+  { grip: [0, -0.085, 0.095], sup: [0, -0.03, -0.34], at: [0.1, -0.06, -0.28], tip: [0.014, -1.07], long: 1 },
+  { grip: [0, -0.085, 0.07], sup: [0, -0.04, -0.23], at: [0.1, -0.06, -0.3], tip: [0.018, -0.39], long: 1 },
+  { grip: [0, -0.045, 0.05], sup: [0.005, -0.06, 0.035], at: [0.0, -0.04, -0.5], tip: [0.043, -0.24] },
+  { grip: [0, -0.085, 0.085], sup: [0, -0.04, -0.34], at: [0.1, -0.06, -0.3], tip: [0.016, -0.83], long: 1 },
+  { grip: [0.13, 0, 0.1], sup: [-0.13, 0.02, 0.06], at: [0.0, -0.12, -0.36], tip: [0, -0.1], bare: 1 },
 ];
 const S_R = [0.19, 1.405, 0], S_L = [-0.19, 1.405, 0], H_R = [0.088, 0.9, 0], H_L = [-0.088, 0.9, 0];
 const REST = { elbow: 1.18, wrist: 0.93, knee: 0.505, ankle: 0.09, armX: 0.214, legX: 0.094 };
@@ -157,7 +162,7 @@ export class Crowd {
 
   // s: { x, y, z, yaw, pitch, vx, vz, phase, mv, crouch, aim, wid, vest, helm, flash, fire, reload, sc, dead(0..1), deadDir, air, vis }
   pose(i, s, dist) {
-    const M = this.M, T = this.T, R = this.root, sc = s.sc || 1, far = dist > FAR_D;
+    const M = this.M, T = this.T, R = this.root, H = HOLD[s.wid], sc = s.sc || 1, far = dist > FAR_D;
     const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), dead = s.dead ? ease(clamp(s.dead, 0, 1)) : 0, live = 1 - dead;
     const mv = s.mv * live, cr = s.crouch * live, air = s.air ? 1 : 0;
     // arah gerak di ruang badan
@@ -174,17 +179,17 @@ export class Crowd {
     const hy = bob - drop, sway = Math.sin(ph) * 0.025 * mv;
     rotAt(M[HIPS], lean * uz * -1 * -0.6 - cr * 0.1, Math.sin(ph) * 0.1 * mv * -uz, -lean * ux * 0.5, 0, 0.94, 0, sway, hy, cr * 0.04);
     const pit = clamp(s.pitch, -1.1, 1.1) * live, aim = s.aim * live, tw = -Math.sin(ph) * 0.14 * mv * (1 - aim * 0.7);
-    rotAt(T, pit * 0.4 * aim - lean * 1.1 * Math.max(0, -uz) - cr * 0.26 - 0.03, tw - 0.32 * aim * (s.wid ? 1 : 0.15), 0, 0, 1.02, 0.01, 0, 0, 0);
+    rotAt(T, pit * 0.4 * aim - lean * 1.1 * Math.max(0, -uz) - cr * 0.26 - 0.03, tw - 0.32 * aim * (H.long ? 1 : 0.15), 0, 0, 1.02, 0.01, 0, 0, 0);
     mul(M[CHEST], M[HIPS], T);
-    rotAt(T, pit * 0.5 + lean * 0.8 + cr * 0.22 - dead * 0.3, -tw + 0.32 * aim * (s.wid ? 1 : 0.15), aim * (s.wid ? 0.1 : 0), 0, 1.48, 0.0, 0, 0, 0);
+    rotAt(T, pit * 0.5 + lean * 0.8 + cr * 0.22 - dead * 0.3, -tw + 0.32 * aim * (H.long ? 1 : 0.15), aim * (H.long ? 0.1 : 0), 0, 1.48, 0.0, 0, 0, 0);
     mul(M[HEAD], M[CHEST], T);
 
     // senjata: siap (silang di dada) -> membidik (menempel bahu, searah pandangan)
-    const H = HOLD[s.wid], kick = s.fire * 0.04, rel = s.reload > 0 ? Math.sin(Math.min(1, s.reload) * Math.PI) : 0;
+    const kick = s.fire * (H.bare ? -0.2 : 0.04), rel = s.reload > 0 ? Math.sin(Math.min(1, s.reload) * Math.PI) : 0;
     const A = this.a, B = this.b, C = this.c;
     tf(A, M[CHEST], S_R[0], S_R[1], S_R[2]);
-    const gx = lerp(0.1, H.at[0] * 0.9, aim), gy = lerp(1.14 + hy + (s.wid ? 0 : -0.05), A[1] + 0.06 + H.at[1] + pit * 0.28, aim) - dead * 0.3, gz = lerp(-0.22, H.at[2] - 0.02 + kick, aim);
-    const g0 = lerp(-0.5 - run * 0.15, pit, aim) + kick * 1.5 - rel * 0.35, g1 = lerp(s.wid ? 0.7 : 0.25, 0, aim) + dead * 0.4, g2 = lerp(0.25, 0, aim) + rel * 0.5;
+    const gx = lerp(0.1, H.at[0] * 0.9, aim), gy = lerp(1.14 + hy + (H.long ? 0 : -0.05), A[1] + 0.06 + H.at[1] + pit * 0.28, aim) - dead * 0.3, gz = lerp(-0.22, H.at[2] - 0.02 + kick, aim);
+    const g0 = lerp(H.bare ? 0 : -0.5 - run * 0.15, pit, aim) + (H.bare ? 0 : kick * 1.5) - rel * 0.35, g1 = lerp(H.long ? 0.7 : H.bare ? 0 : 0.25, 0, aim) + dead * 0.4, g2 = lerp(H.bare ? 0 : 0.25, 0, aim) + rel * 0.5;
     rotAt(M[GUN], g0, g1, g2, 0, 0, 0, gx + Math.sin(ph) * 0.02 * mv, gy + Math.sin(ph * 2) * 0.012 * mv, gz);
 
     // lengan kanan ke gagang, kiri ke pelindung laras (atau ke magasin saat isi ulang)
@@ -226,7 +231,7 @@ export class Crowd {
     if (i >= this.max) this.max = i + 1;
     const L = far ? this.far : this.near;
     L.rows.array[L.n++] = i;
-    const G = this.guns[s.wid]; G.rows.array[G.n++] = i;
+    const G = this.guns[s.wid]; if (G) G.rows.array[G.n++] = i; // tinju: tidak ada senjatanya
     if (dist < 70 && this.blob.count < this.cap) {
       const z = (s.ground || 0) + 0.03, r = (0.95 + dead * 0.7) * sc * (1 - clamp((s.y - (s.ground || 0)) * 0.25, 0, 0.7));
       this._mm.makeScale(r, 1, r).setPosition(s.x + Math.sin(s.yaw) * dead * 0.7 * (s.deadDir || 1), z, s.z + Math.cos(s.yaw) * dead * 0.7 * (s.deadDir || 1));
@@ -236,7 +241,7 @@ export class Crowd {
 
   // titik moncong senjata karakter i di dunia (untuk jejak peluru)
   muzzle(i, wid, out) {
-    const z = [-0.17, -0.65, -0.65, -1.07][wid], y = [0.035, 0.017, 0.026, 0.014][wid], o = (i * W + GUN * 3) * 4, D = this.data;
+    const [y, z] = HOLD[wid].tip, o = (i * W + GUN * 3) * 4, D = this.data;
     for (let r = 0; r < 3; r++) out[r] = D[o + r * 4 + 1] * y + D[o + r * 4 + 2] * z + D[o + r * 4 + 3];
     return out;
   }

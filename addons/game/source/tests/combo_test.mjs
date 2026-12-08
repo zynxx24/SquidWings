@@ -5,7 +5,7 @@
 import puppeteer from 'puppeteer-core';
 const [file, frames = 24000, seed = 7] = process.argv.slice(2);
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, protocolTimeout: 900000,
-  args: ['--no-sandbox', '--enable-gpu', '--use-angle=gl', '--ignore-gpu-blocklist', '--mute-audio'] });
+  args: ['--no-sandbox', '--enable-gpu', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--mute-audio'] });
 const page = await browser.newPage();
 await page.setViewport({ width: 640, height: 360, deviceScaleFactor: 1 });
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
@@ -39,18 +39,19 @@ await page.evaluate(() => {
 await new Promise((r) => setTimeout(r, 200));
 const ev = (fn, ...a) => page.evaluate(fn, ...a);
 let s;
+const MAG = [12, 30, 6, 5, 32, 6, 12];
 
 // ---------- yang dilaporkan
 s = await ev(() => { const T = window.__T; T.fresh(); T.key('KeyW', true); T.run(40); const run = T.speed(); T.key('Space', true); T.key('Space', false); T.run(6); T.fire(true); T.run(40); const r = { lari: run, shots: T.shots.length, offMax: Math.max(0, ...T.shots.map((x) => x.off)), air: window.__riso.P.air }; T.fire(false); T.key('KeyW', false); return r; });
 check('lari + lompat + tembak: laras searah peluru', s.shots > 2 && s.offMax < 0.22, s);
 s = await ev(() => { const T = window.__T; T.fresh(); T.key('KeyW', true); T.run(40); const run = T.speed(); T.fire(true); let off = 0, sprint = 0; T.run(50, (i) => { if (i > 1 && T.S.sprint) sprint++; }); const sp = T.speed(); off = Math.max(...T.shots.map((x) => x.off)); T.fire(false); T.run(60); const r = { lari: run, sambilTembak: sp, sesudah: T.speed(), off, sprint }; T.key('KeyW', false); return r; });
 check('menembak sambil lari jadi lambat, lalu lari lagi', s.lari > 6 && s.sambilTembak < 3.6 && s.sesudah > 6 && s.sprint === 0 && s.off < 0.22, s);
-s = await ev(() => { const T = window.__T, r = window.__riso; const out = []; for (const w of [0, 1, 2, 3]) { T.fresh(); if (r.vm.cur !== w) r.select(w); T.run(40); T.fire(true); T.run(3); T.fire(false); T.run(90); r.I.onAimHold(true); T.run(30); const ads = T.S.ads; T.key('KeyR', true); T.key('KeyR', false); T.run(14); const reload = T.S.reload >= 0; let worst = 0; T.run(8, () => { if (T.S.reload >= 0) worst = Math.max(worst, T.S.ads); }); T.run(260); out.push({ w, ads, reload, bidikSaatIsi: worst, bidikLagi: T.S.ads, isi: r.ammo[w] }); r.I.onAimHold(false); } return out; });
-check('isi ulang menurunkan bidikan, klik kanan yang ditahan membidik lagi sesudahnya', s.every((x) => x.ads === 1 && x.reload && x.bidikSaatIsi < 0.05 && x.bidikLagi === 1 && x.isi === [12, 30, 6, 5][x.w]), s);
-s = await ev(() => { const T = window.__T, r = window.__riso; const out = []; for (const w of [1, 3]) { T.fresh(); if (r.vm.cur !== w) r.select(w); T.run(40); T.fire(true); T.run(3); T.fire(false); T.run(90); T.key('KeyR', true); T.key('KeyR', false); T.run(5); T.key('Space', true); T.key('Space', false); r.I.onAimHold(true); let both = 0, lens = 0; T.run(60, () => { if (T.S.reload >= 0 && T.S.ads > 0.05) both++; if (T.S.reload >= 0 && T.S.scoped) lens++; }); r.I.onAimHold(false); out.push({ w, both, lens }); } return out; });
+s = await ev(() => { const T = window.__T, r = window.__riso; const out = []; for (const w of [0, 1, 2, 3, 4, 5, 6]) { T.fresh(); if (r.vm.cur !== w) r.select(w); T.run(40); T.fire(true); T.run(3); T.fire(false); T.run(90); r.I.onAimHold(true); T.run(30); const ads = T.S.ads; T.key('KeyR', true); T.key('KeyR', false); T.run(14); const reload = T.S.reload >= 0; let worst = 0; T.run(8, () => { if (T.S.reload >= 0) worst = Math.max(worst, T.S.ads); }); T.run(320); out.push({ w, ads, reload, bidikSaatIsi: worst, bidikLagi: T.S.ads, isi: r.ammo[w] }); r.I.onAimHold(false); } return out; });
+check('isi ulang menurunkan bidikan, klik kanan yang ditahan membidik lagi sesudahnya', s.every((x) => x.ads === 1 && x.reload && x.bidikSaatIsi < 0.05 && x.bidikLagi === 1 && x.isi === MAG[x.w]), s);
+s = await ev(() => { const T = window.__T, r = window.__riso; const out = []; for (const w of [1, 3, 5, 6]) { T.fresh(); if (r.vm.cur !== w) r.select(w); T.run(40); T.fire(true); T.run(3); T.fire(false); T.run(90); T.key('KeyR', true); T.key('KeyR', false); T.run(5); T.key('Space', true); T.key('Space', false); r.I.onAimHold(true); let both = 0, lens = 0; T.run(60, () => { if (T.S.reload >= 0 && T.S.ads > 0.05) both++; if (T.S.reload >= 0 && T.S.scoped) lens++; }); r.I.onAimHold(false); out.push({ w, both, lens }); } return out; });
 check('lompat + bidik + isi ulang: tidak pernah bersamaan', s.every((x) => !x.both && !x.lens), s);
-s = await ev(() => { const T = window.__T, r = window.__riso; const out = {}; for (const w of [0, 1, 2, 3]) { T.fresh(); if (r.vm.cur !== w) r.select(w); T.run(60); const p0 = T.pitch(); let top = 0; if (w === 1) T.fire(true); T.run(w === 1 ? 62 : 20, (i) => { if (w !== 1 && i === 0) { T.fire(true); T.fire(false); } top = Math.max(top, T.pitch() - p0); }); T.fire(false); const n = T.shots.length; T.run(90); out[w] = { tembakan: n, naikDerajat: +(top * 57.3).toFixed(2), sisa: +((T.pitch() - p0) * 57.3).toFixed(2) }; } return out; });
-check('recoil: bidikan naik lalu kembali', s[0].naikDerajat > 0.7 && s[1].naikDerajat > 4 && s[2].naikDerajat > 2 && s[3].naikDerajat > 3 && [0, 1, 2, 3].every((w) => Math.abs(s[w].sisa) < 0.3), s);
+s = await ev(() => { const T = window.__T, r = window.__riso; const out = {}; for (const w of [0, 1, 2, 3, 4, 5, 6]) { T.fresh(); if (r.vm.cur !== w) r.select(w); T.run(60); const p0 = T.pitch(); let top = 0; const auto = w === 1 || w === 4; if (auto) T.fire(true); T.run(auto ? 62 : 20, (i) => { if (!auto && i === 0) { T.fire(true); T.fire(false); } top = Math.max(top, T.pitch() - p0); }); T.fire(false); const n = T.shots.length; T.run(90); out[w] = { tembakan: n, naikDerajat: +(top * 57.3).toFixed(2), sisa: +((T.pitch() - p0) * 57.3).toFixed(2) }; } return out; });
+check('recoil: bidikan naik lalu kembali', s[0].naikDerajat > 0.7 && s[1].naikDerajat > 4 && s[2].naikDerajat > 2 && s[3].naikDerajat > 3 && s[4].naikDerajat > 2 && s[5].naikDerajat > 1.5 && s[6].naikDerajat > 1 && [0, 1, 2, 3, 4, 5, 6].every((w) => Math.abs(s[w].sisa) < 0.3), s);
 s = await ev(() => { const T = window.__T, r = window.__riso; T.fresh(); r.I.onAimHold(true); T.run(40); T.key('Space', true); T.key('Space', false); let worst = 0; const d = r.vm.defs[1]; T.run(45, () => { const e = d.group.matrix.elements; worst = Math.max(worst, Math.abs(Math.atan2(e[13] + d.sight / 100, -e[14]))); }); r.I.onAimHold(false); return +(worst * 57.3).toFixed(2); });
 check('lompat sambil bidik: pejera tetap di tengah layar', s < 2, s + ' derajat');
 
@@ -59,7 +60,7 @@ s = await ev((N, seed0) => {
   const T = window.__T, r = window.__riso, P = r.P, I = r.I; T.fresh();
   let a = seed0 >>> 0; const R = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const held = {}, bad = {}, seen = new Set(), last = []; let shots = 0, aim = false, adsWas = 0;
-  const hold = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft'], tap = ['Space', 'Space', 'KeyC', 'KeyR', 'KeyR', 'KeyH', 'KeyF', 'KeyY', 'KeyZ', 'KeyV', 'Digit1', 'Digit2', 'Digit3', 'Digit4'];
+  const hold = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft'], tap = ['Space', 'Space', 'KeyC', 'KeyR', 'KeyR', 'KeyH', 'KeyF', 'KeyY', 'KeyZ', 'KeyV', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'];
   const no = (why, x) => { (bad[why] = bad[why] || { n: 0, contoh: { x, tombol: last.slice(-6) } }).n++; };
   for (let f = 0; f < N; f++) {
     if (R() < 0.16) {
@@ -78,13 +79,13 @@ s = await ev((N, seed0) => {
     const S = T.S, tps = r.settings.view === 'tps';
     seen.add([S.sprint | 0, S.ads > 0 | 0, S.reload >= 0 | 0, S.cycle >= 0 | 0, P.air | 0, I.fire | 0, r.vm.phase ? 1 : 0, r.vm.cur].join(''));
     // x.S = keadaan satu frame sebelum peluru keluar
-    for (const x of T.shots) { shots++; if (x.off > 0.3 && !tps) no('laras tidak searah peluru', +x.off.toFixed(2)); if ((x.S.run ?? +x.S.sprint) > 0.16) no('menembak sambil lari', x.S.run); if (x.S.reload >= 0 && x.S.reload < 0.96) no('menembak sambil isi ulang', 0); if (r.vm.phase) no('menembak sambil ganti senjata', 0); }
+    for (const x of T.shots) { shots++; if (x.off > 0.3 && !tps && r.vm.cur !== 7) no('laras tidak searah peluru', +x.off.toFixed(2)); if ((x.S.run ?? +x.S.sprint) > 0.16) no('menembak sambil lari', x.S.run); if (x.S.reload >= 0 && x.S.reload < 0.96) no('menembak sambil isi ulang', 0); if (r.vm.phase) no('menembak sambil ganti senjata', 0); }
     if (S.reload >= 0 && S.ads > adsWas) no('membidik sambil isi ulang', +S.ads.toFixed(2));
     if (S.sprint && S.ads > adsWas) no('lari sambil membidik', +S.ads.toFixed(2));
     if (S.sprint && S.reload >= 0) no('lari sambil isi ulang', 0);
     if (T.shots.length && Math.hypot(P.vx, P.vz) > 6.6) no('terlalu cepat saat menembak', Math.hypot(P.vx, P.vz));
     for (const v of [P.x, P.z, P.h, P.yaw, P.pitch, P.vx, P.vz, P.vy, r.camera.rotation.x, r.camera.position.y, r.vm.defs[r.vm.cur].group.position.x]) if (!Number.isFinite(v)) no('angka rusak', String(v));
-    for (let w = 0; w < 4; w++) if (r.ammo[w] < 0 || r.ammo[w] > [12, 30, 6, 5][w] || r.res[w] < 0) no('amunisi di luar batas', [w, r.ammo[w], r.res[w]]);
+    for (let w = 0; w < 8; w++) if (r.ammo[w] < 0 || r.ammo[w] > [12, 30, 6, 5, 32, 6, 12, 1][w] || r.res[w] < 0) no('amunisi di luar batas', [w, r.ammo[w], r.res[w]]);
     if (Math.abs(r.camera.rotation.x) > 1.56) no('kamera terbalik', r.camera.rotation.x);
     adsWas = S.ads;
   }

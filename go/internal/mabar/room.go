@@ -224,13 +224,17 @@ func newRoom(h *Hub, id int, mode string, seed uint32, ru rules) *room {
 
 // setup builds the map and the first round; it runs in the room's goroutine, not in the hub's lock.
 func (r *room) setup() {
-	r.arena = newArena(r.seed, r.mode)
-	r.arena.rnd = rng{r.rnd.Uint32()} // the map is fixed for the day; where people and loot appear is not
+	r.buildMap()
 	if r.mode == "dm" {
 		r.startDM()
 	} else {
 		r.phase, r.phaseT = "lobby", lobbyTime
 	}
+}
+
+func (r *room) buildMap() {
+	r.arena = newArena(r.seed, r.mode)
+	r.arena.rnd = rng{r.rnd.Uint32()} // the seed is known to everyone; where people and loot appear is not
 }
 
 func (r *room) run() {
@@ -307,6 +311,10 @@ func (r *room) startDM() {
 	r.phase, r.phaseT, r.time, r.winner = "play", 0, 1, nil
 	r.shuffleNames()
 	old := r.ents
+	if len(old) > 0 { // every round on a new map
+		r.seed = newSeed()
+		r.buildMap()
+	}
 	r.ents = make([]*ent, 0, r.rules.size)
 	for i := range r.rules.size {
 		e := &ent{slot: i, look: i}
@@ -316,7 +324,7 @@ func (r *room) startDM() {
 			continue
 		}
 		r.ents = append(r.ents, e)
-		r.makeBot(e, r.botName(i), r.spawnPoint(15), false)
+		r.makeBot(e, r.botName(i), r.spawnPoint(15), -1)
 	}
 	r.items, r.lootT = nil, 0
 	r.scatter(1)
@@ -344,11 +352,11 @@ func (r *room) startBR() {
 		e.hp, e.alive = 100, true
 		p := e.p
 		p.phase, p.meds, p.lastInput = inPlane, 1, r.time
-		p.own = [nWeapons]bool{true}
+		p.own, e.wid = [nWeapons]bool{fist: true}, fist // guns lie in the houses
 		for w := range weapons {
 			p.mag[w] = weapons[w].mag
 		}
-		p.res[pistol], p.dirty, p.ammo = 24, true, true
+		p.dirty, p.ammo = true, true
 		r.ents = append(r.ents, e)
 	}
 	r.waiting = nil
@@ -356,7 +364,8 @@ func (r *room) startBR() {
 	for i := len(r.ents); i < r.rules.size; i++ {
 		e := &ent{slot: i, look: i}
 		r.ents = append(r.ents, e)
-		r.makeBot(e, r.botName(i), r.landingSpot(used), true)
+		at, bldg := r.landingSpot(used)
+		r.makeBot(e, r.botName(i), at, bldg)
 	}
 	r.items = nil
 	r.scatter(1)
@@ -364,7 +373,7 @@ func (r *room) startBR() {
 }
 
 // landingSpot is the door of a building far from those already taken.
-func (r *room) landingSpot(used map[int]bool) point {
+func (r *room) landingSpot(used map[int]bool) (point, int) {
 	bi, bs := r.rnd.IntN(len(r.arena.buildings)), -1.0
 	for k := range r.arena.buildings {
 		if len(used) == 0 {
@@ -382,12 +391,12 @@ func (r *room) landingSpot(used map[int]bool) point {
 		}
 	}
 	used[bi] = true
-	d := r.arena.buildings[bi].door
+	d := &r.arena.doors[r.arena.buildings[bi].doors[0]]
 	p := point{d.ox + (r.rnd.Float64()-0.5)*5, d.oz + (r.rnd.Float64()-0.5)*5}
 	if r.arena.blockedAt(p.x, p.z, 0.6, 0, 3.4) {
-		return point{d.ox, d.oz}
+		return point{d.ox, d.oz}, bi
 	}
-	return p
+	return p, bi
 }
 
 // spawnPoint is a free spot at least minD away from everyone alive, or the farthest of those tried.
@@ -417,7 +426,7 @@ func (r *room) respawnHuman(e *ent) {
 	e.hp, e.alive, e.y, e.vx, e.vz, e.streak, e.crouch = 100, true, 0, 0, 0, 0, 0
 	e.x, e.z, e.yaw = s.x, s.z, math.Atan2(s.x, s.z)
 	e.vest, e.helm, e.wid = newGear(1, &vests), gear{}, ar
-	p.phase, p.meds, p.own = playing, 1, [nWeapons]bool{true, true}
+	p.phase, p.meds, p.own = playing, 1, [nWeapons]bool{pistol: true, ar: true, fist: true}
 	for w := range weapons {
 		p.mag[w], p.res[w] = weapons[w].mag, 0
 	}
@@ -473,6 +482,8 @@ func (r *room) handle(c command) {
 		if c.m.On && e.alive && e.p.meds > 0 && e.hp < 100 && e.p.phase == playing {
 			e.p.healAt, e.p.reloadAt = r.time+2.5, 0 // both hands are on the medkit, as in gun.js
 		}
+	case "p":
+		r.onDoor(e, c.m.N, c.m.W)
 	case "j":
 		if r.phase == "play" && e.p.phase == inPlane && r.overIsland() {
 			r.jump(e)
@@ -546,7 +557,7 @@ func (r *room) leave(cl *client) {
 	}
 	name, kills, deaths := e.name, e.kills, e.deaths
 	*e = ent{slot: e.slot, look: e.look}
-	r.makeBot(e, r.botName(e.slot), r.spawnPoint(15), false)
+	r.makeBot(e, r.botName(e.slot), r.spawnPoint(15), -1)
 	e.kills, e.deaths = kills/2, deaths
 	r.tellAll(map[string]any{"t": "ent", "e": r.describe(e), "left": name})
 }
@@ -589,13 +600,16 @@ func (r *room) step(dt float64) {
 			}
 		} else if e.deadT += dt; r.mode == "dm" && e.deadT > 4 {
 			k, d := e.kills, e.deaths
-			r.makeBot(e, e.name, r.spawnPoint(22), false)
+			r.makeBot(e, e.name, r.spawnPoint(22), -1)
 			e.kills, e.deaths = k, d
 		}
 	}
 	if r.phase != "play" {
 		return
 	}
+	r.arena.tickDoors(dt, func(q *door) bool {
+		return slices.ContainsFunc(r.ents, func(e *ent) bool { return e.targetable() && e.y < 2 && q.inWay(e.x, e.z) })
+	}, r.sayDoor)
 	r.separate()
 	if r.mode == "br" {
 		dps := zonePhases[r.zone.idx].dps * dt
@@ -644,7 +658,7 @@ func (r *room) separate() {
 				continue
 			}
 			dx, dz := c.x-a.x, c.z-a.z
-			if d2 := dx*dx + dz*dz; d2 < 0.64 && d2 > 1e-6 {
+			if d2 := dx*dx + dz*dz; d2 < 0.64 && d2 > 1e-6 && math.Abs(c.y-a.y) < 1.2 {
 				d := math.Sqrt(d2)
 				p := (0.8 - d) * 0.5 / d
 				a.x, a.z, c.x, c.z = a.x-dx*p, a.z-dz*p, c.x+dx*p, c.z+dz*p
@@ -742,7 +756,7 @@ func (r *room) onInput(e *ent, in *input) {
 	}
 	p.budget -= d
 	if e.speed > 5.2 && r.rnd.Float64() < 0.08 {
-		r.noise(in.x, in.z, 16, e)
+		r.noise(in.x, in.y, in.z, 16, e)
 	}
 	e.x, e.y, e.z = in.x, in.y, in.z
 	if p.phase == inDrop && e.y <= r.arena.floorAt(e.x, e.z, 0.35, e.y+1.2)+0.1 {
@@ -756,7 +770,7 @@ func (r *room) canStand(e *ent, in *input, d float64) bool {
 	if in.y < -0.05 || in.y > 60 || r.arena.blockedAt(in.x, in.z, 0.2, in.y+0.5, in.y+1.5) {
 		return false
 	}
-	if d > 0.5 && !r.arena.los(e.x, e.y+1.1, e.z, in.x, in.y+1.1, in.z) {
+	if d > 0.5 && !r.arena.clear(e.x, e.y+1.1, e.z, in.x, in.y+1.1, in.z, false) {
 		return false
 	}
 	if in.y <= r.arena.floorAt(in.x, in.z, 0.4, in.y+0.2)+0.12 {
@@ -817,7 +831,9 @@ func (r *room) onShot(e *ent, m *message) {
 	}
 	p.nextFire = max(r.time, p.nextFire) + W.interval*0.97
 	refused = false
-	p.mag[w]--
+	if w != fist {
+		p.mag[w]--
+	}
 	p.shots++
 	p.healAt, p.safeUntil = 0, 0
 	e.fireT = 0.15
@@ -846,7 +862,11 @@ func (r *room) onShot(e *ent, m *message) {
 		} else if dx*ax+dy*ay+dz*az < math.Cos(2*W.cone*1.6) { // pellets stay within one cone of each other
 			continue
 		}
-		wall := r.wallDist(ox, oy, oz, dx, dy, dz, 400)
+		far := 400.0
+		if w == fist {
+			far = reach + 0.3 // both have moved a little since
+		}
+		wall := r.wallDist(ox, oy, oz, dx, dy, dz, far)
 		type found struct {
 			o    *ent
 			t    float64
@@ -891,7 +911,7 @@ func (r *room) onShot(e *ent, m *message) {
 		}
 	}
 	r.sayShot(e, ends)
-	r.noise(e.x, e.z, [nWeapons]float64{48, 48, 55, 70}[w], e)
+	r.noise(e.x, e.y, e.z, loud[w], e)
 	if len(hits) > 0 {
 		p.hits++
 	}
@@ -910,6 +930,29 @@ func finite(v []float64) bool {
 		}
 	}
 	return true
+}
+
+// onDoor: somebody pushed a door. The browser already moved it, so a refusal sends the real state back.
+func (r *room) onDoor(e *ent, id, dir int) {
+	if r.phase != "play" || id < 0 || id >= len(r.arena.doors) || dir < -1 || dir > 1 {
+		return
+	}
+	q := &r.arena.doors[id]
+	if !e.targetable() || e.y > 2 || math.Hypot(e.x-q.x, e.z-q.z) > q.wd+2 || r.arena.clock-q.at < doorWait/2 || !r.moveDoor(id, dir) {
+		e.p.event("o", id, q.open)
+	}
+}
+
+func (r *room) moveDoor(id, dir int) bool {
+	ok := r.arena.setDoor(id, dir)
+	if ok {
+		r.sayDoor(id)
+	}
+	return ok
+}
+
+func (r *room) sayDoor(id int) {
+	r.everyone(func(e *ent) { e.p.event("o", id, r.arena.doors[id].open) })
 }
 
 // ---------------------------------------------------------------- damage and death
@@ -939,8 +982,8 @@ func (r *room) damage(v *ent, dmg float64, head bool, k *ent, w int) (float64, b
 	} else if k != nil {
 		B := &v.brain
 		B.alertT, B.healT = 6, 0
-		if B.tgt == nil {
-			B.lastSeen, B.hunt = &point{k.x, k.z}, 5
+		if B.tgt == nil && v.wid != fist {
+			B.lastSeen, B.hunt = &place{k.x, k.y, k.z}, 5
 			v.startHunt()
 		}
 	}
@@ -1121,15 +1164,16 @@ func (r *room) claimDrop(e *ent, d *supply) {
 		return
 	}
 	d.taken = true
-	e.vest, e.helm = newGear(3, &vests), newGear(3, &helmets)
 	if e.human() {
 		p := e.p
+		e.vest, e.helm = newGear(3, &vests), newGear(3, &helmets)
 		p.own[amr], p.mag[amr], p.res[amr] = true, weapons[amr].mag, weapons[amr].capacity
 		p.meds = min(5, p.meds+2)
 		p.drops++
 		p.dirty, p.ammo = true, true
 	} else {
-		e.wid, e.brain.mag = amr, weapons[amr].mag
+		e.vest, e.helm = newGear(2, &vests), newGear(2, &helmets) // the best of the drop is for people
+		e.arm(dmr)
 		e.brain.meds += 2
 	}
 	r.tellAll(map[string]any{"t": "took", "i": d.id, "s": e.slot})

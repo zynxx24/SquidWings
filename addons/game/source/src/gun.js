@@ -11,6 +11,8 @@ const ease = (t) => t * t * (3 - 2 * t);
 
 // kickP/kickY: naik dan geser bidikan per tembakan (rad); climb: jumlah tembakan sebelum naiknya melandai; kickMax: batas naik
 // moveSp/airSp: sebaran tambahan saat bergerak dan di udara; slow: kecepatan jalan selama menembak
+// cycle: pompa atau baut digerakkan sesudah tiap tembakan (bagian dari interval), eject: detik selongsongnya keluar
+// melee: tangan kosong, tanpa peluru, bidikan, dan isi ulang. Urutannya sama dengan WIDS di ai.js dan server.
 export const WEAPONS = [
   {
     id: 'pistol', name: 'PISTOL', mag: 12, auto: false, interval: 0.17, pellets: 1,
@@ -28,15 +30,40 @@ export const WEAPONS = [
     id: 'shotgun', name: 'SHOTGUN', mag: 6, auto: false, interval: 0.85, pellets: 8,
     base: 0.034, adsMul: 0.7, bloomShot: 0, bloomMax: 0, bloomRec: 0.1, moveSp: 0.01, airSp: 0.03,
     kickP: 0.065, kickY: 0.012, climb: 2, kickMax: 0.12, kickRec: 6, slow: 0.75, zooms: [1.4], reload: 0.46, perShell: true,
-    pen: 1, ptsMul: 1, boardMul: 0.4, hole: 0.008, vib: 40, tracerW: 0.012, flash: 1.15, shell: 'red',
+    pen: 1, ptsMul: 1, boardMul: 0.4, hole: 0.008, vib: 40, tracerW: 0.012, flash: 1.15, shell: 'red', cycle: 0.75, eject: 0.3,
   },
   {
     id: 'amr', name: 'AMR', mag: 5, auto: false, interval: 1.35, pellets: 1,
     base: 0.04, adsMul: 0.035, bloomShot: 0, bloomMax: 0, bloomRec: 0.1, moveSp: 0.05, airSp: 0.1,
     kickP: 0.085, kickY: 0.014, climb: 1, kickMax: 0.13, kickRec: 5, slow: 0.6, zooms: [4, 8], reload: 2.6,
-    pen: 3, ptsMul: 1.25, boardMul: 1.25, hole: 0.02, vib: 60, tracerW: 0.035, flash: 1.5, shell: 'brass',
+    pen: 3, ptsMul: 1.25, boardMul: 1.25, hole: 0.02, vib: 60, tracerW: 0.035, flash: 1.5, shell: 'brass', cycle: 0.8, eject: 0.35,
+  },
+  {
+    id: 'smg', name: 'SMG', mag: 32, auto: true, interval: 0.075, pellets: 1,
+    base: 0.018, adsMul: 0.5, bloomShot: 0.003, bloomMax: 0.05, bloomRec: 0.1, moveSp: 0.012, airSp: 0.05,
+    kickP: 0.0085, kickY: 0.01, climb: 8, kickMax: 0.12, kickRec: 8, slow: 0.85, zooms: [1.5, 2], reload: 1.6,
+    pen: 1, ptsMul: 1, boardMul: 1, hole: 0.009, vib: 7, tracerW: 0.012, flash: 0.6,
+  },
+  {
+    id: 'revolver', name: 'REVOLVER', mag: 6, auto: false, interval: 0.4, pellets: 1,
+    base: 0.011, adsMul: 0.3, bloomShot: 0.012, bloomMax: 0.03, bloomRec: 0.08, moveSp: 0.016, airSp: 0.055,
+    kickP: 0.05, kickY: 0.008, climb: 2, kickMax: 0.12, kickRec: 7, slow: 0.8, zooms: [1.5], reload: 2.0,
+    pen: 1, ptsMul: 1.1, boardMul: 1.1, hole: 0.014, vib: 24, tracerW: 0.018, flash: 0.95, shell: 'none',
+  },
+  {
+    id: 'dmr', name: 'DMR', mag: 12, auto: false, interval: 0.27, pellets: 1,
+    base: 0.022, adsMul: 0.06, bloomShot: 0.004, bloomMax: 0.016, bloomRec: 0.05, moveSp: 0.035, airSp: 0.05,
+    kickP: 0.034, kickY: 0.006, climb: 3, kickMax: 0.12, kickRec: 6, slow: 0.65, zooms: [4, 6], reload: 2.2,
+    pen: 1, ptsMul: 1.1, boardMul: 1.1, hole: 0.013, vib: 22, tracerW: 0.02, flash: 0.9,
+  },
+  {
+    id: 'fist', name: 'TINJU', mag: 1, auto: true, interval: 0.5, pellets: 1, melee: true,
+    base: 0.01, adsMul: 1, bloomShot: 0, bloomMax: 0, bloomRec: 0.1, moveSp: 0, airSp: 0,
+    kickP: 0.006, kickY: 0.006, climb: 1, kickMax: 0.02, kickRec: 10, slow: 0.9, zooms: [1], reload: 1,
+    pen: 1, ptsMul: 0, boardMul: 0, hole: 0, vib: 14, tracerW: 0, flash: 0, shell: 'none',
   },
 ];
+export const FIST = WEAPONS.length - 1;
 
 export const ADS_T = 0.17, SWITCH_T = 0.38, LOOK_T = 3.2;
 const RAISE_T = 0.11, LOWER_T = 0.2;   // dari pose lari ke siap tembak, dan sebaliknya
@@ -56,7 +83,7 @@ export class Gun {
   }
   get w() { return WEAPONS[this.cur]; }
   get switching() { return this.swT > 0; }
-  get want() { return this.hold || this.tog; }
+  get want() { return (this.hold || this.tog) && !this.w.melee; }
   get firing() { return this.shotT < FIRE_HOLD || this.wantT > 0; }
   // laras lurus ke depan dan tangan di gagang
   get ready() { return !this.reloading && !this.healing && this.swT <= 0 && this.runP <= 0 && this.relP <= 0 && this.lookP <= 0; }
@@ -71,7 +98,7 @@ export class Gun {
   // tangan dipakai hal lain (medkit) atau pemain tumbang
   stop() { Object.assign(this, { reloading: false, autoReload: false, ads: false, tog: false, click: 0, wantT: 0, sprinting: false }); }
   inspect() { if (this.ready && !this.want && !this.sprinting && this.lookT < 0) this.lookT = 0; }
-  toggleAim() { this.tog = !this.want; if (!this.tog) this.hold = false; this.H.changed(); }
+  toggleAim() { if (this.w.melee) return; this.tog = !this.want; if (!this.tog) this.hold = false; this.H.changed(); }
   holdAim(on) { if (this.hold === on && !(this.tog && !on)) return; this.hold = on; if (!on) this.tog = false; this.H.changed(); }
 
   select(i) {
@@ -83,7 +110,7 @@ export class Gun {
 
   startReload() {
     const i = this.cur;
-    if (this.reloading || this.healing || this.swT > 0 || this.ammo[i] >= this.w.mag || (!this.endless && this.res[i] <= 0)) return false;
+    if (this.w.melee || this.reloading || this.healing || this.swT > 0 || this.ammo[i] >= this.w.mag || (!this.endless && this.res[i] <= 0)) return false;
     if (this.cycleT >= 0) { this.autoReload = true; return false; } // selesaikan pompa atau baut dulu
     Object.assign(this, { reloading: true, reloadT: 0, ads: false, sprinting: false, autoReload: false, click: 0 });
     this.H.reload(i, true); this.H.changed();
@@ -117,7 +144,7 @@ export class Gun {
     this.healing = !!c.healing;
     this.shotT += dt; this.wantT = Math.max(0, this.wantT - dt); this.click = Math.max(0, this.click - dt); this.swT = Math.max(0, this.swT - dt);
     // magasin kosong selalu diisi sendiri, juga kalau isi ulang sebelumnya terpotong ganti senjata atau medkit
-    if ((this.autoReload || this.ammo[this.cur] === 0) && c.live && this.cd <= 0 && this.cycleT < 0) { this.autoReload = false; this.startReload(); }
+    if ((this.autoReload || this.ammo[this.cur] === 0) && !this.w.melee && c.live && this.cd <= 0 && this.cycleT < 0) { this.autoReload = false; this.startReload(); }
     const was = this.ads;
     this.ads = this.want && c.aim && !this.healing && !this.reloading && this.swT <= 0;
     if (this.ads !== was) this.H.changed();
@@ -166,12 +193,13 @@ export class Gun {
     if (this.reloading && w.perShell && this.ammo[this.cur] > 0) { this.reloading = false; this.click = CLICK_T; this.H.changed(); } // hentikan isi ulang untuk menembak
     if (!this.reloading) this.wantT = Math.max(this.wantT, 0.12); // laras diangkat dulu
     if (!this.ready || this.sprinting || this.cd > 0) return false;
-    if (this.ammo[this.cur] <= 0) { if (this.click > 0) this.H.dry(); this.click = 0; this.cd = 0.2; return false; }
-    this.ammo[this.cur]--; this.click = 0;
+    if (!w.melee && this.ammo[this.cur] <= 0) { if (this.click > 0) this.H.dry(); this.click = 0; this.cd = 0.2; return false; }
+    if (!w.melee) this.ammo[this.cur]--;
+    this.click = 0;
     this.H.shoot(w);
     this.recoil(c); this.cd += w.interval; this.shotT = 0;
     this.bloom = Math.min(w.bloomMax, this.bloom + w.bloomShot);
-    if (w.id === 'shotgun' || w.id === 'amr') { this.cycleT = 0; this.cycleDur = w.interval * (w.id === 'amr' ? 0.8 : 0.75); }
+    if (w.cycle) { this.cycleT = 0; this.cycleDur = w.interval * w.cycle; }
     this.H.changed();
     return true;
   }

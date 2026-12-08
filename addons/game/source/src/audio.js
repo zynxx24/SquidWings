@@ -52,6 +52,12 @@ const RECIPES = {
   ar: [0.15, () => { noise(0, 0.085, { f: 2000, f2: 700, q: 0.6, gain: 0.5 }); tone(0, 155, 52, 0.10, { gain: 0.5 }); noise(0, 0.025, { type: 'highpass', f: 4500, gain: 0.12 }); }, 3],
   shotgun: [0.4, () => { noise(0, 0.34, { type: 'lowpass', f: 4200, f2: 300, q: 0.5, gain: 0.9 }); tone(0, 115, 34, 0.30, { gain: 0.85 }); noise(0, 0.05, { type: 'highpass', f: 3000, gain: 0.3 }); }, 2],
   amr: [0.85, () => { noise(0, 0.65, { type: 'lowpass', f: 5200, f2: 200, q: 0.4, gain: 1.0 }); tone(0, 92, 24, 0.55, { gain: 1.0 }); noise(0, 0.06, { type: 'highpass', f: 2500, gain: 0.45 }); noise(0.24, 0.55, { type: 'lowpass', f: 900, f2: 180, gain: 0.32 }); }, 2],
+  smg: [0.12, () => { noise(0, 0.065, { f: 2700, f2: 1000, q: 0.7, gain: 0.46 }); tone(0, 190, 70, 0.075, { gain: 0.42 }); noise(0, 0.02, { type: 'highpass', f: 5000, gain: 0.14 }); }, 3],
+  revolver: [0.34, () => { noise(0, 0.24, { type: 'lowpass', f: 5000, f2: 420, q: 0.6, gain: 0.75 }); tone(0, 150, 44, 0.2, { gain: 0.7 }); noise(0, 0.04, { type: 'highpass', f: 3600, gain: 0.32 }); }, 2],
+  dmr: [0.36, () => { noise(0, 0.2, { type: 'lowpass', f: 4600, f2: 380, q: 0.5, gain: 0.8 }); tone(0, 128, 40, 0.17, { gain: 0.72 }); noise(0, 0.035, { type: 'highpass', f: 3400, gain: 0.3 }); noise(0.1, 0.22, { type: 'lowpass', f: 1000, f2: 240, gain: 0.2 }); }, 2],
+  fist: [0.2, () => noise(0, 0.17, { f: 420, f2: 1500, q: 1.1, gain: 0.36, attack: 0.05 }), 2],
+  doorOpen: [0.42, () => { click(0, 1500, 0.22); noise(0.04, 0.3, { f: 260, f2: 620, q: 3, gain: 0.34, attack: 0.06 }); tone(0.06, 190, 250, 0.26, { gain: 0.07, type: 'sawtooth', attack: 0.05 }); }, 2],
+  doorClose: [0.36, () => { noise(0, 0.16, { f: 560, f2: 260, q: 2.5, gain: 0.24, attack: 0.04 }); tone(0.14, 120, 52, 0.14, { gain: 0.6 }); noise(0.14, 0.12, { type: 'lowpass', f: 1500, f2: 300, gain: 0.5 }); click(0.16, 1900, 0.2); }, 2],
   echo: [0.6, () => noise(0, 0.55, { type: 'lowpass', f: 1100, f2: 160, gain: 0.3 })], // gema lapangan terbuka
   clickLow: [0.07, () => click(0, 1800, 0.3)],
   clickMid: [0.07, () => click(0, 2300, 0.28)],
@@ -252,13 +258,17 @@ function spot(dist, pan = 0, front = 1, ref = 20, gain = 1) {
   return { far: true, gain: clampN((ref / (ref + dist)) * gain, 0, 1.2), cut: Math.max(200, clampN(15000 / (1 + dist / 12), 420, 15000) * behind), pan: clampN(pan, -1, 1) * (0.55 + 0.45 * Math.min(1, dist / 6)) };
 }
 
-const REF = { pistol: 14, ar: 22, shotgun: 24, amr: 46 };
+const REF = { pistol: 14, ar: 22, shotgun: 24, amr: 46, smg: 16, revolver: 20, dmr: 34, fist: 1.5 };
 export function shotAt(kind, dist, pan = 0, front = 1) {
-  if (!(dist <= 280)) return;
+  if (!(dist <= (kind === 'fist' ? 14 : 310))) return;
   const s = spot(dist, pan, front, REF[kind] || 20), at = Math.min(0.75, dist / 340); // tunda rambat
   play(kind, { ...s, at, rate: vary(0.06) });
   // gema lapangan terbuka: terdengar bila jauh
   if (dist > 35) play('echo', { ...s, gain: s.gain * (kind === 'amr' ? 1.6 : 1), at: at + 0.16 + dist / 1100 });
+}
+export function door(open, dist, pan = 0) {
+  if (!(dist <= 40)) return;
+  play(open ? 'doorOpen' : 'doorClose', { ...spot(dist, pan, 1, 7, 0.9), rate: vary(0.1) });
 }
 export function whiz(pan = 0) { play('whiz', { ...spot(2, pan, 1, 1e6, 0.85), rate: vary(0.1) }); }
 export function step(dist, pan = 0, run = false) {

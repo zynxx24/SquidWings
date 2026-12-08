@@ -26,9 +26,14 @@ export async function startServer({ lag = 0, jit = 0 } = {}) {
   const port = await freePort(), app = await freePort();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mabar-')), bin = path.join(dir, 'squidwings');
   execFileSync('go', ['build', '-o', bin, './cmd/squidwings'], { cwd: path.join(repo, 'go') });
+  // game dibangun dari kode ini ke folder sementara: server yang sedang dipakai orang tidak ikut berubah
+  const root = path.join(dir, 'root'), link = (from, to, skip) => { fs.mkdirSync(to, { recursive: true }); for (const f of fs.readdirSync(from)) if (f !== skip) fs.symlinkSync(path.join(from, f), path.join(to, f)); };
+  link(repo, root, 'addons'); link(path.join(repo, 'addons'), path.join(root, 'addons'), 'game');
+  link(path.join(repo, 'addons/game'), path.join(root, 'addons/game'), 'web'); link(path.join(repo, 'addons/game/web'), path.join(root, 'addons/game/web'), 'static');
+  execFileSync(process.execPath, ['build.mjs', '--addon', '--out=' + path.join(root, 'addons/game/web/static')], { cwd: path.join(repo, 'addons/game/source') });
   const py = http.createServer((q, r) => { r.writeHead(q.url.startsWith('/static/game/') ? 200 : 404); r.end(); });
   await new Promise((ok) => py.listen(0, '127.0.0.1', ok));
-  const gw = spawn(bin, ['--root', repo, '--attach', `http://127.0.0.1:${py.address().port}`, '--port', String(app), '--game-port', String(port)], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const gw = spawn(bin, ['--root', root, '--attach', `http://127.0.0.1:${py.address().port}`, '--port', String(app), '--game-port', String(port)], { stdio: ['ignore', 'ignore', 'pipe'] });
   const stop = () => { gw.kill(); py.close(); fs.rmSync(dir, { recursive: true, force: true }); };
   process.once('exit', stop); // juga saat ujinya gagal di tengah jalan
   let log = '';

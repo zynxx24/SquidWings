@@ -105,6 +105,7 @@ htmlcov/
 !addons/*/skills/*/**/*.json
 !tests/eval_data/*.json
 !rust/tests/data/*.json
+!go/internal/*/testdata/*.json
 !.claude/settings.json
 
 # === Backups, archives, media ===

@@ -1,5 +1,19 @@
 # Catatan perubahan
 
+## 2026-12-08: game: kota acak dengan gedung, pintu, senjata baru, dan terjun tanpa senjata
+
+- **Peta baru tiap pertandingan, jauh lebih banyak rumah.** Battle Royale sekitar 190 sampai 200 bangunan: rumah 1 sampai 3 lantai dan gedung 3 sampai 5 lantai. Tangganya bisa dinaiki sampai atas, dan atap gedung bisa dipijak. Jalannya menyambung antar-rumah.
+- **Rumah lebih nyata.** Tembok, bata, papan, beton, genteng, lantai kayu, dan keramik bertekstur; jendela dengan daun dan tirai, AC, kanopi, lampu, karpet, sofa, kasur, rak.
+- **Pintu seperti PUBG.** Terbuka saat didorong badan, menutup sendiri sekitar 3 detik kemudian, dan bisa didorong tutup. Pintu tertutup menahan peluru. Bot juga memakai pintu dan tangga.
+- **Terjun dengan tangan kosong**, bot juga. Senjata dicari di dalam rumah. Barangnya sedikit, sekitar 1,5 per bangunan.
+- **Senjata baru: SMG, revolver, DMR, dan tinju.** AMR di Battle Royale hanya ada di paket suplai, dan bot tidak pernah mendapatkannya.
+- **Kabar tembakan jauh.** Tembakan dari 110 m atau lebih memunculkan panah, jarak, arah, dan senjatanya.
+- **Bot menembak dari jauh** selama targetnya masih tergambar, sesuai jangkauan senjatanya.
+- **Tetap ringan.** Laptop Intel, kualitas tinggi: Tarung Kill 1080p 172 fps dan 4K 110 fps, Battle Royale 1080p 194 fps dan 4K 124 fps. Peta Battle Royale dibangun dalam 0,6 detik, dan memori GPU tidak bertambah walau petanya berganti.
+- **Bot tidak macet dan tidak terjepit.** Diperiksa di 7.200 pertandingan simulasi, masing-masing di peta acak: tidak ada bot yang macet atau tertahan di dalam benda.
+- Tingkat bot pilihan pemain kini terbawa ke setiap peta baru.
+- Versi game dan server harus sama: setelah memperbarui, jalankan ulang aplikasinya.
+
 ## 2026-12-08: game: suara tidak lagi hilang di tengah main
 
 - **Penyebabnya:** tiap tembakan musuh meninggalkan rantai audio yang tidak pernah dilepas. Bebannya menumpuk selama baku tembak sampai suara putus-putus lalu hilang.

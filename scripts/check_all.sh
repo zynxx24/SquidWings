@@ -95,6 +95,7 @@ fi
 # Game add-on: the weapon rules, fuzzed without a browser or npm packages.
 if command -v node >/dev/null 2>&1; then
     run_check "Game weapon rules" node addons/game/source/tests/gun_test.mjs
+    run_check "Game loot rules" node addons/game/source/tests/loot_test.mjs
 else
     echo
     echo "SKIP: Node belum terpasang, aturan senjata game dilewati."

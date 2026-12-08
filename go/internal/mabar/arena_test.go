@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -11,9 +12,14 @@ type goldenMap struct {
 	Kind                            string
 	Seed, Sum                       uint32
 	Solids, Buildings, Trees, LootN int
-	Loot                            [][2]float64
+	Doors                           int
+	Loot                            [][5]float64
 	Rays                            [][7]float64
 	Boxes                           [][5]float64
+	Routes                          []struct {
+		B, F               int
+		Up, Down, Mid, Lip [][2]float64
+	}
 }
 
 func golden(t *testing.T) (g struct {
@@ -36,15 +42,31 @@ func golden(t *testing.T) (g struct {
 func TestMapMatchesBrowser(t *testing.T) {
 	for _, m := range golden(t).Maps {
 		a := newArena(m.Seed, m.Kind)
-		if len(a.solids) != m.Solids || len(a.buildings) != m.Buildings || len(a.trees) != m.Trees || len(a.loot) != m.LootN {
-			t.Fatalf("%s %d: solids %d/%d buildings %d/%d trees %d/%d loot %d/%d", m.Kind, m.Seed, len(a.solids), m.Solids, len(a.buildings), m.Buildings, len(a.trees), m.Trees, len(a.loot), m.LootN)
+		if len(a.solids) != m.Solids || len(a.buildings) != m.Buildings || len(a.trees) != m.Trees || len(a.loot) != m.LootN || len(a.doors) != m.Doors {
+			t.Fatalf("%s %d: solids %d/%d buildings %d/%d trees %d/%d loot %d/%d doors %d/%d", m.Kind, m.Seed, len(a.solids), m.Solids, len(a.buildings), m.Buildings, len(a.trees), m.Trees, len(a.loot), m.LootN, len(a.doors), m.Doors)
 		}
 		if sum := a.checksum(); sum != m.Sum {
 			t.Errorf("%s %d: checksum %d, browser has %d", m.Kind, m.Seed, sum, m.Sum)
 		}
 		for i, p := range m.Loot {
-			if a.loot[i].x != p[0] || a.loot[i].z != p[1] {
+			want := lootSpot{p[0], p[1], p[2], int(p[3]), p[4] == 1}
+			if a.loot[i] != want {
 				t.Fatalf("%s %d: loot %d at %v, browser %v", m.Kind, m.Seed, i, a.loot[i], p)
+			}
+		}
+		for _, r := range m.Routes {
+			b := &a.buildings[r.B]
+			same := func(got []point, want [][2]float64) bool {
+				return slices.EqualFunc(got, want, func(p point, q [2]float64) bool { return dlen(p.x-q[0], p.z-q[1]) < 1e-9 })
+			}
+			if !same(a.route(-1, 0, 0, 0, r.B, r.F), r.Up) || !same(a.route(r.B, float64(r.F)*floorH, b.cx+1, b.cz, -1, 0), r.Down) || !same(a.route(r.B, 1.3, b.cx, b.cz, -1, 0), r.Mid) {
+				t.Errorf("%s %d: route through building %d differs", m.Kind, m.Seed, r.B)
+			}
+		}
+		for _, r := range m.Routes { // from the top step, where the rail is in the way
+			b := &a.buildings[r.B]
+			if p := b.at(b.su0*1.7, b.sv0*(b.iv-0.7)); b.nf > 1 && !slices.EqualFunc(a.route(r.B, floorH, p.x, p.z, -1, 0), r.Lip, func(p point, q [2]float64) bool { return dlen(p.x-q[0], p.z-q[1]) < 1e-9 }) {
+				t.Errorf("%s %d: route from the stairs of building %d differs", m.Kind, m.Seed, r.B)
 			}
 		}
 		for i, r := range m.Rays {

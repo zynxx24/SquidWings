@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"slices"
@@ -17,7 +18,7 @@ import (
 )
 
 const (
-	protocol     = 1 // net.js sends the same number; an old page is asked to reload
+	protocol     = 2 // net.js sends the same number; an old page is asked to reload
 	maxClients   = 256
 	maxPerIP     = 40 // a school or an office shares one address
 	maxRooms     = 24
@@ -187,7 +188,7 @@ func (c *client) handle(m *message) {
 		c.hub.join(c, m)
 	case "leave":
 		c.leaveRoom()
-	case "go", "s", "r", "h", "j":
+	case "go", "s", "r", "h", "j", "p":
 		c.toRoom(command{cl: c, m: m})
 	}
 }
@@ -255,14 +256,8 @@ func (h *Hub) exit(c *client) {
 	h.announce()
 }
 
-// daySeed is the map of the day. net.js uses the same rule, so the map it built while loading is the right one.
-func daySeed(mode string, now time.Time) uint32 {
-	s := uint32(1000 + now.Unix()/86400%16)
-	if mode == "dm" {
-		s += 500
-	}
-	return s
-}
+// newSeed picks the map of a round; the browsers build the same one from it.
+func newSeed() uint32 { return rand.Uint32N(1_000_000_000) }
 
 // join puts a client in the room it named, in a new one it asked for, or in the fullest one with a place left.
 func (h *Hub) join(c *client, m *message) {
@@ -328,7 +323,7 @@ func (h *Hub) openRoom(m *message, name string) *room {
 		ru.owner = name
 	}
 	h.nextID++
-	r := newRoom(h, h.nextID, m.Mode, daySeed(m.Mode, time.Now()), ru)
+	r := newRoom(h, h.nextID, m.Mode, newSeed(), ru)
 	h.rooms = append(h.rooms, r)
 	go r.run()
 	return r

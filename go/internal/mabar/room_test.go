@@ -45,12 +45,12 @@ func (p *player) read() {
 }
 
 func testRoom(mode string) *room {
-	r := newRoom(NewHub(), 1, mode, daySeedFor(mode), rules{diff: 1, target: 50, size: maxSize(mode), squad: true})
+	r := newRoom(NewHub(), 1, mode, seedFor(mode), rules{diff: 1, target: 50, size: maxSize(mode), squad: true})
 	r.setup()
 	return r
 }
 
-func daySeedFor(mode string) uint32 {
+func seedFor(mode string) uint32 {
 	if mode == "dm" {
 		return 1500
 	}
@@ -308,7 +308,7 @@ func TestImpossibleMovesAreRefused(t *testing.T) {
 	b := r.arena.buildings[0]
 	var wall solid
 	for _, s := range r.arena.solids {
-		if s.kind == "wall" && s.y0 == 0 && s.y1 == wallH && s.x1-s.x0 > 2 && math.Abs(s.z0-b.cz) < b.d && math.Abs(s.x0-b.cx) < b.w {
+		if s.kind == "wall" && s.y0 == 0 && s.y1 >= floorH && s.x1-s.x0 > 2 && math.Abs(s.z0-b.cz) < b.d && math.Abs(s.x0-b.cx) < b.w {
 			wall = s
 			break
 		}
@@ -381,8 +381,8 @@ func TestBattleRoyaleEnds(t *testing.T) {
 func TestPickupsAndReload(t *testing.T) {
 	r, a, ea, _, _ := duel(t, "dm")
 	r.items = nil
-	r.addItem(itAmr, ea.x, ea.z, 0)
-	r.addItem(itVest3, ea.x, ea.z, 0)
+	r.addItem(itAmr, ea.x, 0, ea.z, 0)
+	r.addItem(itVest3, ea.x, 0, ea.z, 0)
 	ea.p.mag[ar], ea.p.res[ar] = 3, 10
 	r.handle(command{cl: a.c, m: &message{T: "r", W: ar}})
 	r.run4(0.1, nil)

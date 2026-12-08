@@ -1,19 +1,16 @@
 // Mabar: sambungan ke server (go/internal/mabar) dan pertandingan yang dijalankan server.
 // Server yang menentukan posisi pemain lain, kena tembak, darah, amunisi, dan siapa menang. Di sini gerakan sendiri
 // dihitung langsung supaya tidak terasa telat, dan pemain lain digambar sedikit di masa lalu supaya halus.
-import { WSTAT, VEST, HELM, BODY_S, WNAME, SHIRT, PANTS, newGear } from './ai.js';
+import { WIDS, WSTAT, VEST, HELM, BODY_S, WNAME, SHIRT, PANTS, newGear } from './ai.js';
+import { KINDS } from './loot.js';
 
-export const PROTO = 1;
-export const WIDS = ['pistol', 'ar', 'shotgun', 'amr'];
-const KINDS = ['ammo', 'med', ...WIDS, 'vest1', 'vest2', 'vest3', 'helm1', 'helm2', 'helm3'];
+export const PROTO = 2;
 const F = { alive: 1, crouch: 2, aim: 4, fire: 8, hurt: 16, reload: 32, air: 64, hidden: 128 };
-const TAU = Math.PI * 2, ENT = 12, HEAD = 6;
+const TAU = Math.PI * 2, ENT = 12, HEAD = 6, ITEM_N = 5;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const wrap = (a) => { a %= TAU; return a > Math.PI ? a - TAU : a < -Math.PI ? a + TAU : a; };
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
 
-// peta hari ini: rumusnya sama dengan server, jadi peta yang dibangun saat memuat sudah peta yang benar
-export const daySeed = (mode, ms = Date.now()) => 1000 + (Math.floor(ms / 86400000) % 16) + (mode === 'dm' ? 500 : 0);
 // sidik jari peta (FNV-1a atas semua kotak dalam cm)
 export function mapSum(arena) {
   let h = 2166136261;
@@ -92,7 +89,7 @@ export class Round {
     this.buf = new ArrayBuffer(24);
   }
   makeBot(e) {
-    const b = { id: e.s, x: 0, y: -50, z: 0, yaw: 0, aimPitch: 0, vx: 0, vz: 0, speed: 0, moveMag: 0, crouch: 0, sc: BODY_S, wid: 'ar', alive: e.a, deathT: 99, flash: 0, fireAnim: 0, reloadT: 0,
+    const b = { id: e.s, x: 0, y: -50, z: 0, yaw: 0, aimPitch: 0, vx: 0, vz: 0, speed: 0, moveMag: 0, crouch: 0, sc: BODY_S, wid: 'fist', alive: e.a, deathT: 99, flash: 0, fireAnim: 0, reloadT: 0,
       aiming: false, air: 0, hidden: true, ground: 0, shirt: SHIRT[e.l % SHIRT.length], pants: PANTS[e.l % PANTS.length], fall: 1, vest: newGear(0, VEST), helm: newGear(0, HELM), streak: 0 };
     return this.describe(b, e);
   }
@@ -110,7 +107,8 @@ export class Round {
     this.B = B; this.P = P;
     const m = this.info;
     B.target = m.target;
-    for (let i = 0; i < m.items.length; i += 4) this.addItem(m.items, i);
+    for (let i = 0; i < m.items.length; i += ITEM_N) this.addItem(m.items, i);
+    for (let i = 0; i < m.doors.length; i += 2) B.setDoor(m.doors[i], m.doors[i + 1], false);
     if (m.mode === 'br') {
       const [x, z, dx, dz, len, t] = m.plane;
       B.plane = { x, z, dx, dz, t, len, gone: false };
@@ -118,7 +116,7 @@ export class Round {
       this.setZone(m.zone, false);
     }
   }
-  addItem(a, i) { const it = this.B.addItem(KINDS[a[i + 1]], a[i + 2], a[i + 3]); if (it) this.ids.set(a[i], it); }
+  addItem(a, i) { const it = this.B.addItem(KINDS[a[i + 1]], a[i + 2], a[i + 3], a[i + 4]); if (it) this.ids.set(a[i], it); }
   setZone(z, say) {
     const B = this.B, c = (a) => ({ cx: a[0], cz: a[1], r: a[2] });
     B.zone = c(z.c); B.next = c(z.n); B.zfrom = c(z.f); B.zst = z.st; B.zp = z.i; B.zt = z.t;
@@ -161,8 +159,9 @@ export class Round {
     if (t === 'h') { pl.dmg += b; pl.hits++; B.H.hit(x, y, z, b, c, d); }
     else if (t === 'u') { pl.taken += b; B.H.hurt(d, x, b, c); }
     else if (t === 'g') B.H.got(KINDS[a]);
-    else if (t === 'i+') { for (let i = 0; i < a.length; i += 4) this.addItem(a, i); }
+    else if (t === 'i+') { for (let i = 0; i < a.length; i += ITEM_N) this.addItem(a, i); }
     else if (t === 'i-') { for (const id of a) { const it = this.ids.get(id); if (it) { B.hideItem(it); this.ids.delete(id); } } }
+    else if (t === 'o') B.setDoor(a, b, true);
     else if (t === 'd' && (a === this.you || b === this.you)) this.death(e);
     else this.later.push({ k, e }); // tembakan dan kematian orang lain: tunggu sampai gambarnya sampai di detik itu
   }
@@ -171,7 +170,7 @@ export class Round {
     const name = (b) => (b.id === this.you ? 'KAMU' : b.name);
     if (k && k.id !== this.you) k.kills++;
     if (v.id !== this.you) { v.deaths++; v.fall = Math.random() < 0.5 ? -1 : 1; }
-    B.feed(k && name(k), name(v), k ? wid : '', head, vi === this.you || ki === this.you);
+    B.feed(k && name(k), name(v), k ? wid : '', head, vi === this.you || ki === this.you, k ? this.apart(k, v) : 0);
     if (ki === this.you) B.scored(v, head);
     if (vi !== this.you) return;
     pl.alive = false; pl.deaths++; pl.streak = 0; pl.hp = 0;
@@ -179,6 +178,7 @@ export class Round {
     B.snd.eliminated();
     B.H.died(k ? k.name : 'ZONA BIRU', k ? WNAME[wid] : '', this.mode === 'dm', this.mode === 'br' && this.allies().length > 0);
   }
+  apart(a, b) { const P = this.P, q = (e) => (e.id === this.you ? P : e); return Math.hypot(q(a).x - q(b).x, q(a).z - q(b).z); }
   sync(m) {
     const B = this.B, pl = B.pl, healed = m.m < pl.meds && m.hp > pl.hp + 5;
     pl.hp = m.hp; pl.meds = m.m; pl.kills = m.k;
@@ -186,7 +186,7 @@ export class Round {
     if (healed) { B.snd.heal(); B.H.toast('+45 HP'); }
     if (!m.mag) return;
     this.sent = this.sent.filter((s) => s.n > m.n); // tembakan yang belum dihitung server
-    const mag = m.mag.map((n, w) => Math.max(0, n - this.sent.filter((s) => s.w === w).length));
+    const mag = m.mag.map((n, w) => (WSTAT[WIDS[w]].melee ? n : Math.max(0, n - this.sent.filter((s) => s.w === w).length)));
     B.H.ammo(m.o, mag, m.res);
   }
   place(m) {
@@ -268,13 +268,12 @@ export class Round {
       b.vx += ((x1 - x0) * k - b.vx) * sm; b.vz += ((z1 - z0) * k - b.vz) * sm;
       b.speed = Math.hypot(b.vx, b.vz); b.moveMag = Math.min(1, b.speed / 4.5);
       const gear = Z.getUint8(o + 11);
-      b.wid = WIDS[gear & 3]; b.vest.lv = (gear >> 2) & 3; b.helm.lv = (gear >> 4) & 3;
+      b.wid = WIDS[gear & 7]; b.vest.lv = (gear >> 3) & 3; b.helm.lv = (gear >> 5) & 3;
       b.alive = !!(fl & F.alive); b.hidden = !!(fl & F.hidden); b.air = fl & (F.air | F.hidden) ? 1 : 0;
       b.crouch = fl & F.crouch ? 1 : 0; b.aiming = !!(fl & F.aim);
       b.flash = fl & F.hurt ? 0.14 : Math.max(0, b.flash - dt); b.fireAnim = Math.max(0, b.fireAnim - dt * 6);
       if (!(fl & F.reload)) b.reloadT = 0; else b.reloadT = b.reloadT > 0 ? Math.max(0.01, b.reloadT - dt) : WSTAT[b.wid].reload;
       if (b.alive) b.deathT = 0; else b.deathT += dt;
-      b.ground = b.y > 0.2 && !b.air ? this.B.arena.floorAt(b.x, b.z, 0.26, b.y + 0.3) : 0;
     }
   }
   sendInput(P) {
@@ -291,6 +290,7 @@ export class Round {
     this.link.send({ t: 's', n: this.seq, w, at: Math.round(this.rt), o: [r5(c.ex), r5(c.ey), r5(c.ez)], d: dirs.map(r5) });
   }
   reload(w) { this.sendInput(this.P); this.link.send({ t: 'r', w }); }
+  door(id, dir) { this.sendInput(this.P); this.link.send({ t: 'p', n: id, w: dir }); }
   heal(on) { this.link.send({ t: 'h', on }); }
   jump() { this.link.send({ t: 'j' }); }
 

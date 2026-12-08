@@ -33,10 +33,14 @@
 
   <div id="ammo"><em id="wn">PISTOL</em><b id="am">12</b><span id="ar">/ 12</span></div>
   <div id="wbar">
-    <button class="wb" data-w="0"><i>1</i><svg viewBox="0 0 64 28"><rect x="12" y="6" width="38" height="7" rx="1"/><rect x="17" y="13" width="10" height="13" transform="rotate(8 22 19)"/><rect x="48" y="8" width="8" height="3"/><rect x="28" y="13" width="9" height="3"/></svg></button>
-    <button class="wb" data-w="1"><i>2</i><svg viewBox="0 0 64 28"><rect x="1" y="9" width="10" height="9"/><rect x="11" y="8" width="26" height="8"/><rect x="37" y="9" width="21" height="5"/><rect x="58" y="7" width="5" height="9"/><rect x="21" y="16" width="7" height="11"/><rect x="13" y="16" width="5" height="7"/><rect x="18" y="5" width="12" height="3"/></svg></button>
-    <button class="wb" data-w="2"><i>3</i><svg viewBox="0 0 64 28"><rect x="0" y="9" width="17" height="11" rx="1"/><rect x="17" y="9" width="12" height="8"/><rect x="29" y="9" width="34" height="4"/><rect x="29" y="14" width="26" height="3"/><rect x="34" y="12" width="13" height="7"/></svg></button>
-    <button class="wb" data-w="3"><i>4</i><svg viewBox="0 0 64 28"><rect x="0" y="10" width="14" height="10"/><rect x="14" y="11" width="22" height="8"/><rect x="12" y="3" width="24" height="5"/><rect x="36" y="12" width="26" height="3"/><rect x="60" y="9" width="4" height="8"/><rect x="22" y="19" width="7" height="8"/></svg></button>
+    <button class="wb" data-w="0" aria-label="Pistol"><i>1</i><svg viewBox="0 0 64 28"><rect x="12" y="6" width="38" height="7" rx="1"/><rect x="17" y="13" width="10" height="13" transform="rotate(8 22 19)"/><rect x="48" y="8" width="8" height="3"/><rect x="28" y="13" width="9" height="3"/></svg></button>
+    <button class="wb" data-w="1" aria-label="AR"><i>2</i><svg viewBox="0 0 64 28"><rect x="1" y="9" width="10" height="9"/><rect x="11" y="8" width="26" height="8"/><rect x="37" y="9" width="21" height="5"/><rect x="58" y="7" width="5" height="9"/><rect x="21" y="16" width="7" height="11"/><rect x="13" y="16" width="5" height="7"/><rect x="18" y="5" width="12" height="3"/></svg></button>
+    <button class="wb" data-w="2" aria-label="Shotgun"><i>3</i><svg viewBox="0 0 64 28"><rect x="0" y="9" width="17" height="11" rx="1"/><rect x="17" y="9" width="12" height="8"/><rect x="29" y="9" width="34" height="4"/><rect x="29" y="14" width="26" height="3"/><rect x="34" y="12" width="13" height="7"/></svg></button>
+    <button class="wb" data-w="3" aria-label="AMR"><i>4</i><svg viewBox="0 0 64 28"><rect x="0" y="10" width="14" height="10"/><rect x="14" y="11" width="22" height="8"/><rect x="12" y="3" width="24" height="5"/><rect x="36" y="12" width="26" height="3"/><rect x="60" y="9" width="4" height="8"/><rect x="22" y="19" width="7" height="8"/></svg></button>
+    <button class="wb" data-w="4" aria-label="SMG"><i>5</i><svg viewBox="0 0 64 28"><rect x="4" y="8" width="3" height="12"/><rect x="7" y="8" width="10" height="3"/><rect x="17" y="7" width="26" height="9" rx="1"/><rect x="43" y="9" width="12" height="5"/><rect x="32" y="16" width="6" height="12"/><rect x="20" y="16" width="5" height="8"/><rect x="26" y="3" width="7" height="4"/></svg></button>
+    <button class="wb" data-w="5" aria-label="Revolver"><i>6</i><svg viewBox="0 0 64 28"><rect x="28" y="6" width="28" height="6" rx="1"/><rect x="17" y="5" width="12" height="11" rx="2"/><rect x="12" y="7" width="6" height="7"/><path d="M12 13h8l-4 14H6z"/><rect x="20" y="16" width="8" height="3"/><rect x="52" y="3" width="3" height="3"/></svg></button>
+    <button class="wb" data-w="6" aria-label="DMR"><i>7</i><svg viewBox="0 0 64 28"><path d="M0 9h14v5l-9 6H0z"/><rect x="14" y="9" width="20" height="7"/><rect x="34" y="10" width="14" height="5"/><rect x="48" y="11" width="15" height="2"/><rect x="18" y="3" width="17" height="4" rx="1"/><rect x="24" y="16" width="6" height="6"/><rect x="15" y="16" width="5" height="7"/></svg></button>
+    <button class="wb" data-w="7" aria-label="Tangan kosong"><i>8</i><svg viewBox="0 0 64 28"><rect x="18" y="4" width="7" height="13" rx="3"/><rect x="26" y="3" width="7" height="14" rx="3"/><rect x="34" y="3" width="7" height="14" rx="3"/><rect x="42" y="5" width="6" height="12" rx="3"/><path d="M18 15h30v5q0 6-7 6H26q-8 0-8-7z"/></svg></button>
   </div>
   <button id="fire" class="rb" data-look="1">TEMBAK</button>
   <button id="fire2" class="rb">TEMBAK</button>
@@ -52,6 +56,7 @@
     <div id="compass"><canvas id="cmp" width="560" height="56"></canvas><i></i></div>
     <div id="bz"><b id="bzt">ZONA</b></div>
     <div id="bwarn">DI LUAR ZONA!</div>
+    <div id="farshot" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l7 18-7-4-7 4z"/></svg><b></b><span></span></div>
     <div id="bstat">
       <div class="bc"><span>HIDUP</span><b id="bAlive">25</b></div>
       <div class="bc"><span>ELIM</span><b id="bKills">0</b></div>

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LIGHT } from './models.js';
-import { mkRng } from './arena.js';
+import { mkRng, EAVE, GABLE_N, GABLE_RISE } from './arena.js';
 
 // Tanah pulau: rumput, setapak, jalan aspal, halaman rumah, pantai, dan laut dalam satu bidang dan satu tekstur peta.
 // Peta dihitung langsung ke larik, hanya di kotak yang disentuh tiap benda. Kanvas 2D dengan shadowBlur + multiply
@@ -49,7 +49,7 @@ export function groundMap(arena, sun, mobile) {
   // jalan: tepi tanah lalu aspal (garisnya geometri di scenery.js, supaya tetap tajam)
   for (const r of arena.roads) strip(r.x0, r.z0, r.x1, r.z1, 4.2, (o, d) => {
     up(o + 3, 128 * (1 - smooth(2.2, 4.1, d)));
-    up(o + 2, 255 * (1 - smooth(2.1, 2.5, d)));
+    up(o + 2, 255 * Math.max(0, Math.min(1, (3.3 - d) / 2))); // landai 2 m, dipotong tajam di shader: tepinya tetap lurus di peta kasar
   });
   // titik terdekat di jalan, untuk setapak
   const near = (x, z) => { let best = null, bd = 60; for (const r of arena.roads) { const dx = r.x1 - r.x0, dz = r.z1 - r.z0, u = Math.max(0, Math.min(1, ((x - r.x0) * dx + (z - r.z0) * dz) / (dx * dx + dz * dz || 1))), X = r.x0 + dx * u, Z = r.z0 + dz * u, D = Math.hypot(x - X, z - Z); if (D < bd) { bd = D; best = [X, Z]; } } return best; };
@@ -61,7 +61,8 @@ export function groundMap(arena, sun, mobile) {
     if (q) { const mx = (d.ox + q[0]) / 2 + d.nx * 3, mz = (d.oz + q[1]) / 2 + d.nz * 3; for (const [a, c, e, f] of [[d.ox, d.oz, mx, mz], [mx, mz, q[0], q[1]]]) strip(a, c, e, f, 1.4, (o, D) => up(o + 3, 120 * (1 - smooth(0.55, 1.4, D)))); }
     soft(b.cx, b.cz, b.w, b.d, 2.2, 0.42, 1, true);
   }
-  for (const s of arena.solids) {
+  const open = arena.solids.filter((s) => s.kind === 'floor' || s.kind === 'gable' || s.kind === 'toren' || s.kind === 'wall' || arena.buildingAt((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2) < 0); // perabot dan tangga ada di bawah atap
+  for (const s of open) {
     if (s.y0 >= 0.1 || s.kind === 'wall') continue;
     const x = (s.x0 + s.x1) / 2, z = (s.z0 + s.z1) / 2, w = s.x1 - s.x0, d = s.z1 - s.z0;
     if (s.kind !== 'barrier') soft(x, z, w, d, s.kind === 'trunk' ? 1.1 : 0.9, 0.5, 3);
@@ -74,10 +75,16 @@ export function groundMap(arena, sun, mobile) {
     const side = (P) => { const h = []; for (const p of P) { while (h.length > 1) { const a = h[h.length - 2], b = h[h.length - 1]; if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) <= 0) h.pop(); else break; } h.push(p); } h.pop(); return h; };
     fill([...side(pts), ...side(pts.slice().reverse())], dark);
   };
-  for (const s of arena.solids) {
-    if (s.kind === 'trunk') continue;
+  for (const s of open) {
+    if (s.kind === 'trunk' || s.kind === 'gable') continue;
     const pts = [];
     for (const y of [s.y0, s.y1]) for (const x of [s.x0, s.x1]) for (const z of [s.z0, s.z1]) pts.push([x + sx * y, z + sz * y]);
+    hull(pts);
+  }
+  // atap pelana sebagai prisma, bukan undakan kotaknya
+  for (const b of arena.buildings) if (!b.flat) {
+    const hu = (b.ux ? b.w : b.d) / 2 + EAVE, hv = (b.ux ? b.d : b.w) / 2 + EAVE, pts = [];
+    for (const [v, y] of [[-hv, b.top], [hv, b.top], [0, b.top + 0.17 + GABLE_N * GABLE_RISE]]) for (const u of [-hu, hu]) { const p = b.at(u, v); pts.push([p.x + sx * y, p.z + sz * y]); }
     hull(pts);
   }
   for (const t of arena.trees) {
@@ -91,7 +98,9 @@ export function groundMap(arena, sun, mobile) {
 }
 
 // bintik halus (r), helai rumput (g), bercak lebar (b); bisa diulang tanpa sambungan
+let detail = null; // dipakai semua peta, dibuat sekali
 function detailTex() {
+  if (detail) return detail;
   const N = 256, c = document.createElement('canvas'), R = mkRng(7); c.width = c.height = N;
   const g = c.getContext('2d', { willReadFrequently: true }), out = new Uint8Array(N * N * 4);
   const wrap = (x, y, r, f) => { for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) if (x + ox > -r && x + ox < N + r && y + oy > -r && y + oy < N + r) f(x + ox, y + oy); };
@@ -106,7 +115,8 @@ function detailTex() {
   take(2);
   const t = new THREE.DataTexture(out, N, N, THREE.RGBAFormat);
   Object.assign(t, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
-  return t;
+  t.userData.shared = true;
+  return (detail = t);
 }
 
 export function buildGround(arena, sun, mobile) {
@@ -133,7 +143,7 @@ export function buildGround(arena, sun, mobile) {
         base = mix(base, uDirt * (0.84 + f.r * 0.32), max(smoothstep(0.2, 0.36, k), 0.0));
         vec2 t = abs(fract(vW * 0.8) - 0.5);
         base = mix(base, uPad * (0.93 + n * 0.16) * (1.0 - 0.13 * smoothstep(0.465, 0.49, max(t.x, t.y))), smoothstep(0.72, 0.84, m.a));
-        base = mix(base, uTar * (0.84 + f.r * 0.32), smoothstep(0.4, 0.6, m.b));
+        base = mix(base, uTar * (0.84 + f.r * 0.32), smoothstep(0.44, 0.56, m.b));
         base = mix(base, uSand * (0.9 + f.r * 0.2), smoothstep(5.0, 8.0, shore + n * 4.0));
         vec3 col = base * (uSky * (0.25 + 0.75 * m.g) + uSunCol * uSun.y * m.r * (0.55 + 0.45 * m.g) * 1.12);
         if (shore > 11.0) {

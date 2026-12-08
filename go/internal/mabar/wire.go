@@ -20,8 +20,8 @@ type message struct {
 	Size   int       `json:"size"` // people and bots together; 0 takes any room
 	Squad  bool      `json:"sq"`
 	C      float64   `json:"c"`  // ping: the browser's clock, sent back
-	N      int       `json:"n"`  // shot number
-	W      int       `json:"w"`  // weapon slot
+	N      int       `json:"n"`  // shot number, or door
+	W      int       `json:"w"`  // weapon slot; with a door, the way it swings
 	At     float64   `json:"at"` // room time in ms the shooter was looking at
 	O      []float64 `json:"o"`  // where the shot starts
 	D      []float64 `json:"d"`  // x, y, z per pellet
@@ -102,7 +102,7 @@ func (r *room) snapshot() []byte {
 		b = binary.LittleEndian.AppendUint16(b, uint16(clamp(math.Round(e.y*100), 0, 65535)))
 		turn := yaw/twoPi - math.Floor(yaw/twoPi)
 		b = binary.LittleEndian.AppendUint16(b, uint16(int(turn*65536)&0xffff))
-		b = append(b, byte(int8(clamp(math.Round(e.pitch*80), -127, 127))), byte(e.wid|e.vest.lv<<2|e.helm.lv<<4))
+		b = append(b, byte(int8(clamp(math.Round(e.pitch*80), -127, 127))), byte(e.wid|e.vest.lv<<3|e.helm.lv<<5))
 	}
 	return b
 }
@@ -138,8 +138,12 @@ func (r *room) sendRoom(e *ent) {
 	for i, o := range r.ents {
 		ents[i] = r.describe(o)
 	}
+	doors := make([]int, 0, len(r.arena.openDoors)*2) // the open ones: number, direction
+	for _, id := range r.arena.openDoors {
+		doors = append(doors, id, r.arena.doors[id].open)
+	}
 	m := map[string]any{"t": "room", "mode": r.mode, "seed": r.seed, "sum": r.arena.checksum(), "time": ms(r.time), "you": e.slot,
-		"diff": r.rules.diff, "target": r.rules.target, "sq": r.rules.squad, "owner": r.rules.owner, "ents": ents, "items": flatItems(r.items)}
+		"diff": r.rules.diff, "target": r.rules.target, "sq": r.rules.squad, "owner": r.rules.owner, "ents": ents, "items": flatItems(r.items), "doors": doors}
 	if r.mode == "br" {
 		p := r.plane
 		m["zone"] = r.zoneInfo()
@@ -149,9 +153,9 @@ func (r *room) sendRoom(e *ent) {
 }
 
 func flatItems(items []*item) []float64 {
-	flat := make([]float64, 0, len(items)*4)
+	flat := make([]float64, 0, len(items)*5)
 	for _, it := range items {
-		flat = append(flat, float64(it.id), float64(it.kind), r2(it.x), r2(it.z))
+		flat = append(flat, float64(it.id), float64(it.kind), r2(it.x), r2(it.y), r2(it.z))
 	}
 	return flat
 }
@@ -174,7 +178,7 @@ func (r *room) sayLobby() {
 		}
 	}
 	for i, e := range r.waiting {
-		e.p.cl.say(map[string]any{"t": "lobby", "names": names, "you": i, "ready": ready, "go": e.p.ready, "left": math.Ceil(r.phaseT), "total": r.rules.size, "sq": r.rules.squad, "owner": r.rules.owner})
+		e.p.cl.say(map[string]any{"t": "lobby", "seed": r.seed, "names": names, "you": i, "ready": ready, "go": e.p.ready, "left": math.Ceil(r.phaseT), "total": r.rules.size, "sq": r.rules.squad, "owner": r.rules.owner})
 	}
 }
 
@@ -217,7 +221,7 @@ func (r *room) sayShot(b *ent, ends []shotEnd) {
 	}
 	b.fireT = 0.15
 	r.everyone(func(e *ent) {
-		if e != b && e.dist(b) < 260 {
+		if e != b && e.dist(b) < view+30 {
 			e.p.event("s", b.slot, b.wid, flat)
 		}
 	})

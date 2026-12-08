@@ -87,7 +87,7 @@ func TestRoomThatIsGoneAndSizesOutOfRange(t *testing.T) {
 
 func TestPeopleAreEnemiesUnlessTheRoomSaysSquad(t *testing.T) {
 	for _, squad := range []bool{false, true} {
-		r := newRoom(NewHub(), 1, "br", daySeedFor("br"), rules{diff: 1, target: 50, size: 12, squad: squad})
+		r := newRoom(NewHub(), 1, "br", seedFor("br"), rules{diff: 1, target: 50, size: 12, squad: squad})
 		r.setup()
 		a, b := newPlayer(t, r.hub), newPlayer(t, r.hub)
 		ea, eb := r.enter(a, "Ayu"), r.enter(b, "Budi")

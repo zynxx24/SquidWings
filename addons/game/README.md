@@ -36,10 +36,18 @@ Server yang menentukan: gerak, tembakan, damage, barang, dan zona dihitung di se
 - **Rompi & helm LV1-3:** memotong 30/40/55% damage badan/kepala sampai daya tahannya habis. Dipakai bot juga.
 - **Layar akhir:** peringkat atau podium 3 besar, angka menghitung naik, medali dari statistik, confetti saat menang.
 
+## Peta dan barang
+- **Peta baru tiap pertandingan.** Battle Royale sekitar 190 sampai 200 bangunan, Tarung Kill 26 sampai 29: rumah 1 sampai 3 lantai dan gedung 3 sampai 5 lantai. Tangganya bisa dinaiki, dan atap gedung bisa dipijak.
+- **Terjun dengan tangan kosong**, bot juga. Tiap bangunan punya satu titik senjata yang terisi sekitar 6 dari 10 kali, sisanya perlengkapan. Rata-rata sekitar 1,5 barang per bangunan. AMR hanya ada di paket suplai, dan bot tidak pernah mendapatkannya.
+- **Delapan senjata:** pistol, AR, shotgun, AMR, SMG, revolver, DMR, dan tinju. Senjata yang lebih berguna langsung dipegang saat dipungut.
+- **Pintu** terbuka saat didorong badan, menutup sendiri sekitar 3 detik setelah kosong, dan daun yang terbuka bisa didorong tutup. Pintu tertutup menahan peluru dan pandangan bot.
+- **Tembakan dari 110 m atau lebih** memunculkan kabar di atas layar: panah, jarak, arah, dan senjatanya. Kill sejauh itu juga ditulis jaraknya di daftar kill.
+- **Bot menembak sejauh yang tergambar** (232 m paling jauh di simulasi), sesuai jangkauan senjatanya.
+
 ## Kontrol
 - **HP:** jempol kiri = joystick, geser layar kanan = bidik, tombol ungu = tembak, gyro opsional.
 - **Laptop/PC:** klik MULAI langsung mengunci kursor. Gerak mouse = bidik, klik kiri = tembak, klik kanan atau F = bidik,
-  roda = ganti senjata, WASD = jalan, Shift = jalan pelan, Space = lompat, R = isi ulang, 1-4 = senjata, Z = level zoom,
+  roda = ganti senjata, WASD = jalan, Shift = jalan pelan, Space = lompat, R = isi ulang, 1-8 = senjata, Z = level zoom,
   H/E = medkit, C = jongkok, V = kamera orang pertama atau ketiga, Y = lihat senjata, Tab = papan skor, M = peta,
   Esc atau P = jeda (kursor lepas; pertandingan online tetap jalan). Klik layar lagi kalau kursor sempat lepas.
 
@@ -87,6 +95,8 @@ Tes yang membuka halaman menerima path file (`$PWD/dist/index.html`) atau alamat
 cd addons/game/source
 node tests/gun_test.mjs                         # aturan senjata dengan tombol acak di 20 sampai 240 fps, angka sama dengan server (ikut scripts/check_all.sh)
 node tests/combo_test.mjs $PWD/dist/index.html  # kombinasi lari, lompat, bidik, tembak, isi ulang di game sungguhan, tiap frame diperiksa
+node tests/loot_test.mjs                        # barang di tanah: tabel sama dengan server, jumlahnya sedikit, aturan mengambil (ikut scripts/check_all.sh)
+node tests/world_test.mjs $PWD/dist/index.html  # terjun tanpa senjata, tinju, pintu, tangga sampai atap, kabar tembakan jauh, memori GPU
 node tests/audio_test.mjs $PWD/dist/index.html  # semua suara berbunyi, beban audio tidak menumpuk, menyambung sendiri setelah terhenti
 node tests/arena_test.mjs                       # ray grid = ray brute force di semua ukuran peta, pintu bebas
 node tests/sim_big.mjs                          # AI 49 bot di peta besar + 15 bot respawn, tidak tembus dinding
@@ -94,7 +104,7 @@ node tests/modes_test.mjs $PWD/dist/index.html  # pesawat, lompat, rompi/helm, p
 node tests/touch_test.mjs $PWD/dist/index.html  # kontrol sentuh: joystick, bidik, tembak, multi-jari, ukuran tombol
 node tests/gov_test.mjs   $PWD/dist/index.html  # pengatur kualitas, hemat render saat jeda dan menu
 node tests/mouse_test.mjs $PWD/dist/index.html  # mouse ala FPS (butuh layar, bukan headless)
-node tests/mabar_test.mjs [folder screenshot]   # dua browser + gateway Go asli: bertemu, room, lawan, satu tim, putus (npm run build dulu)
+node tests/mabar_test.mjs [folder screenshot]   # dua browser + gateway Go asli: bertemu, pintu, room, lawan, satu tim, putus (membangun gamenya sendiri)
 node tests/lag_test.mjs [lag] [jitter]          # mabar lewat jaringan jelek: tidak ditarik balik, tembakan kena, gerak mulus
 node tests/attack_test.mjs                      # menyerang port game: path liar, spam room, banjir sambungan
 node tests/bench.mjs      $PWD/dist/index.html  # waktu render 720p sampai 4K
@@ -113,6 +123,8 @@ Rute dan aturan CSP-nya dites di `tests/test_edition.py` (pytest).
 
 - Peta besar: sinar tembak/pandangan memakai grid DDA (`arena.js`, ~100x lebih cepat dari cek semua objek),
   geometri dipecah per petak 96 m dan petak di balik kabut tidak digambar (`battle.js` `cullTiles`).
+- Perabot, pagar, kusen, dan hiasan ada di petak 48 m sendiri yang hanya digambar dalam 105 m (HP 62 m).
+- Tekstur dinding, lantai, dan genteng dibuat saat halaman dibuka (`surface.js`), satu tekstur berlapis untuk seluruh kota.
 
 ## Tampilan
 Arah g04-6b3d54 "Playful" dari `style_pick` SquidWings: Fraunces (judul, angka) dan Plus Jakarta Sans (label), palet lavender `#D6E1FF`/`#F4F7FF`, tinta `#1E212B`, ungu `#8C55C1`, biru `#627ACF`. Merah `#B3364A` hanya untuk sinyal kena tembak dan HP rendah. Tema 3D bawaan LILA; SENJA, SIANG, MALAM tetap ada.
@@ -122,7 +134,9 @@ Arah g04-6b3d54 "Playful" dari `style_pick` SquidWings: Fraunces (judul, angka) 
 - `finale.js`, `board.js`: layar akhir (judul, medali, podium) dan leaderboard tarung kill
 - `battle.js`, `ai.js`, `arena.js`: mode BR dan tarung kill, bot AI + rompi/helm, peta (ukuran per mode di `MAP`)
 - `net.js`: sambungan mabar, ruang, interpolasi pemain lain
-- `ground.js`, `scenery.js`, `items.js`, `characters.js`, `models.js`: tanah dan laut, rumah dan pohon, barang di tanah, karakter, bahan model
+- `houses.js`, `doors.js`, `surface.js`: rumah dan gedung dari data `arena.js`, daun pintu, tekstur dan bahan benda diam
+- `loot.js`: barang yang muncul dan aturan mengambilnya, sama dengan `go/internal/mabar/items.go`, tanpa Three.js
+- `ground.js`, `scenery.js`, `items.js`, `characters.js`, `models.js`: tanah dan laut, pohon dan benda di luar, barang di tanah, karakter, bahan model
 - `gun.js`: keadaan dan aturan senjata pemain (lari, bidik, isi ulang, recoil, sebaran), tanpa Three.js
 - `weapons.js`, `targets.js`, `world.js`: senjata, target, dunia Range dan tema
 - `audio.js`: suara sintetis, dibuat sekali di awal lalu diputar. Suara baru: tambah di `RECIPES`, putar dengan `play()`

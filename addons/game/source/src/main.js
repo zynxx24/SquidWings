@@ -8,8 +8,9 @@ import { Viewmodels } from './weapons.js';
 import { WEAPONS, Gun } from './gun.js';
 import { createInput } from './input.js';
 import * as A from './audio.js';
-import { Battle } from './battle.js';
-import { WSTAT, dmgAt, angDiff, DIFFS, VEST, HELM, newGear, BODY_S } from './ai.js';
+import { Battle, newSeed } from './battle.js';
+import { WSTAT, dmgAt, angDiff, DIFFS, VEST, HELM, BODY_S } from './ai.js';
+import { better, label, loadout, take, takeDrop } from './loot.js';
 import { cadence } from './characters.js';
 import { createGyro } from './gyro.js';
 import { renderFinale } from './finale.js';
@@ -78,7 +79,7 @@ async function boot() {
   // elemen HUD
   const el = {
     hud: $('hud'), score: $('score'), combo: $('combo'), cmult: $('cmult'), cstreak: $('cstreak'), time: $('time'), tlabel: $('tlabel'),
-    am: $('am'), ar: $('ar'), wn: $('wn'), cross: $('cross'), hitm: $('hitm'), pops: $('pops'), banner: $('banner'), scope: $('scope'),
+    am: $('am'), ar: $('ar'), wn: $('wn'), wbar: $('wbar'), cross: $('cross'), hitm: $('hitm'), pops: $('pops'), banner: $('banner'), scope: $('scope'),
     tip: $('tip'), fire: $('fire'), fire2: $('fire2'), aim: $('aim'), rld: $('rld'), pauseBtn: $('pauseBtn'), zoomb: $('zoomb'), gyrob: $('gyrob'), autob: $('autob'),
   };
   const wBtns = [...document.querySelectorAll('.wb')];
@@ -104,7 +105,7 @@ async function boot() {
   let moveMag = 0, lastLX = 0, lastLY = 0;
   let time = 0, shownScore = -1, shownStreak = -1, shownSec = -1, scoped = false, lastGap = -1, resultTimer = 0;
   let baseFov = 54, rangeFov = 54, runK = 0, tpsK = 0;
-  const zi = [0, 0, 0, 0];                       // indeks zoom terpilih per senjata
+  const zi = WEAPONS.map(() => 0);                       // indeks zoom terpilih per senjata
   const zoomOf = (i = gun.cur) => WEAPONS[i].zooms[Math.min(zi[i], WEAPONS[i].zooms.length - 1)];
   const scopeOn = (i = gun.cur) => zoomOf(i) >= 3.2;  // zoom besar = lensa teropong
 
@@ -237,11 +238,13 @@ async function boot() {
   }
   function updateAmmoHud() {
     const w = WEAPONS[gun.cur];
-    el.am.textContent = ammo[gun.cur];
+    el.am.textContent = w.melee ? '' : ammo[gun.cur];
     el.am.classList.toggle('empty', ammo[gun.cur] === 0);
-    el.ar.textContent = '/ ' + (inB() ? res[gun.cur] : w.mag);
+    el.ar.textContent = w.melee ? '' : '/ ' + (inB() ? res[gun.cur] : w.mag);
     el.wn.textContent = w.name;
-    wBtns.forEach((b, i) => { b.classList.toggle('on', i === gun.cur); b.classList.toggle('lock', inB() && !own[i]); });
+    wBtns.forEach((b, i) => { b.classList.toggle('on', i === gun.cur); b.classList.toggle('none', inB() ? !own[i] : !!WEAPONS[i].melee); });
+    el.wbar.classList.toggle('many', wBtns.filter((b) => !b.classList.contains('none')).length > 5);
+    for (const b of [el.aim, el.rld]) b.classList.toggle('none', !!w.melee);
     el.aim.classList.toggle('on', gun.want);
     const nz = w.zooms.length;
     el.zoomb.classList.toggle('none', nz < 2);
@@ -337,7 +340,7 @@ async function boot() {
         if (env.envType === 1 && p < 2) fx.ring(ix, 0.04, iz, 0.7 + env.envT * 0.012, HEX.paper, true, 0.38);
       }
       if (endT > 150) endT = 150;
-      if (p < 3 && !scoped) fx.tracer(tM.x, tM.y, tM.z, ox + tD.x * endT, oy + tD.y * endT, oz + tD.z * endT, w.tracerW, w.id === 'amr' ? 0.14 : 0.06);
+      if (p < 3 && !scoped && !w.melee) fx.tracer(tM.x, tM.y, tM.z, ox + tD.x * endT, oy + tD.y * endT, oz + tD.z * endT, w.tracerW, w.tracerW > 0.03 ? 0.14 : 0.06);
     }
     if (scored) {
       G.streak++; G.bestStreak = Math.max(G.bestStreak, G.streak); G.hitShots++;
@@ -352,6 +355,7 @@ async function boot() {
   // kilatan, selongsong, dan bunyi mekanisme; recoil dihitung gun.js
   function afterShot(w) {
     vm.fire(gun.adsT);
+    if (w.melee) return;
     post.kick(0.2 + w.kickP * 6); post.flash(w.flash * 0.7);
     if (!w.shell) {
       vm.ejectWorld(tE);
@@ -359,12 +363,12 @@ async function boot() {
       tR.set(0, 1, 0).applyQuaternion(camera.quaternion);
       fx.shell(tE, tQ.multiplyScalar(1.6 + Math.random()).add(tR.multiplyScalar(1.8)), 'brass');
     }
-    if (w.id === 'shotgun' || w.id === 'amr') A.cycle(w.id);
+    if (w.cycle) A.cycle(w.id);
   }
 
   function selectWeapon(i) {
     if (G.state !== 'playing' && G.state !== 'countdown') return;
-    if (i === gun.cur) return;
+    if (i === gun.cur || (!inB() && WEAPONS[i].melee)) return;
     if (inB()) {
       if (battle.phase !== 'play') return;
       if (!own[i]) { bToast('BELUM PUNYA SENJATA'); return; }
@@ -399,7 +403,7 @@ async function boot() {
     if (!inPlay()) return;
     for (let k = 1; k < WEAPONS.length; k++) {
       const i = (gun.cur + d * k + WEAPONS.length * 4) % WEAPONS.length;
-      if (!inB() || own[i]) { selectWeapon(i); return; }
+      if (inB() ? own[i] : !WEAPONS[i].melee) { selectWeapon(i); return; }
     }
   };
   I.onWantLock = () => { if (inPlay() && !MOBILE) I.lock(); };
@@ -522,17 +526,17 @@ async function boot() {
   let segAutoRefresh = null;
   // true bila silang bidik sudah cukup lama (dwell) di musuh dalam jangkauan efektif senjata
   function autoAimed(w) {
-    if (!settings.auto || !inB() || battle.phase !== 'play' || healing || gun.reloading || gun.switching || ammo[gun.cur] <= 0) { autoOn = 0; autoLast = time; return false; }
-    if (settings.auto === 1 && !gun.ads) { autoOn = 0; autoLast = time; return false; }
+    if (!settings.auto || !inB() || battle.phase !== 'play' || healing || gun.reloading || gun.switching || (!w.melee && ammo[gun.cur] <= 0)) { autoOn = 0; autoLast = time; return false; }
+    if (settings.auto === 1 && !gun.ads && !w.melee) { autoOn = 0; autoLast = time; return false; }
     const gap = time - autoLast;
     if (gap >= 0.022) {
       autoLast = time;
       aimDir(tD);
       battle.trace(eyeV.x, eyeV.y, eyeV.z, tD.x, tD.y, tD.z, 1, hits);
       const h = hits[0] && !hits[0].bot.ally ? hits[0] : null;
-      autoOn = h && h.t >= 1.5 && h.t <= WSTAT[w.id].fall[1] * 0.85 ? autoOn + Math.min(gap, 0.1) : 0;
+      autoOn = h && (w.melee ? h.t <= WSTAT.fist.melee : h.t >= 1.5 && h.t <= WSTAT[w.id].fall[1] * 0.85) ? autoOn + Math.min(gap, 0.1) : 0;
     }
-    return autoOn >= (w.id === 'amr' ? 0.14 : 0.07);
+    return autoOn >= (w.pen > 1 ? 0.14 : 0.07);
   }
 
   // penanda musuh: segitiga + jarak di atas kepala musuh yang terlihat (tanpa tembus dinding)
@@ -838,7 +842,7 @@ async function boot() {
     gHelm: $('gHelm'), gVest: $('gVest'), jump: $('jumpb'), mboard: $('mboard'), board: $('board'), rspN: $('rspN'), rspBy: $('rspBy'),
     stL0: document.querySelector('#bstat .bc:first-child span'), stL1: document.querySelector('#bstat .bc:last-child span'),
     heal: $('heal'), healN: $('healN'), healbar: $('healbar'), healI: document.querySelector('#healbar i'), crch: $('crch'),
-    hurt: $('hurt'), dmg: $('dmg'), minib: $('minib'), minit: $('minit'),
+    hurt: $('hurt'), dmg: $('dmg'), far: $('farshot'), minib: $('minib'), minit: $('minit'),
   };
   const dmEls = [];
   for (let i = 0; i < 4; i++) { const d = document.createElement('div'); d.className = 'dm'; d.innerHTML = '<i></i>'; bel.dmg.appendChild(d); dmEls.push(d); }
@@ -857,20 +861,19 @@ async function boot() {
   window.addEventListener('keyup', (e) => { if (e.code === 'Tab') setBoard(false); });
   bel.jump.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); A.unlock(); if (inB() && battle.phase === 'plane') battle.jump(P); });
   const STREAK = { 2: 'DUA BERUNTUN', 3: 'TIGA BERUNTUN', 5: 'TAK TERBENDUNG', 7: 'MENGAMUK', 10: 'LEGENDA ARENA', 15: 'TIDAK MASUK AKAL', 20: 'DEWA PERANG' };
-  // muatan awal mode tarung kill: pistol + AR, amunisi cadangan cukup
-  function dmLoadout() {
-    own.fill(false); own[0] = own[1] = true;
-    gun.full(); res.fill(0); res[0] = 36; res[1] = 120;
-    gun.use(1); vm.use(1); vm.sw = 1; vm.phase = '';
-  }
+  function arm(mode) { const i = loadout(mode, gun); gun.use(i); vm.use(i); vm.sw = 1; vm.phase = ''; }
   function paintGear(node, g, T) {
     node.querySelector('b').textContent = g.lv ? 'LV' + g.lv : '-';
     node.classList.toggle('none', !g.lv);
     node.dataset.lv = g.lv;
     node.querySelector('s').style.transform = `scaleX(${g.lv ? Math.max(0, g.dur / T[g.lv].dur).toFixed(3) : 0})`;
   }
-  const itemLabel = (t) => (/^vest/.test(t) ? 'ROMPI LV' + t[4] : /^helm/.test(t) ? 'HELM LV' + t[4] : t === 'ammo' ? 'AMUNISI' : t === 'med' ? 'MEDKIT' : t.toUpperCase());
-  const AMMO_GIVE = [12, 30, 8, 5], AMMO_CAP = [48, 120, 32, 20];
+  // senjata baru yang lebih berguna langsung dipegang, kecuali pemain sedang menembak atau membidik dengan yang lama
+  function equip(type) {
+    const i = WEAPONS.findIndex((w) => w.id === type);
+    if (i < 0) return;
+    if (better(type, gun.w.id) && (gun.w.melee || (!gun.firing && !gun.want))) selectWeapon(i); else updateAmmoHud();
+  }
 
   function bToast(text, big) {
     const t = bel.toast;
@@ -928,6 +931,15 @@ async function boot() {
     d.animate([{ opacity: 1 }, { opacity: 1, offset: 0.55 }, { opacity: 0 }], { duration: 1500, fill: 'forwards' });
   }
 
+  // tembakan dari 110 m atau lebih: jarak, arah mata angin, senjata, dan panah yang menunjuk relatif ke arah pandang
+  function farShot(d, ang, towards, wname) {
+    const f = bel.far;
+    f.dirA = ang; f.firstChild.style.transform = `rotate(${ang + P.yaw}rad)`;
+    f.children[1].textContent = d + ' M'; f.children[2].textContent = `${towards} · ${wname}`;
+    f.getAnimations().forEach((a) => a.cancel());
+    f.animate([{ opacity: 0, transform: 'translate(-50%,-6px)' }, { opacity: 1, transform: 'translate(-50%,0)', offset: 0.06 }, { opacity: 1, transform: 'translate(-50%,0)', offset: 0.8 }, { opacity: 0, transform: 'translate(-50%,0)' }], { duration: 2800, fill: 'forwards' });
+    f.until = time + 2.8;
+  }
   const BH = {
     toast: (t, big) => bToast(t, big),
     feed: bFeed,
@@ -947,6 +959,7 @@ async function boot() {
       if (settings.vib && navigator.vibrate) { try { navigator.vibrate(20); } catch (e) { /* abaikan */ } }
     },
     whiz() { post.kick(0.12); },
+    farShot,
     kill(head, name, streak) {
       bToast('ELIMINASI · ' + name, true);
       if (STREAK[streak]) banner(STREAK[streak], streak + ' KILL TANPA TUMBANG', 1200);
@@ -954,22 +967,24 @@ async function boot() {
     },
     respawned() {
       document.body.classList.remove('dead', 'lowhp');
-      dmLoadout(); crouchOn = false; bel.crch.classList.remove('on');
+      arm('dm'); crouchOn = false; bel.crch.classList.remove('on');
       updateAmmoHud(); updateHealBtn();
       bToast('KAMU MUNCUL LAGI');
     },
     // jawaban server saat online
     hit: (x, y, z, dealt, head, killed) => hitFeedback(x, y, z, dealt, head, killed),
     ammo(o, mag, rs_) {
+      const got = o.findIndex((v, i) => v && !own[i]);
       o.forEach((v, i) => { own[i] = v; ammo[i] = mag[i]; res[i] = rs_[i]; });
+      if (got >= 0) equip(WEAPONS[got].id);
       if (gun.reloading && gun.w.perShell && ammo[gun.cur] >= gun.w.mag) gun.reloading = false; // magasin: biarkan geraknya selesai
       updateAmmoHud();
     },
     got(type) {
       A.pickup();
       const i = WEAPONS.findIndex((w) => w.id === type);
-      if (i >= 0 && !own[i]) { own[i] = true; ammo[i] = WEAPONS[i].mag; if (i > gun.cur) selectWeapon(i); }
-      bToast('+ ' + itemLabel(type));
+      if (i >= 0 && !own[i]) { own[i] = true; ammo[i] = WEAPONS[i].mag; equip(type); }
+      bToast('+ ' + label(type));
     },
     lostTo(name, kills) { banner(name + ' MENANG', kills + ' KILL', 2600); },
     died(name, wname, respawn, watch) {
@@ -997,45 +1012,17 @@ async function boot() {
     landed() {
       document.body.classList.remove('dropping');
       fx.dust(P.x, 0.1, P.z); fx.ring(P.x, 0.05, P.z, 3, HEX.paper, true, 0.6);
-      bToast('MENDARAT · CARI SENJATA & AMUNISI');
+      bToast('MENDARAT · CARI SENJATA DI DALAM RUMAH');
       post.kick(0.5);
     },
     pickup(it) {
       const pl = battle.pl;
-      switch (it.type) {
-        case 'ammo':
-          if (res.every((r, i) => r >= AMMO_CAP[i])) return null;
-          res.forEach((r, i) => { res[i] = Math.min(AMMO_CAP[i], r + AMMO_GIVE[i]); });
-          updateAmmoHud(); return 'AMUNISI';
-        case 'med': if (pl.meds >= 5) return null; pl.meds++; updateHealBtn(); return 'MEDKIT';
-        case 'drop': {
-          pl.vest = newGear(3, VEST); pl.helm = newGear(3, HELM); pl.meds = Math.min(5, pl.meds + 2);
-          const ai = WEAPONS.findIndex((w) => w.id === 'amr');
-          own[ai] = true; ammo[ai] = WEAPONS[ai].mag; res[ai] = AMMO_CAP[ai];
-          updateAmmoHud(); updateHealBtn(); hudC.gear = '';
-          return 'PAKET SUPLAI';
-        }
-        default: {
-          const gm = /^(vest|helm)([1-3])$/.exec(it.type);
-          if (gm) {
-            const key = gm[1], lv = +gm[2], T = key === 'vest' ? VEST : HELM, curG = pl[key];
-            // ambil kalau levelnya lebih tinggi, atau sama tapi yang dipakai sudah rusak
-            if (lv < curG.lv || (lv === curG.lv && curG.dur > T[lv].dur * 0.6)) return null;
-            pl[key] = newGear(lv, T); hudC.gear = '';
-            return (key === 'vest' ? 'ROMPI LV' : 'HELM LV') + lv;
-          }
-          const idx = WEAPONS.findIndex((w) => w.id === it.type);
-          if (idx < 0) return null;
-          if (!own[idx]) {
-            own[idx] = true; ammo[idx] = WEAPONS[idx].mag; res[idx] = Math.min(AMMO_CAP[idx], res[idx] + AMMO_GIVE[idx]);
-            if (idx > gun.cur) selectWeapon(idx); else updateAmmoHud();
-            return WEAPONS[idx].name;
-          }
-          if (res[idx] >= AMMO_CAP[idx]) return null;
-          res[idx] = Math.min(AMMO_CAP[idx], res[idx] + AMMO_GIVE[idx]); updateAmmoHud();
-          return 'AMUNISI ' + WEAPONS[idx].name;
-        }
-      }
+      if (it.type === 'drop') { takeDrop(gun, pl); equip('amr'); updateAmmoHud(); updateHealBtn(); hudC.gear = ''; return 'PAKET SUPLAI'; }
+      const had = own.slice(), txt = take(it.type, gun, pl);
+      if (!txt) return null;
+      hudC.gear = ''; updateHealBtn();
+      if (own.some((o, i) => o && !had[i])) equip(it.type); else updateAmmoHud();
+      return txt;
     },
     end: battleEnd,
   };
@@ -1098,6 +1085,7 @@ async function boot() {
     lobby(m) {
       clearTimeout(joinTimer);
       if (!$('lobby').classList.contains('on')) { exitArena(); G.state = 'menu'; setHud(false); showScreen('lobby'); I.unlock(); }
+      prepareMap(m.seed);
       netEl.left.textContent = m.left;
       netEl.list.textContent = '';
       m.names.forEach((n, i) => { const li = document.createElement('li'); li.textContent = n; if (i === m.you) li.className = 'you'; netEl.list.appendChild(li); });
@@ -1128,6 +1116,14 @@ async function boot() {
     },
     lost() { clearTimeout(joinTimer); dropOut('Sambungan ke server putus. Game mencoba menyambung lagi.'); },
   });
+  // ruang tunggu sudah tahu petanya: dibangun sekarang, jadi pesawat berangkat tanpa jeda
+  let preparing = 0;
+  function prepareMap(seed) {
+    const B = battles.br;
+    if (!seed || !B || B.seed === seed || preparing === seed) return;
+    preparing = seed;
+    setTimeout(() => { preparing = 0; if (!inB() && link.waiting) B.ensure(seed); }, 60);
+  }
   function refreshNet() {
     const s = link.state, n = link.online, on = settings.online;
     netEl.btn.classList.toggle('on', on && s === 'on');
@@ -1209,7 +1205,7 @@ async function boot() {
     battle.target = round ? round.info.target : settings.dmTarget;
     Object.assign(G, { mode: 'battle', score: 0, shots: 0, hitShots: 0, streak: 0, bestStreak: 0, heads: 0, clays: 0 });
     setBase(); zi.fill(0); applyFov(true);
-    battle.solo.setDiff(settings.diff); battle.tol = (AS[settings.assist] || AS[0]).tol;
+    battle.setDiff(settings.diff); battle.tol = (AS[settings.assist] || AS[0]).tol;
     gy.clear(); gyroOn();
     mkEls.forEach((m) => { m.d.style.display = 'none'; m.shown = false; });
     const cl = document.body.classList;
@@ -1219,9 +1215,7 @@ async function boot() {
     $('boardT').textContent = 'TARGET ' + battle.target + ' KILL';
     lb.reset(); setBoard(false); leadMark = 0;
     world.setArena(true); field.root.visible = false; field.silent = true;
-    own.fill(false); own[0] = true;
-    gun.full(); gun.endless = false; res.fill(0); res[0] = 24;
-    gun.use(0); vm.use(0); vm.sw = 1; vm.phase = '';
+    gun.endless = false; arm(mode);
     P.bob = 0; P.vx = P.vz = P.vy = 0; P.air = false; P.jumpT = 0; P.roll = 0; P.crouch = 0; I.spaceFire = false; spec = null; tpsK = 0;
     healing = null; crouchOn = false; crouchK = 0; deadK = 0; moveMag = 0; stepK = 0;
     bel.healbar.classList.remove('on'); bel.crch.classList.remove('on');
@@ -1230,7 +1224,6 @@ async function boot() {
     I.reset();
     battle.show(true);
     battle.start(P, round, size);
-    if (dm) dmLoadout();
     updateAmmoHud(); updateHealBtn();
     showScreen(null); setHud(true); lockMouse();
     G.state = 'playing';
@@ -1244,12 +1237,16 @@ async function boot() {
     document.body.classList.remove('battle', 'dropping', 'dead', 'outz', 'lowhp', 'mode-dm', 'plane');
     setBoard(false);
     world.setArena(false); battle.show(false); battle.phase = 'idle'; battle.net = null; battle.sim = battle.solo; field.root.visible = true;
-    healing = null; crouchOn = false; crouchK = 0; deadK = 0; gun.use(gun.cur); gun.endless = true;
+    healing = null; crouchOn = false; crouchK = 0; deadK = 0; gun.use(0); vm.use(0); gun.endless = true;
     P.h = P.ey = 0; P.roll = 0; P.crouch = 0; P.vx = P.vz = P.vy = 0; P.air = false; runK = tpsK = landK = 0; spec = null; I.spaceFire = true;
     bel.healbar.classList.remove('on'); bel.crch.classList.remove('on');
     if (G.mode === 'battle') G.mode = 'timed';
     setBase(); applyFov(true);
+    // main sendiri: peta berikutnya disiapkan selagi menu terbuka, jadi tombol main langsung jalan
+    const B = battle; clearTimeout(nextMap);
+    if (!(settings.online && link.ok)) nextMap = setTimeout(() => { if (G.state === 'menu' && !B.fresh) { B.ensure(newSeed()); B.show(false); } }, 700);
   }
+  let nextMap = 0;
 
   // arah dari mata ke titik yang ditunjuk silang bidik; kamera belakang melihat titik itu dari tempat lain
   const aimP = new THREE.Vector3(), aimHits = [];
@@ -1266,7 +1263,7 @@ async function boot() {
     G.shots++;
     A.shot(w.id);
     if (settings.vib && navigator.vibrate) { try { navigator.vibrate(w.vib); } catch (e) { /* abaikan */ } }
-    battle.playerShot(P.x, P.z, w.id); battle.pl.shots++;
+    battle.playerShot(P, w.id); if (!w.melee) battle.pl.shots++;
     const sp = gun.spread(moveMag, crouchK), ox = eyeV.x, oy = eyeV.y, oz = eyeV.z;
     if (tpsK > 0.5) { const q = battle.selfMuzzle(); tM.set(q[0], q[1], q[2]); } else vm.muzzleWorld(tM);
     aimDir(aimP);
@@ -1278,6 +1275,7 @@ async function boot() {
       tD.copy(aimP).multiplyScalar(Math.cos(r)).addScaledVector(bx, sr * Math.cos(a)).addScaledVector(by, sr * Math.sin(a));
       dirs.push(tD.x, tD.y, tD.z);
       const env = battle.trace(ox, oy, oz, tD.x, tD.y, tD.z, w.pen, hits);
+      if (w.melee) { while (hits.length && hits[hits.length - 1].t > WSTAT.fist.melee) hits.pop(); if (env.envT > WSTAT.fist.melee) env.envType = 0; }
       let endT = hits.length >= w.pen ? hits[hits.length - 1].t : env.envT;
       for (let i = 0; i < hits.length; i++) {
         const h = hits[i];
@@ -1292,7 +1290,7 @@ async function boot() {
         else fx.emit(ix, iy, iz, 4, { colors: [HEX.paper, HEX.orange, HEX.ink], speed: 1.6, up: 1.6, life: 0.45, size: 0.05, grav: 8 });
       }
       if (endT > 160) endT = 160;
-      if (p < 3 && !scoped) fx.tracer(tM.x, tM.y, tM.z, ox + tD.x * endT, oy + tD.y * endT, oz + tD.z * endT, w.tracerW, w.id === 'amr' ? 0.14 : 0.06);
+      if (p < 3 && !scoped && !w.melee) fx.tracer(tM.x, tM.y, tM.z, ox + tD.x * endT, oy + tD.y * endT, oz + tD.z * endT, w.tracerW, w.tracerW > 0.03 ? 0.14 : 0.06);
     }
     // main online: server yang menentukan kena atau tidak, jawabannya datang lewat BH.hit
     if (battle.net) battle.net.shot(gun.cur, dirs);
@@ -1323,7 +1321,7 @@ async function boot() {
       const f2 = B.arena.floorAt(P.x, P.z, 0.26, P.h + (P.vy > 0 ? 0.05 : STEP));
       if (P.vy <= 0 && P.h <= f2) {
         const v = -P.vy; P.h = f2; P.vy = 0; P.air = false;
-        if (v > 3) { landK = Math.min(1, v / 9); vm.land(v); A.stepSelf(true); if (v > 7) { A.land(); fx.dust(P.x, P.h + 0.05, P.z); } if (!crouchOn) B.sim.noise(P.x, P.z, 12, null); }
+        if (v > 3) { landK = Math.min(1, v / 9); vm.land(v); A.stepSelf(true); if (v > 7) { A.land(); fx.dust(P.x, P.h + 0.05, P.z); } if (!crouchOn) B.sim.noise(P.x, P.z, 12, null, P.h); }
       }
     }
   }
@@ -1383,6 +1381,7 @@ async function boot() {
       const k = 1 - Math.exp(-dt * 3.2);
       P.vx += ((cy * ix - sy * iy) * sp - P.vx) * k; P.vz += ((-sy * ix - cy * iy) * sp - P.vz) * k;
       P.x += P.vx * dt; P.z += P.vz * dt;
+      B.arena.push(P, 0.36, P.h + 1.3, P.h + 2); // melayang ke sisi gedung: tertahan dinding, mendarat di atap boleh
       const r = Math.hypot(P.x, P.z);
       if (r > B.R + 25) { P.x *= (B.R + 25) / r; P.z *= (B.R + 25) / r; }
       gun.stop(); moveMag = 0;
@@ -1393,6 +1392,7 @@ async function boot() {
       const k = 1 - Math.exp(-dt * (P.air ? 2.4 : m > 0.05 ? 13 : 17)); // di udara arah hanya bisa sedikit diubah
       P.vx += ((cy * ix - sy * iy) * spd - P.vx) * k; P.vz += ((-sy * ix - cy * iy) * spd - P.vz) * k;
       if (alive) {
+        B.pushDoors(P, P.vx, P.vz);
         P.x += P.vx * dt; P.z += P.vz * dt;
         bO.x = P.x; bO.z = P.z;
         B.arena.push(bO, 0.36, P.h + STEP, P.h + 1.7);
@@ -1415,7 +1415,7 @@ async function boot() {
       const sk = Math.floor(P.bob / Math.PI);
       if (sk !== stepK) {
         stepK = sk;
-        if (moveMag > 0.3 && alive && !P.air) { if (!slow) A.stepSelf(gun.sprinting); if (!crouchOn && !slow) B.sim.noise(P.x, P.z, gun.sprinting ? 16 : 7, null); }
+        if (moveMag > 0.3 && alive && !P.air) { if (!slow) A.stepSelf(gun.sprinting); if (!crouchOn && !slow) B.sim.noise(P.x, P.z, gun.sprinting ? 16 : 7, null, P.h); }
       }
     }
     // mata mengikuti kaki dengan halus saat naik undakan; di udara dan saat terjun menempel langsung
@@ -1499,6 +1499,7 @@ async function boot() {
     if (pl.meds !== hudC.meds) { hudC.meds = pl.meds; updateHealBtn(); }
     cl.toggle('outz', !!B.outsideNow);
     if (ph === 'drop' || ph === 'plane') { const alt = Math.max(0, Math.round(P.h)); if (alt !== hudC.alt) { hudC.alt = alt; bel.alt.textContent = alt; } }
+    if (bel.far.until > time) bel.far.firstChild.style.transform = `rotate(${bel.far.dirA + P.yaw}rad)`;
     const hdg = ((((-P.yaw * 180) / Math.PI) % 360) + 360) % 360;
     if (Math.abs(angDiff((hdg * Math.PI) / 180, (hudC.hdg * Math.PI) / 180)) > 0.004) { hudC.hdg = hdg; drawCompass(hdg); }
   }
@@ -1556,7 +1557,7 @@ async function boot() {
     post.update(dt, time);
     if (G.state === 'playing' || G.state === 'countdown') {
       // selongsong untuk shotgun/AMR dikeluarkan saat siklus pompa/baut berjalan
-      if (gun.cycleT >= 0 && gun.cycleT - dt < (w.id === 'amr' ? 0.35 : 0.3) && gun.cycleT >= (w.id === 'amr' ? 0.35 : 0.3) && (w.id === 'amr' || w.id === 'shotgun')) {
+      if (w.cycle && gun.cycleT >= w.eject && gun.cycleT - dt < w.eject) {
         vm.ejectWorld(tE);
         tQ.set(1, 0, 0).applyQuaternion(camera.quaternion);
         tR.set(0, 1, 0).applyQuaternion(camera.quaternion);

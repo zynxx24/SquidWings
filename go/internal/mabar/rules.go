@@ -8,7 +8,16 @@ const (
 	ar
 	shotgun
 	amr
+	smg
+	revolver
+	dmr
+	fist // always owned: people land with nothing else
 	nWeapons
+)
+
+const (
+	view  = 270.0 // how far anything is drawn (the thinnest fog), so how far bots may shoot
+	reach = 2.0   // of a fist
 )
 
 // weapon holds both tables of the browser game: ai.js WSTAT (damage and what bots do with it) and
@@ -25,11 +34,24 @@ type weapon struct {
 }
 
 var weapons = [nWeapons]weapon{
-	pistol:  {28, 2.0, 15, 70, 0.45, 1, 12, 5.2, 0.022, 1.15, 55, 10, 32, 0.17, 1.15, 0.13, 1, 12, 48},
-	ar:      {24, 1.9, 30, 130, 0.55, 1, 30, 9.5, 0.016, 1.9, 85, 20, 55, 0.095, 1.9, 0.16, 1, 30, 120},
-	shotgun: {14, 1.5, 6, 24, 0.12, 8, 6, 1.1, 0.05, 2.1, 50, 3, 13, 0.85, 0.46, 0.09, 1, 8, 32},
-	amr:     {98, 2.4, 80, 300, 0.85, 1, 5, 0.7, 0.0016, 2.6, 150, 60, 130, 1.35, 2.6, 0.11, 3, 5, 20},
+	pistol:   {28, 2.0, 15, 70, 0.45, 1, 12, 5.2, 0.022, 1.15, 90, 10, 32, 0.17, 1.15, 0.13, 1, 12, 48},
+	ar:       {24, 1.9, 30, 130, 0.55, 1, 30, 9.5, 0.016, 1.9, 220, 20, 55, 0.095, 1.9, 0.16, 1, 30, 120},
+	shotgun:  {14, 1.5, 6, 24, 0.12, 8, 6, 1.1, 0.05, 2.1, 50, 3, 13, 0.85, 0.46, 0.09, 1, 8, 32},
+	amr:      {98, 2.4, 80, 300, 0.85, 1, 5, 0.7, 0.0016, 2.6, view, 60, 130, 1.35, 2.6, 0.11, 3, 5, 20},
+	smg:      {17, 1.8, 12, 55, 0.45, 1, 32, 12.5, 0.024, 1.6, 90, 6, 24, 0.075, 1.6, 0.17, 1, 32, 128},
+	revolver: {46, 2.0, 20, 90, 0.5, 1, 6, 2.3, 0.014, 2.0, 120, 12, 36, 0.4, 2.0, 0.13, 1, 6, 30},
+	dmr:      {40, 2.0, 60, 240, 0.7, 1, 12, 3.4, 0.006, 2.2, view, 35, 90, 0.27, 2.2, 0.13, 1, 12, 48},
+	fist:     {22, 1.5, 2, 3, 1, 1, 1, 1.9, 0.02, 1, 9, 0, 1.2, 0.5, 1, 0.1, 1, 0, 0},
 }
+
+// botGuns is what bots find in houses and respawn with. The AMR is not in it: that one only comes
+// in supply drops, for people. worth is how much a bot wants a weapon.
+var (
+	botGuns = [...]weight{{smg, 26}, {pistol, 20}, {ar, 18}, {shotgun, 14}, {revolver, 12}, {dmr, 10}}
+	worth   = [nWeapons]int{pistol: 1, revolver: 2, shotgun: 3, smg: 3, ar: 4, dmr: 4, amr: 5}
+	// loud is how far bots hear a person's shot
+	loud = [nWeapons]float64{pistol: 48, ar: 48, shotgun: 55, amr: 70, smg: 44, revolver: 52, dmr: 60, fist: 6}
+)
 
 func damageAt(w int, dist float64, head bool) float64 {
 	p := &weapons[w]

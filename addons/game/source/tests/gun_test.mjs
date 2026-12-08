@@ -24,10 +24,10 @@ function player(R, onShot) {
 }
 
 for (const fps of [20, 30, 60, 144, 240]) {
-  const R = rng(seed * 1000 + fps), bad = {}, seen = new Set(); let shots = 0, lastShot = -9, t = 0, lastW = -1;
+  const R = rng(seed * 1000 + fps), bad = {}, seen = new Set(); let shots = 0, punches = 0, lastShot = -9, t = 0, lastW = -1;
   const no = (why, x) => { (bad[why] = bad[why] || { n: 0, x }).n++; };
   const { g, c } = player(R, (q, w) => {
-    shots++;
+    shots++; if (w.melee) punches++; // tinju tidak memakai peluru
     if (q.sprinting || q.runP > 0) no('menembak sambil lari', q.runP);
     if (q.reloading || q.relP > 0) no('menembak sambil isi ulang', q.relP);
     if (q.swT > 0) no('menembak sambil ganti senjata', q.swT);
@@ -45,18 +45,19 @@ for (const fps of [20, 30, 60, 144, 240]) {
       if (k < 0.14) c.w = !c.w; else if (k < 0.18) c.crouch = !c.crouch; else if (k < 0.21) c.quiet = !c.quiet;
       else if (k < 0.42) { if (c.fire) c.fire = false; else g.press(); } else if (k < 0.45) c.auto = !c.auto;
       else if (k < 0.57) g.holdAim(!g.hold); else if (k < 0.61) g.toggleAim(); else if (k < 0.74) g.startReload();
-      else if (k < 0.84) { const n = (R() * 4) | 0; g.select(n); } else if (k < 0.92) c.air = 0.73; else if (k < 0.95) g.inspect();
+      else if (k < 0.84) { const n = (R() * WEAPONS.length) | 0; g.select(n); } else if (k < 0.92) c.air = 0.73; else if (k < 0.95) g.inspect();
       else if (k < 0.975) { c.healing = c.healing ? 0 : 2.6; if (c.healing) { g.stop(); g.healing = true; } } else { c.alive = !c.alive; if (!c.alive) g.stop(); }
     }
-    const a0 = g.adsT, s0 = shots, before = sum();
+    const a0 = g.adsT, s0 = shots, p0 = punches, before = sum();
     g.tick(dt);
-    if (sum() !== before - (shots - s0)) no('peluru muncul atau hilang', [before, sum(), shots - s0]);
+    if (sum() !== before - (shots - s0) + punches - p0) no('peluru muncul atau hilang', [before, sum(), shots - s0]);
     if (g.reloading && (g.ads || g.adsT > a0)) no('membidik sambil isi ulang', g.adsT);
     if (g.sprinting && (g.ads || g.reloading || g.healing)) no('lari sambil membidik, isi ulang, atau medkit', 1);
     for (const k of ['rp', 'ry', 'tp', 'ty', 'bloom', 'cd', 'adsT', 'runP', 'relP']) if (!Number.isFinite(g[k])) no('angka rusak', k);
     if (g.rp > 0.16 || g.rp < -1e-6 || Math.abs(g.ry) > 0.071) no('recoil di luar batas', [g.rp, g.ry]);
     g.ammo.forEach((n, w) => { if (n < 0 || n > WEAPONS[w].mag || g.res[w] < 0) no('amunisi di luar batas', [w, n, g.res[w]]); });
-    if (sum() < 60) { g.res.fill(40); }
+    if (g.w.melee && (g.ads || g.reloading)) no('tinju membidik atau isi ulang', 1);
+    if (sum() < 120) { g.res.fill(40); }
     seen.add([g.sprinting, g.ads, g.reloading, g.switching, g.healing, c.air > 0, c.fire, g.cycleT >= 0, g.cur].map(Number).join(''));
   }
   check(`${fps} fps: ${steps} langkah, ${seen.size} kombinasi keadaan, ${shots} tembakan`, !Object.keys(bad).length && shots > steps / fps / 20, bad);
@@ -68,7 +69,7 @@ for (const fps of [20, 30, 60, 144, 240]) {
 }
 
 // respons: klik saat lari jadi tembakan dalam waktu singkat, dan klik pendek tidak hilang
-for (const i of [0, 1, 2, 3]) {
+for (const i of WEAPONS.keys()) {
   let at = -1, t = 0; const { g, c } = player(Math.random, () => { at = t; });
   g.cur = i; c.w = true; for (let k = 0; k < 60; k++) g.tick(1 / 60);
   g.press(); g.tick(1 / 60); c.fire = false;
@@ -83,7 +84,8 @@ for (const i of [0, 1, 2, 3]) {
   check('recoil yang sudah dilawan tidak menarik bidikan ke bawah', Math.abs(pitch + g.rp) < 0.004, +(pitch + g.rp).toFixed(5));
 }
 // diam lebih akurat daripada jalan, jalan lebih akurat daripada lompat; membidik selalu membantu
-for (const i of [0, 1, 2, 3]) {
+for (const i of WEAPONS.keys()) {
+  if (WEAPONS[i].melee) continue;
   const { g } = player(Math.random); g.cur = i; const still = g.spread(0, 0), walk = g.spread(0.7, 0), low = g.spread(0, 1);
   g.airP = 1; const air = g.spread(0.7, 0); g.adsT = 1; const airAim = g.spread(0.7, 0); g.airP = 0; const aim = g.spread(0, 0);
   check(`${WEAPONS[i].name}: sebaran bidik <= jongkok < diam < jalan < lompat`, aim <= low + 1e-9 && low < still && still < walk && walk < air && airAim < air, [aim, low, still, walk, air].map((v) => +v.toFixed(4)));

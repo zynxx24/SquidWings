@@ -254,8 +254,12 @@ body.battle #topL,body.battle #topC,body.battle #tip{display:none}
 body.battle #pauseBtn{top:calc(var(--st) + var(--u)*2.5)}
 body.dropping #wbar,body.dropping #ammo,body.dropping #fire,body.dropping #fire2,body.dropping #aim,body.dropping #rld,body.dropping #cross,body.dropping #heal,body.dropping #crch,body.dropping #jmp,body.dropping #viewb,body.dropping #hpw,body.dropping #zoomb{display:none}
 body.dead #wbar,body.dead #ammo,body.dead #fire,body.dead #fire2,body.dead #aim,body.dead #rld,body.dead #cross,body.dead #heal,body.dead #crch,body.dead #jmp,body.dead #viewb,body.dead #zoomb{display:none}
-.wb.lock{opacity:.4}
-.wb.lock svg{opacity:.5}
+.wb.none,#aim.none,#rld.none{display:none}
+#wbar.many{gap:calc(var(--u)*.9)}
+body:not(.desk) #wbar.many{left:42%}
+#wbar.many .wb{width:max(44px,calc(var(--u)*12))}
+body.desk #wbar.many .wb{width:calc(var(--u)*16);height:calc(var(--u)*6.6)}
+body.desk #wbar.many .wb svg{width:62%}
 #zonetint{position:absolute;inset:0;opacity:0;transition:opacity .35s;background:radial-gradient(ellipse at center,rgba(98,122,207,0) 38%,rgba(98,122,207,.55) 100%)}
 body.outz #zonetint{opacity:1}
 #hurt{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,rgba(179,54,74,0) 42%,rgba(179,54,74,.62) 100%)}
@@ -281,6 +285,11 @@ body.lowhp #hurt{animation:lowhp 1.1s ease-in-out infinite}
 @keyframes blink{50%{opacity:.45}}
 #bwarn{position:absolute;left:50%;transform:translateX(-50%);top:calc(var(--st) + var(--u)*15.6);color:var(--accent-ink);background:var(--danger);border-radius:999px;
   padding:calc(var(--u)*.8) calc(var(--u)*2);font:700 max(12px,calc(var(--u)*2.6))/1 var(--d);display:none;white-space:nowrap;box-shadow:var(--sh)}
+#farshot{position:absolute;left:50%;top:calc(var(--st) + var(--u)*21);transform:translateX(-50%);opacity:0;display:flex;align-items:center;gap:calc(var(--u)*1.2);white-space:nowrap;pointer-events:none;
+  background:var(--danger);color:var(--accent-ink);border-radius:999px;padding:calc(var(--u)*.9) calc(var(--u)*2.4) calc(var(--u)*.9) calc(var(--u)*1.4);box-shadow:var(--sh);font:700 var(--fxs)/1 var(--b);letter-spacing:.04em}
+#farshot svg{width:calc(var(--u)*4);height:calc(var(--u)*4);min-width:16px;min-height:16px;fill:currentColor}
+#farshot b{font:700 max(15px,calc(var(--u)*3.6))/1 var(--d);letter-spacing:0}
+body.dead #farshot,body.dropping #farshot{display:none}
 body.outz #bwarn{display:block;animation:blink .6s steps(2) infinite}
 #bstat{position:absolute;right:calc(var(--sr) + var(--u)*15.5);top:calc(var(--st) + var(--u)*2.5);display:flex;gap:calc(var(--u)*1.2)}
 .bc{background:var(--surface);border-radius:calc(var(--u)*3);box-shadow:var(--sh);

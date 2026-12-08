@@ -53,7 +53,7 @@ const SHAPES = {
     ...[-0.12, 0, 0.12].map((x) => box(0.1, 0.13, 0.05, x, -0.08, 0.15, 'mid')), box(0.2, 0.05, 0.02, 0, 0.1, 0.14, 'shell')],
   helm: () => [paint(new THREE.SphereGeometry(0.2, 14, 8, 0, Math.PI * 2, 0, Math.PI / 1.9), 'accent'), cyl(0.205, 0.215, 0.05, 14, 0, -0.01, 0, 'dark'), box(0.22, 0.09, 0.05, 0, 0.03, 0.19, 'visor', -0.15)],
 };
-const GUNS = { pistol: 1.5, ar: 1.15, shotgun: 1.15, amr: 1.05 }; // sedikit lebih besar dari aslinya supaya terbaca dari jauh
+const GUNS = { pistol: 1.5, ar: 1.15, shotgun: 1.15, amr: 1.05, smg: 1.3, revolver: 1.5, dmr: 1.1 }; // sedikit lebih besar dari aslinya supaya terbaca dari jauh
 
 export class ItemView {
   constructor(parent) {
@@ -88,10 +88,10 @@ export class ItemView {
     if (L.count >= CAP || this.ring.count >= CAP) return false;
     const bob = Math.sin(t * 2.1 + it.ph) * 0.05, near = 1 - Math.max(0, Math.sqrt(dist2) - SEE + 10) / 10, sc = (gun || 1) * near;
     this._q.setFromEuler(this._e.set(0, t * 0.9 + it.ph, gun ? 0.35 : 0));
-    this._m.compose(this._v.set(it.x, 0.52 + bob, it.z), this._q, this._s.setScalar(sc));
+    this._m.compose(this._v.set(it.x, it.y + 0.52 + bob, it.z), this._q, this._s.setScalar(sc));
     this._c.setHex(col);
     L.setMatrixAt(L.count, this._m); L.setColorAt(L.count++, this._c);
-    this._m.compose(this._v.set(it.x, 0.03, it.z), this._q.identity(), this._s.setScalar(near));
+    this._m.compose(this._v.set(it.x, it.y + 0.03, it.z), this._q.identity(), this._s.setScalar(near));
     this.ring.setMatrixAt(this.ring.count, this._m); this.ring.setColorAt(this.ring.count++, this._c);
     return true;
   }
