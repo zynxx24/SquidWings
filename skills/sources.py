@@ -13,9 +13,12 @@ A source decides which of its skills matter:
   the manifest (``triggers``, ``scope``, ``context``, ``tasks``, ``companion``).
   The upstream ``SKILL.md`` supplies the body and companion files. A built-in
   skill of the same name wins.
-* everything else is **stored**: cloned and searchable, but out of the index and
-  out of every prompt. ``load_skill(name)`` still opens it by its exact name, and
-  an unknown name gets the closest stored skills as suggestions.
+* ``off``: left out on purpose, each with its reason (needs a service we do not run, a doublet of ours).
+* neither: upstream added it. ``python main.py skills audit`` and the daily pull's log name it until someone decides.
+
+Off and undecided skills are **stored**: cloned and searchable, but out of the index and
+out of every prompt. ``load_skill(name)`` still opens one by its exact name, and
+an unknown name gets the closest stored skills as suggestions.
 
 ``"claude_code": true`` on an active skill, and the built-ins named in
 ``claude_code_builtin``, are linked into ``~/.claude/skills`` so Claude Code can
@@ -83,6 +86,7 @@ class Source:
     repo: str                       # "owner/name"
     paths: tuple[str, ...]          # sparse checkout paths; empty = whole repo
     active: tuple[dict[str, Any], ...]
+    off: tuple[tuple[str, str], ...] = ()   # skills left out on purpose: (name, reason)
     ref: str = ""
     remote: str = ""                # optional clone URL; default is the GitHub one
     commit: str = ""                # the pinned commit; empty until the first clone pins it
@@ -128,6 +132,7 @@ def sources(path: Path | None = None) -> list[Source]:
             repo=repo,
             paths=tuple(p.strip("/") for p in entry.get("paths", []) if p.strip("/")),
             active=tuple(entry.get("active", [])),
+            off=tuple((str(k), str(v)) for k, v in entry.get("off", {}).items()),
             ref=str(entry.get("ref", "")).strip(),
             remote=str(entry.get("url", "")).strip(),
             commit=str(entry.get("commit", "")).strip(),
@@ -316,6 +321,8 @@ def sync(update: bool = False, path: Path | None = None) -> list[dict[str, str]]
             logger.info(f"[skills] {item['repo']}: {item['action']} {item.get('detail', '')}".rstrip())
     if any(item["action"] in {"cloned", "updated"} for item in results):
         reload()
+        if path is None and (new := audit()["undecided"]):
+            logger.warning(f"[skills] new upstream skills nobody decided about: {', '.join(new)} (python main.py skills audit)")
     return results
 
 
@@ -704,6 +711,22 @@ def link_claude_code() -> dict[str, str]:
     return done
 
 
+def audit() -> dict[str, Any]:
+    """Is every GitHub skill in use? ``undecided``: cloned, but neither active nor off with a reason (upstream added
+    it). ``missing``: active here, gone upstream. ``stale``: switched off here, gone upstream."""
+    on, kept = _catalog()
+    listed = sources()
+    off = {name: reason for s in listed for name, reason in s.off}
+    cloned = {s.repo for s in listed if s.folder.is_dir()}
+    return {
+        "active": sorted(on),
+        "off": {name: reason for name, reason in sorted(off.items()) if name in kept},
+        "undecided": {name: skill.origin for name, skill in sorted(kept.items()) if name not in off},
+        "missing": sorted(h["name"] for s in listed if s.repo in cloned for h in s.active if h["name"] not in on),
+        "stale": sorted(name for s in listed if s.repo in cloned for name, _ in s.off if name not in kept),
+    }
+
+
 def status() -> dict[str, Any]:
     on, off = _catalog()
     required = [h["name"] for s in sources() for h in s.active if h.get("required")]
@@ -720,6 +743,6 @@ def status() -> dict[str, Any]:
 
 
 __all__ = [
-    "active", "enabled", "find", "link_claude_code", "manifest", "reload", "run_startup", "search_stored",
+    "active", "audit", "enabled", "find", "link_claude_code", "manifest", "reload", "run_startup", "search_stored",
     "sources", "start_background", "status", "stored", "sync",
 ]

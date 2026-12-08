@@ -17,6 +17,7 @@ mod maps;
 mod markdown;
 mod pyre;
 mod recovery;
+mod references;
 mod repair;
 mod security;
 mod telegram;
@@ -1052,6 +1053,7 @@ fn squidwings_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_submodule(&markdown::module(m.py())?)?;
     m.add_submodule(&pyre::module(m.py())?)?;
     m.add_submodule(&recovery::module(m.py())?)?;
+    m.add_submodule(&references::module(m.py())?)?;
     m.add_submodule(&harness::module(m.py())?)?;
     m.add_submodule(&security::module(m.py())?)?;
     m.add_submodule(&telegram::module(m.py())?)?;

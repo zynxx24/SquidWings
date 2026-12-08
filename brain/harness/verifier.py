@@ -21,6 +21,7 @@ import yaml
 from brain.security import sandbox
 from brain.utils import rust_core
 from brain.utils.logger import get_logger
+from tools import toolbox
 from tools.code_intel import quality_tools, security_scan
 
 from .guards import tool_failed
@@ -32,6 +33,14 @@ _WRITE_TOOLS = {
     "file_copy", "file_replace_all", "archive", "media_convert",
 }
 _ACTION_TOOLS = _WRITE_TOOLS | {"execute_command", "file_delete"}
+
+
+def _acts(name: str) -> bool:
+    """The tool changes or makes something; doc_create and its kind are in the toolbox catalog."""
+    entry = toolbox.CATALOG.get(name)
+    return name in _ACTION_TOOLS or (entry is not None and not entry.read_only)
+
+
 _PATH_ARGS = ("path", "file_path", "destination", "dest")
 _TEST_TIMEOUT = 60
 
@@ -209,7 +218,7 @@ def _check_sync(
             passed.append("tests pass")
 
     used_action = any(
-        (entry.get("tool_call") or {}).get("name") in _ACTION_TOOLS
+        _acts(str((entry.get("tool_call") or {}).get("name") or ""))
         and not tool_failed(entry.get("result") or {})
         for entry in history
     )
@@ -224,7 +233,7 @@ def _check_sync(
     for entry in history:
         call = entry.get("tool_call") or {}
         name = str(call.get("name") or "")
-        if name in _ACTION_TOOLS:
+        if _acts(name):
             last[name] = (call.get("arguments"), tool_failed(entry.get("result") or {}))
     for name, (_, error) in last.items():
         if error and _CLAIM_RE.search(answer):

@@ -11,7 +11,7 @@ Semua tool yang bisa dipanggil AI, satu folder per segmen. `register_tools.py` m
 | `local_ops/` | Operasi file di folder kerja: cari, pindah, salin, backup |
 | `local_memory/` | Vault memori (format Obsidian), memori proyek, profil pengguna, ringkasan sesi |
 | `code_intel/` | `code_graph` (graphify), cek kualitas, `aislop_scan`, pembaruan alat lokal |
-| `web_search/` | `web_search` (SearXNG, Brave, dll.) dan `web_read` |
+| `web_search/` | `web_search` (SearXNG, Brave, dll.), `web_read`, dan `scholar.py` (indeks karya ilmiah untuk `reference_search`, `reference_check`, dan gerbang referensi) |
 | `share_file/` | Mengirim file ke pengguna |
 | `skills/` | `load_skill`: membuka panduan skill, termasuk panduan resmi lewat `file="SKILL.md"` |
 | `knowledge/` | Impor hasil scrape Google Maps ke dataset tempat |

@@ -2250,6 +2250,20 @@ def _skills_cmd(action: str, query: str = "") -> int:
             console.print(f"  {item['agent']}: {item['action']}  [dim]{item.get('detail', '')}[/dim]")
         return 0 if all(i["action"] != "failed" for i in results) else 1
 
+    if action == "audit":
+        report = skill_sources.audit()
+        console.print(f"  Dipakai: {len(report['active'])} skill GitHub, bangun sendiri saat permintaan cocok.")
+        console.print(f"  Sengaja tidak dipakai: {len(report['off'])}")
+        for name, reason in report["off"].items():
+            console.print(f"    {name}: [dim]{reason}[/dim]")
+        for name, origin in report["undecided"].items():
+            console.print(f"  [yellow]Belum diputuskan: {name} ({origin}). Tambahkan ke active atau off di skills/sources.json[/yellow]")
+        for name in report["missing"]:
+            console.print(f"  [red]Aktif tetapi tidak ada di repo aslinya: {name}[/red]")
+        for name in report["stale"]:
+            console.print(f"  [yellow]Ada di daftar off tetapi sudah dihapus di repo aslinya: {name}[/yellow]")
+        return 1 if report["undecided"] or report["missing"] else 0
+
     if action == "pending":
         waiting = skill_sources.pending()
         for repo, info in sorted(waiting.items()):
@@ -2382,7 +2396,7 @@ Examples:
     skills_parser = subparsers.add_parser(
         "skills", help="Skills from GitHub: status, clone missing (sync), pull newest (update), link into Claude Code",
     )
-    skills_parser.add_argument("action", nargs="?", choices=["status", "sync", "update", "link", "search", "pending", "approve", "history",
+    skills_parser.add_argument("action", nargs="?", choices=["status", "sync", "update", "link", "search", "pending", "approve", "history", "audit",
                                                              "connect"],
                                default="status")
     skills_parser.add_argument("query", nargs="*", help="For search: what you need. For approve: a repo or 'all'.")

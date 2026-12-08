@@ -300,10 +300,13 @@ def test_document_requests_wake_the_skill_and_its_tools():
     from tools.register_tools import register_all_tools
 
     schemas = register_all_tools().get_all_schemas()
-    for text, task in (("buatkan makalah tentang banjir dalam bentuk word", TaskType.SCHOOL_TASK),
-                       ("bikin ppt presentasi kelompok tentang pemanasan global", TaskType.SCHOOL_TASK),
-                       ("buat rekap penjualan ke excel", TaskType.ACTIVITY)):
-        assert skills.woken(text, task.value) == ["buat-dokumen"]
+    # A paper also wakes the guide for writing with real references.
+    for text, task, woken in (
+        ("buatkan makalah tentang banjir dalam bentuk word", TaskType.SCHOOL_TASK, ["buat-dokumen", "tulisan-ilmiah"]),
+        ("bikin ppt presentasi kelompok tentang pemanasan global", TaskType.SCHOOL_TASK, ["buat-dokumen"]),
+        ("buat rekap penjualan ke excel", TaskType.ACTIVITY, ["buat-dokumen"]),
+    ):
+        assert skills.woken(text, task.value) == woken
         offered = {s["function"]["name"] for s in select_tools(schemas, task, text, scaffold_for("x-flash"))}
         assert {"doc_create", "slides_create", "sheet_create"} <= offered
     assert skills.woken("buat parser csv di python", "code") == []

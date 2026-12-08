@@ -20,6 +20,7 @@ pub mod pytext;
 pub mod pyurl;
 pub mod recovery;
 pub mod redactor;
+pub mod references;
 pub mod relevance;
 pub mod repair;
 pub mod security;

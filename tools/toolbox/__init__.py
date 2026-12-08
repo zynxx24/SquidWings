@@ -28,6 +28,7 @@ from . import (  # noqa: F401 - importing registers the tools in the catalog
     office_tools,
     program_tools,
     reach_tools,
+    reference_tools,
     style_tools,
     text_encode_tools,
     think_tools,

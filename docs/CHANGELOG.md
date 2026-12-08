@@ -1,5 +1,17 @@
 # Catatan perubahan
 
+## 2026-12-08: referensi diperiksa harness, cari dulu baru tulis, semua skill GitHub yang cocok dipakai
+
+- **Referensi palsu ditahan.** Setiap referensi, DOI, sitasi, dan tautan di jawaban dicocokkan dengan sumber yang dibaca atau dengan indeks ilmiah (DOAJ, Crossref, arXiv, Open Library, OpenAlex). Yang salah dikembalikan ke model beserta data yang benar.
+- **Dokumen juga.** Word, PowerPoint, dan file teks tidak dibuat selama ada referensi yang terbukti salah.
+- **Cari dulu, baru tulis.** Makalah, skripsi, artikel, dan tugas "dengan referensi" selalu mulai dari pencarian karya ilmiah. Yang ditulis tanpa pencarian dikembalikan.
+- **Isi tidak dangkal.** Sitasi harus cocok dengan daftar pustaka, pembahasan harus membandingkan sumber, dan artikel penelitian harus menunjukkan kebaruan terhadap penelitian terdahulu serta kontribusinya.
+- **Jujur kalau tidak bisa dicek.** Indeks yang tidak menjawab tidak dianggap bukti salah. Di bawah jawaban muncul "Catatan referensi" berisi apa yang perlu dicek sendiri.
+- **Tool baru:** `reference_search` (cari karya ilmiah, lengkap dengan format APA) dan `reference_check` (periksa daftar pustaka yang sudah ada). Panduan baru: `tulisan-ilmiah`.
+- **Skill GitHub: dari 35 jadi 86 yang aktif**, dengan kata kunci bahasa Indonesia, dan bangun sendiri saat permintaan cocok. 30 sisanya sengaja tidak dipakai, dengan alasan tertulis. `python main.py skills audit` menunjukkan semuanya dan menyebut skill baru yang belum diputuskan.
+- **Diperbaiki di jalur riset:** peringatan "Belum terverifikasi", kartu file, dan tanda jawaban terpotong dulu hilang. Sekarang ikut sampai ke pengguna.
+- **Diperbaiki:** jawaban "sudah saya buat" setelah membuat Word, PowerPoint, atau Excel tidak lagi dianggap klaim kosong.
+
 ## 2026-12-08: game: kota acak dengan gedung, pintu, senjata baru, dan terjun tanpa senjata
 
 - **Peta baru tiap pertandingan, jauh lebih banyak rumah.** Battle Royale sekitar 200 bangunan: rumah 1 sampai 3 lantai dan gedung 3 sampai 5 lantai. Tangganya bisa dinaiki sampai atas, dan atap gedung bisa dipijak. Jalannya menyambung antar-rumah.

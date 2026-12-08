@@ -5,9 +5,12 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .tiers import Scaffold, Tier
+
+if TYPE_CHECKING:
+    from .references import Gate
 
 
 @dataclass
@@ -109,6 +112,7 @@ class Harness:
         on_event: Progress callback for the UI.
         on_reset: Tells the UI to discard text it has already shown.
         limits: Time and token caps, for runs that share a budget.
+        references: The reference gate (references.py).
     """
 
     scaffold: Scaffold
@@ -126,6 +130,8 @@ class Harness:
     on_event: Callable[[dict[str, Any]], None] | None = None
     on_reset: Callable[[], None] | None = None
     limits: RunLimits | None = None
+    # Checks every source the run claims, in files and in the answer. None for a run held to a short tool list.
+    references: Gate | None = None
     stats: HarnessStats = field(default_factory=HarnessStats)
 
     def __post_init__(self) -> None:

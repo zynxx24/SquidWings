@@ -41,6 +41,7 @@ from brain.harness.guards import (
     repair_json_arguments,
     tool_failed,
 )
+from brain.harness.references import HOW_TO_FIX, Gate
 from brain.harness.tiers import rounds_override, turn_token_budget
 from brain.harness.verifier import verify_turn
 from brain.model.connection.api_client import APIClient
@@ -64,6 +65,8 @@ MAX_REASONING_TOKENS = 65_536
 MAX_LOCKOUT_WAIT_SECONDS = 30.0
 # Replies in a row whose tool call could not be read (no name) before the model must answer without tools.
 MAX_UNREADABLE_CALLS = 3
+# Times an answer with a wrong or unproven source goes back to the model.
+MAX_REFERENCE_ROUNDS = 2
 
 
 @dataclass
@@ -108,6 +111,16 @@ class LoopResult:
         return len(self.tool_calls_history) > 0
 
 
+def open_points(issues: list[str], gate: Gate | None) -> str:
+    """What the user must know about an answer that goes out with open points."""
+    parts = []
+    if issues:
+        parts.append("\n\n> **Belum terverifikasi:**\n" + "\n".join(f"- {issue}" for issue in issues))
+    if gate and gate.notes:
+        parts.append("\n\n> **Catatan referensi:**\n" + "\n".join(f"- {note}" for note in gate.notes))
+    return "".join(parts)
+
+
 class AgentLoop:
     """Core agent loop handling multi-turn tool calling.
 
@@ -143,6 +156,7 @@ class AgentLoop:
         self._tool_registry = tool_registry or ToolRegistry()
         self._max_iterations = max_iterations
         self._harness = harness
+        self._history: list[dict[str, Any]] = []
 
     async def run(
         self,
@@ -183,6 +197,9 @@ class AgentLoop:
         iteration_limit = max_iterations + MAX_THINKING_ONLY_ITERATIONS
         guard = LoopGuard(harness.scaffold.stuck_after) if harness else None
         verify_rounds_left = harness.scaffold.verify_rounds if harness else 0
+        # An invented source costs the user more than a round does, so a strong model gets its second try too.
+        reference_rounds_left = MAX_REFERENCE_ROUNDS
+        self._history = result.tool_calls_history
         advisor_calls_left = harness.scaffold.advisor_calls if harness else 0
         force_final = False
         # One second chance after a failed call that followed real tool work: no stream, no tools,
@@ -585,10 +602,18 @@ class AgentLoop:
                     harness.workspace,
                     bool(harness.tools) or harness.text_tools,
                 )
+                sourced: list[str] = []
+                # A cut-off answer has no reference list yet; the orchestrator checks it once it is whole.
+                if harness.references and parsed.finish_reason != "length":
+                    harness.emit(type="status", text="Memeriksa referensi")
+                    sourced, confirmed = await self.check_references(harness, parsed.content or "", result)
+                    issues, passed = [*issues, *sourced], [*passed, *confirmed]
                 harness.stats.verified = passed
                 harness.stats.unresolved = issues
-                if issues and verify_rounds_left > 0 and iteration < iteration_limit:
-                    verify_rounds_left -= 1
+                may_redo = verify_rounds_left > 0 or (bool(sourced) and reference_rounds_left > 0 and not force_final)
+                if issues and may_redo and iteration < iteration_limit:
+                    verify_rounds_left = max(0, verify_rounds_left - 1)
+                    reference_rounds_left -= 1
                     harness.stats.verify_rounds += 1
                     logger.info(f"[agent_loop] Verification failed: {issues}")
                     harness.emit(type="status", note=True, text=f"Pemeriksaan menemukan {len(issues)} masalah, diperbaiki")
@@ -597,6 +622,8 @@ class AgentLoop:
                         "Pemeriksaan otomatis menemukan masalah pada hasilmu:\n"
                         f"{problem}\n\nPerbaiki, periksa lagi, lalu tulis ulang jawaban akhir."
                     )
+                    if sourced:
+                        feedback += f" {HOW_TO_FIX}"
                     if verify_rounds_left == 0:
                         if advisor_calls_left > 0:
                             advisor_calls_left -= 1
@@ -611,9 +638,7 @@ class AgentLoop:
                     if harness.on_reset:
                         harness.on_reset()
                     continue
-                if issues:
-                    bullets = "\n".join(f"- {issue}" for issue in issues)
-                    result.notes = f"\n\n> **Belum terverifikasi:**\n{bullets}"
+                result.notes = open_points(issues, harness.references)
 
             # Final response obtained
             logger.info(
@@ -850,6 +875,17 @@ class AgentLoop:
             f"satu panggilan. Tool yang sering dipakai: {', '.join(usual or names[:12])}."
         )
 
+    @staticmethod
+    async def check_references(harness: Harness, answer: str, result: LoopResult) -> tuple[list[str], list[str]]:
+        """The gate on the answer's sources. A fault in the check itself is said, never taken for a pass."""
+        assert harness.references is not None
+        try:
+            return await harness.references.after_answer(answer, result.tool_calls_history)
+        except Exception as exc:  # noqa: BLE001 - checking must never cost the user their answer
+            logger.warning(f"[agent_loop] reference check failed: {type(exc).__name__}: {exc}")
+            harness.references.failed()
+            return [], []
+
     async def _consult(self, harness: Harness, result: LoopResult, problem: str) -> str:
         """Ask the advisor model, if there is one, and count the call."""
         if not harness.advisor_model:
@@ -890,7 +926,7 @@ class AgentLoop:
         """Execute a single tool call; when it fails, recover alone if that is safe, or say how to fix it."""
         outcome = await self._execute_tool_call_once(tool_call)
         failure = tool_failed(outcome)
-        if failure is None or outcome.get("needs_approval"):
+        if failure is None or outcome.get("needs_approval") or outcome.get("refused"):
             return outcome
         from brain.harness import recovery
 
@@ -988,6 +1024,16 @@ class AgentLoop:
             # Record what actually ran: the verifier and playbooks read this, and
             # they need the repaired argument names, before paths become absolute.
             tool_call["arguments"] = dict(arguments)
+            if harness.references:
+                try:
+                    refused = await harness.references.before_tool(resolved_name, arguments, self._history)
+                except Exception as exc:  # noqa: BLE001 - a fault in the check must not stop the work
+                    logger.warning(f"[agent_loop] reference check failed: {type(exc).__name__}: {exc}")
+                    harness.references.failed(resolved_name)
+                    refused = ""
+                if refused:
+                    harness.emit(type="status", note=True, text="Referensi dokumen belum benar, diperbaiki dulu")
+                    return {"success": False, "error": refused, "tool_name": tool_name, "refused": True}
             self._apply_workspace(resolved_name, arguments, harness.workspace)
 
         # Ensure workspace-aware tools receive an explicit workspace. An alias ("grep")

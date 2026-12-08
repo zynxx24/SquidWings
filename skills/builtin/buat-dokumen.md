@@ -46,6 +46,7 @@ CSV tidak punya gaya; kalau pengguna ingin tabel yang menarik, buat `.xlsx`.
 - Tulis seluruh isi sebagai Markdown: `#` judul bab, `##` subbab, daftar `-` dan `1.`, tabel Markdown, `**tebal**`. Gambar dari workspace: `![Grafik](grafik.png)`. Ganti halaman: baris `---`.
 - Judul dokumen lewat `title`; nama, NIM, kelas, tanggal lewat `subtitle` (satu baris per item). `cover_page=true` untuk halaman sampul.
 - Format akademik Indonesia kalau diminta "sesuai format kampus/sekolah" atau tidak disebut untuk makalah/skripsi: `font="Times New Roman"`, `font_size=12`, `line_spacing=1.5`, `margins_cm=[3, 3, 3, 4]`, `justify=true`. Surat dan dokumen kantor: biarkan font dari tema, ukuran 11, spasi 1.15.
+- Daftar pustaka hanya dari hasil `reference_search` atau halaman yang dibaca. `doc_create` dan `slides_create` menolak referensi yang terbukti salah dan menyebutkan data yang benar: perbaiki isinya, lalu buat lagi.
 - Isi harus lengkap dan benar. Kalau ini tugas sekolah, ikuti juga panduan `jawab-tugas` untuk gaya bahasanya.
 
 ## PowerPoint

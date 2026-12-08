@@ -706,6 +706,7 @@
     terminal_run: ['Di terminal', 'run', 'plain'],
     run_checks: ['Menjalankan tes', 'run', 'plain'], aislop_scan: ['Memeriksa kualitas kode', 'run', 'plain'],
     web_research: ['Mencari dan membaca web', 'web', 'quote'], web_search: ['Mencari di web', 'web', 'quote'],
+    reference_search: ['Mencari karya ilmiah', 'web', 'quote'], reference_check: ['Memeriksa referensi', 'web', 'plain'],
     web_read: ['Membuka', 'web', 'url'], git_status: ['Melihat status git', 'read', 'plain'],
     git_diff: ['Melihat perubahan', 'read', 'path'], code_graph: ['Menelusuri graph kode', 'search', 'quote'],
     load_skill: ['Membuka panduan', 'read', 'plain'], share_file: ['Mengirim file', 'write', 'plain'], vault_search: ['Mencari catatan', 'search', 'quote'],

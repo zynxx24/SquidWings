@@ -8,8 +8,20 @@
 | `tool_select.py` | Menawarkan tool yang relevan saja, sehingga skemanya hemat token. Toolbox tersembunyi baru ditawarkan saat dibutuhkan |
 | `guards.py` | Memperbaiki argumen rusak (nama salah, `"5"` untuk angka, `"a, b"` untuk list, `"1.250.000"`, `"ya"`), memangkas hasil panjang, dan mendeteksi loop |
 | `verifier.py` | Memeriksa file dan tes sebelum jawaban diterima |
+| `references.py` | Memeriksa setiap referensi di jawaban dan dokumen, menahan tulisan bersumber yang dibuat tanpa pencarian (lihat di bawah) |
 | `advisor.py` | Meminta saran model lebih kuat saat macet, lalu menyerahkan tugasnya bila perlu |
 | `playbooks.py`, `briefing.py` | Menyimpan cara kerja yang berhasil dan memakainya lagi |
+
+### Gerbang referensi
+
+Model murah sering mengarang sumber, jadi yang memeriksa adalah kode, bukan ajakan di prompt.
+
+1. **Cari dulu.** Permintaan ilmiah (makalah, skripsi, artikel, "dengan referensi") lewat jalur riset: karya ilmiah dan halaman web dibaca sebelum kalimat pertama ditulis. Tulisan panjang yang dibuat tanpa satu pencarian pun dikembalikan.
+2. **Bukti.** Sumber dianggap ada kalau benar-benar dibaca di giliran itu, atau kalau indeks publik (DOAJ, Crossref, DataCite/arXiv, Open Library, OpenAlex, doi.org) punya karya dengan judul, penulis, dan tahun yang sama. Tulisan model sendiri tidak pernah jadi bukti.
+3. **Hasil.** Yang salah kembali ke model beserta data yang benar. `doc_create` dan `slides_create` tidak membuat file selama ada referensi yang terbukti salah. Yang tidak ditemukan diminta diganti dua kali, lalu keluar dengan tanda untuk dicek pengguna. Indeks yang tidak menjawab tidak pernah dianggap bukti salah: ditulis "Belum bisa dicek".
+4. **Isi.** Artikel dan skripsi diperiksa juga: sitasi cocok dengan daftar pustaka, pembahasan membandingkan sumber, kebaruan menyebut penelitian terdahulu, dan kontribusinya ada. Pemeriksaan ini melihat susunan teks; benar atau tidaknya argumen tetap perlu dibaca orang.
+
+Model yang dipilih pengguna tetap model itu: gerbang ini tidak memanggil model lain.
 
 Panduan kerja ada di `skills/`: `fix-bug`, `add-feature`, `clean-code`, `web-research`, `design-ui`, `build-web`, `build-backend`, `teman-curhat`, `jawab-tugas`, `baca-dokumen`, `google-maps`, `buat-dokumen`, `humanizer-indonesia`, dan `animate`. Tiap panduan utama berisi bagian alur berpikir, supaya model murah tahu urutan menalarnya, bukan cuma aturannya. `teman-curhat` dipakai saat orang butuh didengar, dan `jawab-tugas` membuat jawaban tugas terdengar seperti tulisan orang. Baris `tasks:` membatasi skill ke jenis tugas tertentu, jadi kata "bingung" di permintaan coding tidak memuat panduan curhat, dan daftar skill di prompt hanya memuat skill utama untuk jenis tugas itu: chat curhat tidak membawa daftar skill backend.
 
@@ -41,23 +53,24 @@ Tiap repo memilih skill mana yang penting:
 | Status | Artinya |
 |---|---|
 | Aktif (`active` di manifest) | Masuk harness seperti skill bawaan, dengan header dari manifest (`triggers`, `scope`, `context`, `tasks`, `companion`). Semuanya kontekstual: tidur sampai permintaan cocok. Bila namanya sama dengan skill bawaan, yang bawaan dipakai |
-| Tersimpan (sisanya) | Ada di disk dan bisa dicari, tetapi tidak masuk daftar skill dan tidak pernah masuk prompt. `load_skill` membukanya dengan nama persis, dan nama yang tidak dikenal mendapat saran skill tersimpan yang mirip |
+| Tidak dipakai (`off` di manifest) | Sengaja ditinggal, masing-masing dengan alasannya: butuh layanan yang tidak ada di sini, atau sudah digantikan. Tetap di disk dan bisa dicari, tidak pernah masuk prompt, dan dibuka `load_skill` dengan nama persis |
+| Belum diputuskan (tidak di keduanya) | Baru ditambahkan pemilik repo. `python main.py skills audit` dan log sinkron harian menyebut namanya sampai dimasukkan ke `active` atau `off` |
 
-Saat ini ada 14 repo, dengan 35 skill aktif dan sisanya tersimpan:
+Saat ini ada 14 repo, dengan 86 skill aktif dan 30 yang sengaja tidak dipakai:
 
 | Repo | Aktif |
 |---|---|
 | [blader/humanizer](https://github.com/blader/humanizer) | `humanizer` (wajib; ikut bersama `buat-dokumen`, `jawab-tugas`, dan `humanizer-indonesia`) |
-| [obra/superpowers](https://github.com/obra/superpowers) | `systematic-debugging` (ikut `fix-bug`), `verification-before-completion` (ikut `fix-bug`, `add-feature`, `build-web`, `build-backend`), `test-driven-development`, `writing-plans`, `executing-plans`, `brainstorming` |
-| [anthropics/skills](https://github.com/anthropics/skills) | `pdf`, `docx`, `pptx`, `xlsx` (menyunting file yang sudah ada), `webapp-testing`, `mcp-builder`, `skill-creator` |
-| [remotion-dev/skills](https://github.com/remotion-dev/skills) | `remotion-best-practices`, `remotion-create`, `remotion-render` |
-| [greensock/gsap-skills](https://github.com/greensock/gsap-skills) | `gsap-core`, `gsap-timeline`, `gsap-scrolltrigger`, `gsap-react` |
-| [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | `ui-ux-pro-max` |
+| [obra/superpowers](https://github.com/obra/superpowers) | `systematic-debugging` (ikut `fix-bug`), `verification-before-completion` (ikut `fix-bug`, `add-feature`, `build-web`, `build-backend`), `test-driven-development`, `writing-plans`, `executing-plans`, `brainstorming`, `finishing-a-development-branch`, `receiving-code-review`, `requesting-code-review`, `using-git-worktrees`, `writing-skills` |
+| [anthropics/skills](https://github.com/anthropics/skills) | `pdf`, `docx`, `pptx`, `xlsx` (menyunting file yang sudah ada), `webapp-testing`, `mcp-builder`, `skill-creator`, `algorithmic-art`, `canvas-design`, `claude-api`, `doc-coauthoring`, `frontend-design`, `internal-comms`, `slack-gif-creator`, `theme-factory`, `web-artifacts-builder`, `discernment-nudge` |
+| [remotion-dev/skills](https://github.com/remotion-dev/skills) | `remotion-best-practices`, `remotion-create`, `remotion-render`, `remotion-captions`, `remotion-docs`, `remotion-elements`, `remotion-interactivity`, `remotion-maps`, `remotion-markup`, `remotion-multimedia`, `remotion-saas`, `remotion-studio`, `remotion-upgrade` |
+| [greensock/gsap-skills](https://github.com/greensock/gsap-skills) | `gsap-core`, `gsap-timeline`, `gsap-scrolltrigger`, `gsap-react`, `gsap-frameworks`, `gsap-performance`, `gsap-plugins`, `gsap-utils` |
+| [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | `ui-ux-pro-max`, `banner-design`, `brand`, `design`, `design-system`, `slides`, `ui-styling` |
 | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | `impeccable` |
-| [addyosmani/web-quality-skills](https://github.com/addyosmani/web-quality-skills) | `web-quality-audit`, `seo`, `accessibility`, `performance` |
-| [thedotmack/claude-mem](https://github.com/thedotmack/claude-mem) | tidak ada; semua skill-nya tersimpan, karena SquidWings sudah punya memorinya sendiri |
-| [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | `ponytail`, `ponytail-review` |
-| [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills) | `obsidian-markdown`, `json-canvas`, `obsidian-bases` |
+| [addyosmani/web-quality-skills](https://github.com/addyosmani/web-quality-skills) | `web-quality-audit`, `seo`, `accessibility`, `performance`, `best-practices`, `core-web-vitals` |
+| [thedotmack/claude-mem](https://github.com/thedotmack/claude-mem) | `babysit`, `childhood`, `design-is`, `handoff`, `learn-codebase`, `oh-my-issues`, `pathfinder`, `what-the`. Yang butuh worker claude-mem tidak dipakai, karena SquidWings punya memorinya sendiri |
+| [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | `ponytail`, `ponytail-review`, `ponytail-audit`, `ponytail-debt` |
+| [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills) | `obsidian-markdown`, `json-canvas`, `obsidian-bases`, `defuddle`, `knap`, `obsidian-cli`, `obsidian-headless` |
 | [safishamsi/graphify](https://github.com/safishamsi/graphify) | `graphify` |
 | [googlemaps/agent-skills](https://github.com/googlemaps/agent-skills) | `google-maps` |
 | [wrong-nebula/forma](https://github.com/wrong-nebula/forma) | `forma`: model 3D dari kode (objek, aset game, bahan video 3D). Clone-nya sparse (`docs`, `examples/rigid-stack`, `grammar`, plus file root seperti `SKILL.md`), sekitar 800 KB dari 21 MB. Mesinnya (`forma`, paket npm `forma-3d`) dipasang dengan `program_install("forma")` dan ikut diperbarui harian bersama skill-nya |

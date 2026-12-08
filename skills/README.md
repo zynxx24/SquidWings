@@ -23,7 +23,7 @@ Panduan kerja untuk AI. Skill yang cocok dengan permintaan dimasukkan ke prompt 
 - `core`: selalu ada di indeks skill.
 - `contextual`: tidur sampai trigger-nya muncul, lalu aktif untuk chat itu saja.
 - `always`: aturan pendek yang selalu masuk prompt.
-- `stored`: skill GitHub yang tidak aktif, dibuka dengan nama persisnya.
+- `stored`: skill GitHub yang tidak aktif, dibuka dengan nama persisnya. Alasannya ada di `off` pada `sources.json`; `python main.py skills audit` menyebut yang belum diputuskan.
 
 ## Adapter
 
@@ -42,7 +42,7 @@ Sekarang ada adapter untuk Ponytail, Obsidian (markdown, canvas, bases), graphif
 
 ## Rotasi desain
 
-Skill dengan `pool: design` (design-ui, ui-ux-pro-max, impeccable, accessibility) bergiliran: tiap chat desain mendapat satu, yang paling lama tidak dipakai di semua chat, dan chat itu memakainya terus. Menyebut namanya ("pakai impeccable") memilih yang itu.
+Skill dengan `pool: design` (design-ui, ui-ux-pro-max, impeccable, accessibility, frontend-design) bergiliran: tiap chat desain mendapat satu, yang paling lama tidak dipakai di semua chat, dan chat itu memakainya terus. Menyebut namanya ("pakai impeccable") memilih yang itu.
 
 ## Menambah skill
 

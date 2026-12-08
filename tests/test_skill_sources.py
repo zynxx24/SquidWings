@@ -205,3 +205,46 @@ def test_load_skill_search_and_claude_style_names(setup: Path):
 
 def test_background_keeper_never_runs_under_tests(setup: Path):
     assert sources._testing() and not sources.start_background()
+
+
+def test_audit_names_every_skill_nobody_decided_about(setup: Path, upstream: Path):
+    sources.sync()
+    assert sources.audit()["undecided"] == {"beta": "someone/skills"}
+
+    data = json.loads(sources.MANIFEST.read_text(encoding="utf-8"))
+    data["sources"][0]["off"] = {"beta": "Tidak perlu.", "hilang": "Sudah dihapus upstream."}
+    data["sources"][0]["active"].append({"name": "delta", "path": "skills/delta", "triggers": "delta"})
+    sources.MANIFEST.write_text(json.dumps(data), encoding="utf-8")
+    sources.reload()
+    report = sources.audit()
+    assert not report["undecided"] and report["off"] == {"beta": "Tidak perlu."}
+    assert report["missing"] == ["delta"] and report["stale"] == ["hilang"]
+    assert skills.stored("beta").name == "beta"      # off is out of the prompt, still opened by name
+
+
+def test_the_shipped_manifest_is_usable():
+    """Every active skill can wake on an Indonesian request; every one left out says why."""
+    data = json.loads((sources.SKILLS_DIR / "sources.json").read_text(encoding="utf-8"))
+    names = [h["name"] for s in data["sources"] for h in s["active"]]
+    off = {name: why for s in data["sources"] for name, why in s.get("off", {}).items()}
+    assert len(names) == len(set(names)) and not set(names) & set(off)
+    for source in data["sources"]:
+        for header in source["active"]:
+            assert header["triggers"].strip() and header["description"].strip() and header["path"], header["name"]
+            assert header["scope"] == "contextual", header["name"]
+    assert all(len(why) > 10 for why in off.values())
+
+
+@pytest.mark.skipif(not any(s.folder.is_dir() for s in sources.sources()), reason="the GitHub skills are not cloned here")
+def test_ordinary_requests_keep_their_guides():
+    """More awake skills must not push the right guide out, nor wake on small talk."""
+    def picked(text: str, task: str) -> list[str]:
+        return [s.name for s in skills.select(text, active=skills.woken(text, task), task=task)]
+
+    assert skills.woken("halo apa kabar", "activity") == []
+    assert skills.woken("serah terima jabatan osis", "activity") == []
+    assert picked("buat landing page toko kopi", "code")[0] == "build-web"
+    assert picked("perbaiki bug login di laravel", "code")[0] == "fix-bug"
+    assert picked("buat ppt tentang pancasila 10 slide", "school_task")[0] == "buat-dokumen"
+    assert picked("buat makalah tentang korupsi dengan referensi", "school_task")[0] == "tulisan-ilmiah"
+    assert picked("gsap di vue", "code")[:2] == ["gsap-core", "gsap-frameworks"]

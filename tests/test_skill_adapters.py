@@ -145,9 +145,9 @@ def test_google_maps_works_without_its_clone(monkeypatch: pytest.MonkeyPatch, tm
 
 
 def test_design_requests_take_turns_across_chats():
-    picked = [skills.claim_design_partner("buatkan landing page kopi", "code", []) for _ in range(4)]
     members = {s.name for s in skills.pool_members(skills.DESIGN_POOL, "code")}
-    assert set(picked) == members and len(set(picked)) == 4, picked
+    picked = [skills.claim_design_partner("buatkan landing page kopi", "code", []) for _ in members]
+    assert set(picked) == members and len(members) >= 4, picked
 
 
 def test_a_chat_keeps_its_design_partner():
@@ -155,7 +155,7 @@ def test_a_chat_keeps_its_design_partner():
     again = skills.claim_design_partner("lanjutkan, ubah warnanya", "code", [first]) or first
     assert again == first
     names = [s.name for s in skills.select("rapikan layout halaman web ini", active=[first], task="code")]
-    assert first in names and sum(n in names for n in ("design-ui", "ui-ux-pro-max", "impeccable", "accessibility")) == 1
+    assert first in names and sum(s.name in names for s in skills.pool_members(skills.DESIGN_POOL)) == 1
 
 
 def test_naming_a_design_guide_picks_it():

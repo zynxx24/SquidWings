@@ -11,10 +11,12 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 
 /// Tools whose results bring outside text in.
-pub const UNTRUSTED_TOOLS: [&str; 21] = [
+pub const UNTRUSTED_TOOLS: [&str; 22] = [
     "web_read",
     "web_search",
     "web_research",
+    // titles and abstracts anyone can register with an index
+    "reference_search",
     "gmaps_scrape",
     "gmaps_import",
     "places_search",

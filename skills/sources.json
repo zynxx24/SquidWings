@@ -1,5 +1,5 @@
 {
-  "_doc": "Skills cloned from GitHub. Each source is cloned (shallow, sparse when 'paths' is set) into skills/.sources/ at start-up and pulled once a day. Skills listed under 'active' join the harness with the header given here; every other SKILL.md in the source is 'stored': out of the index and the prompt, loadable by exact name with load_skill. 'claude_code': true also links the skill into ~/.claude/skills so Claude Code can use it without this harness. See skills/sources.py. Skills Claude Code already has from a plugin (anthropic-skills: docx, pdf, pptx, xlsx, skill-creator) are not linked again. Our own adjustment for a skill lives in skills/adapters/<name>.md (see skills/adapters.py); the upstream text is never edited. 'file' names the upstream file when it is not SKILL.md.",
+  "_doc": "Skills cloned from GitHub. Each source is cloned (shallow, sparse when 'paths' is set) into skills/.sources/ at start-up and pulled once a day. Skills listed under 'active' join the harness with the header given here; 'off' names the skills left out on purpose, each with the reason. Every other SKILL.md is new and undecided: 'python main.py skills audit' lists those. Off and undecided skills are 'stored': out of the index and the prompt, loadable by exact name with load_skill. 'claude_code': true also links the skill into ~/.claude/skills so Claude Code can use it without this harness. See skills/sources.py. Skills Claude Code already has from a plugin (anthropic-skills: docx, pdf, pptx, xlsx, skill-creator) are not linked again. Our own adjustment for a skill lives in skills/adapters/<name>.md (see skills/adapters.py); the upstream text is never edited. 'file' names the upstream file when it is not SKILL.md.",
   "claude_code_builtin": [
     "aislop",
     "redhat",
@@ -89,8 +89,59 @@
           "scope": "contextual",
           "tasks": "code, activity, reason",
           "claude_code": true
+        },
+        {
+          "name": "finishing-a-development-branch",
+          "path": "skills/finishing-a-development-branch",
+          "description": "Menutup pekerjaan di branch: tes dulu, lalu pilih gabung, buat PR, simpan, atau buang.",
+          "triggers": "selesaikan branch, tutup branch, gabung branch, gabungkan branch, merge branch, merge ke main, beresin branch, finish branch",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "receiving-code-review",
+          "path": "skills/receiving-code-review",
+          "description": "Menanggapi komentar review kode: cek dulu kebenarannya, baru ubah atau bantah dengan alasan teknis.",
+          "triggers": "komentar review, masukan review, feedback review, review feedback, tanggapi review, balas review, hasil review, saran reviewer",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "requesting-code-review",
+          "path": "skills/requesting-code-review",
+          "description": "Menyiapkan dan menjalankan review kode sebelum digabung: rentang commit, yang diharapkan, temuan per tingkat.",
+          "triggers": "minta review, review kode, code review, review pr, review pull request, review sebelum merge",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "using-git-worktrees",
+          "path": "skills/using-git-worktrees",
+          "description": "Mengerjakan fitur di git worktree terpisah supaya folder kerja utama tidak terganggu.",
+          "triggers": "worktree, git worktree, branch terpisah, folder kerja terpisah, kerja paralel di branch",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "writing-skills",
+          "path": "skills/writing-skills",
+          "description": "Menulis dan menguji skill (SKILL.md) dengan pendekatan tes dulu.",
+          "triggers": "menulis skill, tulis skill, uji skill, tes skill, writing skills, edit skill",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
         }
       ],
+      "off": {
+        "diagnosing-superpowers": "Memeriksa pemasangan plugin Superpowers di Claude Code.",
+        "dispatching-parallel-agents": "Butuh subagen; chat ini satu agent, dan Tim agent punya alurnya sendiri.",
+        "subagent-driven-development": "Butuh subagen; chat ini satu agent, dan Tim agent punya alurnya sendiri. Gantinya executing-plans.",
+        "using-superpowers": "Mengatur ulang cara memilih skill; di sini itu tugas harness."
+      },
       "commit": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
@@ -161,9 +212,105 @@
           "scope": "contextual",
           "tasks": "code, activity",
           "claude_code": false
+        },
+        {
+          "name": "algorithmic-art",
+          "path": "skills/algorithmic-art",
+          "description": "Karya seni dari kode p5.js dengan seed dan parameter yang bisa dimainkan: flow field, partikel, pola generatif.",
+          "triggers": "algorithmic art, seni algoritmik, seni generatif, generative art, p5.js, p5js, flow field, seni dari kode, pola generatif",
+          "tasks": "code, activity, generate_img",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "canvas-design",
+          "path": "skills/canvas-design",
+          "description": "Poster dan karya visual diam (PNG atau PDF) yang berangkat dari satu filosofi desain.",
+          "triggers": "buat poster, bikin poster, desain poster, poster, karya visual, cover buku, sampul buku, art print",
+          "tasks": "code, activity, generate_img, school_task",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "claude-api",
+          "path": "skills/claude-api",
+          "description": "Rujukan Claude API dan SDK Anthropic: id model, harga, streaming, tool use, caching, migrasi.",
+          "triggers": "claude api, anthropic api, anthropic sdk, api claude, messages api, prompt caching, claude sdk, agent sdk",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "doc-coauthoring",
+          "path": "skills/doc-coauthoring",
+          "description": "Menulis dokumen bersama pengguna: kumpulkan konteks, susun per bagian, lalu uji dengan mata pembaca baru.",
+          "triggers": "tulis dokumen bareng, susun dokumen bareng, spesifikasi teknis, technical spec, design doc, dokumen keputusan, decision doc, rfc, prd, susun proposal bareng, tulis proposal bareng",
+          "tasks": "code, activity, reason, school_task",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "frontend-design",
+          "path": "skills/frontend-design",
+          "description": "Arah visual yang khas untuk antarmuka baru: tipografi, komposisi, dan pilihan yang tidak terasa seperti template.",
+          "triggers": "frontend design, frontend-design, desain frontend, arah visual, tampilan khas, tampilan unik, aesthetic direction",
+          "tasks": "code, activity, generate_img",
+          "pool": "design",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "internal-comms",
+          "path": "skills/internal-comms",
+          "description": "Format komunikasi internal: laporan status, newsletter, FAQ, laporan insiden, kabar ke pimpinan.",
+          "triggers": "komunikasi internal, internal comms, laporan status, status report, newsletter kantor, newsletter perusahaan, laporan insiden, incident report, update pimpinan, project update",
+          "tasks": "activity, reason",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "slack-gif-creator",
+          "path": "skills/slack-gif-creator",
+          "description": "GIF animasi yang pas untuk Slack: ukuran, jumlah frame, warna, dan pemeriksaannya.",
+          "triggers": "gif slack, slack gif, emoji slack, slack emoji, buat gif, bikin gif, gif animasi, animated gif",
+          "tasks": "code, activity, generate_img",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "theme-factory",
+          "path": "skills/theme-factory",
+          "description": "Sepuluh tema siap pakai (warna dan font) untuk slide, dokumen, laporan, dan halaman web, atau tema baru.",
+          "triggers": "theme factory, pilih tema, tema slide, tema dokumen, tema presentasi, ganti tema slide, ganti tema dokumen",
+          "tasks": "code, activity, school_task",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "web-artifacts-builder",
+          "path": "skills/web-artifacts-builder",
+          "description": "Aplikasi satu file HTML dari React, Tailwind, dan shadcn/ui, untuk yang butuh state atau banyak komponen.",
+          "triggers": "web artifact, artifact html, artifact react, satu file html, single file html, bundle html, html mandiri",
+          "tasks": "code, activity",
+          "requires": "node",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "discernment-nudge",
+          "path": "skills/discernment-nudge",
+          "description": "Menunjukkan bagian jawaban yang paling perlu dicek pengguna sebelum dipakai: asumsi, perkiraan, dan yang belum pasti.",
+          "triggers": "seberapa yakin, apa yang perlu dicek, perlu dicek ulang, asumsinya apa, bisa dipercaya, bias apa, kritisi jawabanmu",
+          "tasks": "activity, reason, school_task",
+          "scope": "contextual",
+          "claude_code": false
         }
       ],
-      "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba"
+      "off": {
+        "academy-guide": "Panduan kursus Anthropic Academy, bukan untuk pekerjaan pengguna.",
+        "brand-guidelines": "Merek milik Anthropic. Untuk merek pengguna pakai brand."
+      },
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0"
     },
     {
       "repo": "remotion-dev/skills",
@@ -199,9 +346,111 @@
           "scope": "contextual",
           "tasks": "code, activity",
           "claude_code": true
+        },
+        {
+          "name": "remotion-captions",
+          "path": "skills/remotion-captions",
+          "description": "Teks terucap di Remotion: transkripsi, menampilkan, dan menganimasikan caption.",
+          "triggers": "remotion",
+          "tasks": "code, activity",
+          "context": "caption, captions, subtitle, subtitel, takarir, transkrip, transcribe, srt",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "remotion-docs",
+          "path": "skills/remotion-docs",
+          "description": "Mencari dokumentasi resmi Remotion.",
+          "triggers": "remotion",
+          "tasks": "code, activity",
+          "context": "dokumentasi, docs, documentation, api, cara pakai, prop, props",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "remotion-elements",
+          "path": "skills/remotion-elements",
+          "description": "Komponen Remotion siap pakai: judul, latar, grafik, gaya caption.",
+          "triggers": "remotion",
+          "tasks": "code, activity",
+          "context": "element, elements, elemen, komponen siap, template judul, library, lower third, latar, background",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "remotion-interactivity",
+          "path": "skills/remotion-interactivity",
+          "description": "Menata markup Remotion supaya lapisan, waktu, dan gaya bisa diedit di Remotion Studio.",
+          "triggers": "remotion",
+          "tasks": "code, activity",
+          "context": "bisa diedit, editable, interaktif, interactive, interactivity, kontrol, atur di studio",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "remotion-maps",
+          "path": "skills/remotion-maps",
+          "description": "Animasi peta di Remotion.",
+          "triggers": "remotion",
+          "tasks": "code, activity",
+          "context": "peta, map, maps, mapbox, rute, globe",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "remotion-markup",
+          "path": "skills/remotion-markup",
+          "description": "Isi, animasi, dan efek Remotion yang benar: timing, transisi, font, media.",
+          "triggers": "remotion",
+          "tasks": "code, activity",
+          "context": "animasi, animation, efek, effect, transisi, transition, spring, interpolate, adegan, scene, font",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "remotion-multimedia",
+          "path": "skills/remotion-multimedia",
+          "description": "Mengolah audio dan video di browser dengan Mediabunny.",
+          "triggers": "mediabunny, remotion multimedia",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "remotion-saas",
+          "path": "skills/remotion-saas",
+          "description": "Membuat aplikasi yang merender video dengan Remotion (player, Lambda, server).",
+          "triggers": "remotion",
+          "tasks": "code, activity",
+          "context": "saas, aplikasi, app, player, lambda, server, layanan, web app",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "remotion-studio",
+          "path": "skills/remotion-studio",
+          "description": "Membuka pratinjau video di Remotion Studio.",
+          "triggers": "remotion",
+          "tasks": "code, activity",
+          "context": "preview, pratinjau, studio, lihat hasil, buka",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "remotion-upgrade",
+          "path": "skills/remotion-upgrade",
+          "description": "Menaikkan versi Remotion dan paket terkaitnya.",
+          "triggers": "remotion",
+          "tasks": "code, activity",
+          "context": "upgrade, update, perbarui, naikkan versi, versi baru",
+          "scope": "contextual",
+          "claude_code": false
         }
       ],
-      "commit": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9"
+      "off": {
+        "remotion-license": "Soal pembelian lisensi; itu keputusan pengguna di situs Remotion."
+      },
+      "commit": "95b307d6c8b2de01548b5c8f8a1e396c18c83bbd"
     },
     {
       "repo": "greensock/gsap-skills",
@@ -245,6 +494,44 @@
           "scope": "contextual",
           "tasks": "code, activity",
           "claude_code": true
+        },
+        {
+          "name": "gsap-frameworks",
+          "path": "skills/gsap-frameworks",
+          "description": "GSAP di Vue, Nuxt, Svelte, dan SvelteKit: lifecycle, scope selector, dan pembersihan.",
+          "triggers": "gsap, greensock",
+          "tasks": "code, activity",
+          "context": "vue, nuxt, svelte, sveltekit, onmounted, onmount",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "gsap-performance",
+          "path": "skills/gsap-performance",
+          "description": "Animasi GSAP yang mulus 60 fps: transform, batching, tanpa layout thrashing.",
+          "triggers": "gsap, greensock",
+          "tasks": "code, activity",
+          "context": "performa, performance, patah-patah, lag, jank, fps, lemot, berat, mulus, smooth",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "gsap-plugins",
+          "path": "skills/gsap-plugins",
+          "description": "Plugin GSAP: Flip, Draggable, SplitText, ScrollSmoother, MorphSVG, MotionPath, CustomEase, dan lainnya.",
+          "triggers": "splittext, scrollsmoother, scrolltoplugin, morphsvg, drawsvg, motionpath, scrambletext, customease, gsap flip, gsap draggable, gsap observer, gsap plugin, plugin gsap",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "gsap-utils",
+          "path": "skills/gsap-utils",
+          "description": "Fungsi bantu gsap.utils: clamp, mapRange, snap, wrap, interpolate, random.",
+          "triggers": "gsap.utils, gsap utils, gsap maprange, gsap clamp, gsap snap",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
         }
       ],
       "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760"
@@ -265,9 +552,63 @@
           "requires": "python3",
           "claude_code": true,
           "pool": "design"
+        },
+        {
+          "name": "banner-design",
+          "path": ".claude/skills/banner-design",
+          "description": "Banner untuk media sosial, iklan, hero web, dan cetak: ukuran per platform dan beberapa arah visual.",
+          "triggers": "banner, spanduk, desain banner, header media sosial, sampul facebook, cover youtube, channel art, leaderboard ad, x header",
+          "tasks": "code, activity, generate_img",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "brand",
+          "path": ".claude/skills/brand",
+          "description": "Suara merek, identitas visual, kerangka pesan, dan konsistensi aset.",
+          "triggers": "brand voice, suara merek, identitas merek, brand identity, pedoman merek, panduan merek, brand guideline, brand guidelines, identitas brand, tone of voice, pesan merek",
+          "tasks": "code, activity, reason, generate_img",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "design",
+          "path": ".claude/skills/design",
+          "description": "Identitas visual lengkap: logo, corporate identity, mockup, ikon SVG, dan foto media sosial.",
+          "triggers": "desain logo, buat logo, bikin logo, logo design, corporate identity, identitas perusahaan, kartu nama, desain ikon, set ikon, icon set",
+          "tasks": "code, activity, generate_img",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "design-system",
+          "path": ".claude/skills/design-system",
+          "description": "Arsitektur design token tiga lapis (primitif, semantik, komponen) dan spesifikasi komponen.",
+          "triggers": "design token, design tokens, token desain, token warna, semantic token, spesifikasi komponen, component spec, skala spasi, type scale",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "slides",
+          "path": ".claude/skills/slides",
+          "description": "Presentasi HTML yang persuasif: susunan cerita, rumus copywriting, dan grafik Chart.js.",
+          "triggers": "presentasi html, slide html, html slides, html presentation, deck html, pitch deck html",
+          "tasks": "code, activity, school_task",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "ui-styling",
+          "path": ".claude/skills/ui-styling",
+          "description": "Antarmuka dengan shadcn/ui (Radix) dan Tailwind: komponen, tema, dark mode, aksesibilitas.",
+          "triggers": "shadcn, shadcn/ui, radix, radix ui, tailwind, tailwindcss",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
         }
       ],
-      "commit": "11ca2b3bdd555649f278ee348c32a9302b24dcf1"
+      "commit": "ad81b313fe9708039bde40a286605540bab736e9"
     },
     {
       "repo": "pbakaus/impeccable",
@@ -286,7 +627,7 @@
           "pool": "design"
         }
       ],
-      "commit": "2fc5e1459efbbf06d92c7306517c286bf12490cf"
+      "commit": "9a3b10596d595ec7e97064f0d439b7bc4576c366"
     },
     {
       "repo": "addyosmani/web-quality-skills",
@@ -330,6 +671,24 @@
           "scope": "contextual",
           "tasks": "code, activity",
           "claude_code": true
+        },
+        {
+          "name": "best-practices",
+          "path": "skills/best-practices",
+          "description": "Praktik web modern: keamanan header, kompatibilitas browser, API usang, dan kualitas kode halaman.",
+          "triggers": "best practices web, web best practices, praktik terbaik web, best practice web, modernisasi web, modernize code, header keamanan, security headers, deprecated api, kompatibilitas browser",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "core-web-vitals",
+          "path": "skills/core-web-vitals",
+          "description": "Memperbaiki LCP, INP, dan CLS dari data lapangan dan lab.",
+          "triggers": "core web vitals, web vitals, lcp, inp, cls, layout shift, largest contentful paint, interaction to next paint",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
         }
       ],
       "commit": "afa8da942115f2961fdbfa80807ea0b232ff6c00"
@@ -339,8 +698,106 @@
       "paths": [
         "plugin/skills"
       ],
-      "active": [],
-      "commit": "ad682a38da4cdbd2076451f595adc7db512a626c"
+      "active": [
+        {
+          "name": "babysit",
+          "path": "plugin/skills/babysit",
+          "description": "Menjaga pull request sampai siap digabung: komentar, review, dan CI dibereskan satu per satu.",
+          "triggers": "pantau pr, jaga pr, pantau pull request, babysit, kawal pr, tunggu ci, beresin komentar pr",
+          "tasks": "code, activity",
+          "requires": "gh",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "childhood",
+          "path": "plugin/skills/childhood",
+          "description": "Mengawal rilis yang baru keluar: paket, produksi, dan laporan pengguna sampai terbukti aman.",
+          "triggers": "pantau rilis, kawal rilis, setelah rilis, setelah deploy, pantau deploy, post release, post-release, cek rilis",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "design-is",
+          "path": "plugin/skills/design-is",
+          "description": "Menilai desain dengan sepuluh prinsip Dieter Rams, lalu menyarankan baru, perbaiki, atau rombak.",
+          "triggers": "dieter rams, good design is, prinsip rams, sepuluh prinsip desain, ten principles",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "handoff",
+          "path": "plugin/skills/handoff",
+          "description": "Menulis HANDOFF.md: tujuan, keadaan sekarang, file yang disentuh, yang gagal, dan langkah berikutnya.",
+          "triggers": "handoff, hand off, handoff.md, catatan serah terima, lanjut di chat baru, lanjutkan di sesi lain, pindah sesi",
+          "tasks": "code, activity, reason, school_task",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "learn-codebase",
+          "path": "plugin/skills/learn-codebase",
+          "description": "Membaca seluruh kode sumber sebelum mulai bekerja di proyek yang belum dikenal.",
+          "triggers": "pelajari codebase, pelajari kode, baca semua kode, baca seluruh kode, learn codebase, pahami proyek, pelajari proyek, kenali codebase",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "oh-my-issues",
+          "path": "plugin/skills/oh-my-issues",
+          "description": "Mengelompokkan tumpukan issue GitHub menurut akar masalah dan menutupnya bersama.",
+          "triggers": "kelompokkan issue, rapikan issue, beresin issue, backlog issue, issue menumpuk, triage issue, cluster issues",
+          "tasks": "code, activity",
+          "requires": "gh",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "pathfinder",
+          "path": "plugin/skills/pathfinder",
+          "description": "Memetakan kode per fitur jadi diagram alir, menemukan logika ganda, dan mengusulkan arsitektur yang menyatu.",
+          "triggers": "petakan codebase, petakan kode, diagram alir kode, satukan arsitektur, logika ganda, kode ganda, sistem ganda, audit arsitektur",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "what-the",
+          "path": "plugin/skills/what-the",
+          "description": "Menjelaskan hal teknis dengan bahasa sehari-hari: siapa, apa, di mana, kenapa, kapan.",
+          "triggers": "bahasa awam, bahasa sehari-hari, jelaskan ke orang awam, jelasin ke orang awam, kayak ke anak kecil, eli5, plain english",
+          "tasks": "code, activity, reason, school_task",
+          "scope": "contextual",
+          "claude_code": false
+        }
+      ],
+      "off": {
+        "agent-cost-report": "Butuh worker claude-mem, yang tidak dipakai di sini; ingatan harness ada di brain/memory.",
+        "backup-setup": "Butuh worker claude-mem, yang tidak dipakai di sini; ingatan harness ada di brain/memory.",
+        "build-and-release": "Khusus perawatan repo claude-mem sendiri.",
+        "ccs-align": "Khusus perawatan repo claude-mem sendiri.",
+        "cloud-sync": "Butuh worker claude-mem, yang tidak dipakai di sini; ingatan harness ada di brain/memory.",
+        "do": "Butuh subagen; chat ini satu agent, dan Tim agent punya alurnya sendiri. Gantinya executing-plans.",
+        "how-it-works": "Butuh worker claude-mem, yang tidak dipakai di sini; ingatan harness ada di brain/memory.",
+        "knowledge-agent": "Butuh worker claude-mem, yang tidak dipakai di sini; ingatan harness ada di brain/memory.",
+        "make-plan": "Butuh subagen; chat ini satu agent, dan Tim agent punya alurnya sendiri. Gantinya writing-plans.",
+        "mem-search": "Butuh worker claude-mem, yang tidak dipakai di sini; ingatan harness ada di brain/memory.",
+        "mode-creator": "Butuh worker claude-mem, yang tidak dipakai di sini; ingatan harness ada di brain/memory.",
+        "owner-goals": "Butuh worker claude-mem, yang tidak dipakai di sini; ingatan harness ada di brain/memory.",
+        "release": "Khusus perawatan repo claude-mem sendiri.",
+        "request-progress": "Butuh worker claude-mem, yang tidak dipakai di sini; ingatan harness ada di brain/memory.",
+        "screenpipe": "Butuh aplikasi perekam layar Screenpipe.",
+        "smart-explore": "Butuh worker claude-mem, yang tidak dipakai di sini; ingatan harness ada di brain/memory.",
+        "standup": "Butuh worker claude-mem, yang tidak dipakai di sini; ingatan harness ada di brain/memory.",
+        "timeline-report": "Butuh worker claude-mem, yang tidak dipakai di sini; ingatan harness ada di brain/memory.",
+        "version-bump": "Khusus perawatan repo claude-mem sendiri.",
+        "weekly-digests": "Butuh worker claude-mem, yang tidak dipakai di sini; ingatan harness ada di brain/memory.",
+        "wowerpoint": "Butuh akun NotebookLM."
+      },
+      "commit": "8b956e036d86bb39b2febfb4bfe8d7381f10376b"
     },
     {
       "repo": "DietrichGebert/ponytail",
@@ -365,8 +822,30 @@
           "scope": "contextual",
           "tasks": "code, activity",
           "claude_code": false
+        },
+        {
+          "name": "ponytail-audit",
+          "path": "skills/ponytail-audit",
+          "description": "Audit satu repo: bug, celah keamanan, beban nyata, kode berisiko tanpa tes, dan yang bisa dihapus.",
+          "triggers": "ponytail audit, ponytail-audit, audit repo, audit repositori, audit kode, audit codebase, audit proyek",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "ponytail-debt",
+          "path": "skills/ponytail-debt",
+          "description": "Daftar semua jalan pintas yang ditandai di kode (komentar shortcut: dan ponytail:).",
+          "triggers": "ponytail debt, ponytail-debt, utang teknis, hutang teknis, tech debt, technical debt, daftar shortcut",
+          "tasks": "code, activity",
+          "scope": "contextual",
+          "claude_code": false
         }
       ],
+      "off": {
+        "ponytail-gain": "Hanya menampilkan papan angka Ponytail.",
+        "ponytail-help": "Hanya menampilkan daftar perintah Ponytail."
+      },
       "commit": "ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10"
     },
     {
@@ -404,6 +883,46 @@
           "tasks": "code, activity",
           "tools": "load_skill, read_file, file_write, file_patch, vault_read",
           "claude_code": false
+        },
+        {
+          "name": "defuddle",
+          "path": "plugins/obsidian/skills/defuddle",
+          "description": "Mengambil isi bersih halaman web jadi Markdown dengan Defuddle CLI.",
+          "triggers": "defuddle",
+          "tasks": "code, activity, reason, school_task",
+          "requires": "defuddle",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "knap",
+          "path": "plugins/obsidian/skills/knap",
+          "description": "Membuat banyak catatan Markdown dari template dan data JSON atau CSV dengan Knap.",
+          "triggers": "knap, template knap",
+          "tasks": "code, activity",
+          "requires": "knap",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "obsidian-cli",
+          "path": "plugins/obsidian/skills/obsidian-cli",
+          "description": "Mengelola vault lewat Obsidian CLI: catatan, tugas, properti, dan pengembangan plugin.",
+          "triggers": "obsidian cli, obsidian-cli, plugin obsidian, obsidian plugin, tema obsidian",
+          "tasks": "code, activity",
+          "requires": "obsidian",
+          "scope": "contextual",
+          "claude_code": false
+        },
+        {
+          "name": "obsidian-headless",
+          "path": "plugins/obsidian/skills/obsidian-headless",
+          "description": "Sinkron dan terbitkan vault Obsidian tanpa aplikasi desktop.",
+          "triggers": "obsidian headless, obsidian sync, obsidian publish, sinkron obsidian, terbitkan vault",
+          "tasks": "code, activity",
+          "requires": "ob",
+          "scope": "contextual",
+          "claude_code": false
         }
       ],
       "commit": "9c9560a870fd490b0e1a847f2c8401a50e2d931d"
@@ -427,7 +946,7 @@
           "claude_code": false
         }
       ],
-      "commit": "a7295bcaafb6ba003629dc7103178263d571f306"
+      "commit": "b2d70c5cfb1c125f26d323da933844a23802487d"
     },
     {
       "repo": "googlemaps/agent-skills",
@@ -468,7 +987,7 @@
           "claude_code": false
         }
       ],
-      "commit": "ff3637984a91d93b14d64c7e2a4a284dd1e147cb"
+      "commit": "c2d1aa94b5be42c4445678d0114efd30eaaed51a"
     }
   ]
 }

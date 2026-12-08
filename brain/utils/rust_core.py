@@ -401,6 +401,45 @@ class Recovery(Protocol):
     def model_error_unknown(self, model_id: str) -> str: ...
 
 
+class ReferenceEntry(Protocol):
+    """One reference as it is written in a text (rust/core/src/references.rs)."""
+
+    raw: str
+    title: str
+    authors: list[str]
+    year: str
+    doi: str
+    url: str
+    law: tuple[str, str] | None
+
+    def judge(self, title: str, authors: list[str], years: list[str]) -> tuple[str, list[str]]: ...
+
+
+class Evidence(Protocol):
+    """Texts a turn really read, asked whether a reference comes from them (rust/core/src/references.rs)."""
+
+    def __bool__(self) -> bool: ...
+    def has_link(self, link: str) -> bool: ...
+    def has_entry(self, entry: ReferenceEntry) -> bool: ...
+    def has_cite(self, name: str, year: str) -> bool: ...
+
+
+CiteRow = tuple[str, str, bool]
+
+
+class References(Protocol):
+    """References in an answer or a paper (rust/core/src/references.rs)."""
+
+    def Evidence(self, docs: list[str]) -> Evidence: ...  # noqa: N802 - a Rust class
+    def request_kind(self, text: str) -> str: ...
+    def extract(self, text: str) -> tuple[list[str], list[str], list[ReferenceEntry], list[CiteRow], list[CiteRow], bool]: ...
+    def paper_findings(self, text: str, kind: str) -> list[str]: ...
+    def title_likeness(self, a: str, b: str) -> float: ...
+    def tokens(self, text: str) -> list[str]: ...
+    def apa(self, title: str, authors: list[str], year: str, *, container: str = ..., volume: str = ...,
+            issue: str = ..., pages: str = ..., publisher: str = ..., doi: str = ..., url: str = ...) -> str: ...
+
+
 RuleSpec = tuple[str, str, list[str], list[tuple[str, str]], str, int]
 
 
@@ -556,6 +595,7 @@ class Core(Protocol):
     markdown: MarkdownCore
     pyre: Pyre
     recovery: Recovery
+    references: References
     harness: HarnessCore
     security: Security
     telegram: Telegram

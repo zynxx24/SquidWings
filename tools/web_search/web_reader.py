@@ -237,6 +237,26 @@ async def _download(url: str) -> tuple[str, str, bytes]:
     raise PageUnavailableError("Too many redirects")
 
 
+async def probe(url: str) -> None:
+    """Whether an address answers, without reading the page. Raises PageUnavailableError when it does not."""
+    current = url
+    async with httpx.AsyncClient(timeout=_FETCH_TIMEOUT, headers=_HEADERS) as client:
+        for _ in range(_MAX_REDIRECTS + 1):
+            await asyncio.to_thread(_check_url, current)
+            try:
+                async with client.stream("GET", current) as response:
+                    if response.is_redirect and response.headers.get("location"):
+                        current = urljoin(current, response.headers["location"])
+                        continue
+                    if response.status_code >= 400:
+                        reason = _REFUSED.get(response.status_code, f"answered with error {response.status_code}")
+                        raise PageUnavailableError(f"{urlparse(current).hostname} {reason}")
+                    return
+            except httpx.HTTPError as exc:
+                raise PageUnavailableError(f"Could not load {urlparse(current).hostname}: {type(exc).__name__}") from exc
+    raise PageUnavailableError("Too many redirects")
+
+
 def _browser() -> str | None:
     if not get_settings().web_browser_enabled:
         return None
@@ -259,11 +279,14 @@ async def _render(url: str) -> str:
             try:
                 output, _ = await asyncio.wait_for(process.communicate(), timeout=_RENDER_TIMEOUT)
             except TimeoutError:
-                with contextlib.suppress(ProcessLookupError):
-                    process.kill()
-                await process.wait()
                 logger.debug(f"[web_reader] render timed out: {url}")
                 return ""
+            finally:
+                # Also when the caller gave up waiting: a browser must not outlive its request.
+                if process.returncode is None:
+                    with contextlib.suppress(ProcessLookupError):
+                        process.kill()
+                    await process.wait()
     return output[:_MAX_BYTES].decode("utf-8", errors="replace") if process.returncode == 0 else ""
 
 
@@ -492,4 +515,4 @@ async def web_research(query: str, max_pages: int = 4, workspace_path: str | Non
     }
 
 
-__all__ = ["PageUnavailableError", "extract_page", "fetch_page", "looks_blocked", "passages", "web_read", "web_research"]
+__all__ = ["PageUnavailableError", "extract_page", "fetch_page", "looks_blocked", "passages", "probe", "web_read", "web_research"]

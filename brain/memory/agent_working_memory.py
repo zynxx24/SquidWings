@@ -32,7 +32,7 @@ _MAX_THINKING_CHARS = 2_000   # keep most recent slice of thinking
 _MAX_WEB_SNIPPET   = 400      # per result
 _MAX_TOOL_RESULT   = 600      # per tool call result
 _MAX_PLAN_CHARS    = 1_200
-_MAX_COMPILE_CHARS = 9_000
+_MAX_COMPILE_CHARS = 30_000   # pipeline_executor._CITED_MAX_CHARS; other work compiles to 9,000
 
 
 class AgentStage(StrEnum):

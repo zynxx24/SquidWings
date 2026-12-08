@@ -14,6 +14,7 @@ from brain.utils.workspace_context import get_active_workspace
 from tools import toolbox
 from tools.registry.tool_registry import WORKSPACE_TOOLS
 
+from .references import kind_of
 from .tiers import Scaffold
 
 if TYPE_CHECKING:
@@ -41,6 +42,8 @@ _BY_TASK: dict[TaskType, list[str]] = {
         "media_convert", "web_research", "list_directory",
     ],
 }
+
+_REFERENCE_TOOLS = ["reference_search", "reference_check"]
 
 # How many of the task's tools always make the cut. A mention of "memory" must
 # add memory tools without pushing out the ability to run anything.
@@ -183,6 +186,9 @@ def select_tools(
     studio_context = studio_module("addons.studio.studio_context")   # optional module: the video Studio
     if studio_context and studio_context.current():
         extra += list(studio_context.STUDIO_TOOLS)   # a turn from the video editor always gets its tools
+
+    if kind_of(user_input):
+        extra += _REFERENCE_TOOLS   # work that cites is refused without a search, so the search is always there
 
     lowered = user_input.lower()
     deferred = toolbox.deferred_names()

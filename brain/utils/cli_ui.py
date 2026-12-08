@@ -114,6 +114,7 @@ _TOOL_VERBS = {
     "file_patch": "Mengedit", "file_move": "Memindahkan", "file_delete": "Menghapus",
     "dir_create": "Membuat folder", "execute_command": "Menjalankan", "run_checks": "Menjalankan tes",
     "web_research": "Mencari dan membaca web", "web_search": "Mencari di web", "web_read": "Membuka",
+    "reference_search": "Mencari karya ilmiah", "reference_check": "Memeriksa referensi",
     "trading_snapshot": "Membaca data trading", "trading_order": "Menyiapkan order", "trading_close": "Menutup posisi",
     "trading_modify": "Mengubah SL/TP", "trading_cancel": "Membatalkan order", "trading_connect": "Menyambung akun trading",
     "trading_disconnect": "Memutus akun trading", "trading_auto": "Mengatur auto trade", "trading_test": "Mengatur simulasi trading",

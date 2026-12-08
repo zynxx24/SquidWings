@@ -21,6 +21,8 @@ ALLOWED_HOSTS = frozenset({
     "api.frankfurter.app", "api.frankfurter.dev", "date.nager.at", "id.wikipedia.org", "en.wikipedia.org",
     "api.dictionaryapi.dev", "photon.komoot.io", "overpass.kumi.systems", "overpass.private.coffee", "maps.mail.ru",
     "routing.openstreetmap.de",
+    # Who wrote what, and where (tools/web_search/scholar.py).
+    "api.crossref.org", "doaj.org", "api.openalex.org", "api.datacite.org", "openlibrary.org", "doi.org",
 })
 _HEADERS = {"User-Agent": "SquidWings/1.0 (self-hosted agent)", "Accept": "application/json"}
 _CACHE: dict[tuple[str, str], tuple[float, Any]] = {}
@@ -33,7 +35,11 @@ _lock = asyncio.Lock()
 
 
 class NetError(RuntimeError):
-    pass
+    """``status`` is the HTTP answer, 0 when there was none (offline, timeout)."""
+
+    def __init__(self, message: str, status: int = 0) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 async def get_json(host: str, path: str, params: dict[str, Any] | None = None, *, timeout: float = 15.0,
@@ -72,9 +78,9 @@ async def _get(host: str, path: str, params: dict[str, Any] | None, timeout: flo
     except httpx.HTTPError as exc:
         raise NetError(f"could not reach {host}: {exc.__class__.__name__}. The machine may be offline.") from exc
     if response.status_code == 429:
-        raise NetError(f"{host} is rate limiting; wait a minute and try again")
+        raise NetError(f"{host} is rate limiting; wait a minute and try again", 429)
     if response.status_code >= 400:
-        raise NetError(f"{host} answered HTTP {response.status_code}")
+        raise NetError(f"{host} answered HTTP {response.status_code}", response.status_code)
     try:
         payload = response.json() if parse else _json_text(response.text)
     except ValueError as exc:

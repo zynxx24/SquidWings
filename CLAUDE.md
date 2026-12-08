@@ -8,6 +8,8 @@ SquidWings is an AI agent harness (terminal + web) that runs on Windows, macOS a
 
 @.claude/rules/quality-bar.md
 
+@.claude/rules/references-first.md
+
 @.claude/rules/video-script-first.md
 
 @.claude/rules/lessons.md

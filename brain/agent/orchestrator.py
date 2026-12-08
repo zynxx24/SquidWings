@@ -38,6 +38,7 @@ from brain.harness.advisor import pick_advisor
 from brain.harness.briefing import build_briefing, skill_guidance
 from brain.harness.guards import tool_trace
 from brain.harness.playbooks import record_run
+from brain.harness.references import Gate, kind_of
 from brain.harness.tiers import protocol_text
 from brain.harness.tool_select import select_tools, text_tool_protocol, toolbox_hint
 from brain.harness.verifier import changed_files
@@ -75,7 +76,7 @@ from tools.local_memory.session_distill import distill_session
 from tools.register_tools import register_all_tools
 from tools.registry.tool_registry import ToolRegistry
 
-from .agent_loop import AgentLoop, LoopResult
+from .agent_loop import AgentLoop, LoopResult, open_points
 from .pipeline_executor import PipelineExecutor, PipelineResult
 from .session_manager import SessionManager
 
@@ -661,6 +662,11 @@ class Orchestrator:
                     context_window=model.context_window,
                 )
                 final_content = continued
+                # Only now is the text whole, reference list included. Too late to send back, not too late to say.
+                if harness.references:
+                    issues, _ = await AgentLoop.check_references(harness, final_content, loop_result)
+                    harness.stats.unresolved = [*harness.stats.unresolved, *issues]
+                    loop_result.notes = open_points(harness.stats.unresolved, harness.references)
 
             # 9. Post-process via handler
             final_parsed = loop_result.parsed_response
@@ -1067,6 +1073,9 @@ class Orchestrator:
                 guide = skills.load_all().get("studio")
                 block = studio_context.prompt_block(workspace)
                 self._append_system(messages, (f"\n\n{guide.body}" if guide else "") + block)
+            if tools:
+                harness.references = Gate(
+                    user_input, messages, [t["function"]["name"] for t in tools], self._tool_registry.resolve_name)
         if tools:
             protocol = protocol_text(scaffold)
             if protocol:
@@ -1132,6 +1141,8 @@ class Orchestrator:
         """
         if task_type == TaskType.REASON and difficulty != "easy":
             return True
+        if task_type != TaskType.CODE and kind_of(user_input):
+            return True   # a thesis, a paper, a literature list: the sources come before the first sentence
         return _RESEARCH_RE.search(user_input) is not None
 
     def _cool_down_provider(self, model: ModelInfo | None) -> bool:
@@ -1164,10 +1175,11 @@ class Orchestrator:
 
     def _pipe_to_loop_result(self, pipe: PipelineResult) -> LoopResult:
         """Convert a PipelineResult into a LoopResult so the rest of process() stays unchanged."""
-        lr = LoopResult()
+        # The loop's own result keeps what the summary below never had: the "not verified" notes, files shared with
+        # the user, whether the answer was cut off, and the model that wrote it.
+        lr = pipe.loop or LoopResult(finish_reason="stop")
         lr.content = pipe.content
         lr.thinking = pipe.thinking
-        lr.finish_reason = "stop"
         lr.iterations = max(1, pipe.iterations)
         lr.tool_calls_history = list(pipe.tool_calls_history)
         lr.content_parts = [pipe.content] if pipe.content else []
