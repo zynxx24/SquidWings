@@ -37,8 +37,8 @@ Server yang menentukan: gerak, tembakan, damage, barang, dan zona dihitung di se
 - **Layar akhir:** peringkat atau podium 3 besar, angka menghitung naik, medali dari statistik, confetti saat menang.
 
 ## Peta dan barang
-- **Peta baru tiap pertandingan.** Battle Royale sekitar 190 sampai 200 bangunan, Tarung Kill 26 sampai 29: rumah 1 sampai 3 lantai dan gedung 3 sampai 5 lantai. Tangganya bisa dinaiki, dan atap gedung bisa dipijak.
-- **Terjun dengan tangan kosong**, bot juga. Tiap bangunan punya satu titik senjata yang terisi sekitar 6 dari 10 kali, sisanya perlengkapan. Rata-rata sekitar 1,5 barang per bangunan. AMR hanya ada di paket suplai, dan bot tidak pernah mendapatkannya.
+- **Peta baru tiap pertandingan.** Battle Royale sekitar 200 bangunan, Tarung Kill sekitar 25: rumah 1 sampai 3 lantai dan gedung 3 sampai 5 lantai. Tangganya bisa dinaiki, dan atap gedung bisa dipijak.
+- **Terjun dengan tangan kosong**, bot juga. Tiap bangunan punya satu titik senjata yang terisi sekitar 6 dari 10 kali, sisanya perlengkapan. Rata-rata 1,5 sampai 2 barang per bangunan. AMR hanya ada di paket suplai, dan bot tidak pernah mendapatkannya.
 - **Delapan senjata:** pistol, AR, shotgun, AMR, SMG, revolver, DMR, dan tinju. Senjata yang lebih berguna langsung dipegang saat dipungut.
 - **Pintu** terbuka saat didorong badan, menutup sendiri sekitar 3 detik setelah kosong, dan daun yang terbuka bisa didorong tutup. Pintu tertutup menahan peluru dan pandangan bot.
 - **Tembakan dari 110 m atau lebih** memunculkan kabar di atas layar: panah, jarak, arah, dan senjatanya. Kill sejauh itu juga ditulis jaraknya di daftar kill.
