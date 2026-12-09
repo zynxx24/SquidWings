@@ -4,12 +4,12 @@
  * Closing the panel leaves the shell running, so a dev server keeps serving. */
 (() => {
   'use strict';
-  const { $, toast, S, api, post, esc } = window.SQ;
+  const { $, toast, S, api, post, esc, loadScript } = window.SQ;
   const panel = $('term-panel');
   const screen = $('term-screen');
   const button = $('open-terminal');
   const state = $('term-state');
-  if (!panel || !screen || !button || !window.Terminal) return;
+  if (!panel || !screen || !button) return;
 
   let term = null;
   let fit = null;
@@ -34,8 +34,12 @@
     if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   }
 
-  function ensureTerm() {
+  // xterm.js (about 290 KB) loads the first time the panel opens, not with every page.
+  async function ensureTerm() {
     if (term) return;
+    await loadScript('/static/vendor/xterm/xterm.js');
+    await loadScript('/static/vendor/xterm/addon-fit.js');
+    if (term) return;   // a second open finished first
     term = new window.Terminal({
       cursorBlink: true, fontSize: 13, scrollback: 5000, convertEol: false,
       fontFamily: css('--mono') || 'ui-monospace, monospace', theme: theme(), allowProposedApi: false,
@@ -123,7 +127,7 @@
   }
 
   async function open({ focus = true } = {}) {
-    ensureTerm();
+    try { await ensureTerm(); } catch (e) { toast(e.message); return; }
     const status = () => api(`/api/terminal/status?session=${encodeURIComponent(S.session || '')}`).catch(() => null);
     let info = await status();
     // Inside Telegram the owner's proof may still be on its way: wait for it, then ask again.

@@ -1,5 +1,15 @@
 # Catatan perubahan
 
+## 2026-12-10: halaman chat lebih ringan dan lebih rapi
+
+- **Halaman chat terbuka lebih ringan.** KaTeX (rumus) dan xterm (Terminal) tidak lagi dimuat setiap halaman dibuka, hanya saat pertama kali dipakai: sekitar 570 KB JavaScript (143 KB setelah gzip) berkurang dari setiap pembukaan, terasa di HP lewat tunnel. Rumus tampil sebagai teks aslinya sebentar, lalu berubah jadi rumus begitu KaTeX selesai dimuat.
+- **Hapus chat bisa diurungkan.** Kotak konfirmasi bawaan browser diganti: chat langsung hilang dari daftar dan muncul tombol Urungkan selama 6 detik. Baru setelah itu chat benar-benar dihapus.
+- **Daftar chat lebih bersih.** Label "WEB" di setiap baris dihapus; label hanya muncul untuk chat dari Telegram, terminal, atau Tim agent, dan letaknya di kanan supaya semua judul rata kiri. Di HP, ikon tempat sampah di setiap baris dihapus (hapus lewat tekan lama), dan barisnya lebih tinggi supaya gampang disentuh.
+- **Diperbaiki:** judul di bagian atas sempat menampilkan "[web]" setelah pindah dari Tim agent atau Grup AI kembali ke Chat.
+- Ringkasan langkah agent kini terbaca "3 dibaca · 1 diubah · 2 dijalankan", bukan "3 membaca · 1 menjalankan".
+- Layar awal chat tampil lebih cepat: animasinya selesai dalam kurang dari setengah detik (sebelumnya sekitar 1,3 detik), dan kolom ketik langsung siap tanpa menunggu animasi.
+- Panel "Sesi ini" di desktop tertutup sejak awal supaya chat punya ruang lebih lebar. Buka lewat tombol Sesi ini; pilihan buka atau tutupnya diingat.
+
 ## 2026-12-09: Grup AI gaya iPhone, balasan yang tidak muncul, database harness, dan tombol Lainnya
 
 - **Diperbaiki: chat di Grup AI tidak ada balasan saat dibuka lewat link HP.** Balasannya sebenarnya sudah ada, tapi tunnel Cloudflare menahan aliran kabar (SSE) sampai koneksinya selesai, jadi halaman tidak pernah menerimanya. Grup AI, Tim agent, dan Studio sekarang menerima kabar lewat WebSocket (`/ws/live`), yang lolos tunnel. Kalau koneksi putus, halaman tersambung lagi sendiri.

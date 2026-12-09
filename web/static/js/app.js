@@ -12,6 +12,20 @@
     set(key, value) { try { localStorage.setItem(key, value); } catch { /* private window */ } },
     remove(key) { try { localStorage.removeItem(key); } catch { /* private window */ } },
   };
+  // Big libraries used now and then (KaTeX, xterm) load on first use, once, instead of on every page load.
+  const loaded = new Map();
+  const loadScript = src => {
+    if (!loaded.has(src)) {
+      loaded.set(src, new Promise((resolve, reject) => {
+        const tag = document.createElement('script');
+        tag.src = src;
+        tag.onload = resolve;
+        tag.onerror = () => { loaded.delete(src); reject(new Error(`Gagal memuat ${src}. Periksa koneksi lalu coba lagi.`)); };
+        document.head.appendChild(tag);
+      }));
+    }
+    return loaded.get(src);
+  };
 
   const ICONS = {
     plus: '<path d="M12 5v14M5 12h14"/>',
@@ -103,17 +117,25 @@
     out += swap(text.slice(last));
     return { text: out, found };
   };
+  const katexHtml = (tex, display, raw) => {
+    try {
+      return window.katex.renderToString(tex, {
+        displayMode: display, throwOnError: false, strict: 'ignore', trust: false, output: 'htmlAndMathml',
+      });
+    } catch (_) {
+      return `<code>${esc(raw)}</code>`;
+    }
+  };
+  // Until KaTeX has loaded a formula shows as its source; the loader then swaps every waiting one on the page.
+  const upgradeMath = () => document.querySelectorAll('.math-wait').forEach(el => {
+    el.outerHTML = katexHtml(el.dataset.tex, el.dataset.display === '1', el.textContent);
+  });
   const putMath = (html, found) => html.replace(/KTXMATH(\d+)END/g, (whole, i) => {
     const item = found[Number(i)];
     if (!item) return whole;
-    if (!window.katex) return esc(item.raw);
-    try {
-      return window.katex.renderToString(item.tex, {
-        displayMode: item.display, throwOnError: false, strict: 'ignore', trust: false, output: 'htmlAndMathml',
-      });
-    } catch (_) {
-      return `<code>${esc(item.raw)}</code>`;
-    }
+    if (window.katex) return katexHtml(item.tex, item.display, item.raw);
+    loadScript('/static/vendor/katex/katex.min.js').then(upgradeMath).catch(() => {});
+    return `<span class="math-wait" data-tex="${esc(item.tex).replace(/"/g, '&quot;')}" data-display="${item.display ? 1 : 0}">${esc(item.raw)}</span>`;
   });
 
   const md = raw => {
@@ -177,12 +199,22 @@
   };
 
   /* ── Helpers ──────────────────────────────────────── */
-  function toast(message) {
+  const UNDO_MS = 6000;
+  // action: { label, run } adds one button (Urungkan, Buka ...) and keeps the toast up a little longer.
+  function toast(message, action = null) {
     const el = $('toast');
     el.textContent = message;
+    if (action) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'toast-action';
+      button.textContent = action.label;
+      button.onclick = () => { el.classList.add('hidden'); action.run(); };
+      el.append(' ', button);
+    }
     el.classList.remove('hidden');
     clearTimeout(toast.timer);
-    toast.timer = setTimeout(() => el.classList.add('hidden'), 3500);
+    toast.timer = setTimeout(() => el.classList.add('hidden'), action ? UNDO_MS : 3500);
   }
 
   async function api(url, options = {}) {
@@ -232,7 +264,8 @@
     store.set(storeKey, collapsed ? '1' : '0');
   }
   if (store.get('rail-collapsed') === '1') $('shell').classList.add('no-rail');
-  if (store.get('panel-collapsed') === '1') $('shell').classList.add('no-panel');
+  // The session panel is for settings now and then, so it starts closed and gives the chat the room.
+  if (store.get('panel-collapsed') !== '0') $('shell').classList.add('no-panel');
   $('open-rail').onclick = () => (isNarrow() ? openDrawer('rail') : togglePanel('rail-collapsed', 'no-rail'));
   $('close-rail').onclick = closeDrawers;
   $('open-inspector').onclick = () => {
@@ -386,9 +419,10 @@
       if (/^\[?\s*no answer\b/i.test(title)) title = 'Chat tanpa judul';   // an old title made from a failed reply
       const WHERE = { web: ['web', 'web'], team: ['tim agent', 'team'], terminal: ['terminal', 'cli'], telegram: ['Telegram', 'tg'] };
       const [whereTitle, whereShort] = WHERE[where] || [where, where];
-      const tag = where ? `<span class="session-tag t-${esc(where)}" title="Dimulai dari ${esc(whereTitle)}">${esc(whereShort)}</span>` : '';
+      // Most chats start on the web, so only the other places get a tag, after the title so titles line up.
+      const tag = where && where !== 'web' ? `<span class="session-tag t-${esc(where)}" title="Dimulai dari ${esc(whereTitle)}">${esc(whereShort)}</span>` : '';
       html += `<div class="session ${s.session_id === S.session ? 'active' : ''}" data-id="${esc(s.session_id)}" style="--i:${Math.min(n++, 14)}">
-        <button class="session-open" title="${esc(s.title)} · klik kanan untuk menu">${pins.has(s.session_id) ? `<span class="session-pin" aria-label="disematkan">${icon('pin', 12)}</span>` : ''}${tag}<span class="session-name">${esc(title)}</span></button>
+        <button class="session-open" title="${esc(s.title)} · klik kanan untuk menu">${pins.has(s.session_id) ? `<span class="session-pin" aria-label="disematkan">${icon('pin', 12)}</span>` : ''}<span class="session-name">${esc(title)}</span>${tag}</button>
         <button class="session-del" aria-label="Hapus chat ${esc(s.title)}">${icon('trash', 14)}</button>
       </div>`;
     }
@@ -402,20 +436,58 @@
   }
   $('session-search').oninput = renderSessions;
 
+  const pendingDeletes = new Map();   // chats deleted in the list, waiting out their Urungkan window
+
   async function loadSessions() {
-    try { S.sessions = (await api('/api/sessions')).sessions || []; } catch (e) { toast(e.message); }
+    try {
+      S.sessions = ((await api('/api/sessions')).sessions || []).filter(s => !pendingDeletes.has(s.session_id));
+    } catch (e) { toast(e.message); }
     renderSessions();
   }
 
+  // A deleted chat leaves the list at once; the server deletes it (history, folder, vault, graph)
+  // UNDO_MS later, so a slipped finger can take it back. A page closed in between still sends it.
+  const deleteUrl = id => `/api/session/${encodeURIComponent(id)}/delete`;
+
   async function deleteSession(id) {
-    const target = S.sessions.find(s => s.session_id === id);
-    if (!confirm(`Hapus "${target?.title || 'chat ini'}"? Riwayat, folder, vault, dan graph chat ini ikut terhapus.`)) return;
-    try {
-      await post(`/api/session/${encodeURIComponent(id)}/delete`);
-      if (id === S.session) await newChat();
-      await loadSessions();
-    } catch (e) { toast(e.message); }
+    const index = S.sessions.findIndex(s => s.session_id === id);
+    if (index < 0 || pendingDeletes.has(id)) return;
+    if (id === S.session && S.busy) { toast('Tunggu balasan selesai, atau tekan stop.'); return; }
+    const [removed] = S.sessions.splice(index, 1);
+    renderSessions();
+    if (id === S.session) await newChat().catch(e => toast(e.message));
+    pendingDeletes.set(id, { removed, index, timer: setTimeout(() => finishDelete(id), UNDO_MS) });
+    toast(`"${splitTag(removed.title)[1] || 'Chat'}" dihapus.`, { label: 'Urungkan', run: () => undoDelete(id) });
   }
+
+  function restoreSession(pending) {
+    S.sessions.splice(Math.min(pending.index, S.sessions.length), 0, pending.removed);
+    renderSessions();
+  }
+
+  async function finishDelete(id) {
+    const pending = pendingDeletes.get(id);
+    if (!pending) return;
+    pendingDeletes.delete(id);
+    try { await post(deleteUrl(id)); } catch (e) { restoreSession(pending); toast(`Chat belum terhapus: ${e.message}`); }
+  }
+
+  function undoDelete(id) {
+    const pending = pendingDeletes.get(id);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pendingDeletes.delete(id);
+    restoreSession(pending);
+    toast('Chat dikembalikan.');
+  }
+
+  window.addEventListener('pagehide', () => {
+    for (const [id, pending] of pendingDeletes) {
+      clearTimeout(pending.timer);
+      fetch(deleteUrl(id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true });
+    }
+    pendingDeletes.clear();
+  });
 
   function setEmpty(empty) {
     $('view-chat').classList.toggle('is-empty', empty);
@@ -723,7 +795,8 @@
     time_now: ['Melihat waktu', 'read', 'plain'],
   };
   const TRACE_SPLIT = new RegExp(`; (?=(?:${Object.keys(TOOLS).join('|')})(?: |$))`);
-  const GROUPS = { read: 'membaca', edit: 'mengubah', run: 'menjalankan', search: 'mencari', web: 'dari web' };
+  // "3 dibaca · 1 diubah": a count reads naturally before a passive verb.
+  const GROUPS = { read: 'dibaca', edit: 'diubah', run: 'dijalankan', search: 'dicari', web: 'dari web' };
 
   function describeTool(name, detail) {
     const [verb, group, style] = TOOLS[name] || [`Menjalankan ${name}`, 'run', 'plain'];
@@ -1662,7 +1735,7 @@
 
   function sessionTitle() {
     const current = S.sessions.find(s => s.session_id === S.session);
-    return current ? current.title : 'Chat baru';
+    return current ? splitTag(current.title)[1] || 'Chat' : 'Chat baru';
   }
 
   function showView(name, opts = {}) {
@@ -1957,7 +2030,7 @@
   }
 
   // telegram.js (loaded first) may have put SQ.telegram there already.
-  window.SQ = Object.assign(window.SQ || {}, { $, esc, icon, api, post, toast, md, store, S, fillModelOptions, shortModel, formatTokens, formatSeconds, describeTool, enhanceCode, sendText });
+  window.SQ = Object.assign(window.SQ || {}, { $, esc, icon, api, post, toast, md, loadScript, store, S, fillModelOptions, shortModel, formatTokens, formatSeconds, describeTool, enhanceCode, sendText });
 
   /* ── Updates from GitHub ──────────────────────────── */
   // The server pulls new versions by itself; the new code runs after a restart. Said once per version.
@@ -1982,12 +2055,13 @@
     store.set('pinned-chats', JSON.stringify([...set]));
     renderSessions();
   }
-  const titleOf = id => (S.sessions.find(s => s.session_id === id) || {}).title || 'Chat';
+  const rawTitle = id => (S.sessions.find(s => s.session_id === id) || {}).title || '';
+  const titleOf = id => splitTag(rawTitle(id))[1] || 'Chat';
 
   async function renameSession(id, title) {
     let clean = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 80);
     if (!clean) return;
-    const [tag] = splitTag(titleOf(id));
+    const [tag] = splitTag(rawTitle(id));
     if (tag && !splitTag(clean)[0]) clean = `[${tag}] ${clean}`;     // keep where it started
     await post(`/api/session/${encodeURIComponent(id)}/title`, { title: clean });
     const s = S.sessions.find(x => x.session_id === id);

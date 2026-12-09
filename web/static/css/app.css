@@ -145,7 +145,8 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 }
 .session:hover .session-del, .session-del:focus-visible { opacity: 1; }
 .session-del:hover { color: var(--err); background: var(--err-soft); }
-@media (hover: none) { .session-del { opacity: 0.7; } }
+/* touch: a bigger row and no bin on every line; delete sits in the long-press menu with Urungkan */
+@media (hover: none) { .session-del { display: none; } .session-open { padding: 11px 12px; } }
 .session-none { padding: 16px 8px; font-size: 13px; color: var(--faint); }
 .rail-foot { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
 .rail-link {
@@ -515,6 +516,8 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
   background: var(--text); color: var(--bg); font-size: 14px; box-shadow: var(--shadow-lg);
   animation: fade 0.18s ease;
 }
+.toast-action { margin: -6px -8px -6px 6px; padding: 6px 10px; min-height: 32px; border-radius: 8px; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.toast-action:hover, .toast-action:focus-visible { background: color-mix(in srgb, var(--bg) 16%, transparent); }
 
 .shared-file { margin: 12px 0; }
 .shared-file video, .shared-file img { display: block; max-width: min(100%, 420px); max-height: 70vh; border-radius: 8px; background: var(--code-bg); }
@@ -588,7 +591,7 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .session-open { display: flex; align-items: center; gap: 8px; border-radius: var(--r-sm); transition: background-color var(--dur), padding-left 240ms var(--out); }
 .session-open:hover { padding-left: 12px; }
 .session-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.session-tag { flex: none; padding: 1px 6px; border-radius: 5px; font: 600 10px/1.5 var(--mono); text-transform: uppercase; letter-spacing: .02em; background: var(--surface-2); color: var(--muted); }
+.session-tag { flex: none; margin-left: auto; padding: 1px 6px; border-radius: 5px; font: 600 10px/1.5 var(--mono); text-transform: uppercase; letter-spacing: .02em; background: var(--surface-2); color: var(--muted); }
 .session-tag.t-team { background: var(--info-soft); color: var(--info); }
 .session-tag.t-telegram { background: var(--accent-soft); color: var(--text); }
 .session-tag.t-terminal { background: var(--warn-soft); color: var(--warn); }
@@ -614,14 +617,14 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .hero h2 { font-size: clamp(30px, 4.4vw, 46px); font-weight: 780; letter-spacing: -0.04em; line-height: 1.05; }
 .hero-accent { position: relative; color: var(--accent); white-space: nowrap; }
 .hero-accent::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0.02em; height: 0.12em; border-radius: 99px; background: currentColor; opacity: .3;
-  transform-origin: left; animation: hero-underline 900ms var(--out) 350ms both; }
+  transform-origin: left; animation: hero-underline 600ms var(--out) 160ms both; }
 @keyframes hero-underline { from { transform: scaleX(0); } }
 .hero p:last-child { font-size: var(--fs-md); margin-top: 12px; }
-.view.is-empty .hero > * { animation: hero-in 700ms var(--out) both; }
-.view.is-empty .hero > :nth-child(2) { animation-delay: 70ms; }
-.view.is-empty .hero > :nth-child(3) { animation-delay: 140ms; }
-@keyframes hero-in { from { opacity: 0; transform: translateY(14px); filter: blur(6px); } }
-.view.is-empty .composer { animation: hero-in 700ms var(--out) 200ms both; }
+/* the start screen settles in under half a second; the composer is there at once, ready for typing */
+.view.is-empty .hero > * { animation: hero-in 380ms var(--out) both; }
+.view.is-empty .hero > :nth-child(2) { animation-delay: 40ms; }
+.view.is-empty .hero > :nth-child(3) { animation-delay: 80ms; }
+@keyframes hero-in { from { opacity: 0; transform: translateY(10px); } }
 
 /* composer */
 .composer { border-radius: var(--r-lg); box-shadow: var(--shadow-md); transition: box-shadow 260ms var(--ease), border-color 260ms var(--ease), transform 260ms var(--out); }
@@ -642,15 +645,15 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .suggestion small { font-size: var(--fs-xs); color: var(--muted); line-height: 1.35; }
 .suggestion:hover { border-color: var(--accent-line) !important; box-shadow: var(--shadow-md); transform: translateY(-3px); }
 .suggestion:hover .sg-ico { transform: rotate(-8deg) scale(1.1); background: var(--accent); color: var(--accent-ink); }
-.view.is-empty .suggestion { animation: hero-in 640ms var(--out) both; }
-.view.is-empty .suggestion:nth-child(1) { animation-delay: 300ms; }
-.view.is-empty .suggestion:nth-child(2) { animation-delay: 360ms; }
-.view.is-empty .suggestion:nth-child(3) { animation-delay: 420ms; }
-.view.is-empty .suggestion:nth-child(4) { animation-delay: 480ms; }
+.view.is-empty .suggestion { animation: hero-in 360ms var(--out) both; }
+.view.is-empty .suggestion:nth-child(1) { animation-delay: 90ms; }
+.view.is-empty .suggestion:nth-child(2) { animation-delay: 120ms; }
+.view.is-empty .suggestion:nth-child(3) { animation-delay: 150ms; }
+.view.is-empty .suggestion:nth-child(4) { animation-delay: 180ms; }
 @media (max-width: 820px) { .view.is-empty .suggestions { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* daily brief: under the suggestions, a quiet card that opens on demand */
-.view.is-empty .brief:not(.hidden) { margin: 22px 0 0; border-radius: var(--r-lg); box-shadow: var(--shadow-sm); max-height: 34vh; overflow: auto; animation: hero-in 700ms var(--out) 560ms both; }
+.view.is-empty .brief:not(.hidden) { margin: 22px 0 0; border-radius: var(--r-lg); box-shadow: var(--shadow-sm); max-height: 34vh; overflow: auto; animation: hero-in 380ms var(--out) 220ms both; }
 
 /* thread */
 .bubble { border-radius: 18px 18px 6px 18px; box-shadow: var(--shadow-sm); }
