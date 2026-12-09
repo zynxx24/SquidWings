@@ -110,9 +110,9 @@ def test_rate_limited_account_rests_and_traffic_moves():
     first = r.pick(p).account
     r.release(p.id, first.id)
     rest = r.failure(p.id, first.id, status=429, retry_after=30)
-    assert rest == 30
+    assert rest == 15, "a key rests one short cooldown, never a provider's long retry-after"
     assert {_picks(r, p, 1)[0] for _ in range(4)} == {next(a.label for a in p.accounts if a.id != first.id)}
-    clock.t += 31
+    clock.t += 16
     assert first.label in _picks(r, p, 4)
 
 
@@ -123,7 +123,7 @@ def test_a_spent_upstream_rests_only_its_model_family():
     p = _provider(keys=("only-key-1111",))
     account = p.accounts[0]
     rest = r.failure(p.id, account.id, status=402, message="token budget exhausted", model="kg/minimax-m2.7")
-    assert rest == 60 * 60
+    assert rest == 15
     assert r.pick(p, model="gemini/gemma-4-31b-it").account.id == account.id
     with pytest.raises(NoAccountError, match="kg/"):
         r.pick(p, model="kg/deepseek-v4-pro")
@@ -131,7 +131,7 @@ def test_a_spent_upstream_rests_only_its_model_family():
     assert snapshot["status"] == "siap" and snapshot["resting_families"]["kg"]["reason"] == "kuota habis"
     r.failure(p.id, account.id, status=429, message="You exceeded your current quota", model="gemini/gemini-4-argon")
     assert r.pick(p, model="vk/openai/gpt-6-luna").account.id == account.id
-    clock.t += 3601
+    clock.t += 16
     assert r.pick(p, model="kg/minimax-m2.7").account.id == account.id
 
 
@@ -195,7 +195,7 @@ def test_reset_clears_family_rests():
     assert r.pick(p, model="kg/x").account.id == p.accounts[0].id
 
 
-def test_bad_key_rests_long_and_everything_resting_says_when():
+def test_bad_key_rests_fifteen_seconds_and_everything_resting_says_when():
     clock = Clock()
     r = Rotator(clock)
     p = _provider()
@@ -203,7 +203,60 @@ def test_bad_key_rests_long_and_everything_resting_says_when():
         r.failure(p.id, a.id, status=401, message="invalid key")
     with pytest.raises(NoAccountError) as info:
         r.pick(p)
-    assert info.value.retry_after == pytest.approx(30 * 60)
+    assert info.value.retry_after == pytest.approx(15)
+    clock.t += 16
+    assert r.pick(p).account.id in {a.id for a in p.accounts}
+
+
+def test_key_cooldown_follows_the_setting(monkeypatch):
+    monkeypatch.setenv("ROUTER_KEY_COOLDOWN_S", "40")
+    r = Rotator(Clock())
+    p = _provider()
+    assert r.failure(p.id, p.accounts[0].id, status=401, message="invalid key") == 40
+    monkeypatch.setenv("ROUTER_KEY_COOLDOWN_S", "nonsense")
+    assert r.failure(p.id, p.accounts[1].id, status=429) == 15
+
+
+def test_a_failing_key_rests_after_two_failures_for_one_cooldown():
+    r = Rotator(Clock())
+    p = _provider()
+    bad = p.accounts[0]
+    assert r.failure(p.id, bad.id, status=500) == 0
+    assert r.failure(p.id, bad.id, status=500) == 15
+
+
+def test_a_missing_model_404_rests_that_model_and_moves_to_the_next_key(monkeypatch):
+    """Seen in usage.db: "model not found: ag/gemini-3.8-flash-high" from one key, 12 failed turns."""
+    p = _provider(keys=("k-1xxxxxxx", "k-2xxxxxxx"))
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        key = request.headers["authorization"]
+        seen.append(key)
+        if key.endswith("k-1xxxxxxx"):
+            return httpx.Response(404, json={"error": {"message": "model not found: ag/gemini-3.8-flash-high"}})
+        return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "ok"},
+                                                      "finish_reason": "stop"}]})
+
+    _mock(monkeypatch, handler)
+    for _ in range(3):
+        out = asyncio.run(D.chat(p, "t/ag/gemini-3.8-flash-high", [{"role": "user", "content": "hi"}]))
+        assert out["choices"][0]["message"]["content"] == "ok"
+    assert seen.count("Bearer k-1xxxxxxx") == 1, "the key without the model is asked once, then skipped"
+
+
+def test_a_404_that_is_not_about_the_model_still_fails_at_once(monkeypatch):
+    p = _provider(keys=("k-1xxxxxxx", "k-2xxxxxxx"))
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(404, json={"error": {"message": "path /v1/chat/completions not found"}})
+
+    _mock(monkeypatch, handler)
+    with pytest.raises(ModelError):
+        asyncio.run(D.chat(p, "t/x", [{"role": "user", "content": "hi"}]))
+    assert len(calls) == 1
 
 
 def test_smart_keeps_a_session_on_one_account_for_its_cache():

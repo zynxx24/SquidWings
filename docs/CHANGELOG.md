@@ -1,5 +1,13 @@
 # Catatan perubahan
 
+## 2026-12-09: prompt lebih hemat token, rincian isi prompt, dan key istirahat 15 detik
+
+- **Riwayat chat kini bisa kena cache provider di setiap giliran.** Log 30 hari terakhir: 148 juta token input lawan 2,7 juta output, dan hanya 36,5% yang dilayani cache. Penyebabnya, jam, memori vault, chat lama, panduan skill, dan briefing ditempel ke pesan system, yang letaknya di depan riwayat. Semua itu sekarang dikirim di depan pesan terbaru, sehingga tools, pesan system, dan riwayat lama tetap sama dari giliran ke giliran.
+- **Daftar tool tidak berganti-ganti dalam satu chat.** Tool yang pernah ditawarkan tetap ditawarkan selama masih di bawah batas tier model, karena daftar tool ada di paling depan prompt.
+- **Rincian isi prompt.** Setiap request ke model dicatat per bagian (tools, system, riwayat, catatan harness, pesan, kerja giliran) beserta berapa persen bagian depannya sama dengan request sebelumnya. Lihat di `/api/prompt-stats` (semua model) atau `/api/prompt-stats?session=<id>` (satu chat). Angka ini dihitung sendiri, jadi tetap ada walau provider tidak melaporkan token cache.
+- **Key yang bermasalah istirahat 15 detik saja**, lalu dicoba lagi. Ini berlaku untuk rate limit, key ditolak, kuota habis, dan error berulang. `Retry-After` yang berjam-jam tidak lagi ditunggu. Atur lewat `ROUTER_KEY_COOLDOWN_S`.
+- **"Model not found" dari satu key tidak lagi menggagalkan giliran.** Model itu diistirahatkan di key tersebut, lalu request pindah ke key lain. Dalam 30 hari terakhir, ada 12 giliran yang gagal karena ini.
+
 ## 2026-12-09: tombol klien di Menu cepat, dan OCR foto miring yang benar
 
 - **Tombol khusus klien di Menu cepat.** Pilih foto rekening PLN (boleh beberapa), angkanya dibaca OCR lokal tanpa token, dicek dengan hitungan tagihannya sendiri, lalu masuk ke CSV di folder proyek klien. Angka yang tidak cocok ditahan, tagihan yang sudah ada tidak masuk dua kali, dan bisa juga diisi manual. Cara memasangnya: `menu.json` di folder proyek (lihat `web/README.md`).

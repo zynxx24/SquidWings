@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 import skills
 from brain.config.constants import TaskType
 from brain.config.edition import studio_module
-from brain.utils import session_settings
+from brain.utils import cache, session_settings
 from brain.utils.workspace_context import get_active_workspace
 from tools import toolbox
 from tools.registry.tool_registry import WORKSPACE_TOOLS
@@ -50,6 +50,10 @@ _REFERENCE_TOOLS = ["reference_search", "reference_check"]
 _CORE_TOOLS = 8
 # Hidden toolbox tools a request's words may pull in, at most.
 _MATCHED_TOOLS = 5
+
+# The tool set a chat was last offered, per (session, model). Tools sit in front of the prompt in every
+# provider's cache, so a set that changes with each request's wording makes every turn a cache miss.
+_STEADY = cache.cache("steady_tools", max_entries=1024, ttl=6 * 3600)
 
 # Extra tools pulled in only when the request talks about them.
 _ON_DEMAND: dict[tuple[str, ...], list[str]] = {
@@ -171,11 +175,14 @@ def select_tools(
     scaffold: Scaffold,
     disabled: frozenset[str] = frozenset(),
     limits: RunLimits | None = None,
+    steady_key: tuple[str, str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Return the schemas to offer, most relevant first, capped for the tier.
+    """Return the schemas to offer, sorted by name, capped for the tier.
 
     The hidden toolbox never rides along by default, not even for a frontier model:
     only the tools this request, an awake skill, or an earlier find_tools call asks for.
+    ``steady_key`` ((session, model)) keeps a chat's tool set the same across turns when it can
+    (see ``steady``), so the provider's prompt cache survives from one turn to the next.
     """
     by_name = {s.get("function", {}).get("name", ""): s for s in schemas}
     by_name = {name: s for name, s in by_name.items() if name and name not in disabled}
@@ -200,6 +207,7 @@ def select_tools(
     if scaffold.max_tools is None:
         asked = {*named, *extra, *for_skills, *unlocked, *matched}
         names = [n for n in by_name if n not in deferred or n in asked]
+        names = steady(steady_key, names, by_name, None)
         return [_for_model(by_name[n]) for n in sorted(names)]
 
     base = _BY_TASK.get(task_type, _BY_TASK[TaskType.ACTIVITY])
@@ -220,7 +228,30 @@ def select_tools(
         names = [*names[: scaffold.max_tools - 1], _SHARE] if len(names) >= scaffold.max_tools else [*names, _SHARE]
     # Tools sit ahead of the prompt in provider caches, so a stable order keeps
     # the same set from invalidating the cached prefix.
+    names = steady(steady_key, names, by_name, scaffold.max_tools)
     return [_for_model(by_name[n]) for n in sorted(names)]
+
+
+def steady(key: tuple[str, str] | None, names: list[str], available: dict[str, Any], cap: int | None) -> list[str]:
+    """The tool names to offer this turn, kept equal to the chat's last set whenever that loses nothing.
+
+    - This turn's picks are all in the last set: offer the last set again (same bytes, cache hit).
+    - Some are new and the union still fits the tier's cap: offer the union, so later turns reuse it.
+    - Otherwise: this turn's picks, which become the chat's set.
+    A tool that was switched off or removed since leaves the set at once.
+    """
+    if not key or not key[0]:
+        return names
+    last = [n for n in (_STEADY.get(key) or []) if n in available]
+    wanted = set(names)
+    if last and wanted <= set(last):
+        chosen = last
+    elif last and (cap is None or len(wanted | set(last)) <= cap):
+        chosen = sorted(wanted | set(last))
+    else:
+        chosen = sorted(wanted)
+    _STEADY.set(key, chosen)
+    return chosen
 
 
 def toolbox_hint(tools: list[dict[str, Any]]) -> str:

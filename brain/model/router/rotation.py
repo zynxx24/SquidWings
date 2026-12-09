@@ -6,14 +6,17 @@ Three strategies, chosen per provider:
 * ``fill_first``   the first healthy account in the list; the next one only when it is busy, cooling
                    down or failing. For a paid main key with free backups.
 * ``smart``        (default) round robin that pays attention:
-    - Accounts that answered 429, ran out of quota or failed are rested for a while (cooldown)
-      instead of being hit again; a bad key (401/403) rests for 30 minutes.
+    - Accounts that answered 429, ran out of quota, were refused (401/403) or kept failing rest
+      for KEY_COOLDOWN_S (15 s by default, ``ROUTER_KEY_COOLDOWN_S``) and are then tried again.
+      The owner's choice (2026-12-09): a key comes back quickly instead of sitting out a provider's
+      long retry-after; a key that is still bad simply fails fast and rests again.
     - A quota or rate limit rests only the model family it hit ("kg" in "kg/minimax-m2.7"). One
       account can be a router in front of several upstreams, and an empty kagiro budget says
       nothing about the Gemini key behind the same URL. A bad key or a failing server rests the
       whole account.
-    - A 401/403 that names the model ("model qwen4-max tidak termasuk paket key ini") means the
-      key's plan lacks that model, not that the key is bad: only that model rests on that account.
+    - A 401/403 that names the model ("model qwen4-max tidak termasuk paket key ini"), or a 404
+      "model not found", means the key's plan lacks that model, not that the key is bad: only that
+      model rests on that account, for MODEL_REST_S, and the request moves to another account.
     - Each account's share follows its health: recent success rate, speed compared with the
       other accounts, and how many requests it is serving now. A slow or flaky key gets less
       traffic, not none, so it can show it has recovered.
@@ -28,6 +31,7 @@ The state lives in memory: a restart forgets cooldowns, which is harmless.
 
 from __future__ import annotations
 
+import os
 import statistics
 import threading
 import time
@@ -40,10 +44,17 @@ from brain.model.router.store import Account, ProviderConfig
 STICKY_TTL_S = 15 * 60
 STICKY_MAX = 5000
 EWMA = 0.2
-AUTH_COOLDOWN_S = 30 * 60
-QUOTA_COOLDOWN_S = 60 * 60
-MAX_RATE_COOLDOWN_S = 10 * 60
+MODEL_REST_S = 30 * 60
 FAILURES_BEFORE_REST = 2
+
+
+def key_cooldown_s() -> float:
+    """How long a refused, spent, rate-limited or failing key rests. ``ROUTER_KEY_COOLDOWN_S``, default 15."""
+    try:
+        value = float(os.getenv("ROUTER_KEY_COOLDOWN_S", "") or 15)
+    except ValueError:
+        return 15.0
+    return value if value > 0 else 15.0
 
 
 @dataclass
@@ -93,12 +104,23 @@ _FAMILY_REASONS = frozenset({"kuota habis", "rate limit"})
 MODEL_DENIED_REASON = "model di luar paket key"
 
 
+_MISSING_MODEL = ("not found", "does not exist", "not exist", "tidak ditemukan", "tidak ada", "unknown model",
+                  "no such model", "not available", "not supported")
+
+
 def denies_model(status: int, message: str, model: str) -> bool:
-    """True when a 401/403 names the model: the key works, its plan just does not include this model."""
+    """True when the key works but its plan does not include this model.
+
+    A 401/403 that names the model, or a 404 that says the model is missing ("model not found: ag/x").
+    """
     name = (model or "").strip().lower()
     short = name.rsplit("/", 1)[-1]
     lowered = (message or "").lower()
-    return status in (401, 403) and bool(short) and (name in lowered or short in lowered)
+    if status in (401, 403):
+        return bool(short) and (name in lowered or short in lowered)
+    if status == 404:
+        return "model" in lowered and any(word in lowered for word in _MISSING_MODEL)
+    return False
 
 
 class Rotator:
@@ -238,23 +260,25 @@ class Rotator:
             if denies_model(status, message, model):
                 # The key is fine; only this model is outside its plan. Its health is not touched.
                 model_key = (provider_id, account_id, model.lower())
-                self._model_rest[model_key] = max(self._model_rest.get(model_key, 0.0), now + AUTH_COOLDOWN_S)
-                return AUTH_COOLDOWN_S
+                self._model_rest[model_key] = max(self._model_rest.get(model_key, 0.0), now + MODEL_REST_S)
+                return MODEL_REST_S
             h.success = h.success * (1 - EWMA)
             lowered = message.lower()
             rest = 0.0
+            # Every key rest is the same short pause: a provider's retry-after (sometimes hours) is not waited out.
+            pause = key_cooldown_s()
             if status in (401, 403):
-                rest, h.cooldown_reason = AUTH_COOLDOWN_S, "key ditolak"
+                rest, h.cooldown_reason = pause, "key ditolak"
             elif status == 402 or "quota" in lowered or "insufficient" in lowered or "billing" in lowered or "credit" in lowered:
-                rest, h.cooldown_reason = QUOTA_COOLDOWN_S, "kuota habis"
+                rest, h.cooldown_reason = pause, "kuota habis"
             elif status == 429:
                 h.rate_limits += 1
-                rest = retry_after if retry_after and retry_after > 0 else min(MAX_RATE_COOLDOWN_S, 5.0 * 2 ** (h.rate_limits - 1))
+                rest = min(pause, retry_after) if retry_after and retry_after > 0 else pause
                 h.cooldown_reason = "rate limit"
             elif status == 0 or status >= 500 or status in (408, 409, 425):
                 h.failures += 1
                 if h.failures >= FAILURES_BEFORE_REST:
-                    rest, h.cooldown_reason = min(120.0, 10.0 * h.failures), "sering gagal"
+                    rest, h.cooldown_reason = pause, "sering gagal"
             if rest and family and h.cooldown_reason in _FAMILY_REASONS:
                 family_key = (provider_id, account_id, family)
                 until = max(self._family_rest.get(family_key, (0.0, ""))[0], now + rest)

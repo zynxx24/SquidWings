@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 from dotenv import load_dotenv
 
+from brain.model.connection import prompt_stats
 from brain.model.connection.base_client import BaseClient
 from brain.model.connection.providers import Provider, load_providers
 from brain.model.router import dispatch as router_dispatch
@@ -109,6 +110,22 @@ class APIClient(BaseClient):
                          "tambahkan URL dan API key, lalu modelnya langsung muncul."),
                 model_id=model, status_code=401,
             )
+
+    @staticmethod
+    async def _shape(model: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None) -> None:
+        """Measure the request's parts and reused front (prompt_stats) for the usage log. Never fails a request."""
+        if not prompt_stats.enabled():
+            prompt_stats.begin(None)
+            return
+        from brain.utils.workspace_context import get_active_session
+        session = get_active_session() or ""
+        try:
+            # Hashing a long chat is CPU work: off the event loop.
+            shape = await asyncio.to_thread(prompt_stats.measure, model, messages, tools, session)
+        except Exception as exc:  # noqa: BLE001 - a statistic must never cost an answer
+            logger.debug(f"[api] prompt shape not measured: {exc}")
+            shape = None
+        prompt_stats.begin(shape)
 
     @staticmethod
     def _log_usage(provider: Provider, model: str, usage: Any, started: float, *, ok: bool = True,
@@ -267,6 +284,7 @@ class APIClient(BaseClient):
         Returns:
             Full parsed response dict from the API.
         """
+        await self._shape(model, messages, tools)
         routed = router_dispatch.route(model)
         if routed is not None:
             return await router_dispatch.chat(routed, model, messages, temperature=temperature, max_tokens=max_tokens,
@@ -412,6 +430,7 @@ class APIClient(BaseClient):
 
         Yields parsed JSON chunks from the SSE stream.
         """
+        await self._shape(model, messages, tools)
         routed = router_dispatch.route(model)
         if routed is not None:
             async for chunk in router_dispatch.chat_stream(routed, model, messages, temperature=temperature,

@@ -33,7 +33,15 @@ from brain.config.constants import TOKEN_BUFFER, ResponseStatus, TaskType
 from brain.config.edition import studio_module
 from brain.config.secrets import get_secrets
 from brain.config.settings import Settings
-from brain.harness import Harness, RunLimits, autopilot, divergence, model_errors, scaffold_for
+from brain.harness import (
+    Harness,
+    RunLimits,
+    autopilot,
+    divergence,
+    model_errors,
+    scaffold_for,
+    turn_notes,
+)
 from brain.harness.advisor import pick_advisor
 from brain.harness.briefing import build_briefing, skill_guidance
 from brain.harness.guards import tool_trace
@@ -556,23 +564,24 @@ class Orchestrator:
                 model_max_output=model.max_output,
             )
 
-            # 5a. L1 vault memory as an uncached block after the cached prefix
-            # (same behaviour as the CLI in main.py).
-            self._inject_vault_memory(ctx.messages)
+            # 5a. What changes from turn to turn is gathered here and sent with the newest user message
+            # (brain/harness/turn_notes.py), so tools, system and history stay one cached prefix.
+            # L1 vault memory and today's date first.
+            notes: list[str] = [self._vault_note()]
             # 5a'. What earlier chats already worked out about requests like this one.
             if persist and task_hint is None and os.getenv("CHAT_RECALL", "on").strip().lower() not in {"0", "off", "false"}:
                 recalled = await asyncio.to_thread(
                     chat_recall.recall, self.conversation_store, intent_text, session_id
                 )
                 if recalled:
-                    self._append_system(ctx.messages, recalled)
+                    notes.append(recalled)
             # 5a''. Think past the first idea: autopilot to beat, axes, fresh lenses, a proof that fits the work.
             # Not for a yes-or-no gate (no tools, one round), which needs one exact answer.
             wider_domains: list[str] = []
             if not (limits is not None and limits.max_tools == 0):
                 wider = divergence.block(classification.task_type, intent_text)
                 if wider:
-                    self._append_system(ctx.messages, wider)
+                    notes.append(wider)
                     wider_domains = divergence.domains_for(classification.task_type, intent_text)
 
             # 5b. Attach images (data URLs) to the final user message
@@ -603,8 +612,10 @@ class Orchestrator:
             )
             harness = await self._build_harness(
                 model, classification.task_type, intent_text, ctx.messages, on_reset, on_event, limits,
-                chosen=bool(override_model),
+                chosen=bool(override_model), notes=notes, session_id=session_id,
             )
+            # After the harness: its reference gate reads the user's own words, not these notes.
+            turn_notes.attach(ctx.messages, notes)
 
             if use_pipeline:
                 logger.info("[orchestrator] Using PipelineExecutor (PLAN→SEARCH→COMPILE→EXECUTE)")
@@ -976,16 +987,15 @@ class Orchestrator:
     # ──────────────────────────────────────────────────────────────────────────
 
     @staticmethod
-    def _inject_vault_memory(messages: list[dict[str, Any]]) -> None:
-        """Append L1 vault memory to the system message without breaking the cache."""
+    def _vault_note() -> str:
+        """Today's date and L1 vault memory: a per-turn note, never part of the cached system message."""
         from tools.local_memory.vault_context import (
             build_context,
             build_global_context,
         )
 
         text = build_context() + build_global_context() + user_profile.prompt_block()
-        # The date changes every day, so it lives here, after the cached prefix.
-        Orchestrator._append_system(messages, f"\n\n{now_line()}{text}")
+        return f"{now_line()}{text}"
 
     @staticmethod
     def _attach_images(messages: list[dict[str, Any]], images: list[str]) -> None:
@@ -1016,12 +1026,22 @@ class Orchestrator:
         on_event: Callable[[dict[str, Any]], None] | None,
         limits: RunLimits | None = None,
         chosen: bool = False,
+        notes: list[str] | None = None,
+        session_id: str = "",
     ) -> Harness:
         """Prepare supervision for one run and add its guidance to the prompt.
 
         ``chosen``: the user picked this model instead of Auto. The run then stays on it: no router
         lookup for an advisor to escalate to, no switch to another provider's model on failure.
+        ``notes``: guidance that changes per request (skill guides, briefing, the Studio's video) goes
+        here instead of the system message; what stays put for the chat still goes to the system message.
         """
+        def per_turn(text: str) -> None:
+            if notes is None:
+                self._append_system(messages, text)
+            else:
+                notes.append(text)
+
         scaffold = limits.apply(scaffold_for(model.id)) if limits else scaffold_for(model.id)
         disabled = frozenset(
             name.strip()
@@ -1032,7 +1052,8 @@ class Orchestrator:
         tools: list[dict[str, Any]] = []
         tools_on = os.getenv("AGENT_TOOLS_ENABLED", "true").lower() != "false"
         if tools_on and (not limits or limits.max_tools > 0):
-            tools = select_tools(schemas, task_type, user_input, scaffold, disabled, limits)
+            tools = select_tools(schemas, task_type, user_input, scaffold, disabled, limits,
+                                 steady_key=(session_id, model.id) if session_id and limits is None else None)
         # Models without native tool calling use the same tools through their text.
         native = bool(model.supports_tools)
         text_protocol = text_tool_protocol(tools) if tools and not native else ""
@@ -1072,7 +1093,7 @@ class Orchestrator:
                 session_settings.activate_skills(workspace, ["studio"])
                 guide = skills.load_all().get("studio")
                 block = studio_context.prompt_block(workspace)
-                self._append_system(messages, (f"\n\n{guide.body}" if guide else "") + block)
+                per_turn((f"\n\n{guide.body}" if guide else "") + block)
             if tools:
                 harness.references = Gate(
                     user_input, messages, [t["function"]["name"] for t in tools], self._tool_registry.resolve_name)
@@ -1090,13 +1111,13 @@ class Orchestrator:
                     user_input, task_type, scaffold.skill_chars
                 )
                 if guides:
-                    self._append_system(messages, guides)
+                    per_turn(guides)
                 briefing, used = await build_briefing(
                     user_input, task_type, workspace, scaffold.briefing_chars
                 )
                 harness.stats.playbooks_used = used
                 if briefing:
-                    self._append_system(messages, briefing)
+                    per_turn(briefing)
         return harness
 
     def _recovery_model(self, current: str) -> str | None:

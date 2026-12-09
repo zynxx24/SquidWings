@@ -31,6 +31,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from brain.model.connection import prompt_stats
 from brain.model.router.store import store_dir
 
 PERIODS: dict[str, tuple[float | None, int]] = {
@@ -48,10 +49,13 @@ CREATE TABLE IF NOT EXISTS usage (
     model TEXT NOT NULL, input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0,
     cached INTEGER NOT NULL DEFAULT 0, cache_write INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0,
     latency_ms INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 1, reported INTEGER NOT NULL DEFAULT 1,
-    stream INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', session TEXT NOT NULL DEFAULT ''
+    stream INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', session TEXT NOT NULL DEFAULT '',
+    est_input INTEGER NOT NULL DEFAULT 0, reused INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS usage_ts ON usage (ts);
 """
+# Columns added after the first release, with their definition: an older usage.db gets them on open.
+_ADDED = {"est_input": "INTEGER NOT NULL DEFAULT 0", "reused": "INTEGER NOT NULL DEFAULT 0"}
 
 
 def normalize(usage: dict[str, Any] | None) -> dict[str, int] | None:
@@ -95,6 +99,11 @@ class UsageLog:
             with contextlib.suppress(sqlite3.DatabaseError):
                 conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
+            have = {row[1] for row in conn.execute("PRAGMA table_info(usage)")}
+            for column, definition in _ADDED.items():
+                if column not in have:
+                    conn.execute(f"ALTER TABLE usage ADD COLUMN {column} {definition}")
+            conn.commit()
             with contextlib.suppress(OSError):
                 os.chmod(self.path, 0o600)
             self._conn = conn
@@ -102,17 +111,22 @@ class UsageLog:
 
     def record(self, *, provider: str, model: str, usage: dict[str, Any] | None, account: str = "", account_label: str = "",
                latency_ms: float = 0.0, ok: bool = True, error: str = "", stream: bool = False, session: str = "",
-               ts: float | None = None) -> None:
+               ts: float | None = None, shape: prompt_stats.Shape | None = None) -> None:
+        """One request. ``shape`` (default: the request in flight, see prompt_stats) adds the local estimate of
+        its size and of the front it shares with the chat's previous request, in tokens."""
         tokens = normalize(usage)
         row = tokens or {"input": 0, "output": 0, "cached": 0, "cache_write": 0, "total": 0}
+        shape = shape or prompt_stats.current()
+        est_input, reused = (shape.est_tokens, shape.reused_tokens) if shape is not None and not shape.first else (0, 0)
         with self._lock:
             db = self._db()
             db.execute(
                 "INSERT INTO usage (ts, provider, account, account_label, model, input, output, cached, cache_write, total,"
-                " latency_ms, ok, reported, stream, error, session) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " latency_ms, ok, reported, stream, error, session, est_input, reused)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (ts or time.time(), provider, account, account_label, model, row["input"], row["output"], row["cached"],
                  row["cache_write"], row["total"], int(latency_ms), int(ok), int(tokens is not None or not ok), int(stream),
-                 error[:300], session[:80]),
+                 error[:300], session[:80], est_input, reused),
             )
             db.commit()
             self._prune()
@@ -142,7 +156,8 @@ class UsageLog:
              "COALESCE(SUM(cached),0) AS cached, COALESCE(SUM(cache_write),0) AS cache_write, "
              "COALESCE(SUM(total),0) AS total, COALESCE(SUM(1-ok),0) AS errors, "
              "COALESCE(SUM(CASE WHEN ok=1 AND reported=0 THEN 1 ELSE 0 END),0) AS unreported, "
-             "COALESCE(AVG(CASE WHEN ok=1 THEN latency_ms END),0) AS avg_latency_ms")
+             "COALESCE(AVG(CASE WHEN ok=1 THEN latency_ms END),0) AS avg_latency_ms, "
+             "COALESCE(SUM(est_input),0) AS est_input, COALESCE(SUM(reused),0) AS reused")
 
     def summary(self, period: str = "24h", group: str = "provider", now: float | None = None,
                 price: Callable[[str], Any] | None = None) -> dict[str, Any]:
@@ -177,6 +192,8 @@ class UsageLog:
         for item in (totals, *rows):
             item["avg_latency_ms"] = round(item.get("avg_latency_ms") or 0)
             item["cache_hit_pct"] = round(item["cached"] / item["input"] * 100, 1) if item.get("input") else 0.0
+            # The share of the prompt the harness kept the same as the chat's previous request (local estimate).
+            item["prefix_reuse_pct"] = round(item["reused"] / item["est_input"] * 100, 1) if item.get("est_input") else 0.0
         filled = _fill(series, since or (first or now), now, bucket)
         if price:
             _add_costs(price, group, totals, rows, filled, by_model, by_bucket, (now - (since or first or now)))

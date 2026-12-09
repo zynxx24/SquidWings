@@ -16,6 +16,7 @@ Lapisan yang membuat model murah terasa pintar dan menjaga prompt tetap hemat sa
 | `advisor.py` | Model kedua untuk konsultasi (hanya Auto) |
 | `playbooks.py` | Pelajaran dari chat lama yang relevan |
 | `runtime.py` | Statistik dan batas satu giliran |
+| `turn_notes.py` | Catatan yang berubah tiap giliran (jam, memori vault, chat lama, think wider, panduan skill, briefing, video Studio) dikirim di depan pesan user terbaru, bukan di pesan system |
 | `recovery/` | Pulih sendiri: katalog 600+ kasus error (`cases/*.yaml`, satu baris per kasus), pencocok, dan aksi otomatis yang aman |
 
 ## Supaya tetap pintar saat skill dan tool ditumpuk
@@ -24,6 +25,14 @@ Lapisan yang membuat model murah terasa pintar dan menjaga prompt tetap hemat sa
 - **Trigger berbobot IDF.** Kata yang dimiliki banyak skill ("desain") bobotnya kecil, kata khusus ("gsap") besar. Skill khusus yang dibangunkan permintaan ini bobotnya dua kali lipat.
 - **Tool tersembunyi.** 100+ tool toolbox tidak dikirim ke model sampai diminta; `find_tools` mencarinya dengan BM25.
 - **Anggaran per tier.** Model lite mendapat tool dan panduan lebih sedikit dan lebih pendek.
+
+## Awalan prompt yang tetap (cache provider)
+
+Cache prompt di provider mencocokkan dari byte pertama: tools, lalu pesan system, lalu riwayat. Satu byte yang berubah di depan membuat semua yang di belakangnya tidak kena cache.
+
+- **Pesan system hanya berisi yang tetap untuk satu chat:** prompt dasar, think prompt, aturan always-on, protokol tier, dan protokol tool teks. Yang berubah tiap giliran masuk `turn_notes` dan diletakkan di depan pesan user terbaru, sesudah riwayat. Catatan ini tidak disimpan di chat.
+- **Set tool tetap per chat** (`tool_select.steady`, kunci `(session, model)`): kalau tool giliran ini sudah ada di set sebelumnya, set yang sama dikirim lagi. Tool baru bergabung selama masih di bawah batas tier. Tool yang dimatikan langsung keluar.
+- **Diukur, bukan ditebak:** `brain/model/connection/prompt_stats.py` mencatat tiap request per bagian (tools, system, riwayat, catatan, pesan user, kerja giliran) dan berapa bagian depannya sama dengan request sebelumnya di chat yang sama. Angkanya masuk `usage.db` (`est_input`, `reused`) dan `/api/prompt-stats` (`?session=<id>` untuk rincian satu chat). `PROMPT_STATS=off` mematikannya.
 
 ## Pulih sendiri (`recovery/`)
 

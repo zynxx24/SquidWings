@@ -4,10 +4,11 @@ For each request: pick an account (brain.model.router.rotation), send it in the 
 (OpenAI chat completions, or Claude messages translated by brain.model.router.anthropic), record the
 tokens (brain.model.router.usage), and on a rate limit, a dead key, an empty quota or a server error
 try the next account. A bad request (400, 404, 422) is the request's fault, not the account's,
-so it is raised at once without punishing the key.
+so it is raised at once without punishing the key. The exception is a 404 that says the model is
+missing: that account's plan lacks the model, so the model rests there and the next account is tried.
 
-When every account is resting, a short wait (up to WAIT_FOR_ACCOUNT_S) is spent waiting for the
-first one to come back; a longer one raises RateLimitError so the agent's model fallback moves on.
+When every account is resting, a short wait (one key cooldown, see rotation.key_cooldown_s) is spent
+waiting for the first one to come back; a longer one raises RateLimitError so the turn can end or move on.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ import httpx
 
 from brain.model.router import anthropic as claude_format
 from brain.model.router import usage as usage_log
-from brain.model.router.rotation import NoAccountError, denies_model, get_rotator
+from brain.model.router.rotation import NoAccountError, denies_model, get_rotator, key_cooldown_s
 from brain.model.router.store import Account, ProviderConfig, get_store
 from brain.utils.exceptions import ConnectionError as RouterConnectionError
 from brain.utils.exceptions import ModelError, RateLimitError
@@ -33,7 +34,6 @@ from brain.utils.workspace_context import get_active_session
 
 logger = get_logger(__name__)
 
-WAIT_FOR_ACCOUNT_S = 8.0
 MODELS_TIMEOUT_S = 12.0
 MAX_ATTEMPTS = 6
 _NO_RETRY = {400, 404, 413, 422}
@@ -148,7 +148,8 @@ def _payload(provider: ProviderConfig, model: str, messages: list[dict[str, Any]
 
 
 async def _choose(provider: ProviderConfig, session: str, tried: set[str], model: str = "") -> Account:
-    deadline = time.monotonic() + WAIT_FOR_ACCOUNT_S
+    # Keys rest for one short cooldown, so waiting that long beats failing the turn.
+    deadline = time.monotonic() + key_cooldown_s() + 1.0
     while True:
         try:
             return get_rotator().pick(provider, session, frozenset(tried), model=model).account
@@ -213,7 +214,7 @@ async def chat(provider: ProviderConfig, model: str, messages: list[dict[str, An
         except _UpstreamError as failed:
             last = failed
             _record(provider, account, model, None, started, ok=False, stream=False, error=failed.message)
-            if failed.status in _NO_RETRY:
+            if failed.status in _NO_RETRY and not denies_model(failed.status, failed.message, provider.api_model(model)):
                 raise ModelError(message=f"Model '{model}' returned error: {failed.message}", model_id=model,
                                  status_code=failed.status) from None
             rest = rotator.failure(provider.id, account.id, status=failed.status, retry_after=failed.retry_after,
@@ -290,9 +291,11 @@ async def chat_stream(provider: ProviderConfig, model: str, messages: list[dict[
         except _UpstreamError as failed:
             last = failed
             _record(provider, account, model, usage, started, ok=False, stream=True, error=failed.message)
-            rest = rotator.failure(provider.id, account.id, status=failed.status, retry_after=failed.retry_after,
-                                   message=failed.message, model=provider.api_model(model)) if failed.status not in _NO_RETRY else 0
-            if failed.status in _NO_RETRY or yielded:
+            fatal = failed.status in _NO_RETRY and not denies_model(failed.status, failed.message, provider.api_model(model))
+            rest = 0.0 if fatal else rotator.failure(provider.id, account.id, status=failed.status,
+                                                     retry_after=failed.retry_after, message=failed.message,
+                                                     model=provider.api_model(model))
+            if fatal or yielded:
                 # Text already reached the user, so another account would repeat it.
                 raise _final_error(provider, model, failed) from None
             logger.warning(f"[router] stream {provider.id}/{account.label}: {failed.status} {failed.message[:120]}"

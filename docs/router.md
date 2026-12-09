@@ -45,12 +45,13 @@ Semua model chat per provider tampil di sini, termasuk dari provider default. **
 
 Smart round robin:
 
-- **Istirahat otomatis.** 429 → istirahat sesuai `Retry-After`, atau 5, 10, 20 detik, dan seterusnya sampai 10 menit. Key ditolak (401/403) → 30 menit. Kuota atau saldo habis → 1 jam. Error server dua kali berturut-turut → sebentar. Request langsung dicoba di akun lain.
+- **Istirahat otomatis, 15 detik.** Key yang kena 429, ditolak (401/403), kuota atau saldo habis, atau error server dua kali berturut-turut istirahat 15 detik, lalu dicoba lagi. `Retry-After` yang lebih panjang dari itu tidak ditunggu. Atur lewat `ROUTER_KEY_COOLDOWN_S`. Request langsung dicoba di akun lain.
 - **Bobot ikut kesehatan.** Porsi akun = bobot × tingkat sukses terbaru × kecepatan dibanding akun lain ÷ (1 + request yang sedang jalan). Akun lambat atau sering gagal mendapat lebih sedikit, bukan nol, supaya bisa terlihat kalau sudah pulih.
 - **Sesi menempel.** Satu chat tetap memakai akun yang sama selama akun itu sehat (15 menit sejak request terakhir), karena cache prompt tersimpan per akun. Chat lain tetap tersebar.
 - **Smooth weighted round robin.** Akun berbobot besar lebih sering dipilih tanpa dipilih beruntun.
-- Error 400, 404, 413, dan 422 adalah kesalahan request, jadi tidak menghukum key dan tidak dicoba ulang di akun lain.
-- Bila semua akun istirahat lebih dari 8 detik, router mengembalikan rate limit, dan fallback model agent pindah ke model lain.
+- **Model yang tidak ada di paket key** (403 yang menyebut nama model, atau 404 "model not found") hanya mengistirahatkan model itu di key itu selama 30 menit. Key-nya tetap melayani model lain, dan request pindah ke akun berikutnya.
+- Error 400, 404 lain, 413, dan 422 adalah kesalahan request, jadi tidak menghukum key dan tidak dicoba ulang di akun lain.
+- Bila semua akun sedang istirahat, router menunggu satu masa istirahat (15 detik). Lebih lama dari itu, router mengembalikan rate limit.
 
 **Batas paralel** per akun membatasi jumlah request bersamaan. Status ini disimpan di memori: restart server melupakan masa istirahat.
 
@@ -82,7 +83,7 @@ Model tanpa harga tidak dihitung gratis. Kartu menyebut berapa model yang belum 
 
 ## Penyimpanan dan keamanan
 
-- Provider dan API key: `web/data/router/providers.json`, izin 0600, tidak ikut git. Log token: `web/data/router/usage.db` (SQLite). Harga dan kurs: `web/data/router/prices.json`. Pindahkan dengan `ROUTER_STORE_DIR`. Baris lebih tua dari `ROUTER_USAGE_KEEP_DAYS` (default 400) dihapus.
+- Provider dan API key: `web/data/router/providers.json`, izin 0600, tidak ikut git. Log token: `web/data/router/usage.db` (SQLite). Harga dan kurs: `web/data/router/prices.json`. Pindahkan dengan `ROUTER_STORE_DIR`. Baris lebih tua dari `ROUTER_USAGE_KEEP_DAYS` (default 400) dihapus. Setiap baris juga menyimpan perkiraan ukuran prompt dan bagian depannya yang sama dengan request sebelumnya di chat yang sama (`est_input`, `reused`); lihat `/api/prompt-stats`.
 - Halaman tidak pernah menerima API key utuh, hanya versi tersamar seperti `sk-dem…1111`.
 - Lewat tunnel, halaman bisa dipakai sama seperti di komputer ini, termasuk menambah dan menghapus provider dan key. Karena tunnel tidak punya login, pasang **PIN** di bagian *Keamanan tunnel*: setelah itu perubahan dari luar komputer ini butuh PIN (halaman memintanya sekali per tab, lalu mengirimnya sebagai header `X-Router-Pin`). Dari komputer ini PIN tidak pernah diminta. PIN disimpan sebagai hash PBKDF2 bersalt, bukan teks aslinya. Kosongkan lalu simpan untuk menghapusnya.
 - Tanpa provider di halaman dan tanpa `API_KEY` di `.env`, chat menjawab dengan petunjuk untuk membuka `/router`.

@@ -1271,6 +1271,30 @@ async def recovery_stats() -> dict[str, Any]:
     return await asyncio.to_thread(recovery.stats)
 
 
+@app.get("/api/prompt-stats")
+async def prompt_stats_view(session: str = "", period: str = "24h") -> dict[str, Any]:
+    """What prompts are made of. With ``session``: that chat's latest requests, part by part, and how much of
+    each one's front equals the request before it. Without: totals per model from the usage log, the
+    harness's own estimate next to the provider's reported cache hits."""
+    from brain.model.connection import prompt_stats
+    from brain.model.router import usage as router_usage
+
+    if session:
+        return {"session": session, "requests": prompt_stats.recent(session)}
+    try:
+        summary = await asyncio.to_thread(router_usage.get_usage_log().summary, period, "model")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    keep = ("requests", "input", "cached", "cache_hit_pct", "est_input", "reused", "prefix_reuse_pct")
+    return {
+        "period": period,
+        "totals": {k: summary["totals"].get(k) for k in keep},
+        "models": [{"model": row.get("model"), **{k: row.get(k) for k in keep}} for row in summary["rows"]],
+        "note": "prefix_reuse_pct: perkiraan lokal (karakter/4) bagian depan prompt yang sama dengan permintaan "
+                "sebelumnya di chat yang sama. cache_hit_pct: yang dilaporkan provider.",
+    }
+
+
 @app.post("/api/cache/clear")
 async def cache_clear(name: str = "") -> dict[str, Any]:
     """Empty one cache by name, or all of them."""
