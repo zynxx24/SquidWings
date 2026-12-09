@@ -2577,7 +2577,7 @@
     $('flow-list').innerHTML = teams.length ? teams.map(t => {
       const manual = ((t.schedule || {}).mode || 'off') === 'off';
       const nodes = (t.style === 'flow' ? t.members : (t.as_flow || t).members).length;
-      const kinds = [...new Set((t.members || []).map(kindOf))].slice(0, 5);
+      const kinds = [...new Set((t.members || []).map(kindOf))].slice(0, 3);   // the slot is three icons wide
       return `<article class="flow-row" data-team="${esc(t.id)}" tabindex="0" role="button" aria-label="Buka ${esc(t.name)}">
         <span class="flow-kinds" aria-hidden="true">${kinds.map(k => `<span class="node-icon" data-cat="${CATEGORY[k] || 'ai'}">${nodeIcon(k, 15)}</span>`).join('')}</span>
         <span class="flow-main"><b>${esc(t.name)}</b><small>${esc(scheduleLabel(t.schedule))} · ${nodes} node · diperbarui ${esc(ago(t.updated_at || t.created_at))}${t.style === 'flow' ? '' : ' · format lama'}</small></span>

@@ -9,6 +9,8 @@
 - Ringkasan langkah agent kini terbaca "3 dibaca · 1 diubah · 2 dijalankan", bukan "3 membaca · 1 menjalankan".
 - Layar awal chat tampil lebih cepat: animasinya selesai dalam kurang dari setengah detik (sebelumnya sekitar 1,3 detik), dan kolom ketik langsung siap tanpa menunggu animasi.
 - Panel "Sesi ini" di desktop tertutup sejak awal supaya chat punya ruang lebih lebar. Buka lewat tombol Sesi ini; pilihan buka atau tutupnya diingat.
+- Diperbaiki: panel "Sesi ini" yang ditutup masih menyisakan garis 1 px di luar layar, sehingga halaman bisa tergeser ke samping.
+- Daftar alur di Tim agent: semua nama alur kini rata kiri, berapa pun jenis langkah di depannya (ikon dibatasi tiga).
 
 ## 2026-12-09: Grup AI gaya iPhone, balasan yang tidak muncul, database harness, dan tombol Lainnya
 
