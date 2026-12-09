@@ -38,17 +38,26 @@
       <a id="nav-home" href="/" data-view="chat" class="rail-link" title="Alt+1"><span data-icon="chat"></span>Chat</a>
       <button id="nav-team" data-view="team" class="rail-link hidden" title="Alt+2"><span data-icon="team"></span>Tim agent</button>
       <button id="nav-group" data-view="group" class="rail-link hidden" title="Alt+8"><span data-icon="group"></span>Grup AI<em id="nav-group-count" class="rail-count hidden"></em></button>
-      <a id="nav-trading" href="/trading" data-view="trading" class="rail-link" title="Alt+3 · Ctrl+klik untuk tab baru"><span data-icon="chart"></span>Trading</a>
-      <a id="nav-router" href="/router" data-view="router" class="rail-link" title="Alt+4 · Ctrl+klik untuk tab baru"><span data-icon="router"></span>Router &amp; token</a>
-      <a id="nav-studio" href="/studio" data-view="studio" class="rail-link" title="Alt+5 · editor video motion"><span data-icon="film"></span>Studio video</a>
-      <a id="nav-ide" href="/ide" data-view="ide" class="rail-link hidden" title="Alt+6 · file dan proyek buatan AI"><span data-icon="code"></span>IDE</a>
-      <a id="nav-game" href="/game" data-view="game" class="rail-link hidden" title="Alt+7 · game tembak 3D"><span data-icon="target"></span>Game</a>
+      <button id="nav-more" class="rail-link" type="button" aria-haspopup="dialog" aria-controls="more-sheet" title="Database, Studio, Trading, Game, dan halaman lain (Alt+0)"><span data-icon="grid"></span><span id="nav-more-label">Lainnya</span><em id="nav-more-now" class="rail-now hidden"></em></button>
       <div class="rail-prefs">
         <button id="toggle-theme" class="rail-link"><span data-icon="theme"></span><span id="theme-label">Tema</span></button>
         <button id="pick-palette" class="rail-link rail-palette" type="button" title="Ganti palet warna"><span class="sq-swatch" id="palette-swatch"></span><span id="palette-label">Palet</span></button>
       </div>
     </div>
   </aside>
+
+  <dialog id="more-sheet" class="more-sheet" aria-labelledby="more-title">
+    <div class="more-head"><h2 id="more-title">Fitur lainnya</h2><button id="more-close" class="icon-btn" type="button" aria-label="Tutup" data-icon="x"></button></div>
+    <nav id="more-grid" class="more-grid" aria-label="Fitur lainnya">
+        <a id="nav-trading" href="/trading" data-view="trading" class="more-app" title="Alt+3 · Ctrl+klik untuk tab baru"><span data-icon="chart"></span>Trading</a>
+        <a id="nav-router" href="/router" data-view="router" class="more-app" title="Alt+4 · Ctrl+klik untuk tab baru"><span data-icon="router"></span>Router &amp; token</a>
+        <a id="nav-database" href="/database" data-view="database" class="more-app" title="Alt+9 · database SQLite harness"><span data-icon="database"></span>Database</a>
+        <a id="nav-studio" href="/studio" data-view="studio" class="more-app" title="Alt+5 · editor video motion"><span data-icon="film"></span>Studio video</a>
+        <a id="nav-ide" href="/ide" data-view="ide" class="more-app hidden" title="Alt+6 · file dan proyek buatan AI"><span data-icon="code"></span>IDE</a>
+        <a id="nav-game" href="/game" data-view="game" class="more-app hidden" title="Alt+7 · game tembak 3D"><span data-icon="target"></span>Game</a>
+    </nav>
+    <p class="more-tip">Alt+0 membuka ini. Ctrl+klik membuka fitur di tab baru.</p>
+  </dialog>
 
   <main class="stage">
     <header id="topbar" class="topbar">
@@ -122,8 +131,9 @@
       <div class="grp" data-pane="list">
         <aside class="grp-side" aria-label="Daftar grup">
           <div class="grp-side-top">
+            <h2 class="grp-title">Grup AI</h2>
+            <button id="grp-new" class="grp-compose" type="button" aria-label="Grup baru" title="Grup baru" data-icon="plus"></button>
             <label class="search"><span data-icon="search"></span><input id="grp-search" type="search" placeholder="Cari grup atau anggota" aria-label="Cari grup atau anggota"></label>
-            <button id="grp-new" class="btn btn-primary" type="button"><span data-icon="plus"></span>Grup baru</button>
           </div>
           <div id="grp-offline" class="grp-offline hidden" role="alert"><span></span><button id="grp-retry" class="btn btn-ghost btn-small" type="button">Coba lagi</button></div>
           <div id="grp-list" class="grp-list"></div>
@@ -131,10 +141,12 @@
         <section id="grp-chat" class="grp-chat empty" aria-label="Obrolan grup">
           <div class="grp-blank"><h2>Pilih grup di sebelah kiri</h2><p>Tiap grup berisi AI dengan kerjaan masing-masing. Admin membagi tugas, yang lain mengerjakan, dan kamu tinggal mengobrol.</p><button id="grp-new-empty" class="btn btn-primary" type="button">Buat grup baru</button></div>
           <header class="grp-head">
-            <button id="grp-back" class="icon-btn" type="button" aria-label="Kembali ke daftar grup" data-icon="back"></button>
+            <div class="grp-head-left"><button id="grp-back" type="button" aria-label="Kembali ke daftar grup"><span data-icon="back"></span>Grup</button></div>
             <button id="grp-open-info" class="grp-head-main" type="button" aria-label="Info grup"><span id="grp-head-av"></span><span class="grp-head-text"><b id="grp-head-name"></b><small id="grp-head-sub"></small></span></button>
-            <button id="grp-stop" class="btn btn-ghost btn-small hidden" type="button"><span data-icon="stop"></span>Hentikan</button>
-            <button id="grp-info-btn" class="icon-btn" type="button" aria-label="Anggota dan pengaturan grup" title="Anggota dan pengaturan" data-icon="team"></button>
+            <div class="grp-head-right">
+              <button id="grp-stop" class="btn btn-ghost btn-small hidden" type="button"><span data-icon="stop"></span>Stop</button>
+              <button id="grp-info-btn" class="icon-btn" type="button" aria-label="Anggota dan pengaturan grup" title="Anggota dan pengaturan" data-icon="info"></button>
+            </div>
           </header>
           <div id="grp-log" class="grp-log" role="log" aria-label="Pesan grup" tabindex="0"></div>
           <button id="grp-down" class="grp-down hidden" type="button"><span data-icon="down"></span>Pesan baru</button>
@@ -144,10 +156,12 @@
             <div id="grp-reply" class="grp-reply hidden"></div>
             <div id="grp-files" class="grp-files hidden"></div>
             <div class="grp-write">
-              <button id="grp-attach" class="icon-btn" type="button" aria-label="Lampirkan file" title="Lampirkan file" data-icon="clip"></button>
+              <button id="grp-attach" class="icon-btn" type="button" aria-label="Lampirkan file" title="Lampirkan file" data-icon="plus"></button>
               <input id="grp-file" type="file" multiple hidden>
-              <textarea id="grp-input" rows="1" maxlength="50000" placeholder="Tulis pesan, @ untuk memanggil anggota" aria-label="Pesan" role="combobox" aria-autocomplete="list" aria-controls="grp-mention" aria-expanded="false"></textarea>
-              <button class="grp-send" type="submit" aria-label="Kirim" data-icon="send"></button>
+              <div class="grp-pill">
+                <textarea id="grp-input" rows="1" maxlength="50000" placeholder="Tulis pesan, @ untuk memanggil anggota" aria-label="Pesan" role="combobox" aria-autocomplete="list" aria-controls="grp-mention" aria-expanded="false"></textarea>
+                <button class="grp-send" type="submit" aria-label="Kirim" data-icon="send"></button>
+              </div>
             </div>
           </form>
         </section>
@@ -352,6 +366,7 @@
 <script src="/static/js/highlight.min.js"></script>
 <script src="/static/vendor/katex/katex.min.js"></script>
 <script src="/static/js/ctxmenu.js"></script>
+<script src="/static/js/live.js"></script>
 <script src="/static/js/telegram.js"></script>
 <script src="/static/js/flowsteps.js"></script>
 <script src="/static/js/app.js"></script>

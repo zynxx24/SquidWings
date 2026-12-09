@@ -60,6 +60,10 @@
     pdf: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M8.5 17v-4H10a1.2 1.2 0 0 1 0 2.5H8.5M13 17v-4h1a2 2 0 0 1 0 4z"/>',
     back: '<path d="m15 18-6-6 6-6"/>',
     wifi: '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19.2" r="1" fill="currentColor"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    database: '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+    grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/>',
+    dots: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
     app: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   };
   const icon = (name, size = 18) =>
@@ -140,6 +144,7 @@
       newTab: () => (LOCAL ? `http://${location.hostname}/trading` : '/trading'),
     },
     router: { title: 'Router & token', path: '/router', loading: 'Membuka router model', src: () => '/router?embed=1', newTab: () => '/router' },
+    database: { title: 'Database', path: '/database', loading: 'Membuka database', src: () => '/database?embed=1', newTab: () => '/database' },
     // Add-on game: layar penuh di frame; gyro hanya di tab sendiri (/game/play), shell tidak meneruskannya.
     game: { title: 'Game', path: '/game', loading: 'Memuat game', src: () => '/game?embed=1', newTab: () => '/game/play', allow: 'fullscreen' },
     ide: {
@@ -1679,6 +1684,11 @@
       el.classList.toggle('active', on);
       if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
     });
+    const inMore = $('more-grid').querySelector(`[data-view="${CSS.escape(name)}"]`);
+    $('nav-more').classList.toggle('active', Boolean(inMore));
+    $('nav-more-now').textContent = inMore ? inMore.textContent.trim() : '';
+    $('nav-more-now').classList.toggle('hidden', !inMore);
+    if ($('more-sheet').open) $('more-sheet').close();
     $('chat-title').textContent = name === 'team' ? 'Tim agent' : name === 'group' ? 'Grup AI' : app ? app.title : sessionTitle();
     document.title = app ? `${app.title} · SquidWings` : 'SquidWings';
     if (name === 'team' && window.SQTeam) window.SQTeam.open();
@@ -1872,7 +1882,7 @@
   // Add-ons that bring their own page (addon.json "page"): a menu entry and a view like the built-in pages.
   function addPages(list) {
     S.pages = [];
-    const before = document.querySelector('.rail-foot .rail-prefs');
+    const grid = $('more-grid');
     for (const p of list) {
       if (!p || !p.name || !p.path || APPS[p.name] || ['chat', 'team', 'group'].includes(p.name)) continue;
       APPS[p.name] = { title: p.title, path: p.path, loading: `Membuka ${p.title}`, src: () => `${p.path}?embed=1`, newTab: () => p.path };
@@ -1880,16 +1890,16 @@
       link.id = `nav-${p.name}`;
       link.href = p.path;
       link.dataset.view = p.name;
-      link.className = 'rail-link';
+      link.className = 'more-app';
       link.title = p.hint ? `${p.hint} · Ctrl+klik untuk tab baru` : 'Ctrl+klik untuk tab baru';
-      link.innerHTML = `${icon(ICONS[p.icon] ? p.icon : 'app')}<span></span>`;
+      link.innerHTML = `<span aria-hidden="true">${icon(ICONS[p.icon] ? p.icon : 'app')}</span><span></span>`;
       link.lastElementChild.textContent = p.title;
       link.addEventListener('click', e => {
         if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
         showView(p.name);
       });
-      before.before(link);
+      grid.append(link);
       S.pages.push(p);
     }
     // Opened straight on an add-on's address: the page list arrives after the first view was chosen.
@@ -1900,16 +1910,37 @@
   $('nav-team').onclick = () => showView('team');
   $('nav-group').onclick = () => showView('group');
   $('nav-chat').onclick = () => showView('chat');
+  // "Lainnya": every page besides chat, team and groups, as a grid of apps, so the rail stays short.
+  function openMore() {
+    const sheet = $('more-sheet');
+    if (sheet.open) { sheet.close(); return; }
+    sheet.showModal();
+    (sheet.querySelector('.more-app.active') || sheet.querySelector('.more-app:not(.hidden)'))?.focus();
+  }
+  $('nav-more').onclick = openMore;
+  $('more-close').onclick = () => $('more-sheet').close();
+  $('more-sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+  $('more-grid').addEventListener('keydown', e => {
+    const apps = [...$('more-grid').querySelectorAll('.more-app:not(.hidden)')];
+    const at = apps.indexOf(document.activeElement);
+    const cols = getComputedStyle($('more-grid')).gridTemplateColumns.split(' ').length;
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+    if (at < 0 || !step || !apps[at + step]) return;
+    e.preventDefault();
+    apps[at + step].focus();
+  });
   document.querySelectorAll('a[data-view]').forEach(link => link.addEventListener('click', e => {
     // Ctrl/Cmd/Shift/middle click still opens the page in its own tab.
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     showView(link.dataset.view);
   }));
-  // Alt+1 chat, Alt+2 team, Alt+3 trading, Alt+4 router, Alt+5 studio, Alt+6 IDE, Alt+7 game, Alt+8 groups.
+  // Alt+1 chat, Alt+2 team, Alt+3 trading, Alt+4 router, Alt+5 studio, Alt+6 IDE, Alt+7 game, Alt+8 groups,
+  // Alt+9 database, Alt+0 the "Lainnya" sheet.
   window.addEventListener('keydown', e => {
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
-    const name = { 1: 'chat', 2: 'team', 3: 'trading', 4: 'router', 5: 'studio', 6: 'ide', 7: 'game', 8: 'group' }[e.key];
+    if (e.key === '0') { e.preventDefault(); openMore(); return; }
+    const name = { 1: 'chat', 2: 'team', 3: 'trading', 4: 'router', 5: 'studio', 6: 'ide', 7: 'game', 8: 'group', 9: 'database' }[e.key];
     if (name === 'game' && !S.features.game) return;
     if (name) { e.preventDefault(); showView(name); }
   });
@@ -2046,6 +2077,8 @@
       { group: 'Halaman', label: 'Trading', hint: 'Alt+3', icon: 'chart', run: go('trading') },
       { group: 'Halaman', label: 'Router & token', hint: 'Alt+4', icon: 'router', run: go('router') },
       { group: 'Halaman', label: 'Studio video', hint: 'Alt+5', icon: 'film', run: go('studio') },
+      { group: 'Halaman', label: 'Database harness', hint: 'Alt+9', icon: 'database', run: go('database') },
+      { group: 'Halaman', label: 'Fitur lainnya', hint: 'Alt+0', icon: 'grid', run: () => openMore() },
       ...(S.features.ide ? [{ group: 'Halaman', label: 'IDE: file dan proyek buatan AI', hint: 'Alt+6', icon: 'code', run: go('ide') }] : []),
       ...(S.features.game ? [{ group: 'Halaman', label: 'Game: Riso Range', hint: 'Alt+7', icon: 'target', run: go('game') }] : []),
       ...(S.pages || []).map(p => ({ group: 'Halaman', label: p.hint ? `${p.title}: ${p.hint}` : p.title, icon: p.icon, run: go(p.name) })),
@@ -2115,7 +2148,7 @@
     if (document.querySelector('.kbd-sheet')) return;
     const rows = [
       ['Ctrl+K', 'Palet perintah: cari chat dan aksi'], ['Ctrl+Shift+O', 'Chat baru'], ['Ctrl+B', 'Tampilkan/sembunyikan daftar chat'],
-      ['Ctrl+`', 'Terminal'], ['Alt+1 … Alt+8', 'Chat, tim, trading, router, studio, IDE, game, grup'], ['Enter', 'Kirim'], ['Shift+Enter', 'Baris baru'],
+      ['Ctrl+`', 'Terminal'], ['Alt+1 … Alt+9', 'Chat, tim, trading, router, studio, IDE, game, grup, database'], ['Alt+0', 'Fitur lainnya'], ['Enter', 'Kirim'], ['Shift+Enter', 'Baris baru'],
       ['Esc', 'Tutup panel atau menu'], ['Ctrl+/', 'Daftar ini'], ['Klik kanan chat', 'Ganti nama, sematkan, ekspor, hapus'],
     ];
     const wrap = document.createElement('div');

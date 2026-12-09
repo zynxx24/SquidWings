@@ -10,6 +10,7 @@ use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 use std::path::PathBuf;
 
 mod classifier;
+mod db;
 mod finance;
 mod guard;
 mod harness;
@@ -26,7 +27,7 @@ mod time;
 mod toolcall;
 mod units;
 
-const PROTOCOL: u32 = 28;
+const PROTOCOL: u32 = 29;
 
 /// Text as Rust holds it. A lone surrogate (never valid text) becomes U+FFFD instead of an error.
 fn text(value: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -1046,6 +1047,7 @@ fn squidwings_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ContextRanker>()?;
     m.add_class::<ThinkPromptManager>()?;
     m.add_function(wrap_pyfunction!(apply_cache_control, m)?)?;
+    m.add_submodule(&db::module(m.py())?)?;
     m.add_submodule(&finance::module(m.py())?)?;
     m.add_submodule(&classifier::module(m.py())?)?;
     m.add_submodule(&guard::module(m.py())?)?;

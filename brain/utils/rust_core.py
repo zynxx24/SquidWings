@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 CORE_DIR = ROOT / "rust" / "core"
 THINK_DIR = ROOT / "input" / "prompt_must_think"      # for_<task>.txt, read by ThinkPromptManager
-PROTOCOL = 28
+PROTOCOL = 29
 MODULE = "squidwings_core"
 INSTALL_HINT = "pasang Rust dari https://rustup.rs, lalu jalankan ulang SquidWings"
 
@@ -216,6 +216,12 @@ class Units(Protocol):
     def hijri_date(self, year: int, month: int, day: int) -> dict[str, Any]: ...
     def weton(self, year: int, month: int, day: int) -> dict[str, Any]: ...
     def cron(self, expression: Any) -> Cron: ...
+
+
+class Db(Protocol):
+    """The harness database (rust/core/src/db/): one JSON request in, one JSON answer out."""
+
+    def call(self, root: Path, system_json: str, request_json: str) -> str: ...
 
 
 class Classifier(Protocol):
@@ -597,6 +603,7 @@ class Core(Protocol):
     recovery: Recovery
     references: References
     harness: HarnessCore
+    db: Db
     security: Security
     telegram: Telegram
     terminal: Terminal

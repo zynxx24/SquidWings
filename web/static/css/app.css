@@ -962,3 +962,32 @@ summary.qc-row { cursor: pointer; list-style: none; }
   .choice, .wg-pin, .wg-tabs [role="tab"], .wg-btn { transition: none; }
   .wg-loading .wg-skeleton { animation: none; }
 }
+
+/* ── "Lainnya": the pages besides chat, team and groups, as a sheet of app tiles ── */
+.rail-now { margin-left: auto; max-width: 96px; overflow: hidden; padding: 0 7px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font: 700 11px/19px var(--sans); font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.rail-now.hidden { display: none; }
+.more-sheet { width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 22px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); overflow-y: auto; }
+.more-sheet::backdrop { background: color-mix(in srgb, #000 40%, transparent); backdrop-filter: blur(4px); }
+.more-sheet[open] { animation: more-in .38s cubic-bezier(.32, .72, 0, 1) both; }
+@keyframes more-in { from { opacity: 0; transform: translateY(18px) scale(.97); } }
+.more-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 18px 4px 22px; }
+.more-head h2 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -.01em; }
+.more-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 12px 14px 6px; }
+.more-app { display: grid; justify-items: center; align-content: start; gap: 8px; min-height: 104px; padding: 12px 6px; border-radius: 16px; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; transition: background-color .15s, transform .2s cubic-bezier(.32, .72, 0, 1); }
+.more-app.hidden { display: none; }
+.more-app > span:first-child { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; background: var(--accent-soft); color: var(--accent); }
+.more-app > span:first-child svg { width: 26px; height: 26px; }
+.more-app:hover { background: var(--surface-2); }
+.more-app:active { transform: scale(.94); }
+.more-app.active > span:first-child { background: var(--accent); color: var(--accent-ink); }
+.more-tip { margin: 0; padding: 6px 22px 18px; color: var(--faint); font-size: 12px; }
+@media (max-width: 640px) {
+  .more-sheet { width: 100vw; max-width: 100vw; margin: auto 0 0; border-radius: 22px 22px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .more-sheet[open] { animation-name: more-up; }
+  @keyframes more-up { from { transform: translateY(100%); } }
+  .more-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 8px 8px 4px; }
+  .more-app { min-height: 96px; font-size: 12px; }
+  .more-app > span:first-child { width: 52px; height: 52px; }
+}
+@media (max-width: 380px) { .more-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .more-sheet[open], .more-app { animation: none; transition: none; } }

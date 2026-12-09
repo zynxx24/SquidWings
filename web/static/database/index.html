@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Database</title>
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/soft.css">
+<link rel="stylesheet" href="/static/css/page.css">
+<link rel="stylesheet" href="/static/css/data.css">
+<link rel="stylesheet" href="/static/database/db.css">
+<script src="/static/js/page.js"></script>
+</head>
+<body class="page-db">
+<div class="db" id="db" data-pane="side">
+  <aside class="db-side" aria-label="Database dan tabel">
+    <header class="db-side-head">
+      <span class="db-logo" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span>
+      <div><b>Database</b><small>SQLite di dalam inti Rust</small></div>
+      <button id="db-new" class="db-round" type="button" title="Database baru" aria-label="Database baru"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    </header>
+    <label class="db-find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="db-filter" type="search" placeholder="Cari database atau tabel" aria-label="Cari database atau tabel"></label>
+    <nav id="db-tree" class="db-tree" aria-label="Pohon database"></nav>
+    <p class="db-tip">Klik untuk membuka. Klik kanan atau tekan lama untuk menu. Seret file CSV, JSON, atau SQL ke halaman untuk impor.</p>
+  </aside>
+
+  <main class="db-main" aria-live="polite">
+    <header class="db-top">
+      <button id="db-back" class="db-back" type="button" aria-label="Kembali ke daftar database"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg><span>Database</span></button>
+      <nav id="db-crumbs" class="db-crumbs" aria-label="Lokasi"></nav>
+      <div class="db-top-tools">
+        <button id="db-refresh" class="db-icon" type="button" title="Muat ulang" aria-label="Muat ulang"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
+        <a id="db-chat" class="db-icon" href="/" data-sq-view="chat" data-sq-standalone title="Kembali ke chat" aria-label="Kembali ke chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg></a>
+      </div>
+    </header>
+    <nav id="db-tabs" class="db-tabs" role="tablist" aria-label="Bagian"></nav>
+    <section id="db-body" class="db-body"></section>
+  </main>
+</div>
+
+<dialog id="db-dialog" class="db-dialog" aria-labelledby="db-dialog-title"></dialog>
+<div id="db-drop" class="db-drop hidden" aria-hidden="true"><div><b>Lepaskan untuk impor</b><span>CSV, JSON, atau SQL</span></div></div>
+<div id="db-toast" class="db-toast" role="status" aria-live="polite"></div>
+<input id="db-file" type="file" accept=".csv,.tsv,.txt,.json,.sql" hidden>
+
+<script src="/static/js/ctxmenu.js"></script>
+<script src="/static/database/db.js"></script>
+</body>
+</html>

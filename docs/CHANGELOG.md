@@ -1,5 +1,14 @@
 # Catatan perubahan
 
+## 2026-12-09: Grup AI gaya iPhone, balasan yang tidak muncul, database harness, dan tombol Lainnya
+
+- **Diperbaiki: chat di Grup AI tidak ada balasan saat dibuka lewat link HP.** Balasannya sebenarnya sudah ada, tapi tunnel Cloudflare menahan aliran kabar (SSE) sampai koneksinya selesai, jadi halaman tidak pernah menerimanya. Grup AI, Tim agent, dan Studio sekarang menerima kabar lewat WebSocket (`/ws/live`), yang lolos tunnel. Kalau koneksi putus, halaman tersambung lagi sendiri.
+- **Grup AI ditata ulang seperti aplikasi pesan di iPhone.** Judul besar, tombol tulis grup, gelembung pesan berekor, kolom ketik berbentuk pil, dan panel Info berisi tombol besar (Anggota, Obrolan, Kosongkan), pilihan bersegmen, penghitung, dan sakelar. Grup yang belum diajak bicara menampilkan tombol saran untuk memulai. Tekan lama atau klik kanan pesan untuk Balas, Salin, atau menyebut pengirimnya.
+- **Baru: Database harness** (menu Lainnya, Alt+9). Database SQLite milik kamu sendiri, dijalankan inti Rust. Buat database dan tabel dengan klik, isi seperti spreadsheet (klik dua kali untuk mengubah sel), filter, urutkan, dan hapus banyak baris sekaligus. Di tab Struktur, seret kolom untuk mengubah urutan, ubah tipe, tambah indeks dan relasi; datanya ikut pindah dengan aman. Di tab Desain, seret kartu tabel dan tarik garis dari kolom ke kolom tabel lain untuk membuat relasi. Ada juga tab SQL dengan riwayat, impor CSV, JSON, atau SQL (seret file ke halaman), ekspor, salin, cek kesehatan, dan VACUUM. Database milik harness (router, Grup AI, Tim agent) ikut tampil, hanya bisa dibaca, dan bisa disalin untuk diolah.
+- **AI juga bisa memakai database ini** lewat tool `hdb_*`: membuat database dan tabel, membaca dan menambah baris, menjalankan SQL, serta impor dan ekspor file di folder kerja.
+- **Keamanan:** SQL yang diketik tidak bisa menjangkau file lain (ATTACH dan VACUUM INTO ditolak), dan dari luar komputer ini setiap perubahan butuh PIN router.
+- **Tombol Lainnya di menu samping.** Trading, Router, Database, Studio video, IDE, Game, dan halaman add-on kini ada di satu lembar berisi ikon (Alt+0), jadi menu samping cukup berisi Chat, Tim agent, dan Grup AI. Halaman yang sedang dibuka tetap terlihat namanya di tombol Lainnya.
+
 ## 2026-12-09: prompt lebih hemat token, rincian isi prompt, dan key istirahat 15 detik
 
 - **Riwayat chat kini bisa kena cache provider di setiap giliran.** Log 30 hari terakhir: 148 juta token input lawan 2,7 juta output, dan hanya 36,5% yang dilayani cache. Penyebabnya, jam, memori vault, chat lama, panduan skill, dan briefing ditempel ke pesan system, yang letaknya di depan riwayat. Semua itu sekarang dikirim di depan pesan terbaru, sehingga tools, pesan system, dan riwayat lama tetap sama dari giliran ke giliran.

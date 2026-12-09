@@ -4,6 +4,7 @@
 pub mod classifier;
 pub mod command_risk;
 pub mod dateutil;
+pub mod db;
 pub mod design_check;
 pub mod divergence;
 pub mod input;

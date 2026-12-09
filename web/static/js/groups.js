@@ -9,6 +9,8 @@
   const root = $('view-group');
   const REPLY = [['admin', 'Admin dulu, lalu dia membagi tugas'], ['all', 'Semua anggota menjawab'], ['mention', 'Hanya yang disebut dengan @']];
   const POWER = [['normal', 'Normal: jawaban, riset, dokumen'], ['besar', 'Besar: bikin aplikasi atau video (token lebih banyak)']];
+  const REPLY_SHORT = [['admin', 'Admin dulu'], ['all', 'Semua'], ['mention', 'Yang di-@']];
+  const POWER_SHORT = [['normal', 'Normal'], ['besar', 'Besar']];
   const FOLD = 1400;   // characters after which a message starts folded
 
   // groups: id -> group; chats: id -> { list, more, loaded }; the rest is what the page shows now.
@@ -72,7 +74,7 @@
   }
   function connect() {
     if (G.stream) return;
-    G.stream = new EventSource('/api/groups/events');
+    G.stream = new window.SQLive('/api/groups/events');
     G.stream.onopen = () => sync();
     G.stream.onmessage = e => onEvent(JSON.parse(e.data));
   }
@@ -174,7 +176,7 @@
       return;
     }
     const focused = box.contains(document.activeElement) ? document.activeElement.dataset.group : null;
-    box.innerHTML = groups.map(g => `<button type="button" class="grp-row ${g.id === G.open ? 'on' : ''}" data-group="${esc(g.id)}" ${g.id === G.open ? 'aria-current="true"' : ''}>
+    box.innerHTML = groups.map(g => `<button type="button" class="grp-row ${g.id === G.open ? 'on' : ''} ${g.unread ? 'unread' : ''}" data-group="${esc(g.id)}" ${g.id === G.open ? 'aria-current="true"' : ''}>
         ${avatar(g.name, groupColor(g), 'av-group')}
         <span class="grp-row-main"><span class="grp-row-top"><b>${esc(g.name)}</b><time>${g.last ? esc(day(g.last.at) === 'Hari ini' ? clock(g.last.at) : day(g.last.at)) : ''}</time></span>
         <span class="grp-row-sub"><span>${preview(g)}</span>${g.unread ? `<em aria-label="${g.unread} pesan belum dibaca">${g.unread > 99 ? '99+' : g.unread}</em>` : ''}</span></span></button>`).join('');
@@ -225,7 +227,7 @@
       if (last) { parts.append(node.data.slice(last)); node.replaceWith(parts); }
     });
   }
-  function bubble(m, group, first) {
+  function bubble(m, group, first, tail) {
     if (m.sender === 'system') return `<p class="msg-note" data-id="${m.id}">${esc(m.text)}</p>`;
     const mine = m.sender === 'user';
     const member = group.members.find(x => x.id === m.sender);
@@ -233,16 +235,18 @@
     const quoted = m.reply_to ? chatOf(group.id).list.find(x => x.id === m.reply_to) : null;
     const folded = m.text.length > FOLD && !G.unfolded.has(m.id);
     const meta = [m.model ? shortModel(m.model) : '', m.seconds ? formatSeconds(m.seconds * 1000) : '', m.tokens ? `${formatTokens(m.tokens)} token` : ''].filter(Boolean).join(' · ');
-    return `<article class="msg ${mine ? 'mine' : ''} ${first ? 'first' : ''}" data-id="${m.id}">
-        ${mine ? '' : first ? avatar(m.name, color) : '<span class="av-gap"></span>'}
-        <div class="msg-box">
+    return `<article class="msg ${mine ? 'mine' : ''} ${first ? 'first' : ''} ${tail ? 'tail' : ''}" data-id="${m.id}">
+        ${mine ? '' : tail ? avatar(m.name, color) : '<span class="av-gap"></span>'}
+        <div class="msg-col">
           ${first && !mine ? `<header><b data-color="${color}">${esc(m.name)}</b>${member ? `<span>${esc(member.job)}</span>` : '<span>sudah keluar</span>'}${member && member.admin ? '<i>Admin</i>' : ''}</header>` : ''}
-          ${m.reply_to ? `<button type="button" class="msg-quote" data-jump="${m.reply_to}"><b>${esc(quoted ? quoted.name : 'Pesan lama')}</b><span>${esc(quoted ? plain(quoted.text).slice(0, 120) || 'file' : 'gulir ke atas untuk melihatnya')}</span></button>` : ''}
-          ${m.error ? `<p class="msg-error">Gagal menjawab: ${esc(m.error)}</p>` : ''}
-          ${m.text ? `<div class="msg-text prose ${folded ? 'folded' : ''}">${mine ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}</div>` : ''}
-          ${folded ? '<button type="button" class="msg-more" data-unfold>Baca selengkapnya</button>' : ''}
-          ${(m.files || []).map(fileHtml).join('')}
-          <footer><time ${meta ? `title="${esc(meta)}"` : ''}>${clock(m.at)}</time></footer>
+          <div class="msg-box">
+            ${m.reply_to ? `<button type="button" class="msg-quote" data-jump="${m.reply_to}"><b>${esc(quoted ? (quoted.sender === 'user' ? 'Kamu' : quoted.name) : 'Pesan lama')}</b><span>${esc(quoted ? plain(quoted.text).slice(0, 120) || 'file' : 'gulir ke atas untuk melihatnya')}</span></button>` : ''}
+            ${m.error ? `<p class="msg-error">Gagal menjawab: ${esc(m.error)}</p>` : ''}
+            ${m.text ? `<div class="msg-text prose ${folded ? 'folded' : ''}">${mine ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}</div>` : ''}
+            ${folded ? '<button type="button" class="msg-more" data-unfold>Baca selengkapnya</button>' : ''}
+            ${(m.files || []).map(fileHtml).join('')}
+            <footer><time ${meta ? `title="${esc(meta)}"` : ''}>${clock(m.at)}</time></footer>
+          </div>
         </div>
         <span class="msg-tools"><button type="button" class="icon-btn" data-reply aria-label="Balas ${esc(m.name)}" title="Balas">${icon('reply', 15)}</button>${m.text ? `<button type="button" class="icon-btn" data-copy aria-label="Salin pesan" title="Salin">${icon('copy', 15)}</button>` : ''}</span>
       </article>`;
@@ -258,21 +262,35 @@
     if (!chat.loaded) {
       box.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
     } else if (!chat.list.length) {
-      box.innerHTML = `<div class="grp-hello"><h3>Mulai obrolan</h3><p>${esc(REPLY.find(r => r[0] === group.reply_mode)[1])}. Ketik @ untuk memanggil anggota tertentu.</p></div>`;
+      box.innerHTML = hello(group);
     } else {
-      let last = null;
-      box.innerHTML = chat.list.map(m => {
+      const list = chat.list;
+      const joined = (a, b) => a && b && a.sender === b.sender && day(a.at) === day(b.at) && b.at - a.at <= 600;
+      box.innerHTML = list.map((m, i) => {
+        const last = list[i - 1];
         const newDay = !last || day(last.at) !== day(m.at);
-        const first = newDay || last.sender !== m.sender || m.at - last.at > 600;
-        last = m;
-        return `${newDay ? `<p class="msg-day">${esc(day(m.at))}</p>` : ''}${bubble(m, group, first)}`;
-      }).join('');
+        const first = newDay || !joined(last, m);
+        const tail = !joined(m, list[i + 1]);
+        return `${newDay ? `<p class="msg-day">${esc(day(m.at))} ${esc(clock(m.at))}</p>` : ''}${bubble(m, group, first, tail)}`;
+      }).join('') + (list.some(m => m.sender === 'user') ? '' : hello(group));
       box.querySelectorAll('.msg-text').forEach(text => { markMentions(text, group); enhanceCode(text); });
     }
     const mine = fresh && chat.list.some(m => m.id === fresh && m.sender === 'user');
     box.dataset.group = group.id;
     if (fresh) box.querySelector(`[data-id="${fresh}"]`)?.classList.add('fresh');
     if (stay && !mine) { box.scrollTop = top; if (fresh) $('grp-down').classList.remove('hidden'); } else toBottom();
+  }
+  /* An empty chat says who answers and offers a first message to tap, so nobody has to guess what to type. */
+  function hello(group) {
+    const lead = group.members.find(m => m.admin) || group.members[0];
+    const asks = [
+      lead ? [`@${lead.name} `, `Tanya ${lead.name}`, lead] : null,
+      ['@semua kenalkan diri dan kerjaan kalian', 'Kenalan dengan semua', null],
+      group.topic ? [`Bantu aku: ${group.topic.split(/[.!?\n]/)[0].slice(0, 80)}`, 'Mulai dari tujuan grup', null] : null,
+    ].filter(Boolean);
+    return `<div class="grp-hello">${avatar(group.name, groupColor(group), 'av-group av-big')}
+      <h3>${esc(group.name)}</h3><p>${esc(REPLY.find(r => r[0] === group.reply_mode)[1])}. Ketik @ untuk memanggil anggota tertentu.</p>
+      <div class="grp-chips">${asks.map(([text, label, who]) => `<button type="button" class="grp-chip ${who ? '' : 'plain'}" data-say="${esc(text)}">${who ? avatar(who.name, who.color, 'av-small') : ''}${esc(label)}</button>`).join('')}</div></div>`;
   }
   function toBottom() {
     const box = $('grp-log');
@@ -289,7 +307,7 @@
     box.innerHTML = people.map(m => {
       const act = group.typing[m.id];
       const told = act ? describeTool(act.name, act.detail) : null;
-      return `<span class="typer">${avatar(m.name, m.color, 'av-small')}<b data-color="${m.color}">${esc(m.name)}</b><span class="typer-act">${told ? esc(`${told.verb} ${told.target}`.trim()) : 'mengetik'}</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></span>`;
+      return `<div class="typer">${avatar(m.name, m.color)}<span class="typer-bubble"><b data-color="${m.color}">${esc(m.name)}</b>${told ? `<small>${esc(`${told.verb} ${told.target}`.trim())}</small>` : ''}<span class="dots" aria-label="sedang mengetik"><i></i><i></i><i></i></span></span></div>`;
     }).join('');
     if (follow) toBottom();
   }
@@ -300,7 +318,12 @@
   const hint = () => { input.placeholder = narrow.matches ? 'Tulis pesan' : 'Tulis pesan, @ untuk memanggil anggota'; };
   narrow.addEventListener('change', hint);
   hint();
-  function grow() { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 180)}px`; }
+  function grow() {
+    $('grp-form').classList.toggle('ready', Boolean(input.value.trim() || G.files.length));
+    if (!input.offsetParent) return;          // hidden: measured again when the chat shows
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight, 180)}px`;
+  }
   function renderComposer() {
     const group = current();
     const quoted = group && G.reply ? chatOf(group.id).list.find(m => m.id === G.reply) : null;
@@ -310,6 +333,7 @@
     $('grp-files').classList.toggle('hidden', !G.files.length);
     $('grp-files').innerHTML = G.files.map((f, i) => `<span class="msg-file">${icon('doc', 16)}<span><b>${esc(f.name)}</b><small>${f.pending ? size(f.size) : 'mengunggah…'}</small></span><button type="button" class="icon-btn" data-file="${i}" aria-label="Hapus ${esc(f.name)}">${icon('x', 14)}</button></span>`).join('');
     $('grp-files').querySelectorAll('[data-file]').forEach(b => { b.onclick = () => { G.files.splice(Number(b.dataset.file), 1); renderComposer(); }; });
+    $('grp-form').classList.toggle('ready', Boolean(input.value.trim() || G.files.length));
   }
   async function attach(list) {
     for (const file of list) {
@@ -406,25 +430,49 @@
       return saved;
     } catch (err) { toast(err.message); return null; }
   }
-  const choices = (list, value) => list.map(([v, l]) => `<option value="${v}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`).join('');
-  const panelHead = (title, back) => `<header class="grp-panel-head"><button type="button" class="icon-btn" data-back aria-label="${back ? 'Kembali' : 'Tutup'}">${icon(back ? 'back' : 'x', 18)}</button><h3>${esc(title)}</h3></header>`;
+  const panelHead = (title, back) => `<header class="grp-panel-head"><button type="button" data-back aria-label="${back ? 'Kembali' : 'Tutup'}">${icon(back ? 'back' : 'x', 20)}${back ? 'Kembali' : 'Tutup'}</button><h3>${esc(title)}</h3><span></span></header>`;
+  const seg = (key, list, value) => `<div class="seg" role="radiogroup">${list.map(([v, l]) => `<label><input type="radio" name="seg-${key}" data-set="${key}" value="${v}" ${v === value ? 'checked' : ''}>${esc(l)}</label>`).join('')}</div>`;
+  const toggle = (attrs, on, label) => `<span class="switch"><input type="checkbox" role="switch" ${attrs} ${on ? 'checked' : ''} aria-label="${esc(label)}"><i aria-hidden="true"></i></span>`;
+  const memberRow = m => `<button type="button" class="grp-person" data-member="${esc(m.id)}">${avatar(m.name, m.color)}<span><b>${esc(m.name)}</b><small>${esc(m.job || 'anggota')} · ${esc(m.model_id === 'auto' ? 'Auto' : shortModel(m.model_id))}</small></span>${m.admin ? '<i>Admin</i>' : ''}</button>`;
 
   function infoPanel(group) {
+    const reply = REPLY.find(r => r[0] === group.reply_mode);
+    const power = POWER.find(r => r[0] === group.power);
     return `${panelHead('Info grup')}
       <div class="grp-panel-body">
-        <div class="grp-id">${avatar(group.name, groupColor(group), 'av-group av-big')}</div>
-        <label class="field"><span>Nama grup</span><input data-set="name" maxlength="60" value="${esc(group.name)}"></label>
-        <label class="field"><span>Grup ini untuk apa</span><textarea data-set="topic" rows="3" maxlength="1000" placeholder="Dibaca semua anggota sebelum menjawab.">${esc(group.topic)}</textarea></label>
+        <div class="grp-id">${avatar(group.name, groupColor(group), 'av-group av-big')}<h2>${esc(group.name)}</h2><p>${group.members.length} anggota AI${group.running ? ' · sedang bekerja' : ''}</p></div>
+        <div class="grp-actions">
+          <button type="button" class="grp-action" data-add>${icon('plus', 20)}Anggota</button>
+          <button type="button" class="grp-action" data-chat>${icon('chat', 20)}Obrolan</button>
+          <button type="button" class="grp-action" data-clear>${icon('refresh', 20)}Kosongkan</button>
+        </div>
+        <div class="grp-sec"><h4>Grup</h4></div>
+        <div class="grp-cells">
+          <label class="grp-cell"><span>Nama grup</span><input data-set="name" maxlength="60" value="${esc(group.name)}"></label>
+          <label class="grp-cell"><span>Grup ini untuk apa</span><textarea data-set="topic" rows="3" maxlength="1000" placeholder="Dibaca semua anggota sebelum menjawab.">${esc(group.topic)}</textarea></label>
+        </div>
         <div class="grp-sec"><h4>${group.members.length} anggota AI</h4></div>
-        <button type="button" class="grp-person add" data-add><span class="av av-add">${icon('plus', 16)}</span><span><b>Tambah anggota</b><small>Pilih dari kerjaannya</small></span></button>
-        ${group.members.map(m => `<button type="button" class="grp-person" data-member="${esc(m.id)}">${avatar(m.name, m.color)}<span><b>${esc(m.name)}</b><small>${esc(m.job || 'anggota')} · ${esc(m.model_id === 'auto' ? 'Auto' : shortModel(m.model_id))}</small></span>${m.admin ? '<i>Admin</i>' : ''}</button>`).join('')}
-        <div class="grp-sec"><h4>Cara kerja</h4></div>
-        <label class="field"><span>Siapa yang menjawab pesanmu</span><select data-set="reply_mode">${choices(REPLY, group.reply_mode)}</select></label>
-        ${group.reply_mode === 'admin' && !group.members.some(m => m.admin) ? '<p class="hint hint-warn">Belum ada admin, jadi semua anggota akan menjawab.</p>' : ''}
-        <label class="field"><span>Tenaga tiap anggota</span><select data-set="power">${choices(POWER, group.power)}</select></label>
-        <label class="field"><span>Admin boleh membagi tugas paling banyak</span><select data-set="max_rounds">${choices([1, 2, 3, 4, 5, 6, 7, 8].map(n => [n, `${n} kali per pesan`]), group.max_rounds)}</select></label>
-        <label class="check"><input type="checkbox" data-set="admin_adds" ${group.admin_adds ? 'checked' : ''}>Admin boleh menambah anggota sendiri</label>
-        <div class="grp-danger"><button type="button" class="btn btn-ghost" data-clear>Kosongkan obrolan</button><button type="button" class="btn btn-ghost danger" data-delete>Hapus grup</button></div>
+        <div class="grp-cells">
+          <button type="button" class="grp-person add" data-add><span class="av av-add">${icon('plus', 16)}</span><span><b>Tambah anggota</b><small>Pilih dari kerjaannya</small></span></button>
+          ${group.members.map(memberRow).join('')}
+        </div>
+        <div class="grp-sec"><h4>Siapa yang menjawab pesanmu</h4></div>
+        <div class="grp-cells"><div class="grp-cell">${seg('reply_mode', REPLY_SHORT, group.reply_mode)}</div></div>
+        <p class="grp-foot-note">${esc(reply ? reply[1] : '')}.${group.reply_mode === 'admin' && !group.members.some(m => m.admin) ? ' Belum ada admin, jadi semua anggota akan menjawab.' : ''}</p>
+        <div class="grp-sec"><h4>Tenaga tiap anggota</h4></div>
+        <div class="grp-cells"><div class="grp-cell">${seg('power', POWER_SHORT, group.power)}</div></div>
+        <p class="grp-foot-note">${esc(power ? power[1] : '')}.</p>
+        <div class="grp-sec"><h4>Admin</h4></div>
+        <div class="grp-cells">
+          <div class="grp-cell row"><span>Bagi tugas paling banyak</span><span class="stepper"><button type="button" data-step="-1" aria-label="Kurangi" ${group.max_rounds <= 1 ? 'disabled' : ''}>−</button><output aria-live="polite">${group.max_rounds}×</output><button type="button" data-step="1" aria-label="Tambah" ${group.max_rounds >= 8 ? 'disabled' : ''}>+</button></span></div>
+          <label class="grp-cell row"><span>Boleh menambah anggota sendiri</span>${toggle('data-set="admin_adds"', group.admin_adds, 'Admin boleh menambah anggota sendiri')}</label>
+        </div>
+        <p class="grp-foot-note">Hitungan bagi tugas berlaku untuk tiap pesanmu.</p>
+        <div class="grp-sec"></div>
+        <div class="grp-cells">
+          <button type="button" class="grp-link danger" data-clear>Kosongkan obrolan</button>
+          <button type="button" class="grp-link danger" data-delete>Hapus grup</button>
+        </div>
       </div>`;
   }
   function memberPanel(group) {
@@ -432,34 +480,49 @@
     if (!m) { G.panel = 'info'; return infoPanel(group); }
     return `${panelHead(m.name, true)}
       <form class="grp-panel-body" data-member-form>
-        <div class="grp-id">${avatar(m.name, m.color, 'av-big')}</div>
-        <label class="field"><span>Nama (dipanggil dengan @)</span><input name="name" maxlength="40" required value="${esc(m.name)}"></label>
-        <label class="field"><span>Kerjaannya</span><input name="job" maxlength="80" value="${esc(m.job)}"></label>
-        <label class="field"><span>Cara kerjanya</span><textarea name="instructions" rows="8" maxlength="4000" placeholder="Apa yang dia kerjakan, urutannya, dan hasil seperti apa yang kamu mau.">${esc(m.instructions)}</textarea></label>
-        <label class="field"><span>Model</span><select name="model_id"></select></label>
-        <label class="check"><input type="checkbox" name="admin" ${m.admin ? 'checked' : ''}>Admin: membagi tugas dan merangkum hasil</label>
-        <div class="grp-danger"><button type="submit" class="btn btn-primary">Simpan</button><button type="button" class="btn btn-ghost danger" data-kick>Keluarkan</button></div>
+        <div class="grp-id">${avatar(m.name, m.color, 'av-big')}<h2>${esc(m.name)}</h2><p>${esc(m.job || 'anggota')}</p></div>
+        <div class="grp-cells">
+          <label class="grp-cell"><span>Nama (dipanggil dengan @)</span><input name="name" maxlength="40" required value="${esc(m.name)}"></label>
+          <label class="grp-cell"><span>Kerjaannya</span><input name="job" maxlength="80" value="${esc(m.job)}"></label>
+          <label class="grp-cell"><span>Model</span><select name="model_id"></select></label>
+        </div>
+        <div class="grp-sec"><h4>Cara kerjanya</h4></div>
+        <div class="grp-cells"><label class="grp-cell"><textarea name="instructions" rows="8" maxlength="4000" aria-label="Cara kerjanya" placeholder="Apa yang dia kerjakan, urutannya, dan hasil seperti apa yang kamu mau.">${esc(m.instructions)}</textarea></label></div>
+        <div class="grp-sec"></div>
+        <div class="grp-cells"><label class="grp-cell row"><span>Admin: membagi tugas dan merangkum hasil</span>${toggle('name="admin"', m.admin, 'Jadikan admin')}</label></div>
+        <button type="submit" class="btn btn-primary grp-save">Simpan</button>
+        <div class="grp-sec"></div>
+        <div class="grp-cells"><button type="button" class="grp-link danger" data-kick>Keluarkan dari grup</button></div>
       </form>`;
   }
   const jobRow = (job, extra) => `<button type="button" class="grp-person" data-job="${esc(job.key)}"><span class="av av-job" data-color="${job.color}" aria-hidden="true">${esc(initials(job.job))}</span><span><b>${esc(job.job)}</b><small>${esc(job.instructions)}</small></span>${extra}</button>`;
   function addPanel(group) {
     const count = job => group.members.filter(m => m.job === job.job).length;
     return `${panelHead('Tambah anggota', true)}
-      <div class="grp-panel-body"><p class="hint">Klik satu kerjaan untuk memasukkannya. Nama, cara kerja, dan modelnya bisa diubah setelah itu.</p>
-        <button type="button" class="grp-person add" data-job="lain"><span class="av av-add">${icon('plus', 16)}</span><span><b>Kerjaan lain</b><small>Tulis sendiri nama dan tugasnya</small></span></button>
-        ${G.presets.jobs.map(job => jobRow(job, count(job) ? `<i>${count(job)} di grup</i>` : '')).join('')}</div>`;
+      <div class="grp-panel-body"><p class="grp-foot-note first">Ketuk satu kerjaan untuk memasukkannya. Nama, cara kerja, dan modelnya bisa diubah setelah itu.</p>
+        <div class="grp-sec"></div>
+        <div class="grp-cells">
+          <button type="button" class="grp-person add" data-job="lain"><span class="av av-add">${icon('plus', 16)}</span><span><b>Kerjaan lain</b><small>Tulis sendiri nama dan tugasnya</small></span></button>
+          ${G.presets.jobs.map(job => jobRow(job, count(job) ? `<i>${count(job)} di grup</i>` : '')).join('')}
+        </div></div>`;
   }
   function newPanel() {
     const draft = G.draft;
+    const example = G.presets.examples.find(x => x.key === draft.example);
     return `${panelHead('Grup baru')}
       <form class="grp-panel-body" data-new-form>
-        <label class="field"><span>Nama grup</span><input name="name" maxlength="60" required value="${esc(draft.name)}" placeholder="Misalnya: Skripsi bab 2"></label>
-        <label class="field"><span>Grup ini untuk apa</span><textarea name="topic" rows="2" maxlength="1000" placeholder="Boleh kosong">${esc(draft.topic)}</textarea></label>
+        <div class="grp-cells">
+          <label class="grp-cell"><span>Nama grup</span><input name="name" maxlength="60" required value="${esc(draft.name)}" placeholder="Misalnya: Skripsi bab 2"></label>
+          <label class="grp-cell"><span>Grup ini untuk apa</span><textarea name="topic" rows="2" maxlength="1000" placeholder="Boleh kosong">${esc(draft.topic)}</textarea></label>
+        </div>
         <div class="grp-sec"><h4>Mulai dari contoh</h4></div>
-        <div class="grp-examples">${G.presets.examples.map(x => `<button type="button" class="btn btn-ghost btn-small" data-example="${esc(x.key)}" aria-pressed="${draft.example === x.key}">${esc(x.name)}</button>`).join('')}</div>
-        <div class="grp-sec"><h4>Anggota</h4><span>${draft.example ? G.presets.examples.find(x => x.key === draft.example).members.length : draft.jobs.size} dipilih</span></div>
-        ${draft.example ? G.presets.examples.find(x => x.key === draft.example).members.map((m, i) => `<div class="grp-person still">${avatar(m.name, i % 8)}<span><b>${esc(m.name)}</b><small>${esc(m.job)}</small></span>${m.admin ? '<i>Admin</i>' : ''}</div>`).join('') + '<button type="button" class="link-btn" data-own>Pilih anggota sendiri</button>'
-        : G.presets.jobs.map(job => `<label class="grp-person pick"><span class="av av-job" data-color="${job.color}" aria-hidden="true">${esc(initials(job.job))}</span><span><b>${esc(job.job)}</b><small>${esc(job.instructions)}</small></span><input type="checkbox" name="job" value="${esc(job.key)}" ${draft.jobs.has(job.key) ? 'checked' : ''}></label>`).join('')}
+        <div class="grp-examples">${G.presets.examples.map(x => `<button type="button" class="grp-example" data-example="${esc(x.key)}" aria-pressed="${draft.example === x.key}"><b>${esc(x.name)}</b><small>${x.members.length} anggota</small></button>`).join('')}</div>
+        <div class="grp-sec"><h4>Anggota</h4><span>${example ? example.members.length : draft.jobs.size} dipilih</span></div>
+        <div class="grp-cells">
+        ${example ? example.members.map((m, i) => `<div class="grp-person still">${avatar(m.name, i % 8)}<span><b>${esc(m.name)}</b><small>${esc(m.job)}</small></span>${m.admin ? '<i>Admin</i>' : ''}</div>`).join('')
+        : G.presets.jobs.map(job => `<label class="grp-person pick"><span class="av av-job" data-color="${job.color}" aria-hidden="true">${esc(initials(job.job))}</span><span><b>${esc(job.job)}</b><small>${esc(job.instructions)}</small></span><input type="checkbox" name="job" value="${esc(job.key)}" aria-label="Pilih ${esc(job.job)}" ${draft.jobs.has(job.key) ? 'checked' : ''}></label>`).join('')}
+        </div>
+        ${example ? '<button type="button" class="link-btn" data-own>Pilih anggota sendiri</button>' : ''}
         <div class="grp-foot"><button type="submit" class="btn btn-primary btn-block">Buat grup</button></div>
       </form>`;
   }
@@ -470,10 +533,12 @@
     if (G.panel && G.panel !== 'new' && !group) G.panel = null;
     root.querySelector('.grp').classList.toggle('with-info', Boolean(G.panel));
     box.classList.toggle('hidden', !G.panel);
-    if (!G.panel) { box.innerHTML = ''; return; }
+    if (!G.panel) { box.innerHTML = ''; box.dataset.panel = ''; return; }
     const scroll = box.dataset.panel === G.panel ? box.querySelector('.grp-panel-body')?.scrollTop || 0 : 0;
+    const moved = box.dataset.panel !== G.panel;
     box.innerHTML = { info: () => infoPanel(group), member: () => memberPanel(group), add: () => addPanel(group), new: newPanel }[G.panel]();
     box.dataset.panel = G.panel;
+    if (moved) { box.classList.remove('slide'); void box.offsetWidth; box.classList.add('slide'); }
     box.querySelector('.grp-panel-body').scrollTop = scroll;
     bindPanel(box, group);
   }
@@ -511,18 +576,26 @@
     box.querySelectorAll('[data-set]').forEach(el => {
       el.onchange = async () => {
         const key = el.dataset.set;
-        const value = el.type === 'checkbox' ? el.checked : key === 'max_rounds' ? Number(el.value) : el.value.trim();
+        const value = el.type === 'checkbox' ? el.checked : el.value.trim();
         const saved = await save({ [key]: value });
-        if (!saved) el.value = group[key];
-        if (key === 'reply_mode') { el.blur(); renderPanel(); }
+        if (!saved || el.type === 'radio') renderPanel();
       };
     });
-    box.querySelector('[data-add]').onclick = showAdd;
+    box.querySelectorAll('[data-step]').forEach(b => {
+      b.onclick = async () => {
+        const next = Math.max(1, Math.min(8, current().max_rounds + Number(b.dataset.step)));
+        if (await save({ max_rounds: next })) { renderPanel(); $('grp-info').querySelector(`[data-step="${b.dataset.step}"]`)?.focus({ preventScroll: true }); }
+      };
+    });
+    box.querySelectorAll('[data-add]').forEach(b => { b.onclick = showAdd; });
+    box.querySelector('[data-chat]').onclick = () => { openPanel(null); input.focus(); };
     box.querySelectorAll('[data-member]').forEach(b => { b.onclick = () => { G.editing = b.dataset.member; openPanel('member', false); }; });
-    box.querySelector('[data-clear]').onclick = async () => {
-      if (!confirm(`Kosongkan obrolan "${group.name}"? Anggota dan file yang sudah dibuat tetap ada.`)) return;
-      try { await post(`/api/groups/${group.id}/clear`); } catch (err) { toast(err.message); }
-    };
+    box.querySelectorAll('[data-clear]').forEach(b => {
+      b.onclick = async () => {
+        if (!confirm(`Kosongkan obrolan "${group.name}"? Anggota dan file yang sudah dibuat tetap ada.`)) return;
+        try { await post(`/api/groups/${group.id}/clear`); toast('Obrolan dikosongkan.'); } catch (err) { toast(err.message); }
+      };
+    });
     box.querySelector('[data-delete]').onclick = async () => {
       if (!confirm(`Hapus grup "${group.name}" beserta obrolannya? File yang sudah dibuat tetap ada di foldernya.`)) return;
       try { await api(`/api/groups/${group.id}`, { method: 'DELETE' }); onEvent({ type: 'group_deleted', group_id: group.id }); } catch (err) { toast(err.message); }
@@ -601,7 +674,7 @@
   }
 
   /* ── Moving around ───────────────────────────────── */
-  function pane(name) { root.querySelector('.grp').dataset.pane = name; }
+  function pane(name) { root.querySelector('.grp').dataset.pane = name; if (name === 'chat') requestAnimationFrame(grow); }
   async function open(id) {
     if (G.open && input.value) G.drafts[G.open] = input.value;
     if (G.open !== id) { G.files = []; G.reply = null; }
@@ -609,9 +682,9 @@
     store.set('group:last', id);
     if (G.panel) G.panel = window.innerWidth > 1100 ? 'info' : null;
     input.value = G.drafts[id] || '';
-    grow();
     pane('chat');
     render();
+    grow();
     if (!matchMedia('(hover: none)').matches) input.focus();
     try { await loadMessages(id); if (G.open === id) { renderLog(); seen(id); renderList(); } } catch (err) { toast(err.message); }
   }
@@ -644,6 +717,8 @@
     if (atBottom(e.target)) $('grp-down').classList.add('hidden');
   }, { passive: true });
   $('grp-log').addEventListener('click', e => {
+    const ask = e.target.closest('[data-say]');
+    if (ask) { input.value = ask.dataset.say; grow(); input.focus(); input.setSelectionRange(input.value.length, input.value.length); renderMention(); return; }
     const box = e.target.closest('[data-id]');
     if (!box) return;
     const id = Number(box.dataset.id);
@@ -659,6 +734,22 @@
       setTimeout(() => target.classList.remove('found'), 1400);
     }
   });
+  /* Long press (phone), right-click or the Menu key on a message: reply, copy, read all. */
+  if (window.SQMenu) {
+    window.SQMenu.on($('grp-log'), ({ target }) => {
+      const box = target.closest('.msg[data-id]');
+      if (!box || target.closest('a, button, video, audio')) return null;
+      const id = Number(box.dataset.id);
+      const message = chatOf(G.open).list.find(m => m.id === id);
+      if (!message) return null;
+      return [
+        { label: 'Balas', run: () => { G.reply = id; renderComposer(); input.focus(); } },
+        ...(message.text ? [{ label: 'Salin teks', run: () => navigator.clipboard.writeText(message.text).then(() => toast('Pesan disalin.'), () => toast('Browser menolak menyalin.')) }] : []),
+        ...(message.sender !== 'user' && message.sender !== 'system' ? [{ label: `Sebut @${message.name}`, run: () => { input.value = `@${message.name} ${input.value}`; grow(); input.focus(); } }] : []),
+        ...(box.querySelector('[data-unfold]') ? [{ label: 'Baca selengkapnya', run: () => box.querySelector('[data-unfold]').click() }] : []),
+      ];
+    });
+  }
   root.addEventListener('keydown', e => { if (e.key === 'Escape' && G.panel) { e.stopPropagation(); $('grp-info').querySelector('[data-back]').click(); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && G.open && S.view === 'group') seen(G.open); });
 

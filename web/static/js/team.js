@@ -2143,7 +2143,7 @@
   function watchTeam(teamId) {
     stopTeamEvents();
     if (!teamId) return;
-    const source = new EventSource(`/api/teams/${teamId}/events`);
+    const source = new window.SQLive(`/api/teams/${teamId}/events`);
     S.teamEvents = source;
     source.onmessage = event => {
       const data = JSON.parse(event.data);
@@ -2166,7 +2166,7 @@
 
   function watchRun(run) {
     stopEvents();
-    S.events = new EventSource(`/api/teams/runs/${run.id}/events`);
+    S.events = new window.SQLive(`/api/teams/runs/${run.id}/events`);
     S.events.onmessage = event => {
       const data = JSON.parse(event.data);
       if (!S.run || data.run.id !== S.run.id) return;

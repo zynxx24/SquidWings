@@ -82,7 +82,9 @@ from brain.utils.workspace_context import (
 from tools.code_intel import quality_tools
 from web import live_turns, pending_uploads
 from web.data_api import router as data_router
+from web.db_api import router as db_router
 from web.group_api import router as group_router
+from web.live_socket import router as live_router
 from web.team_api import pages_router as team_pages_router
 from web.team_api import router as team_router
 
@@ -196,6 +198,8 @@ from web.browser_api import router as browser_router  # noqa: E402 - the digital
 from web.quick_api import router as quick_router  # noqa: E402 - next to the other routers it joins
 
 app.include_router(quick_router)
+app.include_router(live_router)
+app.include_router(db_router)
 app.include_router(browser_router)
 
 _TEAMS_ENABLED = get_settings().teams_enabled
@@ -473,7 +477,7 @@ ADDON_STATIC = {"trading": Path(__file__).resolve().parents[1] / "addons" / "tra
                 "game": Path(__file__).resolve().parents[1] / "addons" / "game" / "web" / "static"}
 _APP_PAGES = {"trading": ADDON_STATIC["trading"] / "index.html", "router": STATIC_DIR / "router" / "index.html",
               "studio": ADDON_STATIC["studio"] / "index.html", "ide": ADDON_STATIC["ide"] / "index.html",
-              "game": ADDON_STATIC["game"] / "index.html"}
+              "game": ADDON_STATIC["game"] / "index.html", "database": STATIC_DIR / "database" / "index.html"}
 _ENTERPRISE_PAGE = """<!doctype html><html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Trading · tidak terpasang</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.6 system-ui,sans-serif;
@@ -512,6 +516,12 @@ async def serve_trading(embed: bool = False) -> HTMLResponse:
 async def serve_router(embed: bool = False) -> HTMLResponse:
     """The main page opened on the model router. ``?embed=1`` is the router page itself, for its frame."""
     return _page(_APP_PAGES["router"], embeddable_headers()) if embed else _shell()
+
+
+@app.get("/database", response_class=HTMLResponse)
+async def serve_database(embed: bool = False) -> HTMLResponse:
+    """The main page opened on the harness database. ``?embed=1`` is the Database page itself, for its frame."""
+    return _page(_APP_PAGES["database"], embeddable_headers()) if embed else _shell()
 
 
 @app.get("/studio", response_class=HTMLResponse)

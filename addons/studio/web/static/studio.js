@@ -876,14 +876,14 @@
   const Live = (() => {
     let es = null, key = '';
     function open() {
-      if (!S.session || !S.name || !window.EventSource) return;
+      if (!S.session || !S.name || !window.SQLive) return;
       const want = `${S.session}|${S.name}`;
-      if (es && key === want && es.readyState !== EventSource.CLOSED) return;
+      if (es && key === want && es.readyState !== window.SQLive.CLOSED) return;
       close();
       key = want;
-      es = new EventSource(`${base()}/events?project=${encodeURIComponent(S.name)}`);
+      es = new window.SQLive(`${base()}/events?project=${encodeURIComponent(S.name)}`);
       es.onopen = () => { S.live = true; };
-      es.onerror = () => { S.live = !!es && es.readyState === EventSource.OPEN; };
+      es.onerror = () => { S.live = !!es && es.readyState === window.SQLive.OPEN; };
       es.addEventListener('doc', e => { try { onStamp(JSON.parse(e.data).stamp); } catch (_) { /* bad frame */ } });
       es.addEventListener('render', e => { try { onRenders(JSON.parse(e.data)); } catch (_) { /* bad frame */ } });
       es.addEventListener('proxy', e => { try { onProxies(JSON.parse(e.data)); } catch (_) { /* bad frame */ } });
