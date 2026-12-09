@@ -59,7 +59,7 @@
       "license": "https://www.gnu.org/licenses/agpl-3.0.html",
       "downloadUrl": "https://github.com/zynxx24/SquidWings",
       "installUrl": "https://squidwings.pages.dev/cara-pasang/",
-      "screenshot": "https://squidwings.pages.dev/shots/web-riset-desktop.webp",
+      "screenshot": "https://squidwings.pages.dev/shots/gelap-chat-desktop.webp",
       "softwareRequirements": "Python 3.12+, Rust 1.92+, git",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "IDR" },
       "author": { "@type": "Person", "name": "zynxx24", "url": "https://github.com/zynxx24" },
@@ -164,16 +164,16 @@
       <div class="section-head">
         <p class="label">Pratinjau</p>
         <h2 id="pratinjau-judul">Seperti ini hasilnya</h2>
-        <p>Tangkapan layar asli dari Web UI, 5 Desember 2026. Satu pertanyaan riset: agent membaca dua halaman web, lalu menjawab dengan sumbernya. Daftar chat disembunyikan dan bagian bawah dipotong; jawabannya tidak diubah.</p>
+        <p>Tangkapan layar asli dari Web UI dalam mode gelap (palet Laut), 10 Desember 2026. Isi chat, database, grup, dan alurnya adalah contoh yang kami siapkan untuk pratinjau ini; tampilannya tidak diubah.</p>
       </div>
       <div class="shots">
         <figure class="shot shot-wide">
-          <img src="/shots/web-riset-desktop.webp" width="1280" height="679" srcset="/shots/web-riset-desktop-640.webp 640w, /shots/web-riset-desktop.webp 1280w" sizes="(min-width: 1120px) 1040px, 100vw" loading="lazy" decoding="async" alt="Web UI SquidWings di desktop: pertanyaan tentang Model Context Protocol, jawaban tiga poin, dan dua link sumber">
-          <figcaption>Desktop, lebar 1280 px. Baris "2 dari web" menandai halaman yang dibaca agent.</figcaption>
+          <img src="/shots/gelap-chat-desktop.webp" width="1280" height="800" srcset="/shots/gelap-chat-desktop-640.webp 640w, /shots/gelap-chat-desktop.webp 1280w" sizes="(min-width: 1120px) 1040px, 100vw" loading="lazy" decoding="async" alt="Chat di desktop dalam mode gelap: permintaan membuat database toko kopi, jawaban berupa tabel tiga tabel dan relasinya, serta query SQL omzet per produk">
+          <figcaption>Chat, lebar 1280 px. Baris "3 diubah · 1 dijalankan" merangkum alat yang dipakai agent.</figcaption>
         </figure>
         <figure class="shot shot-phone">
-          <img src="/shots/web-riset-hp.webp" width="600" height="1298" loading="lazy" decoding="async" alt="Chat yang sama di layar HP selebar 390 px, dengan kotak pesan dan pilihan model di bawah">
-          <figcaption>HP, lebar 390 px. Jawaban tetap dikerjakan di laptop walau layar HP mati.</figcaption>
+          <img src="/shots/gelap-grup-hp.webp" width="600" height="1298" loading="lazy" decoding="async" alt="Grup AI di layar HP: manajer toko membagi tugas, bagian keuangan menghitung harga jual, pembuat konten memberi tiga ide, lalu manajer merangkum">
+          <figcaption>Grup AI di HP, lebar 390 px. Admin membagi tugas, anggota menjawab sesuai perannya.</figcaption>
         </figure>
         <div class="shot-side">
           <div class="cmd output">
@@ -197,6 +197,16 @@ Program untuk video, audio, dan render (ffmpeg, Node, HyperFrames): ./linux.sh t
 Semua yang wajib sudah siap.</pre>
           </div>
           <p class="output-note">Output asli di laptop pengembang. Di komputermu, alat yang belum siap ditandai beserta perintah pemasangannya.</p>
+        </div>
+        <div class="shot-pair">
+          <figure class="shot">
+            <img src="/shots/gelap-database-desktop.webp" width="1280" height="580" srcset="/shots/gelap-database-desktop-640.webp 640w, /shots/gelap-database-desktop.webp 1280w" sizes="(min-width: 1120px) 500px, (min-width: 900px) 45vw, 100vw" loading="lazy" decoding="async" alt="Halaman Database, tab Desain: kartu tabel pelanggan, pesanan, dan produk dengan garis relasi dari kolom ke kolom">
+            <figcaption>Database harness (inti Rust). Seret kartu, tarik garis antarkolom untuk membuat relasi.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="/shots/gelap-tim-desktop.webp" width="1280" height="650" srcset="/shots/gelap-tim-desktop-640.webp 640w, /shots/gelap-tim-desktop.webp 1280w" sizes="(min-width: 1120px) 500px, (min-width: 900px) 45vw, 100vw" loading="lazy" decoding="async" alt="Peta alur Tim agent: pemicu manual, peneliti tren, perencana konten, copywriter dan desainer poster berjalan bersamaan, lalu manajer konten dan reviewer">
+            <figcaption>Tim agent, tab Peta. Hanya garis yang digambar yang dijalankan.</figcaption>
+          </figure>
         </div>
       </div>
       <ul class="guides">

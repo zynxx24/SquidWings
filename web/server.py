@@ -81,6 +81,7 @@ from brain.utils.workspace_context import (
 )
 from tools.code_intel import quality_tools
 from web import live_turns, pending_uploads
+from web.asset_version import AssetVersions
 from web.data_api import router as data_router
 from web.db_api import router as db_router
 from web.group_api import router as group_router
@@ -486,10 +487,14 @@ h1{font-size:1.2rem;margin:0 0 .5rem}p{color:#a6adbb;margin:0}</style></head>
 <body><main><h1>Modul trading tidak terpasang</h1><p>%s</p></main></body></html>"""
 
 
+# Static URLs in the pages carry a fingerprint so the browser keeps those files (filled in after the mounts below).
+_ASSETS = AssetVersions()
+
+
 def _page(path: Path, headers: dict[str, str]) -> HTMLResponse:
     if not path.exists():
         raise HTTPException(status_code=404, detail=f"{path.parent.name or path.name} page not found")
-    return HTMLResponse(content=path.read_text(encoding="utf-8"), headers={**_NO_CACHE, **headers})
+    return HTMLResponse(content=_ASSETS.stamp(path.read_text(encoding="utf-8")), headers={**_NO_CACHE, **headers})
 
 
 def _shell() -> HTMLResponse:
@@ -629,6 +634,7 @@ if addon_enabled("game") and ADDON_STATIC["game"].is_dir():
     app.mount("/static/game", StaticFiles(directory=str(ADDON_STATIC["game"])), name="static-game")
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+_ASSETS.use_mounts(app.routes)
 
 
 # ─── Dynamic Models (auto-fetched from /models) ─────────────────────

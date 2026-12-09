@@ -32,6 +32,26 @@ Semua fitur gratis di bawah lisensi AGPL-3.0, termasuk panel trading MT4/MT5 dan
 - **Aman dipakai.** Perintah agent berjalan di sandbox bubblewrap atau Docker, dengan policy engine, audit log, dan prompt shield.
 - **Lengkap dalam satu aplikasi.** Chat, tim agent seperti n8n, 144 tool, router model, terminal web, suara, trading, dan editor video.
 
+### 🌙 Tampilan mode gelap
+
+<p align="center">
+  <img src="site/public/shots/gelap-chat-desktop.webp" width="860" alt="Chat SquidWings dalam mode gelap: permintaan membuat database toko kopi, jawaban berupa tabel tiga tabel dan relasinya, serta query SQL omzet per produk">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="site/public/shots/gelap-database-desktop.webp" alt="Halaman Database, tab Desain: kartu tabel pelanggan, pesanan, dan produk dengan garis relasi"><br><sub><b>Database harness</b> (inti Rust): seret kartu tabel, tarik garis antarkolom untuk membuat relasi.</sub></td>
+    <td width="50%"><img src="site/public/shots/gelap-tim-desktop.webp" alt="Peta alur Tim agent: enam langkah AI, dua di antaranya berjalan bersamaan"><br><sub><b>Tim agent</b>, tab Peta: hanya garis yang digambar yang dijalankan.</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="site/public/shots/gelap-grup-hp.webp" width="300" alt="Grup AI di layar HP: manajer toko membagi tugas, keuangan menghitung harga, pembuat konten memberi tiga ide, lalu manajer merangkum"><br>
+  <sub><b>Grup AI</b> di HP: admin membagi tugas, anggota menjawab sesuai perannya.</sub>
+</p>
+
+<sub>Tangkapan layar asli dari Web UI (palet Laut, 10 Desember 2026). Isi chat, database, grup, dan alurnya adalah contoh. Tema gelap atau terang dan tujuh palet warna bisa dipilih dari menu samping.</sub>
+
 ## 🚀 Mulai cepat
 
 Satu perintah, jalan di **Windows, macOS, dan Linux**. Yang perlu terpasang: Python 3.12+, **Rust 1.92+** (`cargo`, dari https://rustup.rs) dengan linker C-nya (Linux: `build-essential` atau `gcc`, macOS: `xcode-select --install`, Windows: Visual C++ Build Tools), dan git. Harness sedang dipindah ke Rust modul demi modul (`docs/RUST_MIGRATION.md`, fase 11), jadi intinya (`rust/core`) wajib. Go 1.27+ tidak wajib, tapi membuat web lebih cepat. `./linux.sh check` (Windows: `windows.bat check`) memeriksa semuanya dan menyebut perintah pemasangannya untuk sistem Anda (apt, dnf, pacman, zypper, apk, Homebrew, atau winget).
@@ -460,7 +480,7 @@ Kalau SquidWings berguna, beri **bintang** di GitHub supaya lebih mudah ditemuka
 - **Home Wi-Fi:** monitor and manage your router remotely (connected devices and whether they are in use, live speed, blocking, Wi-Fi password and channel). Huawei ONTs with the `.asp` web UI only for now (tested on EG8145V5).
 - **Security:** sandboxed commands, policy engine, path jail, audit log, prompt-injection shield, and secret masking.
 
-Heavy logic is in Rust (`rust/`), the web gateway in Go (`go/`), machine learning and the agent in Python. A separate `python main.py tunnel` service keeps one Cloudflare link for your phone, so restarting or updating the app keeps the same URL. Runs on Windows, macOS, and Linux (`./linux.sh setup` or `windows.bat setup` checks the tools, installs the packages and builds the Rust and Go parts). Trading, the video Studio and home Wi-Fi are optional add-ons, off until `python main.py addon install <name>`. Every top-level folder has its own README. The interface and docs are in Indonesian. Quick start: see the commands [above](#-mulai-cepat), or the English page at [squidwings.pages.dev/en](https://squidwings.pages.dev/en/).
+Heavy logic is in Rust (`rust/`), the web gateway in Go (`go/`), machine learning and the agent in Python. A separate `python main.py tunnel` service keeps one Cloudflare link for your phone, so restarting or updating the app keeps the same URL. Runs on Windows, macOS, and Linux (`./linux.sh setup` or `windows.bat setup` checks the tools, installs the packages and builds the Rust and Go parts). Trading, the video Studio and home Wi-Fi are optional add-ons, off until `python main.py addon install <name>`. Every top-level folder has its own README. The interface and docs are in Indonesian; dark-mode screenshots are [near the top](#-tampilan-mode-gelap). Quick start: see the commands [above](#-mulai-cepat), or the English page at [squidwings.pages.dev/en](https://squidwings.pages.dev/en/).
 
 ---
 

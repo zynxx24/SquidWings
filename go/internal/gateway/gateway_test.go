@@ -74,6 +74,24 @@ func TestLocalStaticIsServedByGoWithSecurityHeaders(t *testing.T) {
 	}
 }
 
+func TestFingerprintedStaticIsKeptButOthersAreAskedAgain(t *testing.T) {
+	_, backend := fakePython(t)
+	g := New(backend, staticDir(t))
+	cases := map[string]string{
+		"/static/small.js?v=3f9a1c07d2":   "private, max-age=31536000, immutable",
+		"/static/small.js":                "no-cache",
+		"/static/small.js?v=":             "no-cache",
+		"/static/small.js?v=../../etc":    "no-cache",
+		"/static/small.js?v=NOTHEX123456": "no-cache",
+	}
+	for url, want := range cases {
+		w := request(g, "GET", url, "127.0.0.1:5000", nil)
+		if w.Code != 200 || w.Header().Get("Cache-Control") != want {
+			t.Errorf("%s: got %d %q, want %q", url, w.Code, w.Header().Get("Cache-Control"), want)
+		}
+	}
+}
+
 func TestRemoteAndRelayedStaticGoThroughPython(t *testing.T) {
 	_, backend := fakePython(t)
 	g := New(backend, staticDir(t))

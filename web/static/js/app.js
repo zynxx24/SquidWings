@@ -12,13 +12,19 @@
     set(key, value) { try { localStorage.setItem(key, value); } catch { /* private window */ } },
     remove(key) { try { localStorage.removeItem(key); } catch { /* private window */ } },
   };
-  // Big libraries used now and then (KaTeX, xterm) load on first use, once, instead of on every page load.
+  // Code used now and then (KaTeX, xterm, Tim agent) loads on first use, once, instead of on every page load.
+  // The page lists those files in <template id="lazy-assets">, where the server stamped their ?v= fingerprint.
   const loaded = new Map();
+  const stamped = src => {
+    const list = $('lazy-assets');
+    const hit = list && [...list.content.querySelectorAll('script')].find(tag => tag.getAttribute('src').split('?')[0] === src);
+    return hit ? hit.getAttribute('src') : src;
+  };
   const loadScript = src => {
     if (!loaded.has(src)) {
       loaded.set(src, new Promise((resolve, reject) => {
         const tag = document.createElement('script');
-        tag.src = src;
+        tag.src = stamped(src);
         tag.onload = resolve;
         tag.onerror = () => { loaded.delete(src); reject(new Error(`Gagal memuat ${src}. Periksa koneksi lalu coba lagi.`)); };
         document.head.appendChild(tag);
@@ -793,8 +799,14 @@
     vault_recall: ['Mengingat catatan', 'read', 'quote'], memory_recall: ['Mengingat', 'read', 'quote'],
     memory_remember: ['Menyimpan ke memori', 'edit', 'plain'], memory_forget: ['Menghapus dari memori', 'edit', 'plain'],
     time_now: ['Melihat waktu', 'read', 'plain'],
+    hdb_list: ['Melihat daftar database', 'read', 'plain'], hdb_create_db: ['Membuat database', 'edit', 'plain'],
+    hdb_schema: ['Membaca struktur tabel', 'read', 'plain'], hdb_create_table: ['Membuat tabel', 'edit', 'plain'],
+    hdb_rows: ['Membaca baris', 'read', 'plain'], hdb_insert: ['Menambah baris', 'edit', 'plain'],
+    hdb_sql: ['Menjalankan SQL', 'run', 'plain'], hdb_import: ['Mengimpor ke database', 'edit', 'path'],
+    hdb_export: ['Mengekspor database', 'edit', 'path'],
   };
-  const TRACE_SPLIT = new RegExp(`; (?=(?:${Object.keys(TOOLS).join('|')})(?: |$))`);
+  // A step without detail (hdb_sql, time_now) is followed by ";" instead of a space, so both end a name.
+  const TRACE_SPLIT = new RegExp(`; (?=(?:${Object.keys(TOOLS).join('|')})(?=[ ;]|$))`);
   // "3 dibaca · 1 diubah": a count reads naturally before a passive verb.
   const GROUPS = { read: 'dibaca', edit: 'diubah', run: 'dijalankan', search: 'dicari', web: 'dari web' };
 
@@ -1738,6 +1750,23 @@
     return current ? splitTag(current.title)[1] || 'Chat' : 'Chat baru';
   }
 
+  // Tim agent's code (flow editor, steps, data tables: about 270 KB) loads the first time the view opens.
+  const TEAM_CODE = ['/static/js/flowsteps.js', '/static/js/team.js', '/static/js/teamsteps.js', '/static/js/data.js'];
+  async function openTeam() {
+    if (!window.SQTeam) {
+      $('view-team').setAttribute('aria-busy', 'true');
+      try {
+        for (const src of TEAM_CODE) await loadScript(src);
+      } catch (e) {
+        toast(e.message);
+        return;
+      } finally {
+        $('view-team').removeAttribute('aria-busy');
+      }
+    }
+    if (S.view === 'team') window.SQTeam.open();
+  }
+
   function showView(name, opts = {}) {
     if (['team', 'group'].includes(name) && S.features.teams === false) name = 'chat';
     if (!['chat', 'team', 'group'].includes(name) && !APPS[name]) name = 'chat';
@@ -1764,7 +1793,7 @@
     if ($('more-sheet').open) $('more-sheet').close();
     $('chat-title').textContent = name === 'team' ? 'Tim agent' : name === 'group' ? 'Grup AI' : app ? app.title : sessionTitle();
     document.title = app ? `${app.title} · SquidWings` : 'SquidWings';
-    if (name === 'team' && window.SQTeam) window.SQTeam.open();
+    if (name === 'team') openTeam();
     if (name === 'group' && window.SQGroups) window.SQGroups.open();
     if (was && was !== name && !app && Date.now() - (S.modelsAt || 0) > 3000) refreshModels(true);
     if (name !== 'chat') closeDrawers();

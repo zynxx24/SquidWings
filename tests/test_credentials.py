@@ -124,8 +124,13 @@ def test_every_element_the_team_editor_uses_is_on_the_page():
     used = set(re.findall(r"\$\('([\w-]+)'\)", script))
     made_by_script = set(re.findall(r'id="([\w-]+)"', script))   # parts the editor builds itself, such as a run's detail
     assert used - ids - made_by_script == set()
-    scripts = re.findall(r'src="(/static/js/[\w.-]+)"', html)
-    assert scripts.index("/static/js/team.js") == scripts.index("/static/js/app.js") + 1, "team.js needs window.SQ from app.js"
+    # team.js needs window.SQ from app.js, so app.js loads it (with steps and data) when Tim agent first opens.
+    page, lazy = html.split('<template id="lazy-assets">')
+    assert "/static/js/app.js" in page and "/static/js/team.js" not in page and "/static/js/team.js" in lazy
+    app = (STATIC / "js" / "app.js").read_text(encoding="utf-8")
+    order = re.search(r"const TEAM_CODE = \[([^\]]+)\]", app)
+    assert order and re.findall(r"'([^']+)'", order.group(1)) == [
+        "/static/js/flowsteps.js", "/static/js/team.js", "/static/js/teamsteps.js", "/static/js/data.js"]
     assert "/static/css/team.css" in html
 
 

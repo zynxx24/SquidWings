@@ -1,5 +1,13 @@
 # Catatan perubahan
 
+## 2026-12-10: pembukaan lewat tunnel lebih cepat, Tim agent dimuat saat dibuka, dan tampilan mode gelap di README dan situs
+
+- **Membuka SquidWings lewat link HP jauh lebih hemat.** Setiap file statis di halaman kini punya sidik versi (`?v=...`) dan disimpan browser. Pembukaan kedua mengambil 25 dari 27 file langsung dari cache, hanya sekitar 1 KB yang lewat jaringan; sebelumnya browser menanyakan ulang setiap file. File yang diubah otomatis dapat sidik baru, jadi tidak pernah basi.
+- **Kode Tim agent (sekitar 270 KB) baru dimuat saat Tim agent pertama kali dibuka**, bukan setiap halaman dibuka. Yang cuma memakai Chat atau Grup AI tidak perlu mengunduhnya.
+- **Diperbaiki: ringkasan langkah agent salah hitung** untuk alat tanpa detail (misalnya alat database harness). "Membuat database; membuat tabel; menjalankan SQL" sempat terbaca sebagai satu langkah; sekarang "3 diubah · 1 dijalankan".
+- Alat database harness (`hdb_*`) kini punya nama yang jelas di daftar langkah chat, misalnya "Membuat tabel" dan "Menjalankan SQL".
+- **Tampilan mode gelap di README dan di squidwings.pages.dev**: chat, halaman Database (tab Desain), Tim agent (tab Peta), dan Grup AI di HP. Tangkapan layar asli dengan isi contoh.
+
 ## 2026-12-10: halaman chat lebih ringan dan lebih rapi
 
 - **Halaman chat terbuka lebih ringan.** KaTeX (rumus) dan xterm (Terminal) tidak lagi dimuat setiap halaman dibuka, hanya saat pertama kali dipakai: sekitar 570 KB JavaScript (143 KB setelah gzip) berkurang dari setiap pembukaan, terasa di HP lewat tunnel. Rumus tampil sebagai teks aslinya sebentar, lalu berubah jadi rumus begitu KaTeX selesai dimuat.

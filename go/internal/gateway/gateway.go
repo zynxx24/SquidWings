@@ -22,6 +22,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -200,8 +201,7 @@ func (g *Gateway) serveFile(w http.ResponseWriter, r *http.Request, full string)
 		http.NotFound(w, r)
 		return
 	}
-	// The page asks again each load and gets 304 when nothing changed, as with Python's StaticFiles.
-	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Cache-Control", staticCache(r))
 	ext := strings.ToLower(filepath.Ext(full))
 	if ctype := mime.TypeByExtension(ext); ctype != "" {
 		w.Header().Set("Content-Type", ctype)
@@ -215,6 +215,18 @@ func (g *Gateway) serveFile(w http.ResponseWriter, r *http.Request, full string)
 		}
 	}
 	http.ServeFile(w, r, full)
+}
+
+// fingerprint matches the ?v= the Python server stamps on static URLs in its pages (web/asset_version.py).
+var fingerprint = regexp.MustCompile(`^[0-9a-f]{6,32}$`)
+
+// staticCache: a fingerprinted URL names one exact file version, so the browser keeps it a year without asking;
+// private, so a CDN in front never stores it. Any other URL is asked about again each load and gets a 304.
+func staticCache(r *http.Request) string {
+	if fingerprint.MatchString(r.URL.Query().Get("v")) {
+		return "private, max-age=31536000, immutable"
+	}
+	return "no-cache"
 }
 
 func acceptsGzip(r *http.Request) bool {

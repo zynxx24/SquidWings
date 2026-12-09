@@ -5,7 +5,7 @@ Bagian web SquidWings dalam Go (gateway, rute, WebSocket). Kerja berat ada di `r
 | Folder | Isi |
 |---|---|
 | `cmd/squidwings/` | Gateway: menyalakan server Python di port internal, lalu berdiri di depannya |
-| `internal/gateway/` | Menyajikan `/static` sendiri (gzip, header keamanan), meneruskan rute lain dan WebSocket ke Python, aturan lokal atau jarak jauh |
+| `internal/gateway/` | Menyajikan `/static` sendiri (gzip, header keamanan, cache setahun untuk URL bersidik `?v=` dari `web/asset_version.py`), meneruskan rute lain dan WebSocket ke Python, aturan lokal atau jarak jauh |
 | `internal/mabar/` | Server game online (add-on game): ruang, bot, peta yang sama persis dengan browser, penilaian tembakan. Dipasang di `/game/ws` dan di port khusus game (`--game-port`, bawaan 8095, 0 = mati) |
 | `internal/backend/` | Menyalakan dan mematikan server Python beserta proses anaknya (Linux, macOS, Windows) |
 

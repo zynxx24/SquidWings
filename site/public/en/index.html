@@ -59,7 +59,7 @@
       "license": "https://www.gnu.org/licenses/agpl-3.0.html",
       "downloadUrl": "https://github.com/zynxx24/SquidWings",
       "installUrl": "https://squidwings.pages.dev/en/install/",
-      "screenshot": "https://squidwings.pages.dev/shots/web-riset-desktop.webp",
+      "screenshot": "https://squidwings.pages.dev/shots/gelap-chat-desktop.webp",
       "softwareRequirements": "Python 3.12+, Rust 1.92+, git",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "IDR" },
       "author": { "@type": "Person", "name": "zynxx24", "url": "https://github.com/zynxx24" },
@@ -164,16 +164,16 @@
       <div class="section-head">
         <p class="label">Preview</p>
         <h2 id="preview-title">What you get</h2>
-        <p>Real screenshots of the Web UI, taken on 5 December 2026 (the interface is in Indonesian). One research question: the agent read two web pages, then answered with its sources. The chat list is hidden and the bottom is cropped; the answer is unchanged.</p>
+        <p>Real screenshots of the Web UI in dark mode (Laut palette), taken on 10 December 2026; the interface is in Indonesian. The chat, database, group, and flow are sample content prepared for this preview; the interface is unchanged.</p>
       </div>
       <div class="shots">
         <figure class="shot shot-wide">
-          <img src="/shots/web-riset-desktop.webp" width="1280" height="679" srcset="/shots/web-riset-desktop-640.webp 640w, /shots/web-riset-desktop.webp 1280w" sizes="(min-width: 1120px) 1040px, 100vw" loading="lazy" decoding="async" alt="SquidWings Web UI on a desktop: a question about the Model Context Protocol, a three-point answer, and two source links">
-          <figcaption>Desktop, 1280 px wide. The "2 dari web" line marks the pages the agent read.</figcaption>
+          <img src="/shots/gelap-chat-desktop.webp" width="1280" height="800" srcset="/shots/gelap-chat-desktop-640.webp 640w, /shots/gelap-chat-desktop.webp 1280w" sizes="(min-width: 1120px) 1040px, 100vw" loading="lazy" decoding="async" alt="The chat on a desktop in dark mode: a request to build a coffee shop database, an answer with a table of three tables and their relations, and a SQL query for revenue per product">
+          <figcaption>Chat, 1280 px wide. The line "3 diubah · 1 dijalankan" (3 changed, 1 run) sums up the tools the agent used.</figcaption>
         </figure>
         <figure class="shot shot-phone">
-          <img src="/shots/web-riset-hp.webp" width="600" height="1298" loading="lazy" decoding="async" alt="The same chat on a 390 px phone screen, with the message box and model picker at the bottom">
-          <figcaption>Phone, 390 px wide. The answer keeps running on the laptop while the phone screen is off.</figcaption>
+          <img src="/shots/gelap-grup-hp.webp" width="600" height="1298" loading="lazy" decoding="async" alt="AI group on a phone: the shop manager hands out work, finance works out the price, the content maker gives three ideas, then the manager sums up">
+          <figcaption>AI group on a phone, 390 px wide. The admin hands out work; each member answers in their role.</figcaption>
         </figure>
         <div class="shot-side">
           <div class="cmd output">
@@ -197,6 +197,16 @@ Program untuk video, audio, dan render (ffmpeg, Node, HyperFrames): ./linux.sh t
 Semua yang wajib sudah siap.</pre>
           </div>
           <p class="output-note">Real output on the developer's laptop (the tool speaks Indonesian). On your machine, anything missing is marked together with the command that installs it.</p>
+        </div>
+        <div class="shot-pair">
+          <figure class="shot">
+            <img src="/shots/gelap-database-desktop.webp" width="1280" height="580" srcset="/shots/gelap-database-desktop-640.webp 640w, /shots/gelap-database-desktop.webp 1280w" sizes="(min-width: 1120px) 500px, (min-width: 900px) 45vw, 100vw" loading="lazy" decoding="async" alt="The Database page, Design tab: table cards for customers, orders, and products with relation lines from column to column">
+            <figcaption>Harness database (Rust core). Drag cards, draw a line between columns to add a relation.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="/shots/gelap-tim-desktop.webp" width="1280" height="650" srcset="/shots/gelap-tim-desktop-640.webp 640w, /shots/gelap-tim-desktop.webp 1280w" sizes="(min-width: 1120px) 500px, (min-width: 900px) 45vw, 100vw" loading="lazy" decoding="async" alt="An agent team flow map: a manual trigger, a trend researcher, a content planner, a copywriter and a poster designer running side by side, then a content manager and a reviewer">
+            <figcaption>Agent team, Map tab. Only the lines you draw run.</figcaption>
+          </figure>
         </div>
       </div>
       <ul class="guides">

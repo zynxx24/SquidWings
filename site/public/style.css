@@ -197,8 +197,11 @@ section { padding-block: clamp(48px, 7vw, 80px); border-top: 1px solid var(--lin
 .shots { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-items: start; }
 @media (min-width: 900px) { .shots { grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 28px 40px; } .shot-wide { grid-column: 1 / -1; } }
 .shot-side .cmd { margin-top: 0; }
-/* On a phone the desktop shot is too small to read, and the phone shot below shows the same answer. */
-@media (max-width: 639px) { .shot-wide { display: none; } }
+/* two more desktop shots side by side under the first pair; one per row on a tablet */
+.shot-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+@media (min-width: 900px) { .shot-pair { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 40px; } }
+/* On a phone the desktop shots are too small to read; the phone shot of the AI group stays. */
+@media (max-width: 639px) { .shot-wide, .shot-pair { display: none; } }
 .output pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .shot { margin: 0; }
 .shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }

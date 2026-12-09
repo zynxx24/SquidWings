@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import json
+import re
 import secrets
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -44,6 +45,18 @@ USER_COOKIE = "squidwings_user"
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 _public_mode = False
+# A static URL with ?v=<fingerprint> (web/asset_version.py) names one exact file version: the browser keeps it
+# a year without asking. Private, so a CDN in front (the Cloudflare tunnel) never stores it for others.
+_IMMUTABLE = b"private, max-age=31536000, immutable"
+_FINGERPRINT = re.compile(rb"(?:^|&)v=[0-9a-f]{6,32}(?:&|$)")
+
+
+def _static_cache(scope: Scope, message: Message) -> bytes:
+    """Cache-Control for a /static answer: kept for good when fingerprinted and found, else asked again."""
+    query = scope.get("query_string") or b""
+    if message.get("status") == 200 and isinstance(query, bytes) and _FINGERPRINT.search(query):
+        return _IMMUTABLE
+    return b"no-cache"
 
 
 def set_public_mode(enabled: bool) -> None:
@@ -295,7 +308,7 @@ class WebSecurityMiddleware:
                     # the browser keeps them and asks whether they changed (a 304 of a few bytes), instead of
                     # downloading the trading page and its fonts again on every visit, slow over a phone tunnel.
                     static = str(scope.get("path") or "").startswith("/static/")
-                    raw_headers.append((b"cache-control", b"no-cache" if static else b"no-store"))
+                    raw_headers.append((b"cache-control", _static_cache(scope, message) if static else b"no-store"))
                 await send({**message, "headers": raw_headers})
             else:
                 await send(message)
