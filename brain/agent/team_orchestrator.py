@@ -1570,13 +1570,16 @@ class TeamOrchestrator:
             if branch and branch not in BRANCHES:
                 raise ValueError("Jalur gate hanya A, B, C, atau D.")
             name = str(member["name"]).strip()
+            depends_on = member.get("depends_on") or []
+            if not isinstance(depends_on, list):
+                raise ValueError("Garis masuk (depends_on) harus berupa daftar.")
             parsed.append(TeamMember(
                 id=member_id,
                 name=name,
                 role=str(member.get("role") or (name if kind != "agent" else "")).strip(),
                 model_id=model_id,
                 instructions=str(member.get("instructions", "")).strip(),
-                depends_on=[str(d) for d in member.get("depends_on") or []],
+                depends_on=[str(d) for d in depends_on],
                 kind=kind,
                 branch=branch,
                 config=config,
@@ -1683,7 +1686,7 @@ class TeamOrchestrator:
         """Positions on the canvas for the nodes that exist, as two rounded numbers each."""
         ids = {m.id for m in members} | {TRIGGER_ID}
         kept: dict[str, list[float]] = {}
-        for key, value in (layout or {}).items():
+        for key, value in (layout if isinstance(layout, dict) else {}).items():
             if key not in ids or not isinstance(value, list | tuple) or len(value) != 2:
                 continue
             try:

@@ -98,6 +98,7 @@ from web.group_api import router as group_router
 from web.live_socket import router as live_router
 from web.team_api import pages_router as team_pages_router
 from web.team_api import router as team_router
+from web.unhandled import UnhandledErrors
 
 logger = get_logger(__name__)
 
@@ -328,6 +329,10 @@ if _allowed_origins:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+# An uncaught error answers 500 on an open connection (the gateway reuses it). Added before the security
+# headers, so it runs inside them.
+app.add_middleware(UnhandledErrors)
 
 # Security headers (CSP, X-Frame-Options, HSTS, nosniff, referrer-policy).
 # Imported lazily so the web layer still boots if the security package is

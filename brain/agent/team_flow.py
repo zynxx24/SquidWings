@@ -73,9 +73,26 @@ def _clock(value: Any, label: str) -> str:
     return text
 
 
+# Settings come from the page and from shared templates: a wrong type is a message (the API's 422), not a crash.
+def _whole(value: Any, label: str) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(f"{label} harus berupa angka.") from None
+
+
+def _list(value: Any, label: str) -> list[Any]:
+    """``value`` as a list; empty when not set."""
+    if not value:
+        return []
+    if not isinstance(value, list):
+        raise ValueError(f"{label} harus berupa daftar.")
+    return value
+
+
 def _days(value: Any) -> list[int]:
-    days = sorted({int(day) for day in value}) if value else list(ALL_DAYS)
-    if not days or any(day not in ALL_DAYS for day in days):
+    days = sorted({_whole(day, "Hari") for day in _list(value, "Hari")}) or list(ALL_DAYS)
+    if any(day not in ALL_DAYS for day in days):
         raise ValueError("Hari harus di antara 0 (Senin) dan 6 (Minggu).")
     return days
 
@@ -95,10 +112,7 @@ def _times(schedule: dict[str, Any]) -> list[str]:
 def _bounded(value: Any, default: int, low: int, high: int, label: str) -> int:
     if value in (None, ""):
         return default
-    try:
-        number = int(value)
-    except (TypeError, ValueError):
-        raise ValueError(f"{label} harus berupa angka.") from None
+    number = _whole(value, label)
     if not low <= number <= high:
         raise ValueError(f"{label} harus {low} sampai {high}.")
     return number
@@ -132,7 +146,7 @@ def normalize_schedule(schedule: dict[str, Any] | None) -> dict[str, Any]:
     if not task:
         raise ValueError("Jadwal butuh tugas yang akan dijalankan.")
     if mode == "interval":
-        minutes = int(schedule.get("minutes") or 0)
+        minutes = _whole(schedule.get("minutes") or 0, "Interval")
         if not MIN_INTERVAL_MINUTES <= minutes <= MAX_INTERVAL_MINUTES:
             raise ValueError(f"Interval harus {MIN_INTERVAL_MINUTES} sampai {MAX_INTERVAL_MINUTES} menit.")
         return {"mode": mode, "minutes": minutes, "task": task}
@@ -161,17 +175,17 @@ def _cron_field(text: str, label: str, low: int, high: int) -> set[int]:
     values: set[int] = set()
     for part in text.split(","):
         body, _, step_text = part.partition("/")
-        step = int(step_text) if step_text.isdigit() else (1 if not step_text else 0)
+        step = int(step_text) if step_text.isdecimal() else (1 if not step_text else 0)
         if step < 1:
             raise ValueError(f"Cron: langkah {label} tidak valid.")
         if body == "*":
             start, end = low, high
         elif "-" in body:
             first, _, last = body.partition("-")
-            if not (first.isdigit() and last.isdigit()):
+            if not (first.isdecimal() and last.isdecimal()):
                 raise ValueError(f"Cron: rentang {label} tidak valid.")
             start, end = int(first), int(last)
-        elif body.isdigit():
+        elif body.isdecimal():
             start = int(body)
             end = high if step_text else start
         else:
@@ -250,6 +264,8 @@ def next_run_after(schedule: dict[str, Any], after: float) -> float | None:
 
 def _condition(config: dict[str, Any]) -> dict[str, Any]:
     """Check one condition of a gate or one rule of a switch."""
+    if not isinstance(config, dict):
+        raise ValueError("Tiap syarat harus berupa objek.")
     mode = str(config.get("mode") or "contains")
     if mode not in GATE_MODES:
         raise ValueError(f"Jenis syarat tidak dikenal: {mode}.")
@@ -277,7 +293,7 @@ def _condition(config: dict[str, Any]) -> dict[str, Any]:
 
 def _conditions(config: dict[str, Any]) -> list[dict[str, Any]]:
     # Gates saved before AND/OR existed hold one condition in the node itself.
-    raw = config.get("conditions") or ([config] if config.get("mode") else [])
+    raw = _list(config.get("conditions"), "Syarat") or ([config] if config.get("mode") else [])
     if not raw:
         raise ValueError("Gate butuh minimal satu syarat.")
     if len(raw) > MAX_CONDITIONS:
@@ -322,6 +338,8 @@ def _data_grants(raw: Any) -> list[dict[str, Any]]:
 def normalize_node_config(kind: str, config: dict[str, Any] | None, database_ids: tuple[str, ...]) -> dict[str, Any]:
     """Keep only the settings a kind of node uses, and check them."""
     config = config or {}
+    if not isinstance(config, dict):
+        raise ValueError("Setelan node harus berupa objek.")
     if kind == "agent":
         # Only what differs from the default is kept, so teams saved before these settings stay as they were.
         kept: dict[str, Any] = {}
@@ -338,7 +356,7 @@ def normalize_node_config(kind: str, config: dict[str, Any] | None, database_ids
             kept["data"] = grants
         return kept
     if kind == "delay":
-        seconds = int(config.get("seconds") or 0)
+        seconds = _whole(config.get("seconds") or 0, "Delay")
         if not 1 <= seconds <= MAX_DELAY_SECONDS:
             raise ValueError(f"Delay harus 1 sampai {MAX_DELAY_SECONDS} detik.")
         return {"seconds": seconds}
@@ -348,7 +366,7 @@ def normalize_node_config(kind: str, config: dict[str, Any] | None, database_ids
             raise ValueError("Gate hanya bisa AND atau OR.")
         return {"combine": combine, "conditions": _conditions(config)}
     if kind == "switch":
-        rules = config.get("rules") or []
+        rules = _list(config.get("rules"), "Aturan switch")
         if not 1 <= len(rules) <= MAX_SWITCH_RULES:
             raise ValueError(f"Switch butuh 1 sampai {MAX_SWITCH_RULES} aturan.")
         return {"rules": [_condition(rule) for rule in rules]}
@@ -409,7 +427,7 @@ def _telegram_config(config: dict[str, Any]) -> dict[str, Any]:
     if text:
         kept["text"] = text[:MAX_TEMPLATE_CHARS]
     buttons = []
-    for item in config.get("buttons") or []:
+    for item in _list(config.get("buttons"), "Tombol"):
         if not isinstance(item, dict):
             continue
         label = str(item.get("label") or "").strip()
@@ -461,7 +479,7 @@ def _datatable_config(config: dict[str, Any]) -> dict[str, Any]:
     if combine not in GATE_COMBINES:
         raise ValueError("Syarat tabel hanya bisa AND atau OR.")
     where = []
-    for item in config.get("where") or []:
+    for item in _list(config.get("where"), "Syarat tabel"):
         if not isinstance(item, dict):
             continue
         op = str(item.get("op") or "=")
@@ -472,7 +490,7 @@ def _datatable_config(config: dict[str, Any]) -> dict[str, Any]:
         where.append({"column": _datatable_column(item.get("column"), "Kolom syarat"), "op": op,
                       "value": str(item.get("value") or "")[:MAX_TEMPLATE_CHARS]})
     values = []
-    for item in config.get("values") or []:
+    for item in _list(config.get("values"), "Isian kolom"):
         if isinstance(item, dict) and str(item.get("column") or "").strip():
             values.append({"column": _datatable_column(item.get("column"), "Kolom"),
                            "value": str(item.get("value") or "")[:MAX_TEMPLATE_CHARS]})
@@ -480,7 +498,7 @@ def _datatable_config(config: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Ubah dan hapus baris butuh minimal satu syarat, supaya tidak mengenai semua baris.")
     if operation in ("insert", "update", "upsert") and not values:
         raise ValueError("Isi minimal satu kolom untuk baris ini.")
-    match = [str(c).strip() for c in config.get("match") or [] if str(c).strip()]
+    match = [str(c).strip() for c in _list(config.get("match"), "Kolom pencocok") if str(c).strip()]
     if operation == "upsert":
         match = [c for c in match if c in {v["column"] for v in values}]
         if not match:
@@ -494,10 +512,7 @@ def _datatable_config(config: dict[str, Any]) -> dict[str, Any]:
     if match:
         kept["match"] = match
     if operation == "get":
-        try:
-            limit = int(config.get("limit") or 0)
-        except (TypeError, ValueError):
-            raise ValueError("Batas baris harus angka.") from None
+        limit = _whole(config.get("limit") or 0, "Batas baris")
         if limit < 0:
             raise ValueError("Batas baris tidak boleh negatif.")
         if limit:
@@ -506,7 +521,7 @@ def _datatable_config(config: dict[str, Any]) -> dict[str, Any]:
         if sort:
             kept["sort"] = sort[:64]
             kept["desc"] = bool(config.get("desc"))
-        include = [str(r).strip() for r in config.get("include") or [] if str(r).strip()]
+        include = [str(r).strip() for r in _list(config.get("include"), "Tabel terkait") if str(r).strip()]
         if include:
             kept["include"] = list(dict.fromkeys(include))
     return kept
@@ -520,7 +535,7 @@ def input_key(label: str) -> str:
 
 def normalize_inputs(raw: Any) -> list[dict[str, Any]]:
     """Check the questions a flow asks at the start. Raises ValueError with a message for the user."""
-    items = [item for item in raw or [] if isinstance(item, dict)]
+    items = [item for item in _list(raw, "Pertanyaan") if isinstance(item, dict)]
     if len(items) > MAX_INPUTS:
         raise ValueError(f"Maksimal {MAX_INPUTS} pertanyaan di awal alur.")
     kept: list[dict[str, Any]] = []
