@@ -1,0 +1,45 @@
+# The README's own steps on a clean machine: set up, then every check (scripts/check_all.sh).
+# A file that only the developer's computer has, or a step the README forgets, fails here.
+name: Tes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - uses: astral-sh/setup-uv@v10
+      - name: Alat sistem
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap
+          # Ubuntu runners block unprivileged user namespaces, which the sandbox (bwrap) needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+          git config --global user.name ci
+          git config --global user.email ci@example.invalid
+      - name: Pasang seperti di README
+        run: ./linux.sh setup
+      - name: Semua pemeriksaan
+        run: bash scripts/check_all.sh
