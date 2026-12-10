@@ -554,3 +554,13 @@ def test_tools_accept_explicit_workspace_path(vault_root: Path, tmp_path: Path) 
     result = run(V.vault_boot(workspace_path=str(other)))
     assert result["ok"] is True
     assert str(other) in result["vault"], result["vault"]
+
+
+def test_summary_and_headings_stay_quick_on_odd_notes() -> None:
+    from tools.local_memory.vault import frontmatter as fm
+
+    assert fm.extract_headings("# Judul  \n## Dua\nisi") == ["Judul", "Dua"]
+    assert fm.extract_summary("# Judul\nKalimat [satu](https://x.id).") == "Kalimat satu."
+    # Both were quadratic: tens of seconds at these sizes.
+    assert fm.extract_headings("# x" + " " * 200_000 + "y") == ["x" + " " * 200_000 + "y"]
+    assert isinstance(fm.extract_summary("[" * 200_000), str)

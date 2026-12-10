@@ -11,7 +11,7 @@
 - **Log error tidak lagi mencetak isi variabel**, yang bisa memuat API key.
 - Dependensi dengan celah yang sudah diketahui diperbarui: lopdf 0.42.0, soupsieve 4.1.4, serde_json 1.0.157, SQLite bawaan 3.54 (lewat rusqlite 0.43), dan esbuild 0.25 (hanya untuk membangun editor IDE).
 - Dokumen kini jujur: sandbox tetap punya akses jaringan secara bawaan.
-- Dari alert CodeQL: nilai dari file proyek Studio dan JSON alur impor di-escape, pesan antar-halaman hanya dikirim ke halaman asalnya, dan blok JSON aneh dari model tidak bisa lagi membuat server macet.
+- Dari alert CodeQL: nilai dari file proyek Studio dan JSON alur impor di-escape, pesan antar-halaman hanya dikirim ke halaman asalnya, dan blok JSON aneh dari model atau catatan vault yang janggal tidak bisa lagi membuat server macet.
 - Port game (8095) hanya dibuka bila add-on game aktif.
 - IDE tidak lagi menampilkan folder chat kosong bernama id mentah; input file Studio punya nama dan tidak jadi perhentian Tab yang tak terlihat.
 - Situs: tangkapan layar chat jadi gambar utama, diagram lapisan pindah ke bawah, klaim yang tidak terukur dibuang, tautan kontribusi dan lapor celah, dan blok kode bisa digeser dengan keyboard.

@@ -16,7 +16,7 @@ from tools.local_memory.vault import constants as C
 
 # Frontmatter must start at the very first byte of the file.
 _FM_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
-_HEADING_RE = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*$", re.MULTILINE)
+_HEADING_RE = re.compile(r"^#{1,6}[ \t]+(\S.*)$", re.MULTILINE)  # linear: callers strip the tail
 _TAG_RE = re.compile(r"(?:^|[\s(\[{])#([A-Za-z0-9_][A-Za-z0-9_/-]*)")
 _WIKILINK_RE = re.compile(r"\[\[([^\[\]|#]+)(?:#[^\[\]|]*)?(?:\|[^\[\]]*)?\]\]")
 _BLOCK_ITEM_RE = re.compile(r"^[ \t]*[-*][ \t]+(.*)$")
@@ -203,7 +203,8 @@ def extract_summary(body: str, max_chars: int = C.MAX_SUMMARY_CHARS) -> str:
     This is the node summary used by L2 - short enough to load many nodes
     into context, long enough to decide whether to open the full note.
     """
-    text = _FENCE_RE.sub(" ", body or "")
+    # A summary needs the first sentences only; the cap also bounds the link patterns on odd input.
+    text = _FENCE_RE.sub(" ", body or "")[:8_000]
     text = _HEADING_RE.sub(" ", text)
     text = re.sub(r"!?\[\[([^\[\]|]+)(?:\|[^\[\]]*)?\]\]", r"\1", text)
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
