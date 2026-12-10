@@ -270,3 +270,19 @@ async def test_a_file_that_fails_to_unpack_is_answered_not_dropped(setup: Any, m
     monkeypatch.setattr(manager, "_flow_folder", lambda t: tmp_path)
     await manager._owner_upload(team, "42", {"message_id": 3}, "", ("Z1", "arsip.zip"))
     assert sent and "arsip.zip tidak bisa diproses" in sent[-1][0] and "BadZipFile" in sent[-1][0]
+
+
+async def test_a_shared_location_or_contact_reaches_the_chat(setup: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """The bot asks "Kirim lokasimu"; a message without text used to reach no flow."""
+    manager, _team, _sent = setup
+    got: list[str] = []
+
+    async def answer(team_id: str, chat_id: str, sender: str, text: str, *, owner: bool, owner_task: Any = None) -> None:
+        got.append(text)
+
+    monkeypatch.setattr(manager, "_answer_chat", answer)
+    manager._handle_updates(_updates(
+        _owner(location={"latitude": -8.6705, "longitude": 115.2126, "horizontal_accuracy": 12.4}),
+        _owner(contact={"phone_number": "+628123", "first_name": "Made"})))
+    await asyncio.wait_for(manager.drain_customers(), timeout=5)
+    assert got == ["📍 Lokasi saya sekarang: -8.670500, 115.212600 (akurasi ±12 m)", "Kontak: Made, +628123"]

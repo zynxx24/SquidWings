@@ -842,10 +842,8 @@ class Orchestrator:
             )
             billing_response = AgentResponse(
                 content=(
-                    "Model request failed: the API key's token budget is "
-                    "exhausted (HTTP 402). Top up your balance at the "
-                    "provider's billing page or switch to another model "
-                    "in the model selector, then retry."
+                    "Permintaan model gagal: saldo token API key habis (HTTP 402). Isi saldo di halaman tagihan "
+                    "penyedia, atau pilih model lain di pemilih model, lalu kirim lagi."
                 ),
                 status=ResponseStatus.ERROR,
                 error_message=msg,

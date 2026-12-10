@@ -1976,7 +1976,8 @@ class TeamOrchestrator:
                     continue
                 await asyncio.gather(*(self._run_node(run, team, m) for m in layer))
             if workers and not any(run.agents[m.id]["status"] == "completed" for m in workers):
-                raise RuntimeError("All team members failed. Check their individual errors.")
+                why = next((run.agents[m.id]["error"] for m in workers if run.agents[m.id].get("error")), "")
+                raise RuntimeError(why if why and len(workers) == 1 else f"Semua anggota tim gagal. {why}".strip())
 
             lead_error: Exception | None = None
             if lead and self._is_active(run, team, lead):
@@ -3077,7 +3078,9 @@ class TeamOrchestrator:
                         call, timeout=max(1.0, limits.deadline - time.time()) + HARD_TIMEOUT_GRACE_SECONDS,
                     )
             if response.status not in {ResponseStatus.SUCCESS, ResponseStatus.FALLBACK_USED}:
-                raise RuntimeError(response.error_message or response.content or "Model request failed")
+                # A failed turn's content explains the cause in Indonesian; error_message is the raw exception.
+                explained = response.content if response.status == ResponseStatus.ERROR else ""
+                raise RuntimeError(explained or response.error_message or "Model tidak menjawab")
             agent.update(
                 status="completed", content=response.content, model_id=response.model_used,
                 tokens=agent.get("tokens", 0) + response.total_tokens,
@@ -3335,7 +3338,7 @@ class TeamOrchestrator:
             chat_id = str(chat.get("id") or "")
             if not chat_id:
                 continue
-            text = str(message.get("text") or message.get("caption") or "")
+            text = str(message.get("text") or message.get("caption") or "") or self._shared_place(message)
             owner = bool(allowed) and chat_id == allowed
             age = now - float(message.get("date") or now)
             if startup and age > (OWNER_MAX_AGE if owner else PUBLIC_MAX_AGE):
@@ -3402,6 +3405,30 @@ class TeamOrchestrator:
             self._spawn(answer_callback(str(callback.get("id") or ""), "Tombol ini hanya untuk pemilik bot."))
             return
         self._spawn(telegram_quick.pressed(self, callback, chat_id))
+
+    @staticmethod
+    def _shared_place(message: dict[str, Any]) -> str:
+        """A location, venue or contact shared in Telegram, as words (the location as the web chat's button sends it).
+
+        The bot asks for a location ("Kirim lokasimu"), and a message without text reaches no flow."""
+        raw = message.get("venue")
+        venue = raw if isinstance(raw, dict) else {}
+        spot = venue.get("location") or message.get("location")
+        if isinstance(spot, dict):
+            try:
+                at = f"{float(spot['latitude']):.6f}, {float(spot['longitude']):.6f}"
+            except (KeyError, TypeError, ValueError):
+                return ""
+            if venue:
+                return f"📍 Lokasi: {venue.get('title', '')}, {venue.get('address', '')} ({at})"
+            accuracy = spot.get("horizontal_accuracy")
+            note = f" (akurasi ±{round(accuracy)} m)" if isinstance(accuracy, (int, float)) else ""
+            return f"📍 Lokasi saya sekarang: {at}{note}"
+        contact = message.get("contact")
+        if isinstance(contact, dict) and contact.get("phone_number"):
+            name = " ".join(str(contact.get(part) or "") for part in ("first_name", "last_name")).strip()
+            return f"Kontak: {name or 'tanpa nama'}, {contact['phone_number']}"
+        return ""
 
     @staticmethod
     def _owner_flows_for(flows: list[Team], text: str) -> list[Team]:

@@ -306,3 +306,17 @@ def test_bug_hunt_gate_reads_only_the_last_line() -> None:
 
     assert check_condition(rule, "Tes: 12 passed\nSEMUA TES LULUS", datetime.now()) is True
     assert check_condition(rule, "Baris terakhir harus 'SEMUA TES LULUS' bila lulus.\nMASIH GAGAL: 2 failed", datetime.now()) is False
+
+
+async def test_a_failed_run_says_why_not_just_that_it_failed(tmp_path: Path) -> None:
+    """The owner on Telegram only sees run.error; "All team members failed" told them nothing."""
+    manager, fake = make(tmp_path)
+
+    async def refused(**kwargs: Any) -> AgentResponse:
+        return AgentResponse(content="Model m tidak menjawab: API key-nya ditolak (401).", status=ResponseStatus.ERROR,
+                             error_message="Error code: 401 - invalid api key")
+
+    fake.process = refused  # type: ignore[method-assign]
+    team = manager.create_team("Chat", "", [member("a"), member("b")], None)
+    run = await finish(manager, team.id)
+    assert run.status == "failed" and run.error == "Model m tidak menjawab: API key-nya ditolak (401)."
