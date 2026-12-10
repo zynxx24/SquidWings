@@ -42,8 +42,9 @@ FIELDS: tuple[Field, ...] = (
     Field("telegram_bot_token", "Bot token", "telegram", True, "TELEGRAM_BOT_TOKEN",
           "Dari @BotFather: /newbot, lalu salin token-nya.", r"\d{5,15}:[A-Za-z0-9_-]{20,}", "123456789:AA..."),
     Field("telegram_chat_id", "Chat ID", "telegram", False, "TELEGRAM_CHAT_ID",
-          "Chat yang boleh memicu alur dan menerima pesan. Kirim pesan ke bot, lalu buka "
-          "api.telegram.org/bot<token>/getUpdates untuk melihat id-nya.", r"-?\d{1,20}|@\w{1,64}", "123456789 atau @channel"),
+          "Chat yang boleh memicu alur dan menerima pesan. Siapa pun di chat ini dianggap kamu, jadi pakai id chat "
+          "pribadimu, bukan grup: semua anggota grup bisa menyuruh agen di komputer ini. Kirim pesan ke bot, lalu buka "
+          "api.telegram.org/bot<token>/getUpdates untuk melihat id-nya.", r"-?\d{1,20}|@\w{1,64}", "123456789"),
     Field("telegram_web_url", "Alamat web publik (boleh kosong)", "telegram", False, "TELEGRAM_WEB_URL",
           "Untuk tombol yang membuka jendela web di Telegram. Kosong: dibuat otomatis lewat Cloudflare Tunnel yang hanya "
           "membuka halaman hasil. Isi bila punya domain https sendiri yang menuju server ini.", r"https://\S{3,300}",
