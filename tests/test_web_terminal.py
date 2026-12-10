@@ -61,6 +61,8 @@ async def test_execute_command_hands_sudo_to_the_terminal(monkeypatch: pytest.Mo
         return {"ok": True, "finished": True, "exit_code": 0, "output": "done"}
 
     monkeypatch.setattr(run_command_tool, "terminal_run", fake)
+    # A machine with passwordless sudo (CI runners) runs the command itself; this is the case that needs the password.
+    monkeypatch.setattr("brain.utils.host_sudo.ready", lambda: False)
     wt.enable(True)
     try:
         result = await run_command_tool.execute_command("sudo apt install -y php-xml")

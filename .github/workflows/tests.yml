@@ -35,8 +35,9 @@ jobs:
           sudo apt-get install -y -qq bubblewrap
           # Ubuntu runners block unprivileged user namespaces, which the sandbox (bwrap) needs.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt
-          rustup default stable
+          # Pinned: a newer clippy adds lints and fails an unchanged tree. Raise it when the code passes.
+          rustup toolchain install 1.96.0 --profile minimal --component clippy,rustfmt
+          rustup default 1.96.0
           git config --global user.name ci
           git config --global user.email ci@example.invalid
       - name: Pasang seperti di README
