@@ -461,6 +461,16 @@ def test_dispatch_does_not_punish_a_key_for_a_bad_request(monkeypatch):
     assert all(not s["cooling_s"] for s in get_rotator().snapshot(p).values())
 
 
+@pytest.mark.parametrize(("status", "kind"), [(401, "auth"), (403, "auth"), (402, "billing")])
+def test_a_refused_key_is_not_reported_as_a_rate_limit(monkeypatch, status, kind):
+    p = _provider()
+    _mock(monkeypatch, lambda request: httpx.Response(status, json={"error": {"message": "refused"}}))
+    with pytest.raises(ModelError) as info:
+        asyncio.run(D.chat(p, "t/gpt-x", [{"role": "user", "content": "hi"}]))
+    assert not isinstance(info.value, RateLimitError)
+    assert model_errors.classify(info.value) == kind
+
+
 def test_dispatch_raises_rate_limit_when_every_key_is_out(monkeypatch):
     p = _provider()
     _mock(monkeypatch, lambda request: httpx.Response(429, headers={"retry-after": "120"}, json={"error": "limit"}))

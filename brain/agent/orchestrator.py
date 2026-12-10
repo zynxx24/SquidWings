@@ -507,15 +507,16 @@ class Orchestrator:
                     classification.task_type, diff_enum, override_model, needs=needs, session_id=session_id,
                 )
             if not model:
-                return AgentResponse(
-                    content="Error: No model available for this request.",
+                return self._failed_turn(AgentResponse(
+                    content=("Belum ada model yang bisa dipakai. Buka menu Lainnya lalu Router & token (alamat /router) "
+                             "untuk menambahkan API key penyedia, atau jalankan Ollama. Setelah itu kirim pesanmu lagi."),
                     status=ResponseStatus.ERROR,
                     error_message="No model available",
                     task_type=classification.task_type.value,
                     difficulty=difficulty,
                     confidence=classification.confidence,
                     latency_ms=(time.time() - start_time) * 1000,
-                )
+                ), session_id, user_input, persist, task_hint)
 
             if on_event:
                 on_event({

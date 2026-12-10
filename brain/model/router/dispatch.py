@@ -156,7 +156,10 @@ async def _choose(provider: ProviderConfig, session: str, tried: set[str], model
         except NoAccountError as exc:
             if exc.model_denied:
                 raise ModelError(message=str(exc), model_id=provider.id, status_code=403) from None
-            if exc.retry_after is None or time.monotonic() + exc.retry_after > deadline:
+            if exc.retry_after is None:   # no account switched on: waiting cannot help, and it is not a 429
+                raise ModelError(message=f"{exc} Tambahkan atau aktifkan akunnya di halaman Router.",
+                                 model_id=provider.id) from None
+            if time.monotonic() + exc.retry_after > deadline:
                 raise RateLimitError(message=str(exc), retry_after=exc.retry_after, model_id=provider.id) from None
             await asyncio.sleep(exc.retry_after)
 
@@ -167,9 +170,12 @@ def _final_error(provider: ProviderConfig, model: str, last: _UpstreamError | No
     if denies_model(last.status, last.message, provider.api_model(model)):
         return ModelError(message=f"{provider.name}: model {provider.api_model(model)} tidak termasuk paket key ini. "
                                   f"Jawaban provider: {last.message}", model_id=model, status_code=last.status)
-    if last.status == 429 or last.status in (401, 402, 403):
+    if last.status == 429:
         return RateLimitError(message=f"{provider.name}: every account failed ({last.message})",
                               retry_after=last.retry_after, model_id=model)
+    if last.status in (401, 402, 403):   # a refused key or an empty balance must not read as a rate limit
+        return ModelError(message=f"{provider.name}: every account was refused ({last.message})", model_id=model,
+                          status_code=last.status)
     if last.status == 0:
         return RouterConnectionError(message=f"{provider.name}: {last.message}", url=provider.base_url)
     return ModelError(message=f"Model '{model}' returned error: {last.message}", model_id=model, status_code=last.status)
