@@ -905,7 +905,7 @@ class Orchestrator:
                 return self._failed_turn(billing_response, session_id, user_input, persist, task_hint)
 
             return self._failed_turn(AgentResponse(
-                content=f"Error: {e}",
+                content=model_errors.explain_all_failed(e, model.id if model is not None else "auto", model),
                 status=ResponseStatus.ERROR,
                 error_message=str(e),
                 latency_ms=latency_ms,

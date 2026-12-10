@@ -37,3 +37,12 @@ def test_the_data_folder_can_move(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("SQUIDWINGS_DATA_DIR", str(tmp_path / "elsewhere"))
     assert paths.audit_log() == tmp_path / "elsewhere" / "audit.jsonl"
     assert paths.log_file("x.log").parent.is_dir()
+
+
+def test_terminal_settings_move_out_of_the_source_tree(tmp_path: Path):
+    old = tmp_path / "brain" / "config" / "terminal_format.json"
+    old.parent.mkdir(parents=True)
+    old.write_text('{"theme": "dracula"}')
+    paths.tidy_root(tmp_path)
+    assert (tmp_path / "data" / "terminal_format.json").read_text() == '{"theme": "dracula"}' and not old.exists()
+    assert paths.terminal_format_file().parent == paths.data_dir()

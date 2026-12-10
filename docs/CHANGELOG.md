@@ -16,6 +16,8 @@
 **Terminal**
 
 - `/create` tidak lagi mematikan chat terminal setelah `/ws` (data sekarang tinggal di luar checkout), dan menolak path di luar proyek aktif. Perintah garis miring yang gagal kini menampilkan pesannya dan chat tetap jalan.
+- Saat semua model mode Auto gagal, pesannya menjelaskan sebabnya dalam bahasa Indonesia (di terminal dan web), bukan `Error:` mentah.
+- Pengaturan tampilan terminal (`/format`, `/theme`) disimpan di folder data, bukan di dalam folder source. File lama dipindahkan otomatis.
 
 ## 2026-12-10: perbaikan dari pemeriksaan menyeluruh (keamanan, keandalan, tampilan)
 

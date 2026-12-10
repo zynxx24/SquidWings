@@ -45,6 +45,7 @@ from rich.tree import Tree
 from brain.agent import session_stack
 from brain.agent.orchestrator import Orchestrator
 from brain.config.constants import ResponseStatus
+from brain.config.paths import terminal_format_file
 from brain.config.secrets import get_secrets
 from brain.config.settings import get_settings
 from brain.memory.project_memory import ProjectMemory
@@ -987,19 +988,19 @@ def _handle_ide_command(
 
     elif command in ("code", "c"):
         cfg = terminal_config or TerminalFormatConfig()
-        cfg_path = terminal_cfg_path or (project_root / "brain" / "config" / "terminal_format.json")
+        cfg_path = terminal_cfg_path or terminal_format_file()
         handle_code_command(arg, console, cfg, SESSION_CODE_TRACKER, cfg_path)
         return True, None, active_workspace
 
     elif command in ("format", "fmt"):
         cfg = terminal_config or TerminalFormatConfig()
-        cfg_path = terminal_cfg_path or (project_root / "brain" / "config" / "terminal_format.json")
+        cfg_path = terminal_cfg_path or terminal_format_file()
         handle_format_command(arg, console, cfg, cfg_path)
         return True, None, active_workspace
 
     elif command in ("theme",):
         cfg = terminal_config or TerminalFormatConfig()
-        cfg_path = terminal_cfg_path or (project_root / "brain" / "config" / "terminal_format.json")
+        cfg_path = terminal_cfg_path or terminal_format_file()
         handle_format_command(f"theme {arg}".strip(), console, cfg, cfg_path)
         return True, None, active_workspace
 
@@ -1017,7 +1018,7 @@ def _handle_ide_command(
             else:
                 console.print("[yellow]⚠️  Belum ada respons AI yang tersimpan di sesi ini.[/yellow]")
         else:
-            cfg_path = terminal_cfg_path or (project_root / "brain" / "config" / "terminal_format.json")
+            cfg_path = terminal_cfg_path or terminal_format_file()
             handle_format_command(f"md {arg}".strip(), console, cfg, cfg_path)
         return True, None, active_workspace
 
@@ -1570,7 +1571,7 @@ async def chat_mode(project: str | None = None) -> None:
     project_root = settings.project_root
 
     # Terminal CLI Formatting Config (Markdown, Minimizer, Custom Theme)
-    terminal_cfg_path = settings.config_dir / "terminal_format.json"
+    terminal_cfg_path = terminal_format_file()
     terminal_config = TerminalFormatConfig.load(terminal_cfg_path)
 
     # Workspace directory
@@ -1906,7 +1907,7 @@ async def ask_cmd(question: str, model: str | None = None) -> None:
     orchestrator = Orchestrator.from_settings(settings, api_client=api_client)
     await api_client.sync_all_models(orchestrator.registry)
 
-    terminal_config = TerminalFormatConfig.load(settings.config_dir / "terminal_format.json")
+    terminal_config = TerminalFormatConfig.load(terminal_format_file())
     workspace = os.getenv("SQUIDWINGS_WORKSPACE", "").strip()
 
     try:

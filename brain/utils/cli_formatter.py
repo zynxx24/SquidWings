@@ -908,7 +908,7 @@ def handle_format_command(
 
         console.print()
         console.print(table)
-        console.print("[dim]💡 Perubahan otomatis disimpan ke config/terminal_format.json[/dim]\n")
+        console.print("[dim]💡 Perubahan otomatis disimpan ke data/terminal_format.json[/dim]\n")
         return True
 
     subcmd = parts[0].lower()

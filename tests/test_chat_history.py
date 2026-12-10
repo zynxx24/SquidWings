@@ -2,6 +2,7 @@
 Tests for Chat History persistence and web endpoints.
 """
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -129,3 +130,29 @@ def test_a_failed_turn_stays_in_the_chat_but_never_reaches_the_model(tmp_path: P
     reopened = ConversationStore(storage_dir=tmp_path)
     assert [m.content for m in reopened.get_history("sess-x")] == ["halo", "hai", "buat laporan", "⚠️ Error: model down"]
     assert [m["content"] for m in reopened.get_history_as_api_messages("sess-x")] == ["halo", "hai"]
+
+
+def test_when_every_auto_model_fails_the_chat_says_why_in_indonesian(tmp_path: Path) -> None:
+    from brain.agent.orchestrator import Orchestrator
+    from brain.config.constants import ResponseStatus
+    from brain.config.settings import Settings
+    from brain.model.registry.model_info import ModelCapabilities, ModelInfo
+
+    class Refusing:
+        async def chat_completion(self, **kwargs: object) -> dict:
+            error = RuntimeError("Error code: 401 - invalid api key")
+            error.status_code = 401  # type: ignore[attr-defined]
+            raise error
+
+    orch = Orchestrator.from_settings(Settings(), api_client=Refusing())
+    store = ConversationStore(storage_dir=tmp_path / "chat")
+    orch._conversation_store = store
+    orch._context_assembler._store = store
+    for name in ("prov/a-flash", "prov/b-pro"):
+        orch.registry.register(ModelInfo(id=name, display_name=name, provider="ag",
+                                         capabilities=ModelCapabilities(tools=True)))
+
+    answer = asyncio.run(orch.process("halo", "chat-auto-gagal", stream=False))
+    assert answer.status == ResponseStatus.ERROR
+    assert "API key-nya ditolak" in answer.content and "Mode Auto" in answer.content
+    assert "kamu pilih sendiri" not in answer.content and not answer.content.startswith("Error:")

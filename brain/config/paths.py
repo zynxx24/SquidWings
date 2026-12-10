@@ -44,9 +44,15 @@ def audit_log() -> Path:
     return data_dir() / "audit.jsonl"
 
 
+def terminal_format_file() -> Path:
+    """The terminal display settings the user changed (/format, /code, /theme)."""
+    return data_dir() / "terminal_format.json"
+
+
 # What older versions wrote into the root, and where it lives now (relative to data/).
 _LEGACY_FILES = {"audit.jsonl": "audit.jsonl", "trading-server.log": "logs/trading-server.log",
-                 "candle_lm.log": "logs/candle_lm.log", "tunnel.log": "logs/tunnel.log"}
+                 "candle_lm.log": "logs/candle_lm.log", "tunnel.log": "logs/tunnel.log",
+                 "brain/config/terminal_format.json": "terminal_format.json"}
 _LEGACY_DIRS = {"logs": "logs", "reports": "reports", "audit": "audit", "tool.orphan": "archive/tool.orphan"}
 
 
@@ -86,7 +92,7 @@ def tidy_root(root: Path | None = None) -> list[str]:
     return moved
 
 
-__all__ = ["ROOT", "audit_log", "data_dir", "log_dir", "log_file", "report_dir", "tidy_root"]
+__all__ = ["ROOT", "audit_log", "data_dir", "log_dir", "log_file", "report_dir", "terminal_format_file", "tidy_root"]
 
 
 def secret_stores() -> list[Path]:

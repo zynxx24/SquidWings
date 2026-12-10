@@ -43,6 +43,15 @@ def explain(exc: BaseException, model_id: str, model: Any = None) -> str:
                                             int(retry) if retry else None, window, _known_fix(exc)))
 
 
+_AUTO_HINT = "Mode Auto sudah mencoba model lain yang tersedia. Coba lagi sebentar, atau periksa provider di halaman Router."
+
+
+def explain_all_failed(exc: BaseException, model_id: str, model: Any = None) -> str:
+    """``explain`` for Auto mode once every candidate failed: the same cause, a different next step."""
+    # The last paragraph of ``explain`` is about a model the user picked; Auto picked this one.
+    return explain(exc, model_id, model).rsplit("\n\n", 1)[0] + "\n\n" + _AUTO_HINT
+
+
 def _known_fix(exc: BaseException) -> str | None:
     """The recovery catalog's exact fix for this error, when it knows it (e.g. which parameter to drop)."""
     from brain.harness.recovery import diagnose
@@ -58,4 +67,4 @@ def unknown_model(model_id: str) -> str:
     return str(_rules().model_error_unknown(model_id))
 
 
-__all__ = ["classify", "explain", "unknown_model"]
+__all__ = ["classify", "explain", "explain_all_failed", "unknown_model"]

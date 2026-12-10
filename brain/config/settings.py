@@ -151,11 +151,6 @@ class Settings(BaseSettings):
         return self.project_root / "brain"
 
     @property
-    def config_dir(self) -> Path:
-        """Root of the ``config`` package (``terminal_format.json`` lives here)."""
-        return self.project_root / "brain" / "config"
-
-    @property
     def memory_dir(self) -> Path:
         return self.project_root / "brain" / "memory"
 
