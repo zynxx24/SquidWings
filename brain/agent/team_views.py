@@ -158,7 +158,8 @@ class PublicPages:
             return {"mode": "own", "url": self.configured()}
         if self.configured():
             return {"mode": "tunnel", "url": self.configured()}
-        alive = self._tunnel is not None and self._tunnel.process is not None and self._tunnel.process.poll() is None
+        alive = (self._tunnel is not None and self._tunnel.process is not None
+                 and self._tunnel.process.poll() is None and not self._tunnel.gone())
         return {"mode": "auto", "url": self._tunnel.public_url if alive and self._tunnel.public_url else ""}
 
     async def base_url(self) -> str:
@@ -169,7 +170,9 @@ class PublicPages:
         async with self._lock:
             tunnel = self._tunnel
             if tunnel is not None and tunnel.process is not None and tunnel.process.poll() is None and tunnel.public_url:
-                return str(tunnel.public_url).rstrip("/")
+                if not tunnel.gone():
+                    return str(tunnel.public_url).rstrip("/")
+                await asyncio.to_thread(tunnel.stop)
             if self._server is None or self._server.task is None or self._server.task.done():
                 with socket.socket() as probe:
                     probe.bind(("127.0.0.1", 0))

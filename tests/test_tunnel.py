@@ -177,6 +177,60 @@ def test_a_second_port_keeps_its_own_link(tmp_path, monkeypatch):
     assert (tmp_path / "tunnel" / "link.json").exists()      # the app's file keeps its name for running keepers
 
 
+def test_a_removed_tunnel_is_recognised_in_the_log(tmp_path):
+    from brain.utils.tunnel import link_gone
+
+    gone = "ERR Register tunnel error from server side error=\"Unauthorized: Tunnel not found\"\n"
+    ok = "INF Registered tunnel connection connIndex=0\n"
+    log = tmp_path / "tunnel.log"
+    for text, answer in ((ok, False), (ok + gone * 2, False), (gone * 9 + ok, False), (ok + gone * 3, True),
+                         ("x" * 20_000 + "\n" + gone * 40, True)):
+        log.write_text(text, encoding="utf-8")
+        assert link_gone(log) is answer, text[-80:]
+    assert not link_gone(tmp_path / "tidak-ada.log") and not link_gone(None)
+
+
+def test_the_keeper_replaces_a_link_cloudflare_removed(tmp_path, monkeypatch):
+    """cloudflared runs on after Cloudflare deletes its quick tunnel, so the dead address stayed in Telegram's
+    buttons for a day."""
+    import subprocess
+    import sys
+
+    from brain.utils import tunnel as tunnels
+
+    log = tmp_path / "tunnel.log"
+    log.write_text('ERR error="Unauthorized: Tunnel not found"\n' * 5, encoding="utf-8")
+    monkeypatch.setattr(tunnels, "link_file", lambda port=8080: tmp_path / f"link-{port}.json")
+    monkeypatch.setattr(tunnels, "_log_for", lambda port: log)
+    monkeypatch.setattr(tunnels, "ANNOUNCE_RETRY_S", 0.0)
+    stuck = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    monkeypatch.setattr(tunnels, "_cloudflared_alive", lambda pid: pid == stuck.pid and stuck.poll() is None)
+    old = "https://mati.trycloudflare.com"
+    tunnels._write_state({"port": 8080, "url": old, "cloudflared_pid": stuck.pid, "announced": old})
+    assert tunnels.kept_link(8080, wait=0) is None      # nobody is handed the dead address
+
+    def fake_start(self, timeout=20.0):
+        self._log_file.write_text("INF Registered tunnel connection\n", encoding="utf-8")   # start() truncates
+        self.public_url = "https://baru.trycloudflare.com"
+        self.process = _FakeProcess(os.getpid(), polls=2)
+        return self.public_url
+
+    monkeypatch.setattr(tunnels.CloudflareTunnel, "start", fake_start)
+    sent: list[str] = []
+    ticks: list[float] = []
+
+    def tick(seconds: float) -> None:
+        ticks.append(seconds)
+        assert len(ticks) < 100, "the keeper still watches a removed link"
+
+    try:
+        tunnels.keep(8080, lambda url: sent.append(url) or True, sleep=tick, rounds=1)
+        stuck.wait(timeout=10)
+    finally:
+        stuck.kill()
+    assert sent == ["https://baru.trycloudflare.com"]
+
+
 @pytest.mark.skipif(not os.path.exists("/proc/self/cmdline"), reason="needs /proc")
 def test_a_reused_pid_is_not_taken_for_cloudflared():
     """After cloudflared stops its number can go to another process; that one is not the link."""

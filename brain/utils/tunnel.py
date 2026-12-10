@@ -12,11 +12,13 @@ the same link. Without the keeper running, the web server opens its own tunnel a
 from __future__ import annotations
 
 import atexit
+import contextlib
 import functools
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 from collections.abc import Callable
@@ -28,6 +30,23 @@ from brain.utils.logger import get_logger
 logger = get_logger(__name__)
 
 _GLOBAL_TUNNEL: CloudflareTunnel | None = None
+
+# What cloudflared logs once Cloudflare has removed a quick tunnel: it keeps retrying, the address is gone.
+_GONE = "Unauthorized: Tunnel not found"
+_CONNECTED = "Registered tunnel connection"
+
+
+def link_gone(log: Path | None) -> bool:
+    """Cloudflare removed this quick tunnel: cloudflared runs on, but its address no longer resolves."""
+    if log is None:
+        return False
+    try:
+        with log.open("rb") as handle:
+            handle.seek(max(0, handle.seek(0, os.SEEK_END) - 8192))
+            tail = handle.read().decode("utf-8", errors="ignore")
+    except OSError:
+        return False
+    return tail.count(_GONE, tail.rfind(_CONNECTED) + 1) >= 3
 
 
 def find_cloudflared_binary() -> Path | None:
@@ -163,6 +182,9 @@ class CloudflareTunnel:
                 self.last_error = ln[:200]
                 return
 
+    def gone(self) -> bool:
+        return link_gone(self._log_file)
+
     def stop(self) -> None:
         """Stop the tunnel process cleanly."""
         global _GLOBAL_TUNNEL
@@ -190,7 +212,7 @@ def get_current_tunnel() -> CloudflareTunnel | None:
 def get_public_url() -> str | None:
     """The public address: this process's own tunnel, else the kept one it adopted."""
     if _GLOBAL_TUNNEL:
-        return _GLOBAL_TUNNEL.public_url
+        return None if _GLOBAL_TUNNEL.gone() else _GLOBAL_TUNNEL.public_url
     if _ADOPTED_PORT is not None:
         return kept_link(_ADOPTED_PORT, wait=0)
     return None
@@ -200,7 +222,7 @@ def link_active() -> bool:
     """A public address is up now (own tunnel running, or the kept one alive)."""
     if _GLOBAL_TUNNEL is not None:
         process = _GLOBAL_TUNNEL.process
-        return bool(_GLOBAL_TUNNEL.public_url and process and process.poll() is None)
+        return bool(_GLOBAL_TUNNEL.public_url and process and process.poll() is None and not _GLOBAL_TUNNEL.gone())
     return _ADOPTED_PORT is not None and kept_link(_ADOPTED_PORT, wait=0) is not None
 
 
@@ -219,6 +241,13 @@ def link_file(port: int = GATEWAY_PORT) -> Path:
     from brain.config.paths import user_data_root
 
     return user_data_root() / "tunnel" / ("link.json" if port == GATEWAY_PORT else f"link-{port}.json")
+
+
+def _log_for(port: int) -> Path:
+    """One cloudflared log per port, so one tunnel's log never speaks for another."""
+    from brain.config.paths import log_file
+
+    return log_file("tunnel.log" if port == GATEWAY_PORT else f"tunnel-{port}.log")
 
 
 def _read_state(port: int) -> dict[str, Any]:
@@ -265,7 +294,7 @@ def kept_link(port: int, wait: float = 30.0) -> str | None:
         if state.get("port") != port or not _alive(state.get("keeper_pid")):
             return None
         url = state.get("url")
-        if isinstance(url, str) and url and _cloudflared_alive(state.get("cloudflared_pid")):
+        if isinstance(url, str) and url and _cloudflared_alive(state.get("cloudflared_pid")) and not link_gone(_log_for(port)):
             return url
         if time.monotonic() >= deadline:
             return None
@@ -284,11 +313,10 @@ def keep(port: int, announce: Callable[[str], bool], *, sleep: Callable[[float],
          rounds: int | None = None) -> None:
     """Keep a cloudflared open to ``port``; send the address with ``announce`` only when it is new.
 
-    When cloudflared stops (network gone, killed), a new one starts after a short pause and its new
-    address is announced. ``rounds`` limits the restarts (tests); None runs until stopped.
+    When cloudflared stops (network gone, killed), or Cloudflare removes its tunnel, a new one starts after a
+    short pause and its new address is announced. ``rounds`` limits the restarts (tests); None runs until stopped.
     """
-    from brain.config.paths import log_file
-
+    log = _log_for(port)
     previous = _read_state(port)
     state: dict[str, Any] = {"port": port, "keeper_pid": os.getpid(), "url": None, "cloudflared_pid": None,
                              "announced": previous.get("announced")}
@@ -302,20 +330,24 @@ def keep(port: int, announce: Callable[[str], bool], *, sleep: Callable[[float],
     try:
         if state["url"]:
             logger.info(f"[tunnel] keeping the running link: {state['url']}")
-            _watch(state, announce, sleep, lambda: _cloudflared_alive(state["cloudflared_pid"]))
-            logger.warning("[tunnel] the adopted cloudflared stopped; opening a new link")
+            pid = state["cloudflared_pid"]
+            _watch(state, announce, sleep, lambda: _cloudflared_alive(pid) and not link_gone(log))
+            logger.warning("[tunnel] the adopted link stopped working; opening a new one")
+            if _cloudflared_alive(pid):        # still running a removed tunnel: only this process goes
+                with contextlib.suppress(OSError):
+                    os.kill(pid, signal.SIGTERM)
             state.update(url=None, cloudflared_pid=None)
             _write_state(state)
         while rounds is None or done < rounds:
             done += 1
-            tunnel = CloudflareTunnel(port=port, log_file=log_file("tunnel.log"), primary=False)
+            tunnel = CloudflareTunnel(port=port, log_file=log, primary=False)
             url = tunnel.start(timeout=60.0)
             if url and tunnel.process is not None:
                 state.update(url=url, cloudflared_pid=tunnel.process.pid, since=time.time())
                 _write_state(state)
                 logger.info(f"[tunnel] kept link: {url}")
-                _watch(state, announce, sleep, functools.partial(_running, tunnel.process))
-                logger.warning("[tunnel] cloudflared stopped; opening a new link")
+                _watch(state, announce, sleep, functools.partial(_running, tunnel))
+                logger.warning("[tunnel] the link stopped working; opening a new one")
             else:
                 logger.warning(f"[tunnel] no link yet: {tunnel.last_error or 'see tunnel.log'}")
             tunnel.stop()
@@ -329,8 +361,8 @@ def keep(port: int, announce: Callable[[str], bool], *, sleep: Callable[[float],
         _write_state(state)
 
 
-def _running(process: subprocess.Popen[str]) -> bool:
-    return process.poll() is None
+def _running(tunnel: CloudflareTunnel) -> bool:
+    return tunnel.process is not None and tunnel.process.poll() is None and not tunnel.gone()
 
 
 def _watch(state: dict[str, Any], announce: Callable[[str], bool], sleep: Callable[[float], None],
