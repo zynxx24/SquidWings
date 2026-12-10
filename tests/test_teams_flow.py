@@ -317,6 +317,7 @@ async def test_a_failed_run_says_why_not_just_that_it_failed(tmp_path: Path) -> 
                              error_message="Error code: 401 - invalid api key")
 
     fake.process = refused  # type: ignore[method-assign]
-    team = manager.create_team("Chat", "", [member("a"), member("b")], None)
+    sender = {"id": "kirim", "name": "Kirim", "kind": "telegram", "config": {"chat_id": ""}, "depends_on": ["a"]}
+    team = manager.create_team("Chat", "", [member("a"), sender], None, style="flow", starts=["a"])
     run = await finish(manager, team.id)
     assert run.status == "failed" and run.error == "Model m tidak menjawab: API key-nya ditolak (401)."

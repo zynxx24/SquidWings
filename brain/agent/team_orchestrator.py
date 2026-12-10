@@ -1979,8 +1979,11 @@ class TeamOrchestrator:
                     continue
                 await asyncio.gather(*(self._run_node(run, team, m) for m in layer))
             if workers and not any(run.agents[m.id]["status"] == "completed" for m in workers):
-                why = next((run.agents[m.id]["error"] for m in workers if run.agents[m.id].get("error")), "")
-                raise RuntimeError(why if why and len(workers) == 1 else f"Semua anggota tim gagal. {why}".strip())
+                # An agent's failure explains the run; a node after it only failed because it got nothing.
+                errors = [run.agents[m.id]["error"] for m in workers if m.kind == "agent" and run.agents[m.id].get("error")]
+                errors = errors or [run.agents[m.id]["error"] for m in workers if run.agents[m.id].get("error")]
+                why = errors[0] if errors else ""
+                raise RuntimeError(why if len(errors) == 1 else f"Semua anggota tim gagal. {why}".strip())
 
             lead_error: Exception | None = None
             if lead and self._is_active(run, team, lead):
@@ -3696,7 +3699,7 @@ class TeamOrchestrator:
                 await self._say(chat_id, SORRY_TEXT)
                 await self._alert(team, f"satu pengirim ({run.trigger.get('sender', '?')}) tidak terjawab. {reason}")
             else:
-                await self._say(chat_id, f"{team.name} gagal: {reason}"[:3800])
+                await self._say_rich(chat_id, f"{team.name} gagal: {reason}"[:3800])
         if run.status == "completed" and run.files:
             # Files the flow made reach the chat too, also when no Telegram node sent them.
             await self._send_run_files(run, chat_id, run.files)
