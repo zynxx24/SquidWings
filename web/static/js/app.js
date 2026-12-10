@@ -90,12 +90,7 @@
     `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
   document.querySelectorAll('[data-icon]').forEach(el => { el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon)); });
 
-  if (window.DOMPurify) {
-    window.DOMPurify.addHook('afterSanitizeAttributes', node => {
-      if (node.tagName === 'A') { node.setAttribute('target', '_blank'); node.setAttribute('rel', 'noopener noreferrer'); }
-    });
-  }
-  // Model output can carry text from web pages, so it never reaches innerHTML unsanitized.
+  // Model output can carry text from web pages, so it never reaches innerHTML unsanitized (safe-html.js).
   // An image written as a relative path (![chart](plot.png)) is a file in this chat's folder,
   // so it is loaded through the session file endpoint. Absolute and data: URLs are left alone.
   const RELATIVE_SRC = /^(?![a-z][a-z0-9+.-]*:|\/|#)/i;
@@ -145,9 +140,9 @@
   });
 
   const md = raw => {
-    if (!(window.marked && window.DOMPurify)) return esc(raw).replace(/\n/g, '<br>');
+    if (!(window.marked && window.sqClean)) return esc(raw).replace(/\n/g, '<br>');
     const { text, found } = takeMath(raw || '');
-    const clean = putMath(window.DOMPurify.sanitize(window.marked.parse(text)), found);
+    const clean = putMath(window.sqClean(window.marked.parse(text)), found);
     if (!clean.includes('<img')) return clean;
     const doc = new DOMParser().parseFromString(`<body>${clean}</body>`, 'text/html');
     doc.querySelectorAll('img').forEach(img => {

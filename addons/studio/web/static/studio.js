@@ -1190,7 +1190,7 @@
   const Chat = (() => {
     const log = $('chat-log');
     let ws = null, busy = false, loadedFor = '', bubble = null, text = '', steps = [];
-    const html = t => (window.marked && window.DOMPurify ? window.DOMPurify.sanitize(window.marked.parse(t || '')) : esc(t).replace(/\n/g, '<br>'));
+    const html = t => (window.marked && window.sqClean ? window.sqClean(window.marked.parse(t || '')) : esc(t).replace(/\n/g, '<br>'));
     function add(kind, inner) {
       const div = document.createElement('div');
       div.className = `st-msg ${kind}`;

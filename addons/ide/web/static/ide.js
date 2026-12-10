@@ -853,7 +853,7 @@
     if (MARKDOWN.test(path)) {
       const open = S.tabs.find(tb => tb.id === `file:${path}`);
       const text = open && S.active === open.id ? S.view.state.doc.toString() : open ? open.state.doc.toString() : (await api(`${P()}/file?path=${encodeURIComponent(path)}`)).text || '';
-      const html = window.DOMPurify ? window.DOMPurify.sanitize(window.marked.parse(text)) : esc(text);
+      const html = window.sqClean ? window.sqClean(window.marked.parse(text)) : esc(text);
       const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
       doc.querySelectorAll('img[src]').forEach(img => {
         const src = img.getAttribute('src');
