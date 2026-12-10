@@ -19,7 +19,7 @@ from brain.harness.briefing import skill_guidance
 from brain.harness.tiers import scaffold_for
 from brain.utils import extract as extract_module
 from brain.utils import local_ocr
-from brain.utils.extract import extract, intent_of
+from brain.utils.extract import Extracted, extract, intent_of
 from web import pending_uploads
 
 # The real OCR engine is optional on a dev box; the fake-OCR tests above still cover the flow.
@@ -451,3 +451,17 @@ def test_ocr_lines_stay_lines_after_compaction(monkeypatch):
     monkeypatch.setattr(local_ocr, "read_images", lambda images: ["baris satu  \nbaris dua"] * len(images))
     assert "baris satu\nbaris dua" in compact_markdown(extract(_scan(), "s.pdf", ocr=True).markdown)
 
+
+def test_a_document_that_cannot_be_read_says_so(client, monkeypatch):
+    """A damaged or hostile PDF used to end as "File disimpan", so nobody knew the model never saw it."""
+    monkeypatch.setattr(server, "extract", lambda *args, **kwargs: Extracted("## Halaman 1\n\n![halaman 1](uploads/x/p1.jpg)", 1))
+    out = _upload(client, {"name": "rusak.pdf", "session": "s1"}, b"%PDF-1.7 rusak")
+    assert out["unreadable"] and "tidak bisa dibaca" in out["markdown"]
+    assert "tidak bisa dibaca" in server._upload_summary("rusak.pdf", out)
+
+
+def test_the_upload_step_says_what_was_read(client):
+    """The intake note ("File disimpan") used to replace the pages and characters for every file."""
+    out = _upload(client, {"name": "soal.pdf", "session": "s1"}, _pdf(WORKSHEET))
+    summary = server._upload_summary("soal.pdf", out)
+    assert "3 halaman" in summary and "karakter" in summary and not out["unreadable"]

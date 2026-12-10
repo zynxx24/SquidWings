@@ -49,6 +49,8 @@ GARBLED_MIN_WORDS = 12
 NO_TEXT = "[Tidak ada teks yang bisa dibaca dari file ini.]"
 GARBLED = "[Lapisan teks halaman ini rusak (font tanpa peta huruf), jadi halaman dibaca dari gambarnya.]"
 OCR_FAILED = "[Gambar ini belum terbaca.]"
+UNREADABLE = ("[Teks file ini tidak bisa dibaca: mungkin rusak, terkunci, atau berisi gambar tanpa tulisan. "
+              "Beri tahu pengguna, jangan menebak isinya.]")
 TOO_BIG = "[Arsip ini terlalu besar untuk dibuka: {size} MB setelah dibuka, batasnya {limit} MB.]"
 
 PREVIEW_FOLDERS = ("docProps/", "Thumbnails/")
@@ -336,6 +338,14 @@ def _add_ocr(result: Extracted, prefix: str) -> None:
         note = OCR_FAILED if text is None else text
         if note:
             result.markdown = f"{result.markdown[:link.end()]}\n\n{note}{result.markdown[link.end():]}"
+
+
+def has_text(markdown: str) -> bool:
+    """Whether anything readable came out: more than page headings, pictures and our own notes."""
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", markdown)
+    for note in (NO_TEXT, GARBLED, OCR_FAILED):
+        text = text.replace(note, "")
+    return bool(re.sub(r"(?m)^#{1,6} Halaman \d+\s*$", "", text).strip())
 
 
 def extract(data: bytes, name: str, prefix: str = "", ocr: bool = False) -> Extracted:

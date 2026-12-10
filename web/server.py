@@ -67,7 +67,15 @@ from brain.utils import (
     shared_files,
     web_terminal,
 )
-from brain.utils.extract import DOCUMENT_SUFFIXES, Extracted, extract, intent_of, save_images
+from brain.utils.extract import (
+    DOCUMENT_SUFFIXES,
+    UNREADABLE,
+    Extracted,
+    extract,
+    has_text,
+    intent_of,
+    save_images,
+)
 from brain.utils.extract import Image as ExtractedImage
 from brain.utils.helpers import format_tokens, generate_session_id, is_valid_session_id
 from brain.utils.logger import get_logger
@@ -1004,11 +1012,15 @@ def _upload_payload(name: str, ext: str, data: bytes, session: str) -> dict[str,
         found.images[0].text = text
         found.markdown = "\n\n".join(part for part in (found.markdown, text, layout) if part)
     full = compact_markdown(found.markdown.strip())
+    unreadable = ext in DOCUMENT_SUFFIXES and not has_text(full)
+    if unreadable:
+        full = f"{full}\n\n{UNREADABLE}".strip()
     fitted = fit_markdown(full, UPLOAD_INLINE_CHARS)
     result: dict[str, Any] = {
         "name": name, "pages": found.pages, "scanned": found.scanned, "markdown": fitted, "chars": len(fitted),
         "total_chars": len(full), "truncated": len(fitted) < len(full), "images": len(found.images), "saved": "",
         "ocr_read": sum(bool(item.text) for item in found.images), "ocr_failed": found.ocr_failed,
+        "unreadable": unreadable, "findings": received.findings if received is not None else [],
     }
     if folder and full:
         folder.mkdir(parents=True, exist_ok=True)
@@ -1093,9 +1105,13 @@ async def upload_file(request: Request, name: str = "file.txt", session: str = "
 
 def _upload_summary(name: str, result: dict[str, Any]) -> str:
     """One line on what came out of a file, for the steps under the answer."""
-    if result.get("blocked") or result.get("intake"):
+    if result.get("blocked") or result.get("skill") or name.lower().endswith(".zip"):
         return f"{name}: {result.get('intake') or 'diterima'}"
-    parts = [f"{name}: {result.get('total_chars', 0):,} karakter".replace(",", ".")]
+    if result.get("unreadable"):
+        parts = [f"{name}: teksnya tidak bisa dibaca (rusak, terkunci, atau gambar tanpa tulisan). "
+                 "Coba simpan ulang atau kirim versi lain"]
+    else:
+        parts = [f"{name}: {result.get('total_chars', 0):,} karakter".replace(",", ".")]
     if result.get("pages"):
         parts.append(f"{result['pages']} halaman")
     if result.get("images"):
@@ -1104,6 +1120,8 @@ def _upload_summary(name: str, result: dict[str, Any]) -> str:
         parts.append(f"{result['ocr_failed']} gambar belum terbaca")
     if result.get("truncated"):
         parts.append("teks lengkap tersimpan, AI mencari bagian yang diminta di seluruh file")
+    if result.get("findings"):
+        parts.append("catatan pemindaian: " + "; ".join(result["findings"][:3]))
     return ", ".join(parts)
 
 
