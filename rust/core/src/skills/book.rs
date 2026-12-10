@@ -147,6 +147,52 @@ impl Book {
             .map(|(_, &i)| i)
     }
 
+    /// `lead` conducts `other`: names it in `leads`, or leads a guide that does (any depth).
+    pub fn conducts(&self, lead: usize, other: usize) -> bool {
+        let target = &self.skills[other].name;
+        let mut seen: HashSet<usize> = HashSet::from([lead]);
+        let mut queue = vec![lead];
+        while let Some(i) = queue.pop() {
+            for name in &self.skills[i].leads {
+                if name == target {
+                    return true;
+                }
+                if let Some(next) = self.get(name)
+                    && seen.insert(next)
+                {
+                    queue.push(next);
+                }
+            }
+        }
+        false
+    }
+
+    /// `lead` has work to lead here: it conducts another picked guide, or no other guide (outside the UI
+    /// design pool) was picked. Colour asked for inside a web job conducts nothing there, so it does not lead.
+    fn heads(&self, lead: usize, chosen: &[usize]) -> bool {
+        let mut others = chosen.iter().copied().filter(|&o| o != lead && self.skills[o].pool != DESIGN_POOL).peekable();
+        others.peek().is_none() || others.any(|o| self.conducts(lead, o))
+    }
+
+    /// The guide that leads this request. Only a guide with `leads` that is the most relevant one, or
+    /// conducts it, may lead ("landing page warna hangat" stays a web job); of those, the one no other
+    /// conducts (the director over the colour and 3D guides it calls in).
+    pub fn lead(&self, chosen: &[usize]) -> Option<usize> {
+        // Members of the UI design pool are never the main guide: the rotation swaps them for a partner.
+        let first = *chosen.iter().find(|&&i| self.skills[i].pool != DESIGN_POOL)?;
+        let leaders: Vec<usize> = chosen
+            .iter()
+            .copied()
+            .filter(|&i| {
+                !self.skills[i].leads.is_empty() && (i == first || self.conducts(i, first)) && self.heads(i, chosen)
+            })
+            .collect();
+        leaders
+            .iter()
+            .copied()
+            .find(|&i| !leaders.iter().any(|&o| o != i && self.conducts(o, i) && !self.conducts(i, o)))
+    }
+
     /// The guides for a prompt, most relevant first, then their companions.
     pub fn select(
         &self,
@@ -176,18 +222,36 @@ impl Book {
         }
         // Python's sort(reverse=True) is stable: equal scores keep load order.
         scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-        let chosen: Vec<usize> =
+        let mut chosen: Vec<usize> =
             scored.into_iter().map(|(_, i)| i).filter(|&i| self.skills[i].companion.is_empty()).collect();
-        let mut picked: Vec<usize> = match self.design_partner(user_input, task, &awake, history) {
-            Some(partner) => {
-                let mut rest: Vec<usize> = chosen.into_iter().filter(|&i| self.skills[i].pool != DESIGN_POOL).collect();
-                rest.truncate(head(rest.len(), limit));
-                rest.push(partner);
-                rest
-            }
-            None => {
-                let n = head(chosen.len(), limit);
-                chosen[..n].to_vec()
+        // A guide for just talking steps aside when the request also asks for work ("pusing, error npm").
+        if chosen.iter().any(|&i| !self.skills[i].solo) {
+            chosen.retain(|&i| !self.skills[i].solo);
+        }
+        let mut picked: Vec<usize> = if let Some(lead) = self.lead(&chosen) {
+            // The lead owns the work and its look, so the rotating UI design partner stays out; the
+            // guides it conducts come before unrelated ones.
+            let mut rest: Vec<usize> = chosen
+                .iter()
+                .copied()
+                .filter(|&i| i != lead && (self.skills[i].pool != DESIGN_POOL || self.conducts(lead, i)))
+                .collect();
+            rest.sort_by_key(|&i| !self.conducts(lead, i));
+            rest.truncate(head(rest.len(), limit));
+            std::iter::once(lead).chain(rest).collect()
+        } else {
+            match self.design_partner(user_input, task, &awake, history) {
+                Some(partner) => {
+                    let mut rest: Vec<usize> =
+                        chosen.into_iter().filter(|&i| self.skills[i].pool != DESIGN_POOL).collect();
+                    rest.truncate(head(rest.len(), limit));
+                    rest.push(partner);
+                    rest
+                }
+                None => {
+                    let n = head(chosen.len(), limit);
+                    chosen[..n].to_vec()
+                }
             }
         };
         let names: Vec<String> = picked.iter().map(|&i| self.skills[i].name.clone()).collect();
@@ -309,5 +373,46 @@ mod tests {
         assert_eq!(names(book.visible(&[], "")), ["build-web", "design-ui", "aislop"]);
         assert!(book.index_text(&[], "", "", &HashMap::new(), 0, 3).contains("(Plus 3 stored skills"));
         assert_eq!(head(5, -2), 3);
+    }
+
+    #[test]
+    fn a_lead_comes_first_and_keeps_the_ui_partner_out() {
+        let mut director = skill("sutradara", &["video"], "core");
+        director.leads = vec!["warna".into(), "studio".into()];
+        let mut colour = skill("warna", &["warna", "grading"], "core");
+        colour.leads = vec!["studio".into()];
+        let mut ui = skill("design-ui", &["warna", "logo"], "core");
+        ui.pool = DESIGN_POOL.into();
+        let mut friend = skill("teman-curhat", &["pusing", "sedih"], "core");
+        friend.solo = true;
+        let book = Book::new(vec![
+            ui,
+            colour,
+            skill("studio", &["studio", "grading"], "core"),
+            director,
+            skill("web-research", &["cari"], "core"),
+            skill("fix-bug", &["error"], "core"),
+            friend,
+            skill("build-web", &["landing page"], "core"),
+        ]);
+        let names = |v: Vec<usize>| v.into_iter().map(|i| book.skills()[i].name.clone()).collect::<Vec<_>>();
+        let none = Vec::new;
+        // The director leads its colour guide; the UI design guide stays out of a video.
+        assert_eq!(names(book.select("video logo grading warna", 2, &[], "", none)), ["sutradara", "warna", "studio"]);
+        // Colour alone leads when no director is called; unrelated guides come after the ones it leads.
+        assert_eq!(names(book.select("cari grading warna di studio", 1, &[], "", none)), ["warna", "studio"]);
+        // Colour that is not the main ask does not lead a web job.
+        let (web, colour_at) = (book.get("build-web").unwrap(), book.get("warna").unwrap());
+        assert_eq!(book.lead(&[web, colour_at]), None);
+        assert_eq!(book.lead(&[colour_at, web]), None);
+        assert_eq!(book.lead(&[colour_at]), Some(colour_at));
+        // Without a lead the old rotation is unchanged.
+        assert_eq!(names(book.select("logo", 2, &[], "", none)), ["design-ui"]);
+        // The friend steps aside for work, and stays when the person only wants to talk.
+        assert_eq!(names(book.select("pusing, error terus", 2, &[], "", none)), ["fix-bug"]);
+        assert_eq!(names(book.select("aku sedih", 2, &[], "", none)), ["teman-curhat"]);
+        let (director, colour, studio) =
+            (book.get("sutradara").unwrap(), book.get("warna").unwrap(), book.get("studio").unwrap());
+        assert!(book.conducts(director, studio) && book.conducts(colour, studio) && !book.conducts(colour, director));
     }
 }

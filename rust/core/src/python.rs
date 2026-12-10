@@ -691,7 +691,7 @@ impl Skill {
     #[pyo3(signature = (*, name, description, triggers, body, requires = Vec::new(), scope = "core".to_string(),
         context = Vec::new(), tasks = Vec::new(), tools = Vec::new(), companion = Vec::new(), pool = String::new(),
         wants = Vec::new(), root = None, guides = Vec::new(), origin = String::new(), upstream_file = None,
-        adapted = false))]
+        adapted = false, leads = Vec::new(), solo = false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         name: String,
@@ -711,6 +711,8 @@ impl Skill {
         origin: String,
         upstream_file: Option<PathBuf>,
         adapted: bool,
+        leads: Vec<String>,
+        solo: bool,
     ) -> Self {
         Skill(skill::Skill {
             name,
@@ -730,6 +732,8 @@ impl Skill {
             origin,
             upstream_file,
             adapted,
+            leads,
+            solo,
         })
     }
 
@@ -796,6 +800,14 @@ impl Skill {
     #[getter]
     fn wants<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
         tuple(py, &self.0.wants)
+    }
+    #[getter]
+    fn leads<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        tuple(py, &self.0.leads)
+    }
+    #[getter]
+    fn solo(&self) -> bool {
+        self.0.solo
     }
     #[getter]
     fn guides<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
@@ -917,6 +929,12 @@ impl SkillBook {
     ) -> PyResult<Vec<Py<Skill>>> {
         let found = self.book.companions(&self::text(text)?, &texts(picked)?);
         Ok(self.pick(py, found))
+    }
+
+    /// The guide that leads these picked guides (names in relevance order), or None.
+    fn lead(&self, py: Python<'_>, picked: &Bound<'_, PyAny>) -> PyResult<Option<Py<Skill>>> {
+        let at: Vec<usize> = texts(picked)?.iter().filter_map(|name| self.book.get(name)).collect();
+        Ok(self.book.lead(&at).map(|i| self.objects[i].clone_ref(py)))
     }
 
     #[pyo3(signature = (pool, task = ""))]

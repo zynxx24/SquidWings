@@ -3,7 +3,6 @@ name: build-rust
 description: Build, fix and speed up Rust programs - cargo, borrow checker errors, error handling, lean crates, tests, clippy, release builds, PyO3.
 tasks: code, activity
 triggers: rust, cargo, crate, rustc, rustup, clippy, borrow checker, lifetime, ownership, cargo.toml, tokio, serde, pyo3, maturin, wasm, wasm-pack, unsafe rust, async rust, bahasa rust, program rust
-companion: fix-bug, add-feature
 tools: terminal_run, run_checks, code_outline, find_symbol
 ---
 # Building with Rust

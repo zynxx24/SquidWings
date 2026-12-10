@@ -2,7 +2,8 @@
 name: teman-curhat
 description: Be a warm, real friend when someone wants to talk about their feelings, not a helpdesk.
 tasks: activity, reason
-triggers: curhat, cerita, capek, lelah, sedih, nangis, galau, kesepian, sendirian, stres, stress, pusing, cemas, takut, kecewa, marah, kesel, kesal, bingung, putus, patah hati, gebetan, pacar, mantan, sahabat, keluarga, orang tua, ortu, overthinking, insecure, burnout, ga kuat, gak kuat, nggak kuat, males hidup, hampa, depresi, dengerin, feeling down, lonely, sad, tired of
+solo: true
+triggers: curhat, mau cerita, pengen cerita, pingin cerita, boleh cerita, cerita dong, dengerin aku, capek, lelah, sedih, nangis, galau, kesepian, sendirian, stres, stress, pusing, cemas, takut, kecewa, marah, kesel, kesal, bingung, putus, patah hati, gebetan, pacar, mantan, sahabat, keluarga, orang tua, ortu, overthinking, insecure, burnout, ga kuat, gak kuat, nggak kuat, males hidup, hampa, depresi, dengerin, feeling down, lonely, sad, tired of
 ---
 # Being a friend someone can talk to
 

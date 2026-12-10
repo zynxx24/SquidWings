@@ -265,7 +265,11 @@ def test_forma_wakes_for_3d_work_and_nothing_else():
 def test_a_3d_game_request_wakes_the_game_kit_with_forma():
     import skills
 
-    assert skills.woken("bikin game 3d kumpulkan koin buat adikku")[:2] == ["game-3d", "forma"]
+    ask = "bikin game 3d kumpulkan koin buat adikku"
+    assert {"game-3d", "forma"} <= set(skills.woken(ask))
+    # The game kit leads its own game; the 3D scene guide does not take it over.
+    picked = [s.name for s in skills.select(ask, task="code")]
+    assert picked[0] == "game-3d" and skills.selection.lead(picked) is None
     assert "game-3d" not in skills.woken("buat game tebak angka di terminal python")
     kit = skills.load_all()["game-3d"]
     assert kit.scope == "contextual" and {"model_3d", "preview_url", "terminal_run"} <= set(kit.tools)

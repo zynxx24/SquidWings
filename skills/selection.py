@@ -88,6 +88,12 @@ def companions(text: str, picked: list[str]) -> list[Skill]:
     return book().companions(text, picked)
 
 
+def lead(picked: Iterable[str]) -> Skill | None:
+    """The guide that leads these picked guides (names, most relevant first): one with ``leads`` that has
+    work to lead here. The others then support it."""
+    return book().lead(list(picked))
+
+
 def tools_for(active: Iterable[str]) -> list[str]:
     """Tools the awake contextual skills need."""
     return book().tools_for(list(active))

@@ -1,5 +1,16 @@
 # Catatan perubahan
 
+## 2026-12-10: AI paham sutradara, 3D, dan warna, dan tidak bingung oleh tumpukan panduan
+
+- **Panduan baru `sutradara`.** Setiap video, film pendek, animasi, iklan, atau Reels dikerjakan seperti sutradara: brief, treatment, naskah final, shot list (ukuran shot, sudut, gerak kamera, alasan potong), color script, satu mesin pembuat, suara, lalu memeriksa framenya sendiri. Ia memilih mesinnya (Studio, adegan 3D, animate, motlab, Remotion) dan memanggil panduan lain sebagai kru.
+- **Panduan baru `adegan-3d`.** Memilih jalur (objek Forma, three.js di video HyperFrames seperti video Letusan Toba, layer 3D Studio, game), lalu objek, cahaya tiga titik, lensa dan gerak kamera, material, tone mapping, dan melihat hasilnya.
+- **Panduan baru `warna`.** Palet dari tujuan, color script antar-adegan, urutan grading (koreksi dulu, baru gaya, kulit dilindungi), `grade` dan LUT di Studio, perintah ffmpeg yang sudah dicoba, mewarnai ulang foto, dan cek kontras.
+- **Panduan baru `asisten-pribadi`.** Jadwal, to-do, email, cari harga, anggaran. Jujur soal pengingat: chat tidak bisa berbunyi sendiri, jadi ia mengarahkan ke template Tim agent "Alarm bangun dan pengingat jadwal" (Telegram).
+- **Satu pemimpin per permintaan.** Sebelumnya permintaan video bisa membawa empat panduan setara (sampai 31 ribu karakter), termasuk panduan desain web. Sekarang satu panduan memimpin dan dikirim utuh, krunya hanya daftar bagian yang dibuka saat perlu, dan panduan desain web tidak ikut ke video, 3D, atau foto. Contoh: video 3D logo dengan grading turun dari 30 ribu ke 14 ribu karakter panduan.
+- **Diperbaiki: mode curhat di pertanyaan teknis.** "Pusing, error npm terus" dan "bingung kenapa render gelap" tidak lagi memuat panduan teman curhat. Curhat sungguhan tetap mendapatkannya.
+- **Diperbaiki: panduan Rust di setiap bug.** Error npm atau Python tidak lagi membawa panduan Rust; bug Rust tetap mendapatkannya.
+- Mengunduh atau meringkas video tidak lagi membawa panduan voice-over.
+
 ## 2026-12-10: pembukaan lewat tunnel lebih cepat, Tim agent dimuat saat dibuka, dan tampilan mode gelap di README dan situs
 
 - **Membuka SquidWings lewat link HP jauh lebih hemat.** Setiap file statis di halaman kini punya sidik versi (`?v=...`) dan disimpan browser. Pembukaan kedua mengambil 25 dari 27 file langsung dari cache, hanya sekitar 1 KB yang lewat jaringan; sebelumnya browser menanyakan ulang setiap file. File yang diubah otomatis dapat sidik baru, jadi tidak pernah basi.

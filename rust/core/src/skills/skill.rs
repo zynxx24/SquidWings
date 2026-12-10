@@ -148,6 +148,11 @@ pub struct Skill {
     /// Rotation pool it belongs to, and pools whose partner it wants.
     pub pool: String,
     pub wants: Vec<String>,
+    /// Guides this one conducts: when it is picked with them it leads the work, and they support it.
+    pub leads: Vec<String>,
+    /// A guide for when nothing else is asked (a friend to talk to): it steps aside when a guide for a
+    /// task is picked too.
+    pub solo: bool,
     /// Folder skills: where the companion files are, and which guides there are.
     pub root: Option<PathBuf>,
     pub guides: Vec<String>,
@@ -188,6 +193,8 @@ impl Skill {
             companion: comma_list(get("companion"), false),
             pool: pytext::strip(get("pool")).to_lowercase(),
             wants: comma_list(get("wants"), true),
+            leads: comma_list(get("leads"), false),
+            solo: matches!(get("solo").to_lowercase().as_str(), "true" | "yes" | "ya" | "1"),
             guides: root.as_deref().map(guides).unwrap_or_default(),
             root,
             ..Skill::default()
@@ -237,6 +244,17 @@ mod tests {
         assert_eq!(skill.missing(), ["not-a-program-x"]);
         assert_eq!(skill.guide("refs/a.md").unwrap().as_deref(), Some("a"));
         assert_eq!(skill.guide("../x.md").unwrap(), None);
+        assert!(skill.leads.is_empty() && !skill.solo);
+    }
+
+    #[test]
+    fn reads_leads_and_solo() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lead.md");
+        std::fs::write(&path, "---\nname: lead\nleads: studio, Warna\nsolo: Ya\n---\nx\n").unwrap();
+        let skill = Skill::from_file(&path, false).unwrap().unwrap();
+        assert_eq!(skill.leads, ["studio", "Warna"]);
+        assert!(skill.solo);
     }
 
     #[test]

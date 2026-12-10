@@ -375,7 +375,9 @@ def test_folder_skills_load_with_guides_and_requirements(monkeypatch: pytest.Mon
     assert animate.root is not None and "craft.md" in animate.guides
     assert animate.requires == ("node", "ffmpeg")
     assert "SKILL.md" not in animate.guides
-    assert skills.select("tolong buat video animasi tentang sejarah internet")[0].name == "animate"
+    # The director leads a video and calls the animation guide in as its crew.
+    picked = [s.name for s in skills.select("tolong buat video animasi tentang sejarah internet")]
+    assert picked[0] == "sutradara" and "animate" in picked
     monkeypatch.setenv("SKILLS_DISABLED", "animate, fix-bug")
     skills.load_all.cache_clear()
     try:
@@ -442,9 +444,9 @@ def test_contextual_skills_stay_dormant_without_context() -> None:
     # "animasi" for a CSS hover is not a video: the context words must match too.
     assert skills.woken("tambah animasi hover di tombol") == []
     assert "animate" not in [s.name for s in skills.select("tambah animasi hover di tombol")]
-    # A video request also wakes video-audio, whose table sends illustrated animation to animate
-    # and other videos to HyperFrames or Remotion.
-    assert skills.woken("bikin video animasi 30 detik") == ["animate", "video-audio"]
+    # A video request also wakes video-audio and the director, who picks one engine (animate,
+    # HyperFrames, Remotion) for it; summarising a video wakes no director.
+    assert skills.woken("bikin video animasi 30 detik") == ["animate", "sutradara", "video-audio"]
     assert skills.woken("tolong ringkas video youtube ini") == ["video-audio"]
     assert skills.woken("buat laporan penjualan bulan ini") == []
 

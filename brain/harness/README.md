@@ -25,6 +25,7 @@ Lapisan yang membuat model murah terasa pintar dan menjaga prompt tetap hemat sa
 - **Trigger berbobot IDF.** Kata yang dimiliki banyak skill ("desain") bobotnya kecil, kata khusus ("gsap") besar. Skill khusus yang dibangunkan permintaan ini bobotnya dua kali lipat.
 - **Tool tersembunyi.** 100+ tool toolbox tidak dikirim ke model sampai diminta; `find_tools` mencarinya dengan BM25.
 - **Anggaran per tier.** Model lite mendapat tool dan panduan lebih sedikit dan lebih pendek.
+- **Satu pemimpin per permintaan.** Panduan dengan `leads:` (sutradara, adegan-3d, warna, asisten-pribadi) memimpin kalau ia yang paling relevan: dikirim utuh dan paling depan, panduan krunya hanya sebagai daftar bagian, dan `briefing.py` menulis blok peran (pemimpin, kru, gerbang yang tetap wajib). Panduan `solo:` (teman-curhat) mundur kalau ada pekerjaan lain. Rinciannya di `skills/README.md`.
 
 ## Awalan prompt yang tetap (cache provider)
 

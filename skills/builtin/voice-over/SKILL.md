@@ -4,7 +4,7 @@ description: Voice-over untuk video - naskah suara bertimestamp (mic.txt), trek 
 triggers: voice over, voice-over, voiceover, isi suara, suara video, narasi, narator, dubbing, sulih suara, naskah suara, mic.txt, tts, text to speech, gemini tts, suara ai, video tanpa suara, belum ada suara, kasih suara, tambah suara, bacakan naskah
 scope: contextual
 context: video, reels, tiktok, shorts, promo, iklan, explainer, remotion, hyperframes, studio, render, mp4, naskah, script, narasi
-companion: video-audio, animate, aislop
+companion: animate
 tools: voice_track, video_add_voice, voice_speak, voice_list, transcribe, video_check, video_render, read_file, file_write, file_patch, share_file
 ---
 # Voice-over untuk video
