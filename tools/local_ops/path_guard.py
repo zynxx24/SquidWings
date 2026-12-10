@@ -50,7 +50,7 @@ def resolve_inside(workspace: Path, raw_path: str, *, must_exist: bool = False) 
         resolved = candidate.resolve(strict=must_exist)
     except FileNotFoundError as exc:
         raise PathGuardError(f"path does not exist: {raw_path}") from exc
-    except (OSError, RuntimeError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:   # ValueError: a NUL byte in the path
         raise PathGuardError(f"path not accessible: {raw_path}") from exc
 
     try:

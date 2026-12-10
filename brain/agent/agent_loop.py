@@ -1063,24 +1063,23 @@ class AgentLoop:
                     return {"success": False, "error": refused, "tool_name": tool_name, "refused": True}
             self._apply_workspace(resolved_name, arguments, harness.workspace)
 
-        # Ensure workspace-aware tools receive an explicit workspace. An alias ("grep")
-        # must get it too, so look up the name the registry will actually run.
-        workspace_key = WORKSPACE_TOOLS.get(self._tool_registry.resolve_name(tool_name))
-        if (
-            workspace_key
-            and isinstance(arguments, dict)
-            and not arguments.get(workspace_key)
-        ):
+        # The workspace is the jail of every workspace-aware tool, so the harness sets it and whatever the model
+        # sent is dropped (it is not in the schema the model sees). An alias ("grep") must get it too, so look
+        # up the name the registry will actually run.
+        resolved = self._tool_registry.resolve_name(tool_name)
+        workspace_key = WORKSPACE_TOOLS.get(resolved)
+        if workspace_key and isinstance(arguments, dict):
             import os as _os
 
             from brain.utils.workspace_context import get_active_workspace as _gaw
-            _ws = _gaw() or _os.getenv("SQUIDWINGS_WORKSPACE", "").strip()
-            if _ws:
-                arguments[workspace_key] = _ws
+            arguments.pop(workspace_key, None)
+            _ws = (harness.workspace if harness else "") or _gaw() or _os.getenv("SQUIDWINGS_WORKSPACE", "").strip()
+            declared = self._tool_registry.get_schema(resolved)
+            if _ws and declared and any(p.name == workspace_key for p in declared.parameters):
+                arguments[workspace_key] = str(_ws)
 
         # Outside text in this chat: commands that run as root, run fetched installers, upload files or push need
         # the user's yes.
-        resolved = self._tool_registry.resolve_name(tool_name)
         if resolved in policy_engine.SHELL_TOOLS and isinstance(arguments, dict):
             command = str(arguments.get("command") or arguments.get("answer") or "")
             if command.strip():

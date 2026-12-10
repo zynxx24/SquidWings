@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import random
 from typing import Any
 
 import pytest
@@ -397,6 +398,18 @@ def test_text_diff_and_similarity():
     out = ok("text_diff", a="a\nb\nc", b="a\nB\nc")
     assert out["added_lines"] == 1 and out["removed_lines"] == 1
     assert ok("text_similarity", a="kitten", b="sitting", ignore_case=False)["levenshtein"] == 3
+
+
+def test_similarity_of_long_near_identical_texts_stays_high():
+    words = ["toko", "kami", "menjual", "kopi", "teh", "gula", "beras", "minyak", "telur", "setiap", "hari", "buka", "pukul", "delapan", "pagi"]
+    pick = random.Random(1)
+    text = " ".join(pick.choice(words) for _ in range(400))
+    changed = text.replace("kopi", "susu", 3)
+    # difflib's autojunk once scored these about 0.93, as if a good part of the text differed.
+    assert ok("text_similarity", a=text, b=changed)["ratio"] > 0.98
+    assert ok("text_diff", a=text, b=changed)["similarity"] > 0.98
+    long = ok("text_similarity", a=text * 20, b=changed * 20)
+    assert long["ratio_unit"] == "kata" and long["levenshtein_chars"] == 2000
 
 
 def test_case_convert_splits_identifiers():

@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -24,6 +24,7 @@ from brain.agent.group_chat import (
 from web import pending_uploads
 
 router = APIRouter(prefix="/api/groups", tags=["AI groups"])
+MessageId = Annotated[int | None, Query(ge=0, le=2**62)]   # SQLite holds 63-bit integers
 
 
 class MemberInput(BaseModel):
@@ -134,7 +135,8 @@ async def delete_group(group_id: str, request: Request) -> dict[str, Any]:
 
 
 @router.get("/{group_id}/messages")
-async def messages(group_id: str, request: Request, before: int | None = None, after: int | None = None) -> dict[str, Any]:
+async def messages(group_id: str, request: Request, before: MessageId = None,
+                   after: MessageId = None) -> dict[str, Any]:
     chat = service(request)
     found(chat, group_id)
     items = chat.store.messages(group_id, before=before, after=after, limit=PAGE)

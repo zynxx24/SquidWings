@@ -144,11 +144,12 @@ WORKSPACE_TOOLS: dict[str, str] = {
             "vault_graph_build", "vault_neighbours", "vault_explain",
             "vault_health", "vault_search", "vault_read", "vault_recall", "vault_write",
             "project_overview", "code_outline", "find_symbol", "run_checks", "code_graph", "aislop_scan",
-            "web_research", "extract_files",
+            "web_research", "extract_files", "security_scan",
             "file_find", "file_read_many", "file_copy", "file_replace_all", "archive", "media_convert",
         ),
         "workspace_path",
     ),
+    "discard_changes": "workspace",
     "graphify_ingest": "workspace",
     "graphify_query": "workspace",
 }
@@ -355,6 +356,8 @@ class ToolRegistry:
                 tool_name=tool_name,
             )
 
+        # A null argument means "not given": the tool's own default applies.
+        arguments = {k: v for k, v in arguments.items() if v is not None}
         logger.info(
             f"[tool_registry] Executing: {tool_name} "
             f"(args={list(arguments.keys())})"

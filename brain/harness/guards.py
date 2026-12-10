@@ -150,8 +150,9 @@ def normalize_arguments(
     if not properties:
         return arguments, None, False
 
-    fixed = dict(arguments)
-    repaired = False
+    # "null" means "not given": a tool then uses its default instead of failing on None.
+    fixed = {k: v for k, v in arguments.items() if v is not None}
+    repaired = len(fixed) != len(arguments)
     for name in properties:
         if name in fixed:
             continue

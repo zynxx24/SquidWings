@@ -305,6 +305,16 @@ def test_examples_are_made_once(make: Any) -> None:
         assert all(m["instructions"] for m in example["members"])
 
 
+def test_api_refuses_message_ids_sqlite_cannot_hold(make: Any) -> None:
+    chat, _, group = make()
+    app = FastAPI()
+    app.include_router(group_api.router)
+    app.state.group_chat = chat
+    with TestClient(app) as client:
+        for query in ("before=99999999999999999999", "after=99999999999999999999", "after=-1"):
+            assert client.get(f"/api/groups/{group.id}/messages?{query}").status_code == 422
+
+
 def test_api(make: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     chat, fake, group = make()
     app = FastAPI()

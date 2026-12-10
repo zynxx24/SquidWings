@@ -30,6 +30,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.exception_handlers import http_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -506,6 +507,14 @@ background:#007467;color:#fff;font-weight:600;text-decoration:none}a:focus-visib
 a:focus-visible{outline-color:#E9EEED}}</style></head>
 <body><main><h1>Halaman ini tidak ada</h1><p>Alamatnya mungkin salah ketik, atau halamannya sudah dipindah.</p>
 <a href="/">Kembali ke chat</a></main></body></html>"""
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """422 without the input: echoing a deeply nested or NaN body failed while the error was being written."""
+    detail = [{"type": error.get("type"), "loc": list(error.get("loc", ())), "msg": str(error.get("msg", ""))}
+              for error in exc.errors()[:20]]
+    return JSONResponse({"detail": detail}, status_code=422)
 
 
 @app.exception_handler(404)
@@ -1323,7 +1332,8 @@ async def session_messages(session_id: str) -> dict[str, Any]:
 @app.post("/api/session/{session_id}/title")
 async def update_session_title(session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Update title of a chat session."""
-    title = payload.get("title", "").strip()
+    given = payload.get("title")
+    title = given.strip()[:120] if isinstance(given, str) else ""
     if not title:
         raise HTTPException(status_code=400, detail="Title cannot be empty")
     orch = get_orchestrator()
@@ -1489,7 +1499,8 @@ async def session_stack_status(session_id: str) -> dict[str, Any]:
 async def update_session_stack(session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Change this chat's Ponytail mode, or switch graphify or aislop on and off."""
     stack = _stack(session_id)
-    await asyncio.to_thread(stack.update, **payload)
+    changes = {key: payload[key] for key in ("ponytail", "graphify", "aislop") if key in payload}
+    await asyncio.to_thread(stack.update, **changes)
     return await asyncio.to_thread(stack.status)
 
 
@@ -1762,10 +1773,9 @@ async def preview_list() -> dict[str, Any]:
 @app.post("/api/preview/open")
 async def preview_open(request: Request) -> dict[str, Any]:
     """A link to the dev server on ``port``: local for a browser on this machine, a tunnel link from afar."""
-    body = await request.json()
     try:
-        port = int(body.get("port"))
-    except (TypeError, ValueError):
+        port = int((await request.json()).get("port"))
+    except (AttributeError, TypeError, ValueError, RecursionError):   # not JSON, not an object, not a number
         raise HTTPException(status_code=400, detail="port must be a number") from None
     if not await asyncio.to_thread(preview.listening, port):
         raise HTTPException(status_code=404, detail=f"Belum ada server di port {port}.")

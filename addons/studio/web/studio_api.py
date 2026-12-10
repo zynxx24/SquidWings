@@ -62,6 +62,14 @@ _FONT_FILE_RE = re.compile(r"^[A-Za-z0-9/_.-]{5,200}$")
 _EXPORT_SECONDS = 6 * 3600   # the browser export's final mux; the server render has no time limit
 
 
+def _number(value: Any, label: str) -> float:
+    """A number from a JSON body, or 422 naming the field."""
+    try:
+        return float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=422, detail=f"{label} harus angka") from None
+
+
 def _workspace(session: str) -> Path:
     if not is_valid_session_id(session):
         raise HTTPException(status_code=400, detail="Sesi tidak valid")
@@ -118,12 +126,12 @@ async def create_project(session: str, payload: dict[str, Any]) -> dict[str, Any
     base, n = name, 2
     while studio_doc.doc_path(workspace, name).exists():
         name, n = f"{base[:44]}-{n}", n + 1
-    doc = studio_doc.template(int(payload.get("width") or 1080), int(payload.get("height") or 1920),
-                              int(payload.get("fps") or 30), float(payload.get("duration") or 8),
-                              str(payload.get("title") or "Judul video"))
     try:
+        doc = studio_doc.template(int(payload.get("width") or 1080), int(payload.get("height") or 1920),
+                                  int(payload.get("fps") or 30), float(payload.get("duration") or 8),
+                                  str(payload.get("title") or "Judul video"))
         clean, stamp = await asyncio.to_thread(studio_doc.save, workspace, name, doc)
-    except StudioError as exc:
+    except (TypeError, ValueError, OverflowError) as exc:   # StudioError is a ValueError
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"name": name, "doc": clean, "stamp": stamp}
 
@@ -316,7 +324,7 @@ async def start_render(session: str, name: str, payload: dict[str, Any] | None =
     payload = payload or {}
     workspace = _workspace(session)
     _project(session, name)
-    scale = float(payload.get("scale") or 1)
+    scale = _number(payload.get("scale") or 1, "scale")
     if not 0.1 <= scale <= 2:
         raise HTTPException(status_code=400, detail="scale 0.1-2")
     quality = str(payload.get("quality") or "high")
@@ -395,10 +403,16 @@ async def render_still(session: str, name: str, payload: dict[str, Any] | None =
     """A PNG of the frame(s) at the given times, drawn by the engine (what the export will show)."""
     payload = payload or {}
     workspace = _workspace(session)
-    times = [float(t) for t in (payload.get("times") or [payload.get("t") or 0])][:16]
+    times = payload.get("times") or [payload.get("t") or 0]
+    if not isinstance(times, list):
+        raise HTTPException(status_code=422, detail="times harus daftar angka")
+    times = [_number(t, "times") for t in times[:16]]
+    scale = _number(payload.get("scale") or 0.5, "scale")
     try:
-        png = await asyncio.to_thread(renderer.still, workspace, name, times, scale=float(payload.get("scale") or 0.5))
-    except (renderer.RenderError, StudioError) as exc:
+        png = await asyncio.to_thread(renderer.still, workspace, name, times, scale=scale)
+    except StudioError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except renderer.RenderError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     data = png.read_bytes()
     png.unlink(missing_ok=True)
@@ -672,7 +686,7 @@ async def code_new(session: str, payload: dict[str, Any]) -> dict[str, Any]:
         made = await asyncio.to_thread(video_templates.create, _workspace(session), str(payload.get("name") or "video"),
                                        int(payload.get("width") or 1080), int(payload.get("height") or 1920),
                                        str(payload.get("title") or ""))
-    except (StudioError, ValueError) as exc:
+    except (StudioError, TypeError, ValueError, OverflowError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {**made, "url": f"/studio/code?{urlencode({'session': session, 'project': made['project']})}"}
 

@@ -1,5 +1,18 @@
 # Catatan perubahan
 
+## 2026-12-10: pemeriksaan fungsi inti (semua tool dan API web)
+
+**Keamanan**
+
+- **Model tidak bisa lagi memindahkan folder kerja tool.** Harness kini selalu mengisi `workspace_path`; sebelumnya jawaban model yang menyertakannya bisa menulis atau menghapus file di luar folder chat.
+- `discard_changes` dan `security_scan` bekerja di folder chat. Sebelumnya keduanya mengarah ke source SquidWings sendiri.
+
+**Keandalan**
+
+- Argumen `null` dari model dianggap tidak diisi. Sebelumnya 50 tool gagal dengan error Python.
+- Input yang salah ke API web dijawab 4xx, bukan 500: JSON terlalu dalam atau berisi NaN, judul chat bukan teks, id pesan grup yang terlalu besar, byte NUL di path IDE, dan nama atau angka proyek Studio yang salah.
+- Skor kemiripan teks panjang kini benar (teks yang hampir sama dulu dinilai jauh lebih berbeda), dan selesai sekitar satu detik.
+
 ## 2026-12-10: perbaikan dari pemeriksaan menyeluruh (keamanan, keandalan, tampilan)
 
 **Keamanan**

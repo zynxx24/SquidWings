@@ -32,6 +32,21 @@ group("encode", "Encoding, hashing and random values",
 _MAX_TEXT = 2_000_000
 
 
+# Both comparisons are quadratic: these keep an answer within about two seconds.
+_EDIT_CHARS = 2000
+_RATIO_CHARS = 5000
+_RATIO_WORDS = 5000
+
+
+def _ratio(a: str, b: str) -> tuple[float, str]:
+    """How alike two texts are, and the unit compared. ``autojunk`` stays off: it throws away common letters in
+    texts over 200 characters, so near-identical paragraphs scored far too low."""
+    if max(len(a), len(b)) <= _RATIO_CHARS:
+        return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio(), "huruf"
+    wa, wb = a.split()[:_RATIO_WORDS], b.split()[:_RATIO_WORDS]
+    return difflib.SequenceMatcher(None, wa, wb, autojunk=False).ratio(), "kata"
+
+
 def _text(value: Any) -> str:
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
     if len(text) > _MAX_TEXT:
@@ -122,7 +137,7 @@ def regex_test(pattern: str, text: str, flags: str = "", replace: str | None = N
 def text_diff(a: str, b: str, context: int = 2) -> dict[str, Any]:
     la, lb = _text(a).splitlines(), _text(b).splitlines()
     diff = list(difflib.unified_diff(la, lb, "a", "b", n=int(context), lineterm=""))
-    ratio = difflib.SequenceMatcher(None, a, b).ratio()
+    ratio = _ratio(a, b)[0]
     added = sum(1 for d in diff if d.startswith("+") and not d.startswith("+++"))
     removed = sum(1 for d in diff if d.startswith("-") and not d.startswith("---"))
     return {"similarity": round(ratio, 4), "added_lines": added, "removed_lines": removed, "diff": "\n".join(diff[:2000])}
@@ -135,8 +150,12 @@ def text_similarity(a: str, b: str, ignore_case: bool = True) -> dict[str, Any]:
     x, y = (_text(a).lower(), _text(b).lower()) if ignore_case else (_text(a), _text(b))
     wa, wb = set(_WORD.findall(x)), set(_WORD.findall(y))
     jaccard = len(wa & wb) / len(wa | wb) if wa | wb else 1.0
-    return {"ratio": round(difflib.SequenceMatcher(None, x, y).ratio(), 4), "word_jaccard": round(jaccard, 4),
-            "levenshtein": _levenshtein(x[:5000], y[:5000])}
+    ratio, unit = _ratio(x, y)
+    out = {"ratio": round(ratio, 4), "ratio_unit": unit, "word_jaccard": round(jaccard, 4),
+           "levenshtein": _levenshtein(x[:_EDIT_CHARS], y[:_EDIT_CHARS])}
+    if max(len(x), len(y)) > _EDIT_CHARS:   # say so, or the number reads as covering the whole text
+        out["levenshtein_chars"] = _EDIT_CHARS
+    return out
 
 
 def _levenshtein(a: str, b: str) -> int:

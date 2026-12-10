@@ -54,7 +54,7 @@ def test_tree_read_and_save(setup: Any) -> None:
     assert client.put(f"{P}/file?force=1", json={"path": "src/app.js", "text": "paksa", "mtime": opened["mtime"]}).status_code == 200
 
 
-@pytest.mark.parametrize("path", ["../../secret.txt", "/etc/passwd", ".agent_memory/history/index.json", ".session-id"])
+@pytest.mark.parametrize("path", ["../../secret.txt", "/etc/passwd", ".agent_memory/history/index.json", ".session-id", "a\x00b"])
 def test_nothing_outside_the_project_or_private_is_reachable(setup: Any, path: str) -> None:
     client, folder = setup
     (folder / ".agent_memory" / "history").mkdir(parents=True)

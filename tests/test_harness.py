@@ -826,3 +826,62 @@ def test_the_turn_budget_can_be_switched_off_or_moved(monkeypatch) -> None:
     assert turn_token_budget() == 0
     monkeypatch.setenv("AGENT_TURN_TOKEN_BUDGET", "500_000")
     assert turn_token_budget() == 500_000
+
+
+# --- the workspace is the jail: the harness sets it, never the model ------
+
+
+@pytest.mark.parametrize("supervised", [True, False])
+async def test_the_model_cannot_move_the_workspace(registry, tmp_path, supervised) -> None:
+    from brain.utils.workspace_context import set_active_workspace
+
+    seen: list[str] = []
+
+    def search(pattern: str, workspace_path: str = "") -> dict[str, Any]:
+        seen.append(workspace_path)
+        return {"ok": True}
+
+    registry.register(
+        ToolSchema(name="file_search", description="search", parameters=[
+            ToolParameter(name="pattern", param_type=ParamType.STRING, description="p", required=True),
+            ToolParameter(name="workspace_path", param_type=ParamType.STRING, description="w", required=False),
+        ]),
+        search,
+    )
+    set_active_workspace(str(tmp_path))
+    harness = make_harness(registry, tmp_path) if supervised else None
+    client = FakeClient(reply("", [("file_search", {"pattern": "x", "workspace_path": "/"})]), reply("Selesai."))
+    await run(client, registry, harness)
+    assert seen == [str(tmp_path)]
+
+
+def test_every_workspace_argument_is_set_by_the_harness() -> None:
+    from tools.register_tools import register_all_tools
+    from tools.registry.tool_registry import WORKSPACE_TOOLS
+
+    registry = register_all_tools()
+    loose = []
+    for name in registry.get_all_names():
+        schema = registry.get_schema(name)
+        named = {p.name for p in schema.parameters} & {"workspace_path", "workspace"}
+        if named and WORKSPACE_TOOLS.get(name) not in named:
+            loose.append(name)
+    assert loose == []
+
+
+# --- null means "not given" -----------------------------------------------
+
+
+def test_a_null_argument_means_not_given() -> None:
+    args, error, repaired = normalize_arguments({"file_path": "a.py", "limit": None}, SCHEMA)
+    assert (args, error, repaired) == ({"file_path": "a.py"}, None, True)
+    _, error, _ = normalize_arguments({"file_path": None}, SCHEMA)
+    assert error and "file_path" in error
+
+
+async def test_a_null_argument_uses_the_tools_default(registry) -> None:
+    def count(path: str = "", limit: int = 5) -> dict[str, Any]:
+        return {"ok": True, "limit": limit}
+
+    registry.register(ToolSchema(name="count_lines", description="count", parameters=[]), count)
+    assert (await registry.execute("count_lines", {"limit": None}))["limit"] == 5
