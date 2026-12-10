@@ -198,7 +198,7 @@
         </section>
         <section id="aman" aria-labelledby="aman-judul">
           <h2 id="aman-judul"><span>04</span>Agent yang tetap aman</h2>
-        <p>Agent yang bisa menjalankan perintah harus dibatasi. Di SquidWings, perintah agent berjalan di sandbox (bubblewrap atau Docker) dengan internet mati bawaan, hanya bisa menulis ke folder kerja chat itu, dan dicatat di audit log. Rahasia seperti API key disamarkan sebelum sampai ke model. Saat web dibuka dari luar tanpa sandbox, tool yang menjalankan perintah dimatikan.</p>
+        <p>Agent yang bisa menjalankan perintah harus dibatasi. Di SquidWings, perintah agent berjalan di sandbox (bubblewrap atau Docker): hanya bisa menulis ke folder kerja chat itu, tidak melihat folder home, <code>.env</code>, atau kunci SSH, dan dicatat di audit log. Internet di dalam sandbox menyala supaya pasang paket jalan; <code>SANDBOX_NETWORK=false</code> mematikannya. Rahasia seperti API key disamarkan sebelum sampai ke model. Saat web dibuka dari luar tanpa sandbox, tool yang menjalankan perintah dimatikan.</p>
         </section>
         <section id="mulai" aria-labelledby="mulai-judul">
           <h2 id="mulai-judul"><span>05</span>Mulai dalam tiga langkah</h2>

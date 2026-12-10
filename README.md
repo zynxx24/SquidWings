@@ -81,7 +81,7 @@ Buka http://127.0.0.1:8080. Provider dan API key bisa diatur di halaman **Router
 
 | Langkah opsional | Perintah |
 |---|---|
-| Sandbox perintah agent | Linux: `sudo apt install bubblewrap`. macOS dan Windows: Docker Desktop, atau `SANDBOX_MODE=off` |
+| Sandbox perintah agent | Linux: `sudo apt install bubblewrap`. macOS dan Windows: Docker Desktop. `SANDBOX_MODE=off` menjalankan perintah agent langsung di komputermu, tanpa isolasi |
 | Cek sandbox benar-benar mengisolasi | `python main.py doctor` |
 | Program pendukung (ffmpeg, Node.js, cloudflared, Tesseract, Pandoc, ...) | `python main.py tools`, lalu `python main.py tools install all` (tanpa sudo) |
 | Add-on trading, Studio, atau Wi-Fi rumah | `python main.py addon install trading` (lihat [Add-on](#-add-on-trading-studio-dan-wi-fi-rumah)) |
@@ -400,7 +400,7 @@ Semua data ini diabaikan Git. Menghapus chat di web juga menghapus foldernya.
 
 ## 🛡️ Sandbox
 
-`execute_command`, `run_checks`, dan tes dari verifikasi berjalan terisolasi lewat bubblewrap atau Docker. Agent hanya bisa menulis ke folder kerjanya, dan internet mati secara bawaan. `SANDBOX_NETWORK=true` mengizinkan `pip install` dan `npm install`. `python main.py doctor` mencoba keluar dari sandbox dan melaporkan hasilnya.
+`execute_command`, `run_checks`, dan tes dari verifikasi berjalan terisolasi lewat bubblewrap atau Docker. Agent hanya bisa menulis ke folder kerjanya; folder home, `.env`, dan kunci tidak terlihat. Internet di dalam sandbox **menyala** secara bawaan supaya `pip install` dan `npm install` jalan; `SANDBOX_NETWORK=false` mematikannya. `python main.py doctor` mencoba keluar dari sandbox dan melaporkan hasilnya.
 
 Alat opsional yang aktif otomatis setelah terpasang:
 
@@ -438,7 +438,7 @@ Test menyalakan kedua add-on sendiri dan memakai folder `data/` sementara, jadi 
 
 | Gejala | Solusi |
 |---|---|
-| Perintah agent ditolak | Linux: pasang bubblewrap. macOS/Windows: jalankan Docker Desktop, atau `SANDBOX_MODE=off`. Lalu `python main.py doctor` |
+| Perintah agent ditolak | Linux: pasang bubblewrap. macOS/Windows: jalankan Docker Desktop (`SANDBOX_MODE=off` hanya kalau kamu menerima perintah jalan tanpa isolasi). Lalu `python main.py doctor` |
 | Panel Terminal tidak jalan di Windows | Inti Rust belum dibangun: jalankan `windows.bat setup`, lalu `windows.bat check` |
 | Koneksi ditolak | Periksa `API_BASE_URL` dan `API_KEY`, lalu jalankan `python main.py health` |
 | Hasil riset kurang lengkap | Pasang SearXNG atau isi `BRAVE_SEARCH_API_KEY` |

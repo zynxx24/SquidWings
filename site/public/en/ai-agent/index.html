@@ -198,7 +198,7 @@
         </section>
         <section id="safe" aria-labelledby="safe-judul">
           <h2 id="safe-judul"><span>04</span>An agent that stays safe</h2>
-        <p>An agent that can run commands has to be fenced in. In SquidWings, agent commands run in a sandbox (bubblewrap or Docker) with the network off by default, can only write to the chat's own folder, and are written to an audit log. Secrets such as API keys are masked before they reach the model. When the web is opened from outside without a sandbox, the tools that run commands are switched off.</p>
+        <p>An agent that can run commands has to be fenced in. In SquidWings, agent commands run in a sandbox (bubblewrap or Docker): they can only write to the chat's own folder, cannot see your home folder, <code>.env</code> files or SSH keys, and are written to an audit log. The sandbox keeps network access so package installs work; <code>SANDBOX_NETWORK=false</code> turns it off. Secrets such as API keys are masked before they reach the model. When the web is opened from outside without a sandbox, the tools that run commands are switched off.</p>
         </section>
         <section id="start" aria-labelledby="start-judul">
           <h2 id="start-judul"><span>05</span>Start in three steps</h2>

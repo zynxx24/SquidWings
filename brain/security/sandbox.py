@@ -5,7 +5,7 @@ command can get past both. This module limits what a command can do once it runs
 
 * It sees the system's programs read-only, plus one writable project folder.
 * Your home folder, ``.env`` files, SSH keys, and API keys are not visible.
-* The network is off unless ``SANDBOX_NETWORK=true``.
+* The network is on, so package installs work; ``SANDBOX_NETWORK=false`` turns it off.
 * CPU time, file size, and process count are limited.
 
 Backends, in order of preference: bubblewrap (Linux namespaces, no daemon) and
