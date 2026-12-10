@@ -935,15 +935,22 @@ def _handle_ide_command(
         if not arg:
             console.print("[yellow]⚠️  Usage: /create <filename>[/yellow]")
             return True, None, active_workspace
-        base_dir = active_workspace if active_workspace else workspace_dir / "default"
-        base_dir.mkdir(parents=True, exist_ok=True)
-        target_file = base_dir / arg.strip()
-        target_file.parent.mkdir(parents=True, exist_ok=True)
-        if not target_file.exists():
-            target_file.write_text("", encoding="utf-8")
-            console.print(f"[bold green]✅ File dibuat: {target_file.relative_to(project_root)}[/bold green]")
-        else:
-            console.print(f"[yellow]⚠️  File sudah ada: {target_file.relative_to(project_root)}[/yellow]")
+        base_dir = (active_workspace if active_workspace else workspace_dir / "default").resolve()
+        target_file = (base_dir / arg.strip()).resolve()
+        if not target_file.is_relative_to(base_dir) or target_file == base_dir:
+            console.print("[yellow]⚠️  File harus berada di dalam proyek aktif.[/yellow]")
+            return True, None, active_workspace
+        # Shown from the project: runtime data lives outside the checkout, so no path to the checkout applies.
+        shown = escape(f"{base_dir.name}/{target_file.relative_to(base_dir).as_posix()}")
+        try:
+            target_file.parent.mkdir(parents=True, exist_ok=True)
+            if target_file.exists():
+                console.print(f"[yellow]⚠️  File sudah ada: {shown}[/yellow]")
+            else:
+                target_file.write_text("", encoding="utf-8")
+                console.print(f"[bold green]✅ File dibuat: {shown}[/bold green]")
+        except OSError as exc:
+            console.print(f"[yellow]⚠️  File tidak bisa dibuat: {escape(str(exc))}[/yellow]")
         return True, None, active_workspace
 
     elif command in ("help", "h", "?"):
@@ -1663,16 +1670,21 @@ async def chat_mode(project: str | None = None) -> None:
 
             # Handle IDE slash commands
             elif user_input.startswith("/"):
-                handled, new_model, new_ws = _handle_ide_command(
-                    user_input[1:],
-                    registry,
-                    project_root,
-                    workspace_dir,
-                    override_model,
-                    active_workspace,
-                    terminal_config,
-                    terminal_cfg_path,
-                )
+                try:
+                    handled, new_model, new_ws = _handle_ide_command(
+                        user_input[1:],
+                        registry,
+                        project_root,
+                        workspace_dir,
+                        override_model,
+                        active_workspace,
+                        terminal_config,
+                        terminal_cfg_path,
+                    )
+                except Exception as exc:  # noqa: BLE001 - one failing command must not end the whole chat
+                    logger.exception("slash command failed")
+                    console.print(f"[red]Perintah gagal: {escape(f'{type(exc).__name__}: {exc}')}[/red]")
+                    continue
                 if handled:
                     if new_model is not None:
                         override_model = new_model or None   # "" from /model auto means no model locked

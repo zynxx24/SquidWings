@@ -13,6 +13,10 @@
 - Input yang salah ke API web dijawab 4xx, bukan 500: JSON terlalu dalam atau berisi NaN, judul chat bukan teks, id pesan grup yang terlalu besar, byte NUL di path IDE, dan nama atau angka proyek Studio yang salah.
 - Skor kemiripan teks panjang kini benar (teks yang hampir sama dulu dinilai jauh lebih berbeda), dan selesai sekitar satu detik.
 
+**Terminal**
+
+- `/create` tidak lagi mematikan chat terminal setelah `/ws` (data sekarang tinggal di luar checkout), dan menolak path di luar proyek aktif. Perintah garis miring yang gagal kini menampilkan pesannya dan chat tetap jalan.
+
 ## 2026-12-10: perbaikan dari pemeriksaan menyeluruh (keamanan, keandalan, tampilan)
 
 **Keamanan**

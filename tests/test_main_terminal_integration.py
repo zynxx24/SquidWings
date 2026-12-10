@@ -226,3 +226,23 @@ def test_a_file_block_cannot_write_through_a_symlink_out_of_the_project(tmp_path
     (project / "link").symlink_to(outside)
     assert _apply_workspace_changes(project, "```file:link/evil.sh\necho hi\n```") == []
     assert not (outside / "evil.sh").exists()
+
+
+def test_create_works_with_the_workspace_outside_the_checkout(tmp_path: Path) -> None:
+    # Runtime data lives outside the checkout, so a project folder is not under project_root.
+    project_root = tmp_path / "checkout"
+    workspace_dir = tmp_path / "data" / "workspace"
+    active = workspace_dir / "projects" / "coba"
+    active.mkdir(parents=True)
+    project_root.mkdir()
+
+    def create(arg: str) -> None:
+        handled, _, _ = _handle_ide_command(f"create {arg}", ModelRegistry(), project_root, workspace_dir,
+                                            current_model=None, active_workspace=active)
+        assert handled
+
+    create("a.txt")
+    create("sub/b.txt")
+    create("../keluar.txt")
+    assert (active / "a.txt").is_file() and (active / "sub" / "b.txt").is_file()
+    assert not (active.parent / "keluar.txt").exists()
