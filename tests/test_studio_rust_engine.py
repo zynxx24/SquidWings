@@ -112,6 +112,16 @@ def test_video_frames_match_the_c_engine(engines, scene_file: Path):
     assert progress[0] == "frame 1 24" and progress[-1] == "frame 24 24"
 
 
+def test_the_c_engine_draws_the_same_frames_every_time(engines, scene_file: Path):
+    """Its pool let a late worker take a task into the next job: a row blurred twice, or a crash. With more threads
+    than cores that happened to about half the renders."""
+    c, rust = engines
+    want = _run([*rust, "video", str(scene_file), "--threads", "32", "--mem", "512"]).stdout
+    for attempt in range(10):
+        got = _run([*c, "video", str(scene_file), "--threads", "32", "--mem", "512"]).stdout
+        assert got == want, f"render {attempt + 1} of 10 differs"
+
+
 def _yuv420(rgba: bytes, w: int, h: int, nv12: bool) -> bytes:
     """swscale's BT.601 limited-range maths, with chroma the mean of each 2x2 block."""
     import numpy as np

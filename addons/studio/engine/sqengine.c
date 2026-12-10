@@ -1712,7 +1712,8 @@ typedef void (*TaskFn)(void *ctx, int index, int worker);
 typedef struct {
     int nthreads;
     TaskFn fn; void *ctx; int count;
-    volatile long next, done;
+    volatile long next;
+    int workers, busy;      /* threads started beside the caller; those still inside the current job */
     int generation, stop;
 #ifdef _WIN32
     CRITICAL_SECTION lock; CONDITION_VARIABLE wake, finished;
@@ -1738,11 +1739,6 @@ static void pool_run_tasks(Pool *p, int worker) {
         int i = pool_take(p);
         if (i >= p->count) break;
         p->fn(p->ctx, i, worker);
-#ifdef _WIN32
-        if (InterlockedIncrement(&p->done) == p->count) { EnterCriticalSection(&p->lock); WakeAllConditionVariable(&p->finished); LeaveCriticalSection(&p->lock); }
-#else
-        if (__sync_add_and_fetch(&p->done, 1) == p->count) { pthread_mutex_lock(&p->lock); pthread_cond_broadcast(&p->finished); pthread_mutex_unlock(&p->lock); }
-#endif
     }
 }
 
@@ -1770,6 +1766,15 @@ static void *worker_main(void *arg) {
 #endif
         if (stop) break;
         pool_run_tasks(p, wa->id);
+#ifdef _WIN32
+        EnterCriticalSection(&p->lock);
+        if (--p->busy == 0) WakeAllConditionVariable(&p->finished);
+        LeaveCriticalSection(&p->lock);
+#else
+        pthread_mutex_lock(&p->lock);
+        if (--p->busy == 0) pthread_cond_broadcast(&p->finished);
+        pthread_mutex_unlock(&p->lock);
+#endif
     }
 #ifdef _WIN32
     return 0;
@@ -1793,13 +1798,15 @@ static void pool_init(Pool *p, int n) {
         wa->pool = p; wa->id = i;
 #ifdef _WIN32
         p->threads[i] = CreateThread(NULL, 0, worker_main, wa, 0, NULL);
+        if (p->threads[i]) p->workers++;
 #else
-        pthread_create(&p->threads[i], NULL, worker_main, wa);
+        if (pthread_create(&p->threads[i], NULL, worker_main, wa) == 0) p->workers++;
 #endif
     }
 }
 
-/* Run fn(ctx, 0..count-1) on all workers and wait for every task. */
+/* Run fn(ctx, 0..count-1) on all workers. It returns only when every worker has left the job: one still looping would
+ * take an index of this job, compare it with the next job's count, and run a row twice (a second blur, say). */
 static void pool_for(Pool *p, int count, TaskFn fn, void *ctx) {
     if (count <= 0) return;
     if (p->nthreads <= 1 || count == 1) { for (int i = 0; i < count; i++) fn(ctx, i, 0); return; }
@@ -1808,7 +1815,7 @@ static void pool_for(Pool *p, int count, TaskFn fn, void *ctx) {
 #else
     pthread_mutex_lock(&p->lock);
 #endif
-    p->fn = fn; p->ctx = ctx; p->count = count; p->next = 0; p->done = 0; p->generation++;
+    p->fn = fn; p->ctx = ctx; p->count = count; p->next = 0; p->busy = p->workers; p->generation++;
 #ifdef _WIN32
     WakeAllConditionVariable(&p->wake);
     LeaveCriticalSection(&p->lock);
@@ -1819,11 +1826,11 @@ static void pool_for(Pool *p, int count, TaskFn fn, void *ctx) {
     pool_run_tasks(p, 0);
 #ifdef _WIN32
     EnterCriticalSection(&p->lock);
-    while (p->done < p->count) SleepConditionVariableCS(&p->finished, &p->lock, INFINITE);
+    while (p->busy > 0) SleepConditionVariableCS(&p->finished, &p->lock, INFINITE);
     LeaveCriticalSection(&p->lock);
 #else
     pthread_mutex_lock(&p->lock);
-    while (p->done < p->count) pthread_cond_wait(&p->finished, &p->lock);
+    while (p->busy > 0) pthread_cond_wait(&p->finished, &p->lock);
     pthread_mutex_unlock(&p->lock);
 #endif
 }
