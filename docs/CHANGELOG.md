@@ -1,5 +1,16 @@
 # Catatan perubahan
 
+## 2026-12-10: AI bisa "melihat" gambar dan frame: warna dan tulisan beserta letaknya
+
+- **Tool baru `image_look`.** Gambar, foto, screenshot, poster, pratinjau 3D, atau frame video diukur di Rust dan dijawab dengan kata dan angka: warna apa dan di bagian mana (kiri atas sampai kanan bawah), seberapa terang dan kontras, hangat atau dingin, titik yang pertama dilihat mata, ruang kosong untuk teks, dan setiap baris tulisan beserta kotaknya (piksel dan persen), warna tulisan dan latarnya, kontrasnya, apakah terbaca, dan apakah terlalu dekat tepi. Ada juga sketsa tata letak dari huruf. Untuk video, frame di detik yang diminta.
+- **Model yang tidak menerima gambar tidak lagi membuang gambar yang kamu kirim.** Sebelumnya gambarnya dibuang diam-diam dan model menjawab seolah tidak ada gambar. Sekarang model mendapat hasil ukur gambarnya, dan diminta bertanya kalau isinya (siapa orangnya, benda apa) tidak bisa diukur.
+- **Model yang bisa melihat gambar kini benar-benar melihat hasil kerjanya sendiri.** Render, cuplikan Studio, dan pratinjau 3D dikirim ke model sebagai gambar setelah tool selesai. Sebelumnya hasil tool hanya teks, jadi gambar itu tidak pernah terlihat.
+- **Render dan cuplikan langsung diperiksa.** `video_render` mengukur frame awal, tengah, dan akhir; `studio_still` mengukur setiap detik yang diminta dalam ukuran penuh (supaya tulisan kecil terbaca); `model_3d` melaporkan warna pratinjaunya.
+- **Unggahan gambar kini membawa tata letaknya**, dari satu kali baca OCR (teks dan posisinya dari bacaan yang sama, jadi tidak lebih lambat dari sebelumnya).
+- **OCR lebih teliti untuk teks kecil dan pendek.** Baris yang ragu atau sangat pendek (nomor halaman, angka "05") dibaca ulang dari potongannya sendiri yang diperbesar dua kali. Di render 1080p, "05" yang dulu terbaca "0" kini benar; slide 30 baris terbaca sama persis dengan aslinya. Warna tulisan diukur dari inti hurufnya, jadi kontras tidak lagi terbaca lebih rendah dari aslinya, dan judul tebal tidak lagi tertukar warnanya dengan latar.
+- **Panduan baru `gerak`**: timing, easing (nama di Studio, GSAP, dan CSS), masuk dan keluar, stagger, gerak kamera 2D dan 3D, tipografi kinetik, lalu cek frame demi frame. **Panduan baru `baca-gambar`**: cara membaca hasil `image_look` dan memperbaiki dari angkanya. `sutradara`, `adegan-3d`, dan `warna` kini memeriksa hasil lewat `image_look`, dan `sutradara` memimpin `gerak`.
+- Batasnya jujur: `image_look` mengukur piksel, tidak mengenali benda, wajah, atau logo.
+
 ## 2026-12-10: AI paham sutradara, 3D, dan warna, dan tidak bingung oleh tumpukan panduan
 
 - **Panduan baru `sutradara`.** Setiap video, film pendek, animasi, iklan, atau Reels dikerjakan seperti sutradara: brief, treatment, naskah final, shot list (ukuran shot, sudut, gerak kamera, alasan potong), color script, satu mesin pembuat, suara, lalu memeriksa framenya sendiri. Ia memilih mesinnya (Studio, adegan 3D, animate, motlab, Remotion) dan memanggil panduan lain sebagai kru.

@@ -956,6 +956,21 @@ def _image_text(data: bytes) -> str:
     return (local_ocr.read_images([data])[0] or "") if local_ocr.enabled() else ""
 
 
+def _image_read(data: bytes) -> tuple[str, str]:
+    """The text in an uploaded picture and where its colours and text sit (brain/utils/image_look.py), from
+    one OCR reading. When the picture cannot be measured, the text alone, read the usual way."""
+    from brain.utils import image_look
+
+    try:
+        found = image_look.picture(data)
+    except image_look.LookError as exc:
+        logger.info(f"[upload] tata letak gambar tidak terukur: {exc}")
+        return _image_text(data), ""
+    text = str(found["reading"]) if "reading" in found else _image_text(data)
+    summary = str(found.get("summary") or "")
+    return text, f"[Tata letak gambar, diukur per piksel]\n{summary}" if summary else ""
+
+
 def _upload_folder(session: str) -> Path | None:
     return session_workspace(session) / "uploads" if session and is_valid_session_id(session) else None
 
@@ -985,8 +1000,9 @@ def _upload_payload(name: str, ext: str, data: bytes, session: str) -> dict[str,
         found = Extracted(_convert_to_markdown(name, data))
     if ext in _IMAGE_EXTS:
         found = Extracted(found.markdown, images=[ExtractedImage(f"gambar{ext}", data)])
-        found.images[0].text = _image_text(data)
-        found.markdown = "\n\n".join(part for part in (found.markdown, found.images[0].text) if part)
+        text, layout = _image_read(data)
+        found.images[0].text = text
+        found.markdown = "\n\n".join(part for part in (found.markdown, text, layout) if part)
     full = compact_markdown(found.markdown.strip())
     fitted = fit_markdown(full, UPLOAD_INLINE_CHARS)
     result: dict[str, Any] = {

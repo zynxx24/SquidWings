@@ -13,6 +13,7 @@ mod candle;
 mod doc;
 mod fsearch;
 mod hmm;
+mod look;
 mod ocr;
 mod office;
 mod pdfread;

@@ -19,7 +19,7 @@ from urllib.parse import quote, urlencode
 from addons.studio import studio_doc
 from addons.studio.studio_doc import ConflictError, StudioError
 from brain.config.settings import get_settings
-from brain.utils import shared_files
+from brain.utils import image_look, shared_files
 from brain.utils.logger import get_logger
 from brain.utils.workspace_context import get_active_session
 from tools.toolbox import _files
@@ -306,15 +306,18 @@ def _server() -> str | None:
 
 
 @spec("studio_still", "Render frames of a Studio video at given times into one contact-sheet image (PNG), exactly as "
-      "the editor and the export draw them, and share it in the chat. Use it to look at your own work, or to show the "
-      "user the key moments. Needs the web app running.",
+      "the editor and the export draw them, and share it in the chat. With look (default) each frame is also measured "
+      "at full size: where every colour and every line of text sits, text contrast, text too near the edge, empty "
+      "space (brain/utils/image_look.py), so you can check your own work. Needs the web app running.",
       "studio", [param("name", description="Project name."),
                  param("times", "list", "Seconds to show, e.g. [0.5, 2, 4.5]. Empty: 6 moments spread over the video.",
                        required=False, items="num"),
-                 param("share", "bool", "Also show it in the chat.", required=False, default=True)],
+                 param("share", "bool", "Also show it in the chat.", required=False, default=True),
+                 param("look", "bool", "Measure each frame (colours, text and their places).", required=False,
+                       default=True)],
       keywords="frame video, cuplikan video, preview video, lihat hasil video, screenshot video, still", workspace=True,
       read_only=False)
-async def studio_still(name: str, times: list[float] | None = None, share: bool = True,
+async def studio_still(name: str, times: list[float] | None = None, share: bool = True, look: bool = True,
                        workspace_path: str | None = None) -> dict[str, Any]:
     root = _files.workspace(workspace_path)
     doc, _ = studio_doc.load(root, name)
@@ -329,7 +332,10 @@ async def studio_still(name: str, times: list[float] | None = None, share: bool 
 
         scale = min(1.0, 360 / max(doc["width"], doc["height"]))
         await asyncio.to_thread(renderer.still, root, name, moments, scale=scale, cols=min(3, len(moments)), out=out)
-        return _still_result(root, name, out, moments, share)
+        result = _still_result(root, name, out, moments, share)
+        if look and result.get("ok"):
+            result.update(await asyncio.to_thread(_frames_looked, root, name, moments))
+        return result
     except Exception as exc:  # noqa: BLE001 - fall back to the browser renderer below
         logger.info(f"[studio] engine still unavailable, trying the browser: {exc}")
     browser, server, session = _browser(), _server(), get_active_session()
@@ -350,11 +356,35 @@ async def studio_still(name: str, times: list[float] | None = None, share: bool 
     return _still_result(root, name, out, moments, share)
 
 
+def _frames_looked(root: Path, name: str, moments: list[float]) -> dict[str, Any]:
+    """Each moment drawn at full size (small text needs the pixels) and measured, then thrown away."""
+    from addons.studio import renderer
+
+    folder = studio_doc.folder(root, name) / "stills"
+    frames: list[dict[str, Any]] = []
+    for t in moments:
+        target = folder / f".look-{time.strftime('%H%M%S')}-{t:g}.png"
+        try:
+            renderer.still(root, name, [t], scale=1.0, cols=1, out=target)
+            found = image_look.picture(target.read_bytes())
+        except (OSError, renderer.RenderError, image_look.LookError) as exc:
+            return {"frames": frames, "frames_note": f"frame {t:g} s not measured: {exc}"}
+        finally:
+            target.unlink(missing_ok=True)
+        frames.append({"second": t, "summary": found.get("summary", ""),
+                       "text": [{k: line.get(k) for k in ("text", "box_px", "zone", "contrast", "readable", "near_edge")}
+                                for line in found.get("text") or []]})
+    return {"frames": frames}
+
+
 def _still_result(root: Path, name: str, out: Path, moments: list[float], share: bool) -> dict[str, Any]:
     if not out.is_file():
         return {"ok": False, "error": "no image was made"}
     relative = out.relative_to(root).as_posix()
     result: dict[str, Any] = {"ok": True, "file": relative, "times": moments}
+    seen = image_look.small_data_url(out.read_bytes())
+    if seen:
+        result["_see"] = [seen]
     if share:
         shared_files.add(root, relative)
         session_id = get_active_session()

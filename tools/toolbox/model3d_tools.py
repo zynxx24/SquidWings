@@ -21,6 +21,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from brain.utils import image_look
+
 from . import _files
 from .catalog import group, param, spec
 from .office_tools import deliver
@@ -152,13 +154,31 @@ async def model_3d(script: str, name: str = "model", formats: list[str] | None =
         "ok": True, "parts": parts, "build_ms": seen.get("elapsed_ms"), "script": rel(source),
         "files": [rel(preview), *(rel(p) for p in exports.values())], "check": _lint(seen.get("lint")),
         "warnings": seen.get("warnings") or [],
-        "next": "Compare each part's size with what was asked and fix any finding that matters. You cannot see the "
-                "preview: tell the user the sizes and ask them to check it.",
+        "next": "Compare each part's size with what was asked and fix any finding that matters. Read preview_look "
+                "(colours of the 4 views); you cannot see shapes, so tell the user the sizes and ask them to check it.",
     }
+    out.update(await asyncio.to_thread(_preview_seen, preview))
     if share:
         out["shown"] = [deliver(preview, workspace_path, True, "Pratinjau model 3D"),
                         *(deliver(p, workspace_path, True) for f, p in exports.items() if f in {"glb", "stl", "3mf"})]
     return out
+
+
+def _preview_seen(preview: Path) -> dict[str, Any]:
+    """The preview's colours in words (a grey-only model, a part lost in shadow) and, for a model that takes
+    images, the picture itself."""
+    if not preview.is_file():
+        return {}
+    data = preview.read_bytes()
+    found: dict[str, Any] = {}
+    try:
+        found["preview_look"] = image_look.picture(data, text=False).get("summary", "")
+    except image_look.LookError as exc:
+        found["preview_look"] = f"not measured: {exc}"
+    seen = image_look.small_data_url(data)
+    if seen:
+        found["_see"] = [seen]
+    return found
 
 
 @spec("model_3d_spec", "The Forma-Pipe language for model_3d: primitives, operations, selectors, materials (about "

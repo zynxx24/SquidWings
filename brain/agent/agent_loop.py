@@ -55,6 +55,17 @@ from tools.registry.tool_registry import WORKSPACE_TOOLS, ToolRegistry, is_read_
 
 logger = get_logger(__name__)
 
+# Pictures attached after one round of tool calls, for a model that takes images.
+MAX_SEEN_PICTURES = 6
+SEEN_PICTURES_NOTE = "[Gambar yang baru kamu periksa dengan tool, untuk dilihat langsung. Bukan pesan baru dari pengguna.]"
+
+
+def _seen_pictures(message: dict[str, Any]) -> bool:
+    """The message that hands a tool's pictures to the model (see ``_see``)."""
+    content = message.get("content")
+    return (message.get("role") == "user" and isinstance(content, list) and bool(content)
+            and isinstance(content[0], dict) and content[0].get("text") == SEEN_PICTURES_NOTE)
+
 # Web pages are the evidence for the answer: a small model needs them whole too.
 _RESULT_FLOOR = {"web_research": 120_000, "web_read": 60_000}
 _TOOL_PROGRESS_STEP = 1_500
@@ -142,6 +153,7 @@ class AgentLoop:
         tool_registry: ToolRegistry | None = None,
         max_iterations: int = MAX_TOOL_CALL_ITERATIONS,
         harness: Harness | None = None,
+        sees_images: Callable[[str], bool] | None = None,
     ) -> None:
         """Initialize the agent loop.
 
@@ -151,7 +163,10 @@ class AgentLoop:
             max_iterations: Maximum tool-call iterations (safety guard).
             harness: Supervision for this run. Without one the loop offers no
                 tools, which is what truncation continuations want.
+            sees_images: Whether a model id takes images. Pictures a tool hands
+                over (``_see``, e.g. image_look) are attached only for such a model.
         """
+        self._sees_images = sees_images
         self._api_client = api_client
         self._tool_registry = tool_registry or ToolRegistry()
         self._max_iterations = max_iterations
@@ -454,8 +469,12 @@ class AgentLoop:
                 else:
                     outcomes = [await self._run_tool(c, harness) for c in calls]
 
+                pictures: list[str] = []
                 for tool_call, tool_result in zip(calls, outcomes, strict=True):
                     payload = tool_result.get("result")
+                    if isinstance(payload, dict) and "_see" in payload:
+                        # Never into the text: a data URL there would cost thousands of tokens.
+                        pictures.extend(str(url) for url in payload.pop("_see") or [])
                     # share_file, and any tool that shared its own output (doc_create, sheet_create...).
                     if (
                         isinstance(payload, dict)
@@ -478,6 +497,11 @@ class AgentLoop:
                         "tool_call_id": tool_call_id,
                         "content": self._serialize_tool_result(tool_result),
                     })
+                if pictures and self._sees_images is not None and self._sees_images(model_id):
+                    current_messages.append({"role": "user", "content": [
+                        {"type": "text", "text": SEEN_PICTURES_NOTE},
+                        *({"type": "image_url", "image_url": {"url": url}} for url in pictures[:MAX_SEEN_PICTURES]),
+                    ]})
 
                 # Tool work is progress: reset the thinking-only streak.
                 thinking_only_streak = 0
@@ -687,6 +711,9 @@ class AgentLoop:
         # Only sent when present: a null or empty list makes some providers
         # disable tool use or reject the request.
         tool_kwargs: dict[str, Any] = {"tools": tools} if tools else {}
+        if self._sees_images is not None and not self._sees_images(model_id):
+            # A model reached later in the turn (one tier up) may take no images: the pictures go, the maps stay.
+            messages = [m for m in messages if not _seen_pictures(m)]
         if stream:
             content_parts: list[str] = []
 

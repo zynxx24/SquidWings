@@ -70,7 +70,7 @@ from brain.model.type.math import MathHandler
 from brain.model.type.multimodal import MultimodalHandler
 from brain.model.type.reason import ReasonHandler
 from brain.model.type.school_task import SchoolTaskHandler
-from brain.utils import rust_core, session_settings
+from brain.utils import image_look, rust_core, session_settings
 from brain.utils.exceptions import RateLimitError
 from brain.utils.extract import intent_of
 from brain.utils.logger import get_logger
@@ -584,9 +584,13 @@ class Orchestrator:
                     notes.append(wider)
                     wider_domains = divergence.domains_for(classification.task_type, intent_text)
 
-            # 5b. Attach images (data URLs) to the final user message
+            # 5b. Attach images (data URLs) to the final user message. A model that takes none gets
+            # each picture measured into words instead (colours and text with their places).
             if images and not getattr(model, "supports_vision", True):
-                logger.warning(f"[images] {model.id} has no vision support; images dropped")
+                logger.info(f"[images] {model.id} has no vision support; images sent as measured maps")
+                described = await asyncio.to_thread(image_look.attached_notes, images)
+                if described:
+                    notes.append(described)
             elif images:
                 self._attach_images(ctx.messages, images)
 
@@ -639,6 +643,7 @@ class Orchestrator:
                     api_client=self._api_client,
                     tool_registry=self._tool_registry,
                     harness=harness,
+                    sees_images=self._sees_images,
                 )
                 loop_result = await agent_loop.run(
                     model_id=model.id,
@@ -996,6 +1001,10 @@ class Orchestrator:
 
         text = build_context() + build_global_context() + user_profile.prompt_block()
         return f"{now_line()}{text}"
+
+    def _sees_images(self, model_id: str) -> bool:
+        model = self._registry.get(model_id)
+        return bool(model is not None and model.supports_vision)
 
     @staticmethod
     def _attach_images(messages: list[dict[str, Any]], images: list[str]) -> None:

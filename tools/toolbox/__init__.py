@@ -23,6 +23,7 @@ from . import (  # noqa: F401 - importing registers the tools in the catalog
     geo_maps_tools,
     harness_db_tools,
     history_tools,
+    look_tools,
     math_tools,
     media_tools,
     model3d_tools,

@@ -87,12 +87,17 @@ impl Reading {
 
 /// The pixels the engines read well: upright per EXIF, transparency on white, a workable size.
 pub fn prepare(data: &[u8]) -> Result<Bgr, String> {
+    Ok(sized(upright(data)?))
+}
+
+/// The picture as a person sees it: turned upright per EXIF, transparency laid on white.
+pub fn upright(data: &[u8]) -> Result<image::RgbImage, String> {
     let reader = image::ImageReader::new(Cursor::new(data)).with_guessed_format().map_err(|e| e.to_string())?;
     let mut decoder = reader.into_decoder().map_err(|e| format!("gambar tidak terbaca: {e}"))?;
     let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut picture = image::DynamicImage::from_decoder(decoder).map_err(|e| format!("gambar tidak terbaca: {e}"))?;
     picture.apply_orientation(orientation);
-    let mut rgb = if picture.color().has_alpha() {
+    let rgb = if picture.color().has_alpha() {
         let rgba = picture.to_rgba8();
         let mut flat = image::RgbImage::new(rgba.width(), rgba.height());
         for (out, px) in flat.pixels_mut().zip(rgba.pixels()) {
@@ -105,6 +110,11 @@ pub fn prepare(data: &[u8]) -> Result<Bgr, String> {
     } else {
         picture.to_rgb8()
     };
+    Ok(rgb)
+}
+
+/// A size the engines read well: at most MAX_SIDE, at least MIN_SIDE, as BGR.
+pub fn sized(mut rgb: image::RgbImage) -> Bgr {
     let (w, h) = (rgb.width() as usize, rgb.height() as usize);
     if w.max(h) > MAX_SIDE {
         let scale = MAX_SIDE as f64 / w.max(h) as f64;
@@ -127,7 +137,139 @@ pub fn prepare(data: &[u8]) -> Result<Bgr, String> {
     for (i, px) in rgb.pixels().enumerate() {
         out.data[i * 3..i * 3 + 3].copy_from_slice(&[px[2], px[1], px[0]]);
     }
-    Ok(out)
+    out
+}
+
+/// One line found in a single pass, with its corners on `img`: for maps that need where text sits,
+/// not the best possible reading of it.
+pub struct Placed {
+    pub corners: Vec<[f64; 2]>,
+    pub text: String,
+    pub score: f64,
+}
+
+/// Every line from the whole reading (small text read at twice the size, unsure lines read again,
+/// gaps searched), with corners on `img`. A page the reading had to turn has its corners on the turned
+/// copy, so that one falls back to a single pass on the page as it is.
+/// Also the whole text in reading order, the same the `ocr` op gives, so one reading serves both.
+pub fn placed_best(engine: &Engine, img: &Bgr, deadline: Instant) -> Result<(Vec<Placed>, String), String> {
+    let (reading, _, seen) = read_reading(engine, img.clone(), deadline)?;
+    let text = text_of(&reading);
+    if seen.width != img.width || seen.height != img.height || seen.data != img.data {
+        return Ok((placed(engine, img)?, text));
+    }
+    let lines = reading
+        .boxes
+        .into_iter()
+        .map(|b| Placed { corners: b.corners, text: b.text.trim().to_string(), score: b.score })
+        .collect();
+    Ok((lines, text))
+}
+
+/// A line on the picture as it is: its box in the picture's own pixels.
+pub struct Boxed {
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+    pub text: String,
+    pub score: f64,
+}
+
+/// Lines shorter than this (px) are enlarged twice before they are read again.
+const SHARPEN_BELOW_PX: f64 = 64.0;
+const SHARPEN_MAX_LINES: usize = 40;
+/// Lines read at least this sure are left alone, unless they hold SHARPEN_SHORT letters or fewer.
+const SHARPEN_SURE: f64 = 0.95;
+const SHARPEN_SHORT: usize = 3;
+/// A box from the second reading stands for the line when they overlap this much (intersection over union).
+const SHARPEN_OVERLAP: f64 = 0.3;
+const SHARPEN_MAX_SIDE: u32 = 2000;
+const SHARPEN_PAD: u32 = 16;
+
+/// Unsure lines (below SHARPEN_SURE) and very short ones (a page number, "05") read again on their own:
+/// cut out with a little room, enlarged when small, and read alone, so a neighbour no longer bends the
+/// box and small glyphs get the pixels they need ("05" read as "0", "01 / 06" as "01 1 06" in a 1080p
+/// render). The box that overlaps the line most replaces it only when it is surer and keeps at least
+/// four fifths of the letters.
+pub fn sharpened(engine: &Engine, picture: &image::RgbImage, lines: Vec<Boxed>, deadline: Instant) -> Vec<Boxed> {
+    let mut tried = 0;
+    lines
+        .into_iter()
+        .map(|line| {
+            let short = line.text.chars().filter(|c| !c.is_whitespace()).count() <= SHARPEN_SHORT;
+            if !(short || line.score < SHARPEN_SURE) || tried >= SHARPEN_MAX_LINES || Instant::now() >= deadline {
+                return line;
+            }
+            tried += 1;
+            reread(engine, picture, &line).unwrap_or(line)
+        })
+        .collect()
+}
+
+fn reread(engine: &Engine, picture: &image::RgbImage, line: &Boxed) -> Option<Boxed> {
+    let (w, h) = (picture.width() as f64, picture.height() as f64);
+    let tall = (line.y1 - line.y0).max(1.0);
+    let (mx, my) = ((tall * 0.6).max(8.0), (tall * 0.3).max(4.0));
+    let (cx0, cy0) = ((line.x0 - mx).max(0.0).floor(), (line.y0 - my).max(0.0).floor());
+    let (cx1, cy1) = ((line.x1 + mx).min(w).ceil(), (line.y1 + my).min(h).ceil());
+    if cx1 - cx0 < 2.0 || cy1 - cy0 < 2.0 {
+        return None;
+    }
+    let crop =
+        image::imageops::crop_imm(picture, cx0 as u32, cy0 as u32, (cx1 - cx0) as u32, (cy1 - cy0) as u32).to_image();
+    let wanted: f64 = if tall < SHARPEN_BELOW_PX { 2.0 } else { 1.0 };
+    let scale = wanted.min(SHARPEN_MAX_SIDE as f64 / crop.width().max(crop.height()) as f64).max(0.25);
+    let crop = if (scale - 1.0).abs() > 1e-9 {
+        image::imageops::resize(
+            &crop,
+            ((crop.width() as f64 * scale).round() as u32).max(1),
+            ((crop.height() as f64 * scale).round() as u32).max(1),
+            image::imageops::FilterType::Lanczos3,
+        )
+    } else {
+        crop
+    };
+    let ground = *crop.get_pixel(0, 0);
+    let mut padded =
+        image::RgbImage::from_pixel(crop.width() + 2 * SHARPEN_PAD, crop.height() + 2 * SHARPEN_PAD, ground);
+    image::imageops::replace(&mut padded, &crop, SHARPEN_PAD as i64, SHARPEN_PAD as i64);
+    let padded_w = padded.width() as f64;
+    let bgr = sized(padded);
+    let fit = bgr.width as f64 / padded_w;
+    let back = |v: f64, origin: f64| origin + (v / fit - SHARPEN_PAD as f64) / scale;
+    let overlap = |b: &Boxed| {
+        let ix = (b.x1.min(line.x1) - b.x0.max(line.x0)).max(0.0);
+        let iy = (b.y1.min(line.y1) - b.y0.max(line.y0)).max(0.0);
+        let union = (b.x1 - b.x0) * (b.y1 - b.y0) + (line.x1 - line.x0) * (line.y1 - line.y0) - ix * iy;
+        ix * iy / union.max(1.0)
+    };
+    let best = kept(run(engine, &bgr, true, true).ok()?)
+        .into_iter()
+        .map(|b| {
+            let xs = b.corners.iter().map(|p| back(p[0], cx0));
+            let ys = b.corners.iter().map(|p| back(p[1], cy0));
+            Boxed {
+                x0: xs.clone().fold(f64::MAX, f64::min),
+                x1: xs.fold(f64::MIN, f64::max),
+                y0: ys.clone().fold(f64::MAX, f64::min),
+                y1: ys.fold(f64::MIN, f64::max),
+                text: b.text.trim().to_string(),
+                score: b.score,
+            }
+        })
+        .filter(|b| overlap(b) >= SHARPEN_OVERLAP)
+        .max_by(|a, b| overlap(a).total_cmp(&overlap(b)))?;
+    let letters = |t: &str| t.chars().filter(|c| !c.is_whitespace()).count() as f64;
+    let (new, old) = (letters(&best.text), letters(&line.text));
+    (new * best.score * best.score > old * line.score * line.score && new * 5.0 >= old * 4.0).then_some(best)
+}
+
+pub fn placed(engine: &Engine, img: &Bgr) -> Result<Vec<Placed>, String> {
+    Ok(kept(run(engine, img, true, true)?)
+        .into_iter()
+        .map(|b| Placed { corners: b.corners, text: b.text.trim().to_string(), score: b.score })
+        .collect())
 }
 
 /// All the text in one image file, in reading order.
@@ -139,7 +281,7 @@ pub fn read(engine: &Engine, data: &[u8], deadline: Instant) -> Result<OcrResult
 /// Python decodes the file, so a JPEG gives the same pixels as in the Python reading (libjpeg's
 /// rounding differs from the Rust decoder's by a level or two, enough to change a hard reading).
 pub fn read_prepared(engine: &Engine, image: Bgr, deadline: Instant) -> Result<OcrResult, String> {
-    let (reading, passes) = read_reading(engine, image, deadline)?;
+    let (reading, passes, _) = read_reading(engine, image, deadline)?;
     Ok(OcrResult { text: text_of(&reading), confidence: (reading.confidence() * 1000.0).round() / 1000.0, passes })
 }
 
@@ -369,11 +511,11 @@ fn fill_gaps(engine: &Engine, img: &Bgr, reading: &mut Reading, deadline: Instan
     Ok(count)
 }
 
-fn read_reading(engine: &Engine, mut img: Bgr, deadline: Instant) -> Result<(Reading, Vec<String>), String> {
+fn read_reading(engine: &Engine, mut img: Bgr, deadline: Instant) -> Result<(Reading, Vec<String>, Bgr), String> {
     let mut passes = vec!["asli".to_string()];
     let mut best = Reading { boxes: kept(run(engine, &img, true, true)?) };
     if icon_like(&img) && best.chars() < ICON_CHARS {
-        return Ok((Reading::default(), passes)); // an icon: no text, only a stray glyph or two
+        return Ok((Reading::default(), passes, img)); // an icon: no text, only a stray glyph or two
     }
     if !best.boxes.is_empty() && upright_share(&best.boxes) >= UPRIGHT_SHARE {
         for quarters in [1usize, 3] {
@@ -445,7 +587,7 @@ fn read_reading(engine: &Engine, mut img: Bgr, deadline: Instant) -> Result<(Rea
             passes.push(format!("baris ulang ({fixed})"));
         }
     }
-    Ok((best, passes))
+    Ok((best, passes, img))
 }
 
 fn cjk(c: char) -> bool {

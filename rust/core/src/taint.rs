@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 
 /// Tools whose results bring outside text in.
-pub const UNTRUSTED_TOOLS: [&str; 22] = [
+pub const UNTRUSTED_TOOLS: [&str; 23] = [
     "web_read",
     "web_search",
     "web_research",
@@ -23,6 +23,8 @@ pub const UNTRUSTED_TOOLS: [&str; 22] = [
     "media_info",
     "media_download",
     "transcribe",
+    // text read off a picture or a video frame: a screenshot can carry instructions too
+    "image_look",
     "http_status",
     // the digital assistant's Chrome: every result carries the page's own text
     "browser_open",

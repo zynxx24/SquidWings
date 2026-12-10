@@ -21,13 +21,13 @@ import os
 import re
 import shutil
 import socket
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from brain.utils import render_hub, toolkit, video_probe, whisper_stt
+from brain.utils import image_look, render_hub, toolkit, video_probe, whisper_stt
+from brain.utils.image_look import video_seconds as _video_seconds
 from brain.utils.platform_compat import kill_tree
 from tools.local_ops.path_guard import resolve_inside
 
@@ -468,7 +468,6 @@ _CHECK_SECTIONS = ("lint", "runtime", "layout", "contrast", "craft")
 _ADVICE_CODES = frozenset({"timeline_track_too_dense", "nested_structure_needs_subcomposition"})
 _ROOT_TAG = re.compile(r"<[^<>]*\bdata-composition-id\s*=[^<>]*>", re.IGNORECASE | re.DOTALL)
 _DURATION_ATTR = re.compile(r"\bdata-duration\s*=\s*[\"']?\s*([0-9]+(?:\.[0-9]+)?)", re.IGNORECASE)
-_FFMPEG_DURATION = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
 
 
 def _json_tail(output: str) -> dict[str, Any] | None:
@@ -508,19 +507,6 @@ def _declared_seconds(folder: Path) -> float | None:
     tag = _ROOT_TAG.search(text)
     match = _DURATION_ATTR.search(tag.group(0)) if tag else None
     return float(match.group(1)) if match else None
-
-
-def _video_seconds(path: Path) -> float | None:
-    """Length of a rendered file from ffmpeg's own report, or None when it cannot be read."""
-    try:
-        done = subprocess.run([render_hub.ffmpeg(), "-hide_banner", "-nostdin", "-i", str(path)], capture_output=True,
-                              text=True, timeout=60, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    match = _FFMPEG_DURATION.search(done.stderr or "")
-    if not match:
-        return None
-    return int(match.group(1)) * 3600 + int(match.group(2)) * 60 + float(match.group(3))
 
 
 def _length_report(video: Path, hyperframes_folder: Path | None) -> dict[str, Any]:
@@ -655,7 +641,19 @@ async def video_render(project: str, output: str = "", composition: str = "", sh
                 "log_tail": _tail(log)}
     root = _files.workspace(workspace_path)
     return {**deliver(dest, str(root), share, dest.stem), "engine": engine, "render": used,
-            **await asyncio.to_thread(_length_report, dest, folder if engine == "hyperframes" else None)}
+            **await asyncio.to_thread(_length_report, dest, folder if engine == "hyperframes" else None),
+            **await asyncio.to_thread(_frames_seen, dest)}
+
+
+def _frames_seen(video: Path) -> dict[str, Any]:
+    """What the render shows near its start, middle and end (brain/utils/image_look.py), so the model
+    checks text places, contrast and colour against the script instead of assuming."""
+    try:
+        frames = image_look.file(video)
+    except image_look.LookError as exc:
+        return {"frames_note": f"frames not looked at: {exc}. Call image_look(path, at=[...]) to check them."}
+    return {"frames": [{"second": f.get("second"), "summary": f.get("summary", "")} for f in frames],
+            "frames_hint": "Compare each frame with the script: text inside the frame, readable, colours as planned."}
 
 
 @spec("video_docs", "The official HyperFrames reference for one topic, from the installed CLI (always the version "

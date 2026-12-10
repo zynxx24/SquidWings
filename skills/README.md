@@ -4,7 +4,7 @@ Panduan kerja untuk AI. Skill yang cocok dengan permintaan dimasukkan ke prompt 
 
 | File / folder | Isi |
 |---|---|
-| `builtin/` | Skill buatan sendiri: `fix-bug`, `build-web`, `design-ui`, `aislop`, `redhat`, `exiftool`, `laravel`, `build-rust`, `teman-curhat`, `game-3d`, `sutradara`, `adegan-3d`, `warna`, `asisten-pribadi`, ... |
+| `builtin/` | Skill buatan sendiri: `fix-bug`, `build-web`, `design-ui`, `aislop`, `redhat`, `exiftool`, `laravel`, `build-rust`, `teman-curhat`, `game-3d`, `sutradara`, `adegan-3d`, `warna`, `gerak`, `baca-gambar`, `asisten-pribadi`, ... |
 | `sources.json` | Skill dari GitHub: repo, skill yang aktif, trigger, tool, scope |
 | `.sources/` | Clone repo GitHub (otomatis, tidak ikut Git, **tidak pernah diubah**) |
 | `adapters/` | Penyesuaian kita untuk skill GitHub, satu file per skill |
@@ -48,7 +48,7 @@ Skill dengan `pool: design` (design-ui, ui-ux-pro-max, impeccable, accessibility
 
 Banyak panduan yang datang setara membuat model bingung mana yang diikuti. Dua kolom header mengaturnya:
 
-- `leads: a, b, c`: panduan ini memimpin pekerjaannya, dan `a`, `b`, `c` adalah krunya. Saat terpilih bersama mereka, pemimpin dikirim utuh dan paling depan, kru dikirim sebagai daftar bagian yang dibuka saat langkahnya tiba (`load_skill(name, section=...)`), dan partner desain web tidak ikut karena pemimpin yang memegang tampilannya. Pemimpin hanya berlaku kalau ia panduan paling relevan (anggota pool desain tidak dihitung) atau memimpin panduan itu, dan punya kerja untuk dipimpin: "landing page warna hangat" tetap pekerjaan web. Yang ada sekarang: `sutradara` (video, film, iklan: memimpin video-audio, studio, animate, motlab, adegan-3d, warna, voice-over, Remotion), `adegan-3d` (Forma, motlab-assets, warna; game tetap dipimpin `game-3d`), `warna` (grading di studio, video-audio, motlab, animate), `asisten-pribadi` (asisten-digital, web-research, buat-dokumen, jawab-tugas).
+- `leads: a, b, c`: panduan ini memimpin pekerjaannya, dan `a`, `b`, `c` adalah krunya. Saat terpilih bersama mereka, pemimpin dikirim utuh dan paling depan, kru dikirim sebagai daftar bagian yang dibuka saat langkahnya tiba (`load_skill(name, section=...)`), dan partner desain web tidak ikut karena pemimpin yang memegang tampilannya. Pemimpin hanya berlaku kalau ia panduan paling relevan (anggota pool desain tidak dihitung) atau memimpin panduan itu, dan punya kerja untuk dipimpin: "landing page warna hangat" tetap pekerjaan web. Yang ada sekarang: `sutradara` (video, film, iklan: memimpin video-audio, studio, animate, motlab, adegan-3d, warna, gerak, baca-gambar, voice-over, Remotion), `adegan-3d` (Forma, motlab-assets, warna, gerak, baca-gambar; game tetap dipimpin `game-3d`), `warna` (grading di studio, video-audio, motlab, animate), `gerak` (timing, easing, dan kamera di studio, animate, motlab, GSAP, Remotion), `baca-gambar` (memeriksa gambar dan frame lewat `image_look`, memimpin studio saat mengecek frame), `asisten-pribadi` (asisten-digital, web-research, buat-dokumen, jawab-tugas).
 - `solo: true`: panduan untuk saat tidak ada pekerjaan lain (`teman-curhat`). Ia mundur kalau panduan kerja lain ikut terpilih, jadi "pusing, error npm terus" mendapat panduan perbaikan bug, bukan mode curhat.
 
 Prompt menuliskan perannya dalam blok `[HOW TO USE THE GUIDES FOR THIS REQUEST]`: siapa pemimpin, siapa kru, dan gerbang mana (aislop, bar-kualitas) yang tetap wajib. Logikanya di `rust/core/src/skills/book.rs` (`lead`, `conducts`), tesnya `tests/test_skill_leads.py`.

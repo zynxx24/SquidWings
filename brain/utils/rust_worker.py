@@ -29,6 +29,10 @@ What it does today, measured against the code it replaces (docs/RUST_MIGRATION.m
   (brain/utils/hardware.py: NVIDIA when there is one, else the CPU). Python decodes each image.
   On 39 real images: 98% of the words the same (16 images identical), 18% faster in all. The lines of a
   full page are recognised two batches at a time on two thirds of the threads (rust/src/ocr/mod.rs ``Many``).
+* ``look``    a picture as words and numbers for a model that cannot see it (rust/src/look): palette with
+  where each colour sits, the thirds of the frame, where the eye goes, empty space, and every line of text
+  with its box, ink and background colour and contrast. The text is the ``ocr`` op's whole reading, and unsure or
+  very short lines are read again from an enlarged cut-out of their own; the reading comes back as ``reading``.
 """
 
 from __future__ import annotations
@@ -239,14 +243,10 @@ def ocr_read(images: list[Any], tier: str, image_s: float, total_s: float) -> li
     (height, width, 3)), which the worker reads as they are."""
     if os.getenv("OCR_RUST", "on").strip().lower() in {"0", "off", "false", "no"}:
         return None
-    library, models = onnxruntime_library(), ocr_models(tier)
-    if library is None or models is None:
+    engine = ocr_engine(tier)
+    if engine is None:
         return None
-    openvino = openvino_library()
-    cuda = _hardware().use_cuda() and _hardware().onnxruntime_gpu_library() == library
-    args = {"library": str(library), "openvino": str(openvino) if openvino else "", "cuda": cuda, **models,
-            "image_s": image_s, "total_s": total_s,
-            "images": [_ocr_image(image) for image in images]}
+    args = {**engine, "image_s": image_s, "total_s": total_s, "images": [_ocr_image(image) for image in images]}
     try:
         result = _worker.call("ocr", args, timeout=total_s + 60)
     except WorkerError as exc:
@@ -254,6 +254,24 @@ def ocr_read(images: list[Any], tier: str, image_s: float, total_s: float) -> li
         return None
     found = result.get("results")
     return found if isinstance(found, list) and len(found) == len(images) else None
+
+
+def ocr_engine(tier: str) -> dict[str, Any] | None:
+    """The OCR engine files the worker loads, or None when this machine has none for the tier."""
+    library, models = onnxruntime_library(), ocr_models(tier)
+    if library is None or models is None:
+        return None
+    openvino = openvino_library()
+    cuda = _hardware().use_cuda() and _hardware().onnxruntime_gpu_library() == library
+    return {"library": str(library), "openvino": str(openvino) if openvino else "", "cuda": cuda, **models}
+
+
+def look(data: bytes, ocr: dict[str, Any] | None, timeout: float) -> dict[str, Any]:
+    """The map of one picture (rust/src/look). Raises WorkerError when the worker cannot answer."""
+    args: dict[str, Any] = {"data": base64.b64encode(data).decode("ascii")}
+    if ocr:
+        args["ocr"] = ocr
+    return _worker.call("look", args, timeout=timeout)
 
 
 def _ocr_image(image: Any) -> Any:

@@ -322,11 +322,30 @@ def test_ocr_text_reaches_the_model_as_text(client, ocr):
     assert "Teks dari gambar" in out["markdown"] and out["ocr_read"] == 1
 
 
-def test_an_uploaded_picture_goes_as_text_and_not_as_an_image(client, ocr):
+def test_an_uploaded_picture_goes_as_text_and_not_as_an_image(client, ocr, monkeypatch):
+    from brain.utils import image_look
+
+    def broken(data: bytes, *, text: bool = True) -> dict:
+        raise image_look.LookError("worker mati")
+
+    monkeypatch.setattr(image_look, "picture", broken)
     buffer = io.BytesIO()
     Image.new("RGB", (120, 80), "white").save(buffer, "PNG")
     out = _upload(client, {"name": "foto.png", "session": "s1"}, buffer.getvalue())
     assert "Teks dari gambar" in out["markdown"] and "image_data_url" not in out
+    assert "Tata letak" not in out["markdown"], "no map when the picture cannot be measured"
+
+
+def test_an_uploaded_picture_carries_its_layout_from_one_reading(client, ocr, monkeypatch):
+    from brain.utils import image_look
+
+    monkeypatch.setattr(image_look, "picture", lambda data, *, text=True: {
+        "reading": "JUDUL BESAR", "summary": 'Teks (1 baris): 1. "JUDUL BESAR" di tengah atas'})
+    buffer = io.BytesIO()
+    Image.new("RGB", (120, 80), "white").save(buffer, "PNG")
+    out = _upload(client, {"name": "poster.png", "session": "s1"}, buffer.getvalue())
+    assert "JUDUL BESAR" in out["markdown"] and "[Tata letak gambar, diukur per piksel]" in out["markdown"]
+    assert "Teks dari gambar" not in out["markdown"], "the picture is read once, by the map"
 
 
 def test_a_failed_read_is_said_out_loud(client, monkeypatch):

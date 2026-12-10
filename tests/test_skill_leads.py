@@ -39,6 +39,8 @@ def guide(message: str, task: TaskType = TaskType.ACTIVITY) -> tuple[str, list[s
     ("bikin model 3d kursi lalu render jadi gambar", "adegan-3d"),
     ("warnai ulang foto ini biar lebih hangat", "warna"),
     ("grading warna video vlog saya biar kayak film", "warna"),
+    ("animasikan judul ini biar masuk mantul di studio", "gerak"),
+    ("cek frame studio detik 3, teksnya kepotong nggak", "baca-gambar"),
     ("ingetin aku besok jam 9 bayar listrik", "asisten-pribadi"),
     ("tolong rangkum jadwal kuliah minggu ini dan buat to do list", "asisten-pribadi"),
 ])
@@ -104,6 +106,21 @@ def test_every_guide_a_lead_names_exists() -> None:
         assert set(skill.leads) <= known, (skill.name, set(skill.leads) - known)
 
 
+def test_a_video_with_moving_camera_and_text_brings_the_motion_guide_under_the_director() -> None:
+    text, used, lead = guide("bikin video 30 detik pantai kuta dengan kamera dolly dan teks kinetik")
+    assert lead == "sutradara" and "gerak" in used
+    assert "[SUPPORTING GUIDE gerak:" in text
+
+
+def test_checking_a_picture_offers_image_look() -> None:
+    from skills import selection
+
+    for message in ("lihat screenshot ini, warna apa aja dan teksnya di mana", "baca tulisan di foto struk ini"):
+        _, used, _ = guide(message)
+        assert "baca-gambar" in used, message
+        assert "image_look" in selection.tools_for(used), message
+
+
 def test_new_guides_have_no_em_dash() -> None:
-    for name in ("sutradara", "adegan-3d", "warna", "asisten-pribadi"):
+    for name in ("sutradara", "adegan-3d", "warna", "asisten-pribadi", "gerak", "baca-gambar"):
         assert "—" not in (ROOT / "skills" / "builtin" / f"{name}.md").read_text(encoding="utf-8"), name

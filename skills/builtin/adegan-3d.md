@@ -3,7 +3,8 @@ name: adegan-3d
 description: Adegan 3D yang enak dilihat - memilih jalur (objek Forma, adegan three.js untuk video, game, layer 3D Studio), menata objek, cahaya, kamera, material, dan render, lalu melihat hasilnya sendiri. Memimpin panduan Forma dan warna untuk pekerjaan 3D; game 3D tetap dipimpin kit game-3d.
 scope: contextual
 triggers: 3d, tiga dimensi, 3 dimensi, adegan 3d, scene 3d, 3d scene, render 3d, rendering 3d, render adegan, model 3d, objek 3d, benda 3d, animasi 3d, video 3d, logo 3d, teks 3d, tulisan 3d, huruf 3d, produk 3d, mockup 3d, three.js, threejs, webgl, glb, gltf, pencahayaan, lighting, cahaya studio, three point lighting, material, tekstur, texture, pbr, hdri, kamera orbit, orbit, low poly, isometrik, isometric, diorama
-leads: forma, motlab-assets, warna
+leads: forma, motlab-assets, warna, gerak, baca-gambar
+tools: image_look, model_3d
 ---
 # Adegan 3D: objek, cahaya, kamera, lalu lihat
 
@@ -62,6 +63,6 @@ Kalau `forma` belum terpasang, alatnya menjawab `program_install(name='forma')`.
 
 ## 8. Lihat hasilmu sebelum menjawab
 
-* Forma: baca temuan `--critique` dari `model_3d` dan lihat pratinjau 4 sisinya. Perbaiki bagian yang tidak sehat (tidak tertutup, tipis, melayang).
-* Video: `studio_still` atau render beberapa frame di detik penting. Cek: objek tidak terpotong bingkai, bayangan ada, tidak terlalu gelap atau putih terbakar, gerak kamera tidak menabrak objek.
+* Forma: baca temuan `--critique` dari `model_3d` dan `preview_look` (warna pratinjau 4 sisinya; abu-abu semua berarti material belum diberi). Perbaiki bagian yang tidak sehat (tidak tertutup, tipis, melayang).
+* Video: `image_look(path, at=[...])` pada render, atau `studio_still`, di detik penting. Cek dari angkanya: titik perhatian jatuh di objek (bukan di latar), terang tidak di bawah 30, putih pecah tidak lebih dari 2%, objek tidak terpotong bingkai, judul `terbaca` dan tidak terlalu dekat tepi. Gerak kamera ada di panduan `gerak`.
 * Sebutkan apa yang sudah dilihat dan apa yang belum.

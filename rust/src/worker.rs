@@ -31,6 +31,8 @@ const WORKER_STACK_BYTES: usize = 256 << 20;
 const OCR_PARALLEL: usize = 3;
 /// Prepared pixels from which an image is read alone on every core instead of side by side.
 const OCR_ALONE_PX: usize = 1_000_000;
+/// Seconds the picture map gives its full text reading before it keeps what it has.
+const LOOK_IMAGE_S: f64 = 20.0;
 
 #[derive(Deserialize)]
 struct Request {
@@ -188,6 +190,100 @@ fn ocr_images(args: &Value) -> Result<String, (String, bool)> {
     encoded(&json!({"results": results, "backend": engine.backend(), "side_by_side": workers}))
 }
 
+/// `{"data": base64 file, "ocr": {library, openvino, cuda, det, cls, rec}?, "image_s"?}`: the picture's
+/// map (crate::look). Without `ocr`, or when its engine does not load, the text is not looked for and
+/// the map says so.
+fn look_image(args: &Value) -> Result<String, (String, bool)> {
+    let data = args
+        .get("data")
+        .and_then(Value::as_str)
+        .and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok())
+        .ok_or(("gambar tidak dikirim".to_string(), false))?;
+    let picture = crate::ocr::read::upright(&data).map_err(|err| (err, false))?;
+    let mut note = String::new();
+    let mut reading = String::new();
+    let found = match args.get("ocr").filter(|o| o.is_object()) {
+        None => None,
+        Some(ocr) => {
+            let path = |key: &str| std::path::PathBuf::from(ocr.get(key).and_then(Value::as_str).unwrap_or_default());
+            let openvino =
+                ocr.get("openvino").and_then(Value::as_str).filter(|p| !p.is_empty()).map(std::path::PathBuf::from);
+            let cuda = ocr.get("cuda").and_then(Value::as_bool).unwrap_or(false);
+            let engine = crate::ocr::engine(
+                &path("library"),
+                openvino.as_deref(),
+                cuda,
+                1,
+                &path("det"),
+                &path("cls"),
+                &path("rec"),
+            );
+            match engine {
+                Ok(engine) => {
+                    let prepared = crate::ocr::read::sized(picture.clone());
+                    let (sx, sy) = (
+                        picture.width() as f64 / prepared.width.max(1) as f64,
+                        picture.height() as f64 / prepared.height.max(1) as f64,
+                    );
+                    let seconds = args.get("image_s").and_then(Value::as_f64).unwrap_or(LOOK_IMAGE_S).max(1.0);
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs_f64(seconds);
+                    match crate::ocr::read::placed_best(&engine, &prepared, deadline) {
+                        Ok((lines, text)) => {
+                            reading = text;
+                            let boxed = lines
+                                .into_iter()
+                                .map(|line| {
+                                    let xs = line.corners.iter().map(|p| p[0] * sx);
+                                    let ys = line.corners.iter().map(|p| p[1] * sy);
+                                    crate::ocr::read::Boxed {
+                                        text: line.text,
+                                        score: line.score,
+                                        x0: xs.clone().fold(f64::MAX, f64::min),
+                                        x1: xs.fold(f64::MIN, f64::max),
+                                        y0: ys.clone().fold(f64::MAX, f64::min),
+                                        y1: ys.fold(f64::MIN, f64::max),
+                                    }
+                                })
+                                .collect();
+                            Some(
+                                crate::ocr::read::sharpened(&engine, &picture, boxed, deadline)
+                                    .into_iter()
+                                    .map(|b| crate::look::Text {
+                                        text: b.text,
+                                        score: b.score,
+                                        x0: b.x0,
+                                        y0: b.y0,
+                                        x1: b.x1,
+                                        y1: b.y1,
+                                    })
+                                    .collect(),
+                            )
+                        }
+                        Err(err) => {
+                            note = format!("OCR gagal: {err}");
+                            None
+                        }
+                    }
+                }
+                Err(err) => {
+                    note = format!("OCR tidak termuat: {err}");
+                    None
+                }
+            }
+        }
+    };
+    let read = found.is_some();
+    let map = crate::look::map(&picture, found.unwrap_or_default(), read);
+    let mut value = serde_json::to_value(&map).map_err(|err| (err.to_string(), false))?;
+    if !note.is_empty() {
+        value["ocr_note"] = Value::String(note);
+    }
+    if read {
+        value["reading"] = Value::String(reading);
+    }
+    encoded(&value)
+}
+
 /// Width times height of prepared pixels; 0 for a file, which is only sized once decoded.
 fn pixels(image: &Value) -> usize {
     let size = |key: &str| image.get(key).and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -239,10 +335,11 @@ fn encoded(value: &impl serde::Serialize) -> Result<String, (String, bool)> {
 fn handle(request: &Request) -> Result<String, (String, bool)> {
     match request.op.as_str() {
         "hello" => encoded(
-            &json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf_text", "ocr", "hmm_fit", "hmm_filter", "candle_predict",
+            &json!({"protocol": PROTOCOL, "ops": ["office", "search", "extract", "pdf_text", "ocr", "look", "hmm_fit", "hmm_filter", "candle_predict",
                                                  "doc_outline", "doc_search", "doc_read", "doc_extract", "doc_table"]}),
         ),
         "ocr" => ocr_images(&request.args),
+        "look" => look_image(&request.args),
         "hmm_fit" => {
             let data: Vec<Vec<f64>> = serde_json::from_value(request.args.get("data").cloned().unwrap_or_default())
                 .map_err(|err| (format!("data HMM salah: {err}"), false))?;

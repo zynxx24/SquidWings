@@ -3,7 +3,8 @@ name: warna
 description: Warna untuk semua karya - palet dari tujuan, color script antar-adegan, color grading video (Studio, LUT, ffmpeg), mewarnai ulang foto, warna cahaya adegan 3D, dan pengecekan kontras serta buta warna.
 scope: contextual
 triggers: warna, pewarnaan, mewarnai, warnai, warnai ulang, ganti warna, recolor, palet, palette, skema warna, color scheme, color, colour, color grading, colour grading, grading, grade, color correction, koreksi warna, lut, look film, look sinematik, tone warna, nuansa warna, mood warna, warna hangat, warna dingin, saturasi, saturation, white balance, temperatur warna, teal orange, skin tone, warna kulit, hitam putih, monokrom, monochrome, sepia, vintage, color script, gelap banget, terlalu gelap, terlalu terang, pucat, kusam
-leads: studio, video-audio, motlab, animate
+leads: studio, video-audio, motlab, animate, baca-gambar
+tools: image_look
 ---
 # Warna: putuskan dari tujuan, ukur, lalu lihat
 
@@ -59,5 +60,5 @@ Render ulang lewat render hub kalau videonya panjang (aturan proyek); untuk menc
 
 * Teks di atas latar: `contrast_check(fg, bg)`, minimal 4,5:1 (3:1 untuk teks besar). Teks di atas foto atau video: beri bayangan, pelat, atau gelapkan latar di belakangnya.
 * Buta warna: jangan membedakan dua hal hanya dengan merah dan hijau; tambahkan label, bentuk, atau beda terang.
-* Lihat hasilnya: `studio_still`, frame dari render, atau gambar hasil ffmpeg. Bandingkan dengan color script. Sebutkan apa yang sudah dilihat.
+* Lihat hasilnya dengan angka: `image_look(path)` untuk gambar, `image_look(path, at=[...])` untuk video, atau `studio_still` (setiap frame diukur). Hasilnya: palet dengan hex dan letaknya, terang, kontras, saturasi, hangat atau dingin, dan kontras setiap teks. Bandingkan dengan color script: warna utama tiap adegan sesuai rencana, aksen ada di titik perhatian, teks `terbaca`. Sebutkan apa yang sudah diukur.
 * Keluhan "gelap banget" atau "pucat": ukur dulu (`ffmpeg -i in.mp4 -vf signalstats,metadata=print:key=lavfi.signalstats.YAVG -f null -` mencetak rata-rata terang `YAVG` per frame, 0 sampai 255; di bawah sekitar 60 berarti gelap), koreksi eksposur, baru sentuh gaya.

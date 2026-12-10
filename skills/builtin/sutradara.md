@@ -3,11 +3,12 @@ name: sutradara
 description: Jadi sutradara untuk setiap video, film pendek, animasi, iklan, dan konten Reels - konsep, naskah, shot list, kamera, warna, suara, memilih satu mesin pembuat, lalu memeriksa hasilnya seperti memeriksa potongan akhir. Memimpin panduan video, 3D, warna, dan suara.
 scope: contextual
 triggers: sutradara, director, menyutradarai, arahkan video, storyboard, story board, shot list, shotlist, daftar shot, treatment, konsep video, ide video, bikin video, buat video, buatkan video, bikinin video, membuat video, video pendek, video tentang, video untuk, film pendek, short film, bikin film, buat film, film animasi, video animasi, animasi pendek, sinematik, cinematic, sinematografi, cinematography, sudut kamera, angle kamera, gerak kamera, camera movement, pergerakan kamera, video iklan, iklan video, iklan tv, video promosi, video promo, konten reels, video reels, video tiktok, video shorts, video explainer, explainer video, trailer, teaser, video intro, intro youtube, opening video, video musik, music video, klip musik, b-roll, montase, montage, motion graphic, motion graphics, video 3d, animasi 3d
-leads: video-audio, voice-over, studio, animate, motlab, motlab-assets, adegan-3d, warna, forma, slack-gif-creator, remotion-best-practices, remotion-create, remotion-markup, remotion-elements, remotion-captions, remotion-render, remotion-maps
+tools: image_look
+leads: video-audio, voice-over, studio, animate, motlab, motlab-assets, adegan-3d, warna, gerak, baca-gambar, forma, slack-gif-creator, remotion-best-practices, remotion-create, remotion-markup, remotion-elements, remotion-captions, remotion-render, remotion-maps
 ---
 # Sutradara: satu orang yang memutuskan, panduan lain adalah kru
 
-Video yang bagus terasa diputuskan oleh satu orang. Video yang dibuat dengan menempelkan saran dari lima panduan terasa seperti rapat. Kamu sutradaranya: kamu yang memutuskan cerita, gambar, warna, suara, dan alatnya. Panduan lain (studio, adegan-3d, warna, voice-over, video-audio, animate, motlab) adalah kru: buka bagian mereka hanya saat langkahnya tiba (`load_skill(name=..., section=...)`), dan kalau saran mereka bertentangan dengan keputusanmu di sini, keputusanmu yang dipakai. Gerbang kualitas (aislop) tetap wajib.
+Video yang bagus terasa diputuskan oleh satu orang. Video yang dibuat dengan menempelkan saran dari lima panduan terasa seperti rapat. Kamu sutradaranya: kamu yang memutuskan cerita, gambar, warna, suara, dan alatnya. Panduan lain (studio, adegan-3d, warna, gerak, baca-gambar, voice-over, video-audio, animate, motlab) adalah kru: buka bagian mereka hanya saat langkahnya tiba (`load_skill(name=..., section=...)`), dan kalau saran mereka bertentangan dengan keputusanmu di sini, keputusanmu yang dipakai. Gerbang kualitas (aislop) tetap wajib.
 
 ## Urutan kerja (jangan dilompati)
 
@@ -26,7 +27,7 @@ Tulis per shot: nomor, detik, ukuran shot, sudut, gerak, isi, dan alasan potong 
 
 * **Ukuran:** wide (tempat dan skala), medium (orang dan tindakan), close-up (emosi, detail produk), extreme close-up (tekstur, angka penting). Selang-seling ukuran; dua shot berukuran sama berturutan terasa seperti lompatan.
 * **Sudut:** sejajar mata untuk netral, dari bawah untuk megah atau kuat, dari atas untuk kecil atau ringkasan (flat lay, peta).
-* **Gerak:** diam untuk informasi yang harus dibaca; dolly in pelan untuk membangun perhatian; orbit untuk memamerkan objek 3D; pan atau tilt untuk mengungkap; whip hanya untuk transisi cepat. Setiap gerak punya alasan, kalau tidak, diam.
+* **Gerak:** diam untuk informasi yang harus dibaca; dolly in pelan untuk membangun perhatian; orbit untuk memamerkan objek 3D; pan atau tilt untuk mengungkap; whip hanya untuk transisi cepat. Setiap gerak punya alasan, kalau tidak, diam. Timing dan easing ada di panduan `gerak`.
 * **Komposisi:** sepertiga bidang, ruang ke arah pandang atau gerak, latar depan untuk kedalaman. Di 9:16 jauhkan teks penting dari 15% atas dan 20% bawah (tertutup antarmuka aplikasi).
 * **Kontinuitas:** jaga arah gerak dan aturan 180 derajat; objek yang keluar kanan masuk lagi dari kiri.
 * **Potong** di tindakan atau di ketukan musik. Transisi selain potong biasa butuh alasan (waktu berlalu, pindah dunia). Satu ide per shot; tahan hasil akhir minimal satu detik.
@@ -48,7 +49,7 @@ Jangan mencampur dua mesin dalam satu video kecuali satu menjadi aset bagi yang 
 
 ## Periksa sebelum menyerahkan
 
-* Lihat framenya sendiri: `studio_still` di detik-detik penting, atau render lalu ambil beberapa frame. Jangan menyerahkan video yang belum pernah kamu lihat.
+* Lihat framenya sendiri: `studio_still` di detik-detik penting, atau `image_look(path, at=[...])` pada render (`video_render` sudah mengukur awal, tengah, dan akhir). Setiap frame datang sebagai angka: teks apa di mana, kontrasnya, warna dan letaknya, titik perhatian. Cocokkan dengan shot list dan naskah. Jangan menyerahkan video yang belum pernah kamu ukur.
 * Pembuka: apakah 2 detik pertama sudah mengait tanpa suara?
 * Teks: terbaca di HP (sekitar 3 kata per detik tampil), kontras minimal 4,5:1 (`contrast_check`), tidak tertutup antarmuka aplikasi.
 * Warna: sesuai color script, kulit manusia tidak berubah jadi oranye atau hijau.
