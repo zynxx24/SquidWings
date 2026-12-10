@@ -165,13 +165,14 @@
 
   function renderHome() {
     const q = $('proj-filter').value.trim().toLowerCase();
-    const list = S.projects.filter(p => !q || p.name.toLowerCase().includes(q));
+    // A chat folder with no file yet is not a project to browse; a search still finds it by name.
+    const list = S.projects.filter(p => q ? p.name.toLowerCase().includes(q) : p.files || !p.id.startsWith('s:'));
     $('proj-list').innerHTML = list.length ? list.map(p => `
       <button class="proj" type="button" data-id="${esc(p.id)}">
         <span class="tag">${esc(p.tag || 'chat')}</span>
         <span class="nm">${esc(p.name)}</span>
         <span class="meta">${projectMeta(p)}</span>
-      </button>`).join('') : `<div class="empty-note">${S.projects.length ? 'Tidak ada proyek dengan nama itu.' : 'Belum ada proyek. Minta AI membuat sesuatu di chat, foldernya muncul di sini.'}</div>`;
+      </button>`).join('') : `<div class="empty-note">${q && S.projects.length ? 'Tidak ada proyek dengan nama itu.' : 'Belum ada proyek. Minta AI membuat sesuatu di chat, foldernya muncul di sini.'}</div>`;
     $('proj-list').querySelectorAll('.proj').forEach(b => { b.onclick = () => openProject(b.dataset.id); });
   }
   $('proj-filter').oninput = renderHome;

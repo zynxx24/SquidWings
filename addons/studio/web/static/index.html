@@ -266,9 +266,9 @@
   </form>
 </dialog>
 
-<input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="visually-hidden">
-<input id="video-input" type="file" accept="video/mp4,video/webm,video/quicktime" class="visually-hidden">
-<input id="lut-input" type="file" accept=".cube" class="visually-hidden">
+<input id="image-input" type="file" tabindex="-1" aria-label="Pilih gambar" accept="image/png,image/jpeg,image/webp,image/gif" class="visually-hidden">
+<input id="video-input" type="file" tabindex="-1" aria-label="Pilih video" accept="video/mp4,video/webm,video/quicktime" class="visually-hidden">
+<input id="lut-input" type="file" tabindex="-1" aria-label="Pilih file LUT" accept=".cube" class="visually-hidden">
 <div id="note-pop" class="st-note-pop" hidden role="dialog" aria-label="Catatan baru">
   <p id="note-pop-where" class="st-hint"></p>
   <textarea id="note-pop-text" rows="3" placeholder="Apa yang perlu diubah di sini?"></textarea>

@@ -13,6 +13,7 @@
 - Dokumen kini jujur: sandbox tetap punya akses jaringan secara bawaan.
 - Dari alert CodeQL: nilai dari file proyek Studio dan JSON alur impor di-escape, pesan antar-halaman hanya dikirim ke halaman asalnya, dan blok JSON aneh dari model tidak bisa lagi membuat server macet.
 - Port game (8095) hanya dibuka bila add-on game aktif.
+- IDE tidak lagi menampilkan folder chat kosong bernama id mentah; input file Studio punya nama dan tidak jadi perhentian Tab yang tak terlihat.
 - Situs: tangkapan layar chat jadi gambar utama, diagram lapisan pindah ke bawah, klaim yang tidak terukur dibuang, tautan kontribusi dan lapor celah, dan blok kode bisa digeser dengan keyboard.
 - README dipangkas (ringkasan Inggris di atas, badge tes) dan detailnya pindah ke `docs/menjalankan.md` serta `docs/pengaturan.md`. Ditambah SECURITY.md, CONTRIBUTING.md, kode etik, templat issue dan pull request, dan Dependabot bulanan.
 

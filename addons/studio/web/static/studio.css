@@ -401,6 +401,7 @@ body.st-scrubbing, body.st-scrubbing * { cursor: ew-resize !important; user-sele
 .st-card-badge { top: 7px; left: 7px; }
 .st-card-dur { right: 7px; bottom: 7px; font-family: var(--mono); font-weight: 600; }
 .st-card-name, .st-card-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-card-new .st-card-meta { white-space: normal; }
 .st-card-name { font-weight: 650; }
 .st-card-meta { font-size: var(--fs-xs); color: var(--muted); }
 .st-card-new .st-card-thumb { background: var(--accent-soft); border: 2px dashed var(--accent-line); color: var(--accent); }
