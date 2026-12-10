@@ -12,6 +12,7 @@
 - Argumen `null` dari model dianggap tidak diisi. Sebelumnya 50 tool gagal dengan error Python.
 - Input yang salah ke API web dijawab 4xx, bukan 500: JSON terlalu dalam atau berisi NaN, judul chat bukan teks, id pesan grup yang terlalu besar, byte NUL di path IDE, dan nama atau angka proyek Studio yang salah.
 - Skor kemiripan teks panjang kini benar (teks yang hampir sama dulu dinilai jauh lebih berbeda), dan selesai sekitar satu detik.
+- Alur video yang selesai tanpa membuat proyek tidak lagi menyuruh membuka proyek yang tidak ada.
 
 **Terminal**
 

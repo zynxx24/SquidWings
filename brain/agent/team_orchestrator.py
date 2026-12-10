@@ -1448,6 +1448,9 @@ def team_templates(model_ids: list[str]) -> list[dict[str, Any]]:
     ]
 
 
+_NO_CODE_PROJECT = "tidak ada proyek HyperFrames yang dibuat atau diubah di run ini"
+
+
 class TeamOrchestrator:
     """Runs a team's flow: workers in dependency order, the lead, then an optional review."""
 
@@ -2031,8 +2034,12 @@ class TeamOrchestrator:
             run.status = "completed"
             if team.mode == "codevideo" and not self._has_video(run.files):
                 run.status = "failed"
-                run.error = ("Belum ada video yang dirender" + (f" ({render_note})" if render_note else "") + ". Proyeknya "
-                             "tetap ada: buka Video Editor lewat tombol di hasil ini lalu tekan Render, atau jalankan tim lagi.")
+                note = render_note.rstrip(".")
+                if render_note == _NO_CODE_PROJECT:   # nothing to open or render, so do not point at a project
+                    run.error = f"Belum ada video: {note}. Jalankan tim lagi, atau jelaskan videonya lebih rinci."
+                else:
+                    run.error = ("Belum ada video yang dirender" + (f" ({note})" if note else "") + ". Proyeknya tetap "
+                                 "ada: buka Video Editor lewat tombol di hasil ini lalu tekan Render, atau jalankan tim lagi.")
             if team.mode == "video" and not self._has_video(run.files):
                 # Agents can finish with a report and no file. That is not a finished video.
                 run.status = "failed"
@@ -2116,7 +2123,7 @@ class TeamOrchestrator:
                     if "node_modules" not in p.parts and (p.parent / "index.html").is_file()]
         fresh = [p for p in projects if max((f.stat().st_mtime for f in p.rglob("*.html")), default=0) >= since - 1]
         if not fresh:
-            return None, "tidak ada proyek HyperFrames yang dibuat atau diubah di run ini, jadi tidak ada yang dirender."
+            return None, _NO_CODE_PROJECT
         project = max(fresh, key=lambda p: max((f.stat().st_mtime for f in p.rglob("*.html")), default=0))
         relative = project.relative_to(workspace).as_posix()
         try:
