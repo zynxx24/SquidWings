@@ -101,7 +101,7 @@
 <main id="isi">
   <section class="hero" aria-labelledby="judul">
     <div class="wrap">
-      <div>
+      <div class="hero-copy">
         <p class="label">Open source · AGPL-3.0 · Bahasa Indonesia</p>
         <h1 id="judul">Agent AI open-source untuk terminal dan web</h1>
         <p class="lead">SquidWings berjalan di laptopmu sendiri. Ia bisa ngobrol, membaca PDF dan dokumen Office, meriset web dengan sumber, membuat video, dan mengerjakan kode sungguhan: mengubah file, menjalankan perintah di sandbox, lalu memeriksa hasilnya sendiri. Modelnya kamu pilih sendiri, termasuk yang murah atau jalan lokal.</p>
@@ -119,42 +119,21 @@
             <span class="sr-status" role="status" aria-live="polite"></span>
             <button class="copy" type="button" data-copy="pasang" data-done="Tersalin" data-fail="Gagal menyalin">Salin</button>
           </div>
-<pre id="pasang"><span class="prompt">$ </span>git clone https://github.com/zynxx24/SquidWings.git
+<pre id="pasang" tabindex="0"><span class="prompt">$ </span>git clone https://github.com/zynxx24/SquidWings.git
 <span class="prompt">$ </span>cd SquidWings
 <span class="prompt">$ </span>./linux.sh setup   <span class="note"># Windows: windows.bat setup</span></pre>
         </div>
         <ul class="facts" aria-label="Ringkasan">
           <li>Linux, macOS, Windows</li>
           <li>Model kompatibel OpenAI</li>
-          <li>144 tool</li>
+          <li>200+ tool</li>
           <li>Semua fitur gratis</li>
         </ul>
       </div>
 
-      <figure class="view" aria-labelledby="lapisan">
-        <ol class="layers">
-          <li class="layer">
-            <div class="layer-box"><span>01</span><b>Kamu</b></div>
-            <p class="layer-note">Chat terminal, Web UI, panel Terminal per chat, dan bot Telegram</p>
-          </li>
-          <li class="layer">
-            <div class="layer-box"><span>02</span><b>Gateway Go</b></div>
-            <p class="layer-note">Menyajikan halaman dan WebSocket. Halaman chat termuat 37 ms jadi 8 ms</p>
-          </li>
-          <li class="layer">
-            <div class="layer-box"><span>03</span><b>Agent Python</b></div>
-            <p class="layer-note">Orchestrator, router model, dan machine learning seperti OCR dan whisper</p>
-          </li>
-          <li class="layer">
-            <div class="layer-box"><span>04</span><b>Inti Rust</b></div>
-            <p class="layer-note">Logika berat: dokumen Office, teks PDF, cari file, hitung token, peringkat relevansi</p>
-          </li>
-          <li class="layer">
-            <div class="layer-box"><span>05</span><b>Sandbox</b></div>
-            <p class="layer-note">Perintah agent di bubblewrap atau Docker, folder home tidak terlihat</p>
-          </li>
-        </ol>
-        <figcaption id="lapisan">Lapisan SquidWings, dari yang kamu pakai sampai tempat perintah dijalankan.</figcaption>
+      <figure class="shot hero-shot">
+        <a href="/shots/gelap-chat-desktop.webp"><img src="/shots/gelap-chat-desktop.webp" width="1280" height="800" srcset="/shots/gelap-chat-desktop-640.webp 640w, /shots/gelap-chat-desktop.webp 1280w" sizes="(min-width: 1120px) 1040px, 100vw" fetchpriority="high" decoding="async" alt="Chat di desktop dalam mode gelap: permintaan membuat database toko kopi, jawaban berupa tabel tiga tabel dan relasinya, serta query SQL omzet per produk"></a>
+        <figcaption>Chat, lebar 1280 px. Baris "3 diubah · 1 dijalankan" merangkum alat yang dipakai agent. Ketuk untuk ukuran penuh.</figcaption>
       </figure>
     </div>
   </section>
@@ -167,10 +146,6 @@
         <p>Tangkapan layar asli dari Web UI dalam mode gelap (palet Laut), 10 Desember 2026. Isi chat, database, grup, dan alurnya adalah contoh yang kami siapkan untuk pratinjau ini; tampilannya tidak diubah.</p>
       </div>
       <div class="shots">
-        <figure class="shot shot-wide">
-          <img src="/shots/gelap-chat-desktop.webp" width="1280" height="800" srcset="/shots/gelap-chat-desktop-640.webp 640w, /shots/gelap-chat-desktop.webp 1280w" sizes="(min-width: 1120px) 1040px, 100vw" loading="lazy" decoding="async" alt="Chat di desktop dalam mode gelap: permintaan membuat database toko kopi, jawaban berupa tabel tiga tabel dan relasinya, serta query SQL omzet per produk">
-          <figcaption>Chat, lebar 1280 px. Baris "3 diubah · 1 dijalankan" merangkum alat yang dipakai agent.</figcaption>
-        </figure>
         <figure class="shot shot-phone">
           <img src="/shots/gelap-grup-hp.webp" width="600" height="1298" loading="lazy" decoding="async" alt="Grup AI di layar HP: manajer toko membagi tugas, bagian keuangan menghitung harga jual, pembuat konten memberi tiga ide, lalu manajer merangkum">
           <figcaption>Grup AI di HP, lebar 390 px. Admin membagi tugas, anggota menjawab sesuai perannya.</figcaption>
@@ -178,7 +153,7 @@
         <div class="shot-side">
           <div class="cmd output">
             <div class="cmd-bar"><span>./linux.sh check</span></div>
-<pre>Alat:
+<pre tabindex="0">Alat:
   <span class="ok">[OK   ]</span> Python: 3.14.5 (perlu 3.12 atau lebih baru) - agent, model AI, dan server web
   <span class="ok">[OK   ]</span> git: 2.43.0 (perlu versi apa saja) - mengambil versi terbaru SquidWings dan skills dari GitHub
   <span class="ok">[OK   ]</span> Rust (cargo): 1.96.0 (perlu 1.92 atau lebih baru) - inti harness dan worker untuk dokumen, PDF, OCR, dan pencarian file (wajib sejak migrasi)
@@ -191,12 +166,11 @@ Bagian yang dikompilasi (dibangun otomatis oleh launcher):
   <span class="ok">[OK   ]</span> Worker Rust: terbaru
   <span class="ok">[OK   ]</span> Gateway Go: terbaru
 
-Checkout developer: ya, tidak mengambil dari GitHub
 Program untuk video, audio, dan render (ffmpeg, Node, HyperFrames): ./linux.sh tools
 
 Semua yang wajib sudah siap.</pre>
           </div>
-          <p class="output-note">Output asli di laptop pengembang. Di komputermu, alat yang belum siap ditandai beserta perintah pemasangannya.</p>
+          <p class="output-note">Output di laptop pengembang, tanpa satu baris khusus pengembang. Di komputermu, alat yang belum siap ditandai beserta perintah pemasangannya.</p>
         </div>
         <div class="shot-pair">
           <figure class="shot">
@@ -242,7 +216,7 @@ Semua yang wajib sudah siap.</pre>
           <tr><th scope="row">Riset web</th><td>Mencari lewat SearXNG atau Brave, membuka beberapa halaman, membaca isinya, dan mencantumkan sumber.</td></tr>
           <tr><th scope="row">Video dan audio</th><td>Unduh video, audio, atau subtitle dari YouTube dan sekitar 1.800 situs lain (yt-dlp), transkripsi lokal dengan faster-whisper, dan video dari kode yang dirender ke MP4 (HyperFrames atau Remotion).</td></tr>
           <tr><th scope="row">Tim agent</th><td>Kanvas alur seperti n8n: delay, gate OR, jadwal, bot Telegram, dan database. Hanya garis yang kamu gambar yang dijalankan.</td></tr>
-          <tr><th scope="row">Toolbox</th><td>144 tool yang tersembunyi sampai dibutuhkan: hitung, tanggal, satuan, tabel, uang, peta, cuaca, kurs, kalkulator risiko, Office, PDF, voice-over, video, dan audio.</td></tr>
+          <tr><th scope="row">Toolbox</th><td>Lebih dari 200 tool; sebagian besar tersembunyi sampai dibutuhkan: hitung, tanggal, satuan, tabel, uang, peta, cuaca, kurs, kalkulator risiko, Office, PDF, voice-over, video, dan audio.</td></tr>
           <tr><th scope="row">Keamanan</th><td>Sandbox, policy engine, path jail, audit log, prompt shield, dan penyamaran rahasia. <code>python main.py doctor</code> mencoba keluar dari sandbox dan melaporkan hasilnya.</td></tr>
           <tr><th scope="row">Platform</th><td>Linux, macOS, dan Windows. Butuh Python 3.12+, Rust 1.92+ dengan linker C, dan git. Go 1.27+ opsional, untuk web yang lebih cepat.</td></tr>
           <tr><th scope="row">Kode</th><td>Rust untuk logika berat, Python untuk agent dan machine learning, Go untuk web. Setiap modul yang dipindah ke Rust dicek sampai jawabannya sama persis dengan versi Python.</td></tr>
@@ -266,6 +240,31 @@ Semua yang wajib sudah siap.</pre>
         <li><h3>Memeriksa hasil</h3><p>Harness memverifikasi hasil, memutus loop, dan memperbaiki argumen tool yang ditulis rusak oleh model.</p></li>
         <li><h3>Naik satu tier bila gagal</h3><p>Di mode Auto, giliran setelah giliran yang gagal memakai tier yang lebih kuat. Model yang kamu kunci tidak pernah diganti diam-diam: kalau gagal, chat menjelaskan sebabnya.</p></li>
       </ol>
+      <figure class="view" aria-labelledby="lapisan">
+        <ol class="layers">
+          <li class="layer">
+            <div class="layer-box"><span>01</span><b>Kamu</b></div>
+            <p class="layer-note">Chat terminal, Web UI, panel Terminal per chat, dan bot Telegram</p>
+          </li>
+          <li class="layer">
+            <div class="layer-box"><span>02</span><b>Gateway Go</b></div>
+            <p class="layer-note">Menyajikan halaman dan WebSocket di depan server Python</p>
+          </li>
+          <li class="layer">
+            <div class="layer-box"><span>03</span><b>Agent Python</b></div>
+            <p class="layer-note">Orchestrator, router model, dan machine learning seperti OCR dan whisper</p>
+          </li>
+          <li class="layer">
+            <div class="layer-box"><span>04</span><b>Inti Rust</b></div>
+            <p class="layer-note">Logika berat: dokumen Office, teks PDF, cari file, hitung token, peringkat relevansi</p>
+          </li>
+          <li class="layer">
+            <div class="layer-box"><span>05</span><b>Sandbox</b></div>
+            <p class="layer-note">Perintah agent di bubblewrap atau Docker, folder home tidak terlihat</p>
+          </li>
+        </ol>
+        <figcaption id="lapisan">Lapisan SquidWings, dari yang kamu pakai sampai tempat perintah dijalankan.</figcaption>
+      </figure>
     </div>
   </section>
 
@@ -277,12 +276,12 @@ Semua yang wajib sudah siap.</pre>
         <p>Isi dua baris di <code>.env</code>, atau tambahkan lewat halaman Router di web. Tidak ada nama model yang tertanam di kode.</p>
         <div class="cmd">
           <div class="cmd-bar"><span>.env</span></div>
-<pre>API_BASE_URL=https://openrouter.ai/api/v1
+<pre tabindex="0">API_BASE_URL=https://openrouter.ai/api/v1
 API_KEY=kunci-kamu</pre>
         </div>
         <p class="callout">Ollama dan LM Studio tetap butuh <code>API_KEY</code>, tapi isinya boleh apa saja.</p>
       </div>
-      <div class="scroll">
+      <div class="scroll" tabindex="0">
         <table class="data wrap-cells">
           <thead><tr><th scope="col">Provider</th><th scope="col">API_BASE_URL</th></tr></thead>
           <tbody>
@@ -305,7 +304,7 @@ API_KEY=kunci-kamu</pre>
         <h2 id="mulai-judul">Pasang dengan satu perintah setup</h2>
         <p>Setup memeriksa alat, membuat <code>.venv</code>, memasang paket, lalu membangun inti Rust, worker Rust, dan gateway Go (sekitar 3 menit pertama kali). Kalau ada yang kurang, setup menyebut perintah pemasangannya untuk sistemmu. <code>./linux.sh check</code> hanya memeriksa.</p>
       </div>
-      <div class="scroll">
+      <div class="scroll" tabindex="0">
         <table class="data">
           <thead><tr><th scope="col">Sistem</th><th scope="col">Web</th><th scope="col">Web + link untuk HP</th><th scope="col">Chat terminal</th></tr></thead>
           <tbody>
@@ -379,6 +378,8 @@ API_KEY=kunci-kamu</pre>
       <li><a href="/cara-pakai/">Cara memakai</a></li>
       <li><a href="https://github.com/zynxx24/SquidWings">GitHub</a></li>
       <li><a href="https://github.com/zynxx24/SquidWings/issues">Laporkan bug</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/blob/main/CONTRIBUTING.md">Kontribusi</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/security/advisories/new">Lapor celah keamanan</a></li>
       <li><a href="https://github.com/zynxx24/SquidWings/blob/main/docs/CHANGELOG.md">Catatan perubahan</a></li>
       <li><a href="/en/" hreflang="en" lang="en">English</a></li>
     </ul>

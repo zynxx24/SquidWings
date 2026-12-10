@@ -171,12 +171,12 @@
         <p>Pasang Ollama dari <a href="https://ollama.com/download">ollama.com</a>, lalu unduh model dari <a href="https://ollama.com/library">perpustakaannya</a>:</p>
         <div class="cmd">
           <div class="cmd-bar"><span>Terminal</span></div>
-<pre><span class="prompt">$ </span>ollama pull &lt;nama-model&gt;</pre>
+<pre tabindex="0"><span class="prompt">$ </span>ollama pull &lt;nama-model&gt;</pre>
         </div>
         <p>Lalu isi <code>.env</code>, atau tambahkan provider yang sama di halaman Router:</p>
         <div class="cmd">
           <div class="cmd-bar"><span>.env</span></div>
-<pre>API_BASE_URL=http://localhost:11434/v1
+<pre tabindex="0">API_BASE_URL=http://localhost:11434/v1
 API_KEY=ollama</pre>
         </div>
         <p><code>API_KEY</code> tetap wajib diisi, tapi isinya boleh apa saja. Cek dengan <code>./linux.sh health</code>.</p>
@@ -187,7 +187,7 @@ API_KEY=ollama</pre>
         </section>
         <section id="lokal" aria-labelledby="lokal-judul">
           <h2 id="lokal-judul"><span>04</span>Yang selalu lokal di SquidWings</h2>
-        <div class="scroll">
+        <div class="scroll" tabindex="0">
           <table class="data wrap-cells">
             <thead><tr><th scope="col">Fitur</th><th scope="col">Jalan dengan</th></tr></thead>
           <tbody>
@@ -238,6 +238,8 @@ API_KEY=ollama</pre>
       <li><a href="/cara-pakai/">Cara pakai</a></li>
       <li><a href="https://github.com/zynxx24/SquidWings">GitHub</a></li>
       <li><a href="https://github.com/zynxx24/SquidWings/issues">Laporkan bug</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/blob/main/CONTRIBUTING.md">Kontribusi</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/security/advisories/new">Lapor celah keamanan</a></li>
       <li><a href="https://github.com/zynxx24/SquidWings/blob/main/docs/CHANGELOG.md">Catatan perubahan</a></li>
       <li><a href="/en/local-ai/" hreflang="en" lang="en">English</a></li>
     </ul>

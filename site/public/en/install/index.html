@@ -143,7 +143,7 @@
             <span class="sr-status" role="status" aria-live="polite"></span>
             <button class="copy" type="button" data-copy="tools-ubuntu" data-done="Copied" data-fail="Copy failed">Copy</button>
           </div>
-<pre id="tools-ubuntu"><span class="prompt">$ </span>sudo apt install python3 python3-venv git build-essential
+<pre id="tools-ubuntu" tabindex="0"><span class="prompt">$ </span>sudo apt install python3 python3-venv git build-essential
 <span class="prompt">$ </span>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh</pre>
         </div>
         </details>
@@ -154,7 +154,7 @@
             <span class="sr-status" role="status" aria-live="polite"></span>
             <button class="copy" type="button" data-copy="tools-fedora" data-done="Copied" data-fail="Copy failed">Copy</button>
           </div>
-<pre id="tools-fedora"><span class="prompt">$ </span>sudo dnf install python3 git gcc
+<pre id="tools-fedora" tabindex="0"><span class="prompt">$ </span>sudo dnf install python3 git gcc
 <span class="prompt">$ </span>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh</pre>
         </div>
         </details>
@@ -165,7 +165,7 @@
             <span class="sr-status" role="status" aria-live="polite"></span>
             <button class="copy" type="button" data-copy="tools-arch" data-done="Copied" data-fail="Copy failed">Copy</button>
           </div>
-<pre id="tools-arch"><span class="prompt">$ </span>sudo pacman -S python git base-devel
+<pre id="tools-arch" tabindex="0"><span class="prompt">$ </span>sudo pacman -S python git base-devel
 <span class="prompt">$ </span>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh</pre>
         </div>
         </details>
@@ -176,7 +176,7 @@
             <span class="sr-status" role="status" aria-live="polite"></span>
             <button class="copy" type="button" data-copy="tools-macos" data-done="Copied" data-fail="Copy failed">Copy</button>
           </div>
-<pre id="tools-macos"><span class="prompt">$ </span>xcode-select --install
+<pre id="tools-macos" tabindex="0"><span class="prompt">$ </span>xcode-select --install
 <span class="prompt">$ </span>brew install python git
 <span class="prompt">$ </span>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh</pre>
         </div>
@@ -188,7 +188,7 @@
             <span class="sr-status" role="status" aria-live="polite"></span>
             <button class="copy" type="button" data-copy="tools-windows" data-done="Copied" data-fail="Copy failed">Copy</button>
           </div>
-<pre id="tools-windows"><span class="prompt">PS&gt; </span>winget install --id Python.Python.3.14 -e
+<pre id="tools-windows" tabindex="0"><span class="prompt">PS&gt; </span>winget install --id Python.Python.3.14 -e
 <span class="prompt">PS&gt; </span>winget install --id Git.Git -e
 <span class="prompt">PS&gt; </span>winget install --id Rustlang.Rustup -e
 <span class="prompt">PS&gt; </span>winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"</pre>
@@ -204,12 +204,12 @@
             <span class="sr-status" role="status" aria-live="polite"></span>
             <button class="copy" type="button" data-copy="install-code" data-done="Copied" data-fail="Copy failed">Copy</button>
           </div>
-<pre id="install-code"><span class="prompt">$ </span>git clone https://github.com/zynxx24/SquidWings.git
+<pre id="install-code" tabindex="0"><span class="prompt">$ </span>git clone https://github.com/zynxx24/SquidWings.git
 <span class="prompt">$ </span>cd SquidWings
 <span class="prompt">$ </span>./linux.sh setup   <span class="note"># Windows: windows.bat setup</span></pre>
         </div>
         <p>Setup checks the tools, creates <code>.venv</code>, installs the Python packages (with uv when it is there), then builds the Rust core, the Rust worker and the Go gateway on every CPU core. When something is missing, setup stops and names it. Install it, then run setup again.</p>
-        <div class="scroll">
+        <div class="scroll" tabindex="0">
           <table class="data wrap-cells">
             <thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead>
           <tbody>
@@ -225,12 +225,12 @@
           <h2 id="check-judul"><span>03</span>Check the result</h2>
         <div class="cmd">
           <div class="cmd-bar"><span>Terminal</span></div>
-<pre><span class="prompt">$ </span>./linux.sh check   <span class="note"># Windows: windows.bat check</span></pre>
+<pre tabindex="0"><span class="prompt">$ </span>./linux.sh check   <span class="note"># Windows: windows.bat check</span></pre>
         </div>
         <p>This only checks: each tool's version, and whether the compiled parts are up to date. Here is the real output on the developer's laptop (the tool speaks Indonesian):</p>
         <div class="cmd output">
           <div class="cmd-bar"><span>./linux.sh check</span></div>
-<pre>Alat:
+<pre tabindex="0">Alat:
   <span class="ok">[OK   ]</span> Python: 3.14.5 (perlu 3.12 atau lebih baru) - agent, model AI, dan server web
   <span class="ok">[OK   ]</span> git: 2.43.0 (perlu versi apa saja) - mengambil versi terbaru SquidWings dan skills dari GitHub
   <span class="ok">[OK   ]</span> Rust (cargo): 1.96.0 (perlu 1.92 atau lebih baru) - inti harness dan worker untuk dokumen, PDF, OCR, dan pencarian file (wajib sejak migrasi)
@@ -243,7 +243,6 @@ Bagian yang dikompilasi (dibangun otomatis oleh launcher):
   <span class="ok">[OK   ]</span> Worker Rust: terbaru
   <span class="ok">[OK   ]</span> Gateway Go: terbaru
 
-Checkout developer: ya, tidak mengambil dari GitHub
 Program untuk video, audio, dan render (ffmpeg, Node, HyperFrames): ./linux.sh tools
 
 Semua yang wajib sudah siap.</pre>
@@ -252,7 +251,7 @@ Semua yang wajib sudah siap.</pre>
         </section>
         <section id="run" aria-labelledby="run-judul">
           <h2 id="run-judul"><span>04</span>Start it</h2>
-        <div class="scroll">
+        <div class="scroll" tabindex="0">
           <table class="data">
             <thead><tr><th scope="col">System</th><th scope="col">Web</th><th scope="col">Web + phone link</th><th scope="col">Terminal chat</th></tr></thead>
           <tbody>
@@ -273,10 +272,10 @@ Semua yang wajib sudah siap.</pre>
         </ol>
         <div class="cmd">
           <div class="cmd-bar"><span>.env</span></div>
-<pre>API_BASE_URL=https://openrouter.ai/api/v1
+<pre tabindex="0">API_BASE_URL=https://openrouter.ai/api/v1
 API_KEY=your-key</pre>
         </div>
-        <div class="scroll">
+        <div class="scroll" tabindex="0">
           <table class="data wrap-cells">
             <thead><tr><th scope="col">Provider</th><th scope="col">API_BASE_URL</th></tr></thead>
           <tbody>
@@ -294,7 +293,7 @@ API_KEY=your-key</pre>
         </section>
         <section id="optional" aria-labelledby="optional-judul">
           <h2 id="optional-judul"><span>06</span>Optional steps</h2>
-        <div class="scroll">
+        <div class="scroll" tabindex="0">
           <table class="data wrap-cells">
             <thead><tr><th scope="col">Need</th><th scope="col">How</th></tr></thead>
           <tbody>
@@ -312,13 +311,13 @@ API_KEY=your-key</pre>
           <h2 id="phone-judul"><span>07</span>Use it from your phone</h2>
         <div class="cmd">
           <div class="cmd-bar"><span>Terminal</span></div>
-<pre><span class="prompt">$ </span>./linux.sh --tunnel   <span class="note"># Windows: windows.bat --tunnel</span></pre>
+<pre tabindex="0"><span class="prompt">$ </span>./linux.sh --tunnel   <span class="note"># Windows: windows.bat --tunnel</span></pre>
         </div>
         <p>This opens a Cloudflare link to your laptop and sends it to Telegram when a bot is set up. cloudflared comes with <code>./linux.sh tools install all</code>.</p>
         <p>A quick tunnel link changes every time cloudflared restarts. To keep the same link across app restarts, run the link keeper as its own process:</p>
         <div class="cmd">
           <div class="cmd-bar"><span>Terminal</span></div>
-<pre><span class="prompt">$ </span>.venv/bin/python main.py tunnel --port 8080   <span class="note"># Windows: .venv\Scripts\python main.py tunnel --port 8080</span></pre>
+<pre tabindex="0"><span class="prompt">$ </span>.venv/bin/python main.py tunnel --port 8080   <span class="note"># Windows: .venv\Scripts\python main.py tunnel --port 8080</span></pre>
         </div>
         <p>On Linux, make the keeper a systemd user service so it keeps running. The <a href="https://github.com/zynxx24/SquidWings#-link-tetap-untuk-hp">README</a> has an example unit file.</p>
         <p class="callout">A browser on the laptop itself gets in without a login. Other devices need the access PIN from <code>/access</code>, unless the PIN is switched off with <code>REMOTE_PIN=off</code>. With the PIN off, anyone holding the link can use the agent and read the chats, so keep the link to yourself.</p>
@@ -334,7 +333,7 @@ API_KEY=your-key</pre>
         </section>
         <section id="problems" aria-labelledby="problems-judul">
           <h2 id="problems-judul"><span>09</span>When something goes wrong</h2>
-        <div class="scroll">
+        <div class="scroll" tabindex="0">
           <table class="data wrap-cells">
             <thead><tr><th scope="col">Symptom</th><th scope="col">Fix</th></tr></thead>
           <tbody>
@@ -366,6 +365,8 @@ API_KEY=your-key</pre>
       <li><a href="/en/usage/">Usage</a></li>
       <li><a href="https://github.com/zynxx24/SquidWings">GitHub</a></li>
       <li><a href="https://github.com/zynxx24/SquidWings/issues">Report a bug</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/blob/main/CONTRIBUTING.md">Contribute</a></li>
+      <li><a href="https://github.com/zynxx24/SquidWings/security/advisories/new">Report a security hole</a></li>
       <li><a href="https://github.com/zynxx24/SquidWings/blob/main/docs/CHANGELOG.md">Changelog</a></li>
       <li><a href="/cara-pasang/" hreflang="id" lang="id">Bahasa Indonesia</a></li>
     </ul>
