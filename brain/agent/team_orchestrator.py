@@ -3512,6 +3512,7 @@ class TeamOrchestrator:
         store = getattr(self.orchestrator, "conversation_store", None)
         if store is not None and team.folder != "run" and any(m.config.get("harness") for m in team.members):
             store.start_fresh(self._flow_session(team)[0])
+
     @staticmethod
     def _sender_name(message: dict[str, Any]) -> str:
         """Who writes, as a short line the agent and the owner can read. Telegram lets people pick any name."""
