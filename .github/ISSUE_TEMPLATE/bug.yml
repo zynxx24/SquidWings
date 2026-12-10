@@ -1,0 +1,38 @@
+name: Bug
+description: Sesuatu tidak berjalan seperti seharusnya
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Celah keamanan jangan ditulis di sini, lihat SECURITY.md. Hapus API key dan data pribadi dari log.
+  - type: textarea
+    id: kejadian
+    attributes:
+      label: Apa yang terjadi
+      description: Dan apa yang seharusnya terjadi.
+    validations:
+      required: true
+  - type: textarea
+    id: langkah
+    attributes:
+      label: Cara mengulanginya
+      placeholder: "1. ...\n2. ...\n3. ..."
+    validations:
+      required: true
+  - type: input
+    id: versi
+    attributes:
+      label: Versi dan sistem
+      placeholder: "git rev-parse --short HEAD, mis. 6d28980, Ubuntu 26.04 / Windows 11"
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Provider dan model
+      placeholder: "mis. OpenRouter, deepseek-chat, mode Auto"
+  - type: textarea
+    id: log
+    attributes:
+      label: Log atau tangkapan layar
+      render: text

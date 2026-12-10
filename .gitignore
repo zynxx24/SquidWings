@@ -52,6 +52,10 @@ audit.jsonl
 !.claude/**/*.md
 !.codex/**/*.md
 !docs/*.md
+!/SECURITY.md
+!/CONTRIBUTING.md
+!/CODE_OF_CONDUCT.md
+!.github/*.md
 !skills/*.md
 !skills/*/**/*.md
 !skills/*/*.md
