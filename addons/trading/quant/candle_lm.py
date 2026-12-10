@@ -1053,7 +1053,8 @@ def forecast(symbol: str = "XAUUSD", size: str = "base", sync: bool = True) -> d
     """The next ``horizon`` candles from the store's newest bars."""
     model, state = load_model(symbol, size)
     bars, _ = _load_bars(symbol, sync=sync)
-    return predict(model, state, bars)
+    result: dict[str, Any] = predict(model, state, bars)  # Any without torch installed
+    return result
 
 
 @torch.no_grad()
