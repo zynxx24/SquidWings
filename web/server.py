@@ -1338,6 +1338,8 @@ async def cache_clear(name: str = "") -> dict[str, Any]:
 async def delete_session(session_id: str) -> dict[str, Any]:
     """Delete a chat session completely from memory and disk."""
     orch = get_orchestrator()
+    # An answer still being written would save itself again after the delete: stop it first.
+    await live_turns.stop_chat(session_id)
     orch.conversation_store.delete_session(session_id)
     if hasattr(orch.session_manager, "delete_session"):
         orch.session_manager.delete_session(session_id)
@@ -1613,6 +1615,8 @@ async def _finish_naming(orch: Any, session_id: str, tag: str, task: asyncio.Tas
         return None
     try:
         store = orch.conversation_store
+        if not store.has_session(session_id):
+            return None   # deleted while the title was being written: do not bring it back
         if isinstance(title, str) and title:
             store.set_title(session_id, title, ai=True)
         await asyncio.to_thread(name_session_folder, session_id, tag, str(store.get_session_meta(session_id).get("title", "")))
@@ -1797,6 +1801,7 @@ async def _prepare_live_turn(
 ) -> None:
     """Read the files the message brought (web/pending_uploads.py), classify, then run the turn."""
     try:
+        await live_turns.wait_turn(live)
         if pending_uploads.BLOCK.search(message):
             message, pictures = await _read_pending(live, session_id, message)
             images = (images + pictures)[:MAX_CHAT_IMAGES]
@@ -1936,8 +1941,10 @@ async def _run_quick_turn(live: live_turns.LiveTurn, session_id: str, request: d
     store = orch.conversation_store
     asked = quick_actions.label("video", request)
     started = time.time()
-    title_task = _start_naming(orch, session_id, "web", asked)
+    title_task = None
     try:
+        await live_turns.wait_turn(live)
+        title_task = _start_naming(orch, session_id, "web", asked)
         workspace = Path(session_stack.enter(session_id).workspace)
         store.add_message(session_id, "user", asked)
         live.emit({"type": "progress", "kind": "status", "text": "Membaca info video"})

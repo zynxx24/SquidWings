@@ -360,6 +360,11 @@ class ConversationStore:
                 return False
         return True
 
+    def has_session(self, session_id: str) -> bool:
+        """Whether this chat exists (and has not been deleted)."""
+        self._sync(session_id)
+        return session_id in self._sessions or session_id in self._session_metadata
+
     def set_title(self, session_id: str, title: str, *, ai: bool = False) -> None:
         """Set a session's title. A leading ``[web]``-style tag is dropped: the tag comes from the source.
 

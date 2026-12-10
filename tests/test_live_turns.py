@@ -23,6 +23,8 @@ class _Orch:
         self.release = threading.Event()
         self.cancelled = False
         self.finished = False
+        self.order: list[str] = []
+        self.session_manager = MagicMock()
         self.classifier = MagicMock()
         self.classifier.classify_with_difficulty.return_value = (
             SimpleNamespace(task_type=TaskType.REASON, confidence=0.9), "easy")
@@ -33,6 +35,7 @@ class _Orch:
 
     async def process(self, **kwargs):
         on_content = kwargs["on_content_chunk"]
+        self.order.append(f"start {kwargs['user_input']}")
         on_content("Halo, ")
         try:
             while not self.release.is_set():
@@ -42,6 +45,7 @@ class _Orch:
             raise
         on_content("ini jawabannya.")
         self.finished = True
+        self.order.append(f"end {kwargs['user_input']}")
         return SimpleNamespace(
             content="Halo, ini jawabannya.", thinking="", model_used="m", task_type="reason", difficulty="easy",
             confidence=0.9, prompt_tokens=1, completion_tokens=1, total_tokens=2, iterations=1,
@@ -148,3 +152,35 @@ def test_done_does_not_wait_for_a_slow_ai_title(orch: _Orch, monkeypatch: pytest
         took = time.time() - begin
         assert m["naming"] is True and took < 1.2, f"done waited {took:.1f}s for the title"
         _wait(lambda: named == ["Judul AI"], 5)
+
+
+def test_a_second_message_waits_for_the_running_one(orch: _Orch):
+    """Two tabs on one chat used to answer at once, and the second could not see the first."""
+    session = "sess-aaaabbbbcccc"
+    with TestClient(server.app) as client, client.websocket_connect("/ws/chat") as first:
+        first.send_json({"message": "satu", "session_id": session})
+        while first.receive_json().get("type") != "content":
+            pass
+        with client.websocket_connect("/ws/chat") as second:
+            second.send_json({"message": "dua", "session_id": session})
+            while "Menunggu" not in str(second.receive_json().get("text")):
+                pass
+            assert orch.order == ["start satu"]
+            orch.release.set()
+            while second.receive_json().get("type") != "done":
+                pass
+        while first.receive_json().get("type") != "done":
+            pass
+    assert orch.order == ["start satu", "end satu", "start dua", "end dua"]
+
+
+def test_deleting_a_chat_stops_its_answer(orch: _Orch):
+    """A running answer used to save itself after the delete, so the chat came back."""
+    session = "sess-ddddeeeeffff"
+    with TestClient(server.app) as client, client.websocket_connect("/ws/chat") as ws:
+        ws.send_json({"message": "halo", "session_id": session})
+        while ws.receive_json().get("type") != "content":
+            pass
+        assert client.delete(f"/api/session/{session}").status_code == 200
+        assert orch.cancelled and not live_turns.running(session)
+        orch.conversation_store.delete_session.assert_called_once_with(session)

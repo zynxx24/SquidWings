@@ -7,7 +7,8 @@ it. Now every turn runs as its own task, independent of any connection:
 * everything the turn sends (text chunks, thinking, tool steps, the final ``done``) is recorded,
 * any number of connections can follow it; a new one first gets the record replayed,
 * when nobody is connected the turn simply keeps going and its answer is saved to the chat,
-* only the stop button (``{"type": "stop"}``) cancels it.
+* only the stop button (``{"type": "stop"}``) cancels it, or deleting the chat,
+* a second message for the same chat (another tab, the phone) waits its turn: two at once cannot see each other.
 
 A finished turn stays here for ``KEEP_DONE_S`` seconds, so a page that reconnects just after the
 end still receives the ending instead of a half-finished answer.
@@ -32,6 +33,7 @@ class LiveTurn:
     subscribers: set[asyncio.Queue[dict[str, Any] | None]] = field(default_factory=set)
     task: asyncio.Task[Any] | None = None
     finished: bool = False
+    earlier: LiveTurn | None = None     # the turn of this chat to wait for
 
     def emit(self, item: dict[str, Any]) -> None:
         """Record one message and pass it to everyone following."""
@@ -69,9 +71,34 @@ _turns: dict[str, LiveTurn] = {}
 
 
 def start(session_id: str, message: str) -> LiveTurn:
+    previous = _turns.get(session_id)
     turn = LiveTurn(session_id=session_id, message=message)
+    if previous is not None and previous.running:
+        turn.earlier = previous
     _turns[session_id] = turn
     return turn
+
+
+async def wait_turn(turn: LiveTurn) -> None:
+    """Hold ``turn`` until the answers before it in the same chat are written. Stop still cancels it."""
+    earlier = turn.earlier
+    if earlier is not None and earlier.task is not None and not earlier.task.done():
+        turn.emit({"type": "progress", "kind": "status", "text": "Menunggu jawaban sebelumnya selesai"})
+        await asyncio.wait({earlier.task})
+    turn.earlier = None
+
+
+async def stop_chat(session_id: str, timeout: float = 15.0) -> None:
+    """Cancel every unfinished answer of a chat (it is being deleted) and wait until they have stopped writing."""
+    tasks = []
+    turn = _turns.pop(session_id, None)
+    while turn is not None:
+        if turn.task is not None and not turn.task.done():
+            turn.task.cancel()
+            tasks.append(turn.task)
+        turn = turn.earlier
+    if tasks:
+        await asyncio.wait(tasks, timeout=timeout)
 
 
 def get(session_id: str) -> LiveTurn | None:
@@ -94,4 +121,4 @@ def _forget_later(turn: LiveTurn) -> None:
         forget()
 
 
-__all__ = ["KEEP_DONE_S", "LiveTurn", "get", "running", "start"]
+__all__ = ["KEEP_DONE_S", "LiveTurn", "get", "running", "start", "stop_chat", "wait_turn"]
