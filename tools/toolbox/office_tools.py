@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from brain.utils import shared_files
+from brain.utils.platform_compat import kill_tree
 from brain.utils.workspace_context import get_active_session
 
 from . import _files, _themes
@@ -906,11 +907,14 @@ async def office_to_pdf(path: str, share: bool = True, workspace_path: str | Non
         # A private profile, so a LibreOffice the user has open does not block or capture the conversion.
         process = await asyncio.create_subprocess_exec(
             office, f"-env:UserInstallation=file://{profile}", "--headless", "--convert-to", "pdf", "--outdir", out_dir,
-            str(source), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            str(source), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, start_new_session=True)
         try:
             log, _ = await asyncio.wait_for(process.communicate(), timeout=180)
+        except asyncio.CancelledError:
+            kill_tree(process.pid)   # soffice starts soffice.bin below it
+            raise
         except TimeoutError:
-            process.kill()
+            kill_tree(process.pid)
             await process.communicate()
             return {"ok": False, "error": "LibreOffice took more than 3 minutes"}
         produced = Path(out_dir) / f"{source.stem}.pdf"

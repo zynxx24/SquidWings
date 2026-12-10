@@ -163,6 +163,11 @@ class CommandExecutor:
                 await process.wait()
                 stdout_bytes = b""
                 stderr_bytes = f"Command timed out after {effective_timeout}s".encode()
+            except asyncio.CancelledError:
+                # Stop was pressed: the command stops with the turn instead of running on in the background.
+                kill_tree(process.pid)
+                await asyncio.shield(asyncio.to_thread(sandbox.kill_container, prepared))
+                raise
 
             duration = time.monotonic() - start
 

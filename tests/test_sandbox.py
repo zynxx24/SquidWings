@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -148,6 +149,25 @@ async def test_commands_run_and_children_die_on_timeout(workspace: Path) -> None
     assert done["success"] and "halo" in done["stdout"]
     late = await execute_command("sleep 30 & wait", cwd=str(workspace), timeout=1)
     assert late["timed_out"]
+
+
+async def test_stopping_a_turn_stops_its_command(workspace: Path) -> None:
+    """Stop used to end the turn while the command ran on in the background."""
+    if not shell_works():
+        pytest.skip("no working command shell here (Wine's PowerShell is a stub)")
+    from tools.command_prompt.run_command_tool import execute_command
+
+    running = asyncio.create_task(execute_command("touch mulai && sleep 3 && touch selesai", cwd=str(workspace)))
+    for _ in range(100):
+        if (workspace / "mulai").exists():
+            break
+        await asyncio.sleep(0.05)
+    assert (workspace / "mulai").exists()
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+    await asyncio.sleep(4)
+    assert not (workspace / "selesai").exists(), "the command kept running after Stop"
 
 
 @pytest.mark.parametrize("path", [".git/hooks/pre-commit", ".git/config", ".agent_memory/state.json"])

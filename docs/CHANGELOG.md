@@ -19,6 +19,7 @@
 - Database: SQL yang tidak pernah selesai (misalnya `WITH RECURSIVE` tanpa `LIMIT`) kini dihentikan setelah 30 detik, termasuk dari tool agen; dulu satu core CPU terpakai terus sampai aplikasi dimatikan. Impor `.sql` dibatasi 10 menit.
 - Tool SQL agen (`sqlite_query`, `sql_check`): SQL tidak bisa lagi menulis file di luar database yang dibuka, query tanpa akhir dihentikan, dan database bernama seperti `laporan #2.db` terbaca benar (dulu tampak kosong).
 - Kolom Chat ID Telegram kini mengingatkan: pakai id chat pribadi, karena semua anggota grup akan diperlakukan sebagai pemilik.
+- Tombol Stop (juga `/batal`) sekarang benar-benar menghentikan perintah yang sedang jalan; dulu giliran tampil berhenti tapi perintahnya terus berjalan di latar belakang. Berlaku juga untuk konversi PDF dan pencarian peta.
 - Satu error di server tidak lagi membuat permintaan berikutnya gagal dengan "Server Python belum menjawab". Error dicatat di log dan dijawab dengan pesan yang jelas.
 - Setelan alur dengan tipe yang salah (jadwal, node, tombol, posisi) kini ditolak dengan pesan, bukan error server.
 - Telegram: lokasi, tempat, dan kontak yang dikirim kini diterima (bot memang meminta lokasi, tapi dulu kirimannya diabaikan).

@@ -30,6 +30,7 @@ from urllib.parse import quote_plus
 
 from brain.utils import chat_widgets, rust_core
 from brain.utils.logger import get_logger
+from brain.utils.platform_compat import kill_tree
 from tools.knowledge import gmaps_import
 
 from . import _files, _net
@@ -549,12 +550,15 @@ async def gmaps_scrape(queries: list[str], depth: int = 1, language: str = "id",
     if keep_contacts:
         args.append("-email")
     process = await asyncio.create_subprocess_exec(*args, cwd=str(folder), stdout=asyncio.subprocess.PIPE,
-                                                   stderr=asyncio.subprocess.STDOUT)
+                                                   stderr=asyncio.subprocess.STDOUT, start_new_session=True)
     try:
         output, _ = await asyncio.wait_for(process.communicate(), timeout=max(1, min(int(max_minutes), 30)) * 60)
         timed_out = False
+    except asyncio.CancelledError:
+        kill_tree(process.pid)       # the scraper starts a browser below it
+        raise
     except TimeoutError:
-        process.kill()
+        kill_tree(process.pid)
         output, _ = await process.communicate()
         timed_out = True
     if not results.exists() or results.stat().st_size == 0:
