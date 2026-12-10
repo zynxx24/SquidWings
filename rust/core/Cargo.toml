@@ -24,10 +24,10 @@ rayon = "1.12.0"
 regex = "1.13.2"
 rusqlite = { version = "0.43.0", features = ["bundled"] }  # the harness database (db/): SQLite compiled in, the same on every machine
 serde_json = { version = "1.0.154", features = ["preserve_order"] }  # JSON objects keep their order, as Python dicts do
-sha2 = "0.10.9"  # HMAC-SHA256 of Telegram Mini App data (webapp.rs)
+sha2 = "0.11.3"  # HMAC-SHA256 of Telegram Mini App data (webapp.rs)
 tiktoken-rs = "0.12.1"
-unicode-normalization = "=0.1.24"  # Unicode 16.0, the version Python 3.14 uses
-unicode-properties = "=0.1.3"  # Unicode 16.0, the version Python 3.14 uses
+unicode-normalization = "=0.1.26"  # Unicode 16.0, the version Python 3.14 uses
+unicode-properties = "=0.1.5"  # Unicode 16.0, the version Python 3.14 uses
 yaml-rust2 = "0.13.2"
 pyo3 = { version = "0.30.1", optional = true, features = ["extension-module", "abi3-py312"] }
 
