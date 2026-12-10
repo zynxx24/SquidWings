@@ -5,13 +5,14 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyMapping, PyString, PyTuple};
 
-fn scrubbed(text: &str, mask: &str, max_string: usize) -> PyResult<String> {
-    redactor::scrub(text, mask, max_string).map_err(|e| PyValueError::new_err(e.msg))
+fn scrubbed(text: &str, mask: &str, max_string: usize, keep_code: bool) -> PyResult<String> {
+    redactor::scrub_with(text, mask, max_string, keep_code).map_err(|e| PyValueError::new_err(e.msg))
 }
 
 #[pyfunction]
-fn redact_scrub(text: &str, mask: &str, max_string: usize) -> PyResult<String> {
-    scrubbed(text, mask, max_string)
+#[pyo3(signature = (text, mask, max_string, keep_code=false))]
+fn redact_scrub(text: &str, mask: &str, max_string: usize, keep_code: bool) -> PyResult<String> {
+    scrubbed(text, mask, max_string, keep_code)
 }
 
 #[pyfunction]
@@ -34,6 +35,7 @@ struct Limits<'a> {
     max_depth: usize,
     max_items: usize,
     max_string: usize,
+    keep_code: bool,
 }
 
 /// `Redactor.scrub_obj`, walking the Python value in the same order with the same rules: a Mapping first,
@@ -46,7 +48,9 @@ fn scrub_obj<'py>(value: &Bound<'py, PyAny>, depth: usize, limits: &Limits) -> P
     }
     if value.is_exact_instance_of::<PyString>() {
         let s = value.cast::<PyString>()?;
-        return Ok(PyString::new(py, &scrubbed(&s.to_cow()?, limits.mask, limits.max_string)?).into_any());
+        return Ok(
+            PyString::new(py, &scrubbed(&s.to_cow()?, limits.mask, limits.max_string, limits.keep_code)?).into_any()
+        );
     }
     if value.is_none()
         || value.is_exact_instance_of::<PyBool>()
@@ -61,7 +65,9 @@ fn scrub_obj<'py>(value: &Bound<'py, PyAny>, depth: usize, limits: &Limits) -> P
         for item in value.call_method0("items")?.try_iter()? {
             let (k, v): (Bound<'py, PyAny>, Bound<'py, PyAny>) = item?.extract()?;
             let key = k.str()?.to_string();
-            let cleaned = if redactor::is_sensitive_key(&key) {
+            // "has_password: false" is not a password
+            let flag = limits.keep_code && (v.is_none() || v.is_exact_instance_of::<PyBool>());
+            let cleaned = if redactor::is_sensitive_key(&key) && !flag {
                 PyString::new(py, limits.mask).into_any()
             } else {
                 scrub_obj(&v, depth + 1, limits)?
@@ -81,28 +87,32 @@ fn scrub_obj<'py>(value: &Bound<'py, PyAny>, depth: usize, limits: &Limits) -> P
         return Ok(PyList::new(py, items)?.into_any());
     }
     if let Ok(s) = value.cast::<PyString>() {
-        return Ok(PyString::new(py, &scrubbed(&s.to_cow()?, limits.mask, limits.max_string)?).into_any());
+        return Ok(
+            PyString::new(py, &scrubbed(&s.to_cow()?, limits.mask, limits.max_string, limits.keep_code)?).into_any()
+        );
     }
     if let Ok(b) = value.cast::<PyBytes>() {
         let text = String::from_utf8_lossy(b.as_bytes()).into_owned();
-        return Ok(PyString::new(py, &scrubbed(&text, limits.mask, limits.max_string)?).into_any());
+        return Ok(PyString::new(py, &scrubbed(&text, limits.mask, limits.max_string, limits.keep_code)?).into_any());
     }
     if value.cast::<PyBool>().is_ok() || value.cast::<PyInt>().is_ok() || value.cast::<PyFloat>().is_ok() {
         return Ok(value.clone());
     }
     let text = value.str()?.to_string();
-    Ok(PyString::new(py, &scrubbed(&text, limits.mask, limits.max_string)?).into_any())
+    Ok(PyString::new(py, &scrubbed(&text, limits.mask, limits.max_string, limits.keep_code)?).into_any())
 }
 
 #[pyfunction]
+#[pyo3(signature = (value, mask, max_depth, max_items, max_string, keep_code=false))]
 fn redact_obj<'py>(
     value: &Bound<'py, PyAny>,
     mask: &str,
     max_depth: usize,
     max_items: usize,
     max_string: usize,
+    keep_code: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    scrub_obj(value, 0, &Limits { mask, max_depth, max_items, max_string })
+    scrub_obj(value, 0, &Limits { mask, max_depth, max_items, max_string, keep_code })
 }
 
 #[pyfunction]

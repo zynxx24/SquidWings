@@ -40,18 +40,21 @@ class Redactor:
         max_depth: Recursion limit for structured redaction.
         max_items: Cap on list/tuple elements inspected.
         max_string: Long strings are truncated after redaction.
+        keep_code: Leave code and prose readable (``password = form.password``); literals stay masked. For tool
+            results the model reads and edits, never for logs or audit records.
     """
 
     mask: str = MASK
     max_depth: int = 6
     max_items: int = 100
     max_string: int = 8000
+    keep_code: bool = False
 
     def scrub(self, text: str) -> str:
         """Return ``text`` with every detected secret masked."""
         if not text:
             return text
-        return str(_guard().redact_scrub(text, self.mask, self.max_string))
+        return str(_guard().redact_scrub(text, self.mask, self.max_string, self.keep_code))
 
     def contains_secret(self, text: str) -> bool:
         """True when any pattern matches. Cheaper than scrubbing."""
@@ -63,7 +66,7 @@ class Redactor:
 
     def scrub_obj(self, value: Any) -> Any:
         """Recursively redact a JSON-like structure: sensitive keys masked wholesale, other strings scrubbed."""
-        return _guard().redact_obj(value, self.mask, self.max_depth, self.max_items, self.max_string)
+        return _guard().redact_obj(value, self.mask, self.max_depth, self.max_items, self.max_string, self.keep_code)
 
     def scrub_lines(self, lines: Iterable[str]) -> list[str]:
         return [self.scrub(line) for line in lines]

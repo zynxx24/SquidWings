@@ -202,13 +202,24 @@ def clip_text(text: str, limit: int) -> str:
     )
 
 
+# A picture costs the model a few thousand tokens, whatever the length of its base64.
+_PICTURE_CHARS = 6_000
+
+
+def _content_chars(content: Any) -> int:
+    if isinstance(content, list):
+        return sum(len(str(part.get("text") or "")) if part.get("type") == "text" else _PICTURE_CHARS
+                   for part in content if isinstance(part, dict))
+    return len(str(content or ""))
+
+
 def compact_messages(messages: list[dict[str, Any]], max_chars: int, keep_recent: int = 6) -> int:
     """Blank the oldest tool results once the conversation is too large.
 
     The tool call stays in place so the model still knows what it did and can
     repeat it. Returns the number of results dropped.
     """
-    total = sum(len(str(m.get("content") or "")) for m in messages)
+    total = sum(_content_chars(m.get("content")) for m in messages)
     if total <= max_chars:
         return 0
 

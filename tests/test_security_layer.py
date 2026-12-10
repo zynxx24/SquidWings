@@ -228,6 +228,32 @@ class TestGuardFacade(unittest.TestCase):
             out = g.scrub({"content": f"key={key}"})
             self.assertNotIn(key, str(out))
 
+    def test_tool_results_stay_whole_and_code_readable(self) -> None:
+        """The log rules cut strings at 8000 characters and lists at 100 items, masked ordinary code, and
+        hid the design variables and generated passwords from the model."""
+        with tempfile.TemporaryDirectory() as d:
+            g = Guard(audit=AuditChain(os.path.join(d, "a.jsonl")))
+            code = (
+                'password = request.form["password"]\nself.password = password\n  token: string;\n'
+                "max_tokens = 120000\nThis is a basic configuration."
+            )
+            kept = {
+                "stdout": "x" * 20_000,
+                "rows": [{"n": i} for i in range(500)],
+                "_see": ["data:image/png;base64," + "A" * 20_000],
+                "content": code,
+                "css_tokens": ":root{--bg:#fff}",
+                "passwords": ["Ab3$kLm9"],
+                "has_password": False,
+            }
+            out = g.scrub(dict(kept))
+            self.assertEqual(out, kept)
+            secrets = {"env": 'PASSWORD="rahasia123"', "password": "rahasia123", "key": "sk-" + "c" * 32}
+            self.assertNotIn("rahasia123", str(g.scrub(secrets)))
+            self.assertNotIn("c" * 32, str(g.scrub(secrets)))
+            # logs and audit records keep the strict rules
+            self.assertNotIn("request.form", Redactor().scrub(code.splitlines()[0]))
+
     def test_execute_wraps_and_audits(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             g = Guard(audit=AuditChain(os.path.join(d, "a.jsonl")))

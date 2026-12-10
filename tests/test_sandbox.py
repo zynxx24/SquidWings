@@ -233,3 +233,21 @@ def test_wrong_memory_can_be_forgotten(tmp_path: Path) -> None:
     assert memory.forget("postgres") == 1
     assert memory.state["decisions"] == []
     assert memory.state["facts"]
+
+
+def test_a_file_is_not_overwritten_with_the_secret_mask(tmp_path):
+    """The model reads a secret as ***REDACTED***; writing that back would destroy the real value."""
+    from tools.local_ops.local_ops_tool import _file_patch_sync, _file_write_sync
+
+    config = tmp_path / "config.py"
+    config.write_text('SECRET = "hunter2hunter2"\nDEBUG = True\n', encoding="utf-8")
+    masked = 'SECRET = "***REDACTED***"\nDEBUG = False\n'
+    for refused in (_file_write_sync(tmp_path, "config.py", masked, True),
+                    _file_patch_sync(tmp_path, "config.py", 'SECRET = "***REDACTED***"', "x", 0),
+                    _file_patch_sync(tmp_path, "config.py", "DEBUG = True", 'KEY = "***REDACTED***"', 0)):
+        assert "***REDACTED***" in refused["error"]
+    assert "hunter2hunter2" in config.read_text(encoding="utf-8")
+    assert _file_patch_sync(tmp_path, "config.py", "DEBUG = True", "DEBUG = False", 0)["replaced"] == 1
+    # a file that really holds the mask can still be edited
+    (tmp_path / "redactor.py").write_text('MASK = "***REDACTED***"\n', encoding="utf-8")
+    assert _file_write_sync(tmp_path, "redactor.py", 'MASK = "***REDACTED***"  # shown\n', False)["bytes_written"]

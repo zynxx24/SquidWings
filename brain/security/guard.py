@@ -22,8 +22,9 @@ enforces the verdict and records the outcome.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from brain.security import policy_engine
@@ -31,6 +32,9 @@ from brain.security.audit_chain import AuditChain, get_chain
 from brain.security.policy_engine import Decision, PolicyEngine, PolicyResult
 from brain.security.prompt_shield import PromptShield
 from brain.security.redactor import Redactor
+
+# Result keys that read like secrets but are not: design variables, generated passwords, token counts.
+PUBLIC_RESULT_KEYS = ("css_tokens", "passwords", "token_estimate", "tokens_used")
 
 # Tools whose arguments are untrusted inbound text worth screening.
 _TEXT_ARGS: tuple[str, ...] = ("query", "prompt", "content", "text", "input")
@@ -245,8 +249,21 @@ class Guard:
 
     # ── output hygiene ──────────────────────────────────────────────────
     def scrub(self, value: Any) -> Any:
-        """Redact secrets from a structured payload or string."""
-        return self.redactor.scrub_obj(value)
+        """Mask secrets in a tool result before the model reads it.
+
+        Nothing is cut here: the agent loop clips a long result at the tier's own limit. Code stays readable
+        (the model edits it), pictures (``_see``) pass as they are, and ``PUBLIC_RESULT_KEYS`` are not taken
+        for secrets by their name.
+        """
+        redactor = replace(self.redactor, keep_code=True, max_depth=64, max_items=sys.maxsize, max_string=sys.maxsize)
+        if not isinstance(value, dict):
+            return redactor.scrub_obj(value)
+        apart = {"_see", *PUBLIC_RESULT_KEYS}
+        masked = redactor.scrub_obj({k: v for k, v in value.items() if k not in apart})
+        return {
+            k: v if k == "_see" else redactor.scrub_obj(v) if k in PUBLIC_RESULT_KEYS else masked[str(k)]
+            for k, v in value.items()
+        }
 
     def sanitize_text(self, text: str) -> str:
         """Redact secrets from a plain string."""

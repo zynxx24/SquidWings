@@ -223,6 +223,20 @@ def test_clip_keeps_head_and_tail() -> None:
     assert clipped.startswith("A") and clipped.endswith("ERROR") and "omitted" in clipped
 
 
+def test_tool_work_is_kept_inside_the_model_window() -> None:
+    from brain.harness.runtime import fit_window
+
+    big = scaffold_for("m")
+    small = fit_window(big, 128_000)
+    assert small.context_chars == 384_000 and small.tool_result_chars == 64_000
+    assert fit_window(big, 1_000_000).tool_result_chars == big.tool_result_chars
+    assert fit_window(big, 0) is big
+    # a picture counts as a picture, not as the length of its base64
+    picture = {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "x" * 500_000}}]}
+    messages = [{"role": "tool", "content": "y" * 1000} for _ in range(10)] + [picture]
+    assert compact_messages(messages, max_chars=50_000, keep_recent=2) == 0
+
+
 def test_compact_drops_oldest_tool_results_only() -> None:
     messages: list[dict[str, Any]] = [{"role": "user", "content": "task"}]
     messages += [{"role": "tool", "content": "x" * 1000} for _ in range(10)]
@@ -586,6 +600,33 @@ async def test_failure_after_tool_work_keeps_the_result(registry, tmp_path) -> N
     assert result.finish_reason == "error"
     assert "Belum selesai" in result.notes
     assert harness.stats.unresolved
+
+
+async def test_a_refused_picture_is_left_out_of_the_retry(registry, tmp_path) -> None:
+    """The retry resent the same picture, so a provider that refused it failed the turn twice."""
+    registry.register(
+        ToolSchema(name="look", description="look", parameters=[]),
+        lambda: {"ok": True, "_see": ["data:image/jpeg;base64,AAAA"]},
+    )
+    requests: list[list[dict[str, Any]]] = []
+    outcomes: list[Any] = [reply("", [("look", {})]), RuntimeError("Base64 decoding failed"), reply("Jawaban.")]
+
+    class Client:
+        async def chat_completion(self, **kwargs: Any) -> dict[str, Any]:
+            requests.append(list(kwargs["messages"]))
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+    def pictures(messages: list[dict[str, Any]]) -> bool:
+        return any(isinstance(m.get("content"), list) for m in messages)
+
+    harness = make_harness(registry, tmp_path)
+    loop = AgentLoop(Client(), registry, harness=harness, sees_images=lambda _model: True)  # type: ignore[arg-type]
+    result = await loop.run("prov/gemini-flash", [{"role": "user", "content": "x"}], stream=False)
+    assert pictures(requests[1]) and not pictures(requests[2])
+    assert result.content == "Jawaban."
 
 
 async def test_a_dropped_stream_after_tool_work_is_asked_once_more_for_the_answer(registry, tmp_path) -> None:

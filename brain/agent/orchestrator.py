@@ -38,6 +38,7 @@ from brain.harness import (
     RunLimits,
     autopilot,
     divergence,
+    fit_window,
     model_errors,
     scaffold_for,
     turn_notes,
@@ -1051,6 +1052,7 @@ class Orchestrator:
                 notes.append(text)
 
         scaffold = limits.apply(scaffold_for(model.id)) if limits else scaffold_for(model.id)
+        scaffold = fit_window(scaffold, model.context_window)
         disabled = frozenset(
             name.strip()
             for name in os.getenv("AGENT_DISABLED_TOOLS", "").split(",")

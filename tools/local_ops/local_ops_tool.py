@@ -22,6 +22,7 @@ from typing import Any
 
 from brain.config.constants import upload_limit_bytes
 from brain.config.settings import get_settings
+from brain.security.redactor import MASK
 from brain.utils import rust_worker
 from brain.utils.logger import get_logger
 from tools.local_ops.backup import backup_file
@@ -50,6 +51,10 @@ def _error(message: str, **extra: Any) -> dict[str, Any]:
     payload: dict[str, Any] = {"ok": False, "error": message}
     payload.update(extra)
     return payload
+
+
+_MASKED = ("the new text contains " + MASK + ": that is a secret hidden when the file was read, and writing it would "
+           "destroy the real one. Change other lines with file_patch and leave that line out.")
 
 
 def _protected(workspace: Path, *targets: Path) -> dict[str, Any] | None:
@@ -214,6 +219,9 @@ def _file_write_sync(
     if refused:
         return refused
 
+    if MASK in content and target.is_file() and MASK not in target.read_text(encoding="utf-8", errors="replace"):
+        return _error(_MASKED)
+
     backup_path: str | None = None
     if target.exists() and create_backup:
         bp = backup_file(workspace, target)
@@ -309,6 +317,9 @@ def _file_patch_sync(
         original = target.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         return _error(f"read failed: {exc}")
+
+    if MASK not in original and (MASK in search or MASK in replace):
+        return _error(_MASKED)
 
     occurrences = original.count(search)
     fuzzy = False

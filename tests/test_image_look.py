@@ -7,6 +7,7 @@ import asyncio
 import base64
 import io
 import json
+import random
 from pathlib import Path
 from typing import Any
 
@@ -157,6 +158,18 @@ def test_the_loop_attaches_the_picture_only_for_a_model_that_sees(chat, fake_loo
         assert pictures and pictures[0]["content"][1]["image_url"]["url"].startswith("data:image/jpeg")
     else:
         assert pictures == []
+
+
+def test_a_large_picture_reaches_the_model_whole(chat, fake_look):
+    """Tool results were scrubbed with the log rules, which cut every string at 8000 characters, so the provider
+    refused the picture: "Base64 decoding failed"."""
+    from PIL import Image
+
+    Image.frombytes("RGB", (600, 600), random.Random(1).randbytes(600 * 600 * 3)).save(chat / "foto.png")
+    sent = _loop_with_one_call("image_look", {"path": "foto.png"}, True)
+    url = next(m for m in sent[1] if isinstance(m.get("content"), list))["content"][1]["image_url"]["url"]
+    assert len(url) > 50_000
+    Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1], validate=True))).load()
 
 
 def test_a_render_reports_what_its_frames_show(monkeypatch, tmp_path):

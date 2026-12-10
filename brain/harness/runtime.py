@@ -36,6 +36,16 @@ class HarnessStats:
         return asdict(self)
 
 
+def fit_window(scaffold: Scaffold, window_tokens: int) -> Scaffold:
+    """Keep one turn's tool work inside the model's window: about 3 characters a token, which leaves room for
+    the system prompt and the answer. The six newest results are never blanked, so six of them must fit."""
+    if window_tokens <= 0:
+        return scaffold
+    chars = window_tokens * 3
+    return replace(scaffold, context_chars=min(scaffold.context_chars, chars),
+                   tool_result_chars=min(scaffold.tool_result_chars, max(8_000, chars // 6)))
+
+
 @dataclass(frozen=True)
 class RunLimits:
     """Caps for a run that shares its time and tokens, such as a team member.

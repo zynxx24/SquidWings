@@ -346,6 +346,8 @@ class AgentLoop:
                         harness.emit(type="status", note=True, text="Koneksi model terputus, menulis ulang jawabannya")
                     if harness.on_reset:
                         harness.on_reset()   # half a sentence from the broken stream must not stay on screen
+                    # A picture the provider refuses would fail the retry the same way; the answer comes from text.
+                    current_messages = [m for m in current_messages if not _seen_pictures(m)]
                     current_messages.append({
                         "role": "user",
                         "content": (
