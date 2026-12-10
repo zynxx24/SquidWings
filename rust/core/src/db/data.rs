@@ -15,11 +15,12 @@ pub(super) fn call(ctx: &Ctx, action: &str, req: &Value) -> Answer {
     let db = text(req, "db");
     match action {
         "rows" => rows(&open(ctx, &db, false)?, &ident(&text(req, "table"), "tabel")?, req),
-        "query" => query(
-            &super::sealed(open(ctx, &db, !super::is_system(ctx, &db))?),
-            &text(req, "sql"),
-            req.get("limit").and_then(Value::as_u64).map_or(QUERY_ROWS, |n| (n as usize).clamp(1, 10_000)),
-        ),
+        "query" => {
+            let conn = super::sealed(open(ctx, &db, !super::is_system(ctx, &db))?);
+            let _running = super::time_limit(&conn, super::QUERY_TIME);
+            let limit = req.get("limit").and_then(Value::as_u64).map_or(QUERY_ROWS, |n| (n as usize).clamp(1, 10_000));
+            query(&conn, &text(req, "sql"), limit)
+        }
         _ => {
             let conn = open(ctx, &db, true)?;
             let table = ident(&text(req, "table"), "tabel")?;

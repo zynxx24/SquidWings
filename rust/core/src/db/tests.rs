@@ -346,3 +346,17 @@ fn csv_export_never_hands_a_spreadsheet_a_formula() {
     assert_eq!(rows["rows"][0][0], "=HYPERLINK(\"http://x\",\"klik\")");
     assert_eq!(rows["rows"][2][0], "@SUM(A1)");
 }
+
+#[test]
+fn sql_that_never_ends_is_stopped() {
+    let (_dir, ctx) = ctx();
+    shop(&ctx);
+    let forever = "WITH RECURSIVE x(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM x) SELECT count(*) FROM x";
+    let started = std::time::Instant::now();
+    let why =
+        call(&ctx, &json!({"action": "query", "db": "toko", "sql": forever})).expect_err("never returns on its own");
+    assert!(why.contains("terlalu lama"), "{why}");
+    assert!(started.elapsed() < QUERY_TIME * 3);
+    // The next query on the same database runs as usual.
+    ok(&ctx, json!({"action": "query", "db": "toko", "sql": "SELECT count(*) FROM produk"}));
+}

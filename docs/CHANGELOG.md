@@ -16,6 +16,7 @@
 - Tim agent dan Telegram: saat gagal, pesannya menyebut penyebabnya (misalnya API key ditolak), bukan `All team members failed`. Pesan saldo habis (402) juga berbahasa Indonesia.
 - Telegram `/baru` kini benar-benar memulai topik baru di chat bawaan: percakapan lama tetap tersimpan, tapi tidak lagi dikirim ke model (dulu seluruhnya masih ikut terkirim).
 - PDF yang terpotong kini dilaporkan tidak bisa dibaca (dulu model menerima kode sumber PDF-nya sebagai "isi"), dan berkas rusak lain dijelaskan dengan bahasa biasa, bukan pesan error mentah dari pembaca berkas.
+- Database: SQL yang tidak pernah selesai (misalnya `WITH RECURSIVE` tanpa `LIMIT`) kini dihentikan setelah 30 detik, termasuk dari tool agen; dulu satu core CPU terpakai terus sampai aplikasi dimatikan. Impor `.sql` dibatasi 10 menit.
 - Satu error di server tidak lagi membuat permintaan berikutnya gagal dengan "Server Python belum menjawab". Error dicatat di log dan dijawab dengan pesan yang jelas.
 - Setelan alur dengan tipe yang salah (jadwal, node, tombol, posisi) kini ditolak dengan pesan, bukan error server.
 - Telegram: lokasi, tempat, dan kontak yang dikirim kini diterima (bot memang meminta lokasi, tapi dulu kirimannya diabaikan).

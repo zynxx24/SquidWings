@@ -15,6 +15,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::time::{Duration, UNIX_EPOCH};
 
 pub type Answer = Result<Value, String>;
@@ -152,6 +153,27 @@ pub(crate) fn sealed(conn: Connection) -> Connection {
     conn
 }
 
+/// How long typed SQL may run: a statement that never ends (a recursive CTE with no LIMIT) would hold a CPU core
+/// until the app is restarted. An imported file may be large, so it gets longer.
+#[cfg(not(test))]
+pub(crate) const QUERY_TIME: Duration = Duration::from_secs(30);
+#[cfg(test)]
+pub(crate) const QUERY_TIME: Duration = Duration::from_secs(2);
+pub(crate) const IMPORT_TIME: Duration = Duration::from_secs(600);
+
+/// Interrupts the connection's SQL once `limit` has passed. Dropping the returned sender stands the timer down.
+#[must_use]
+pub(crate) fn time_limit(conn: &Connection, limit: Duration) -> mpsc::Sender<()> {
+    let handle = conn.get_interrupt_handle();
+    let (done, wait) = mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        if wait.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
+            handle.interrupt();
+        }
+    });
+    done
+}
+
 /// A SQLite error, in the words SQLite uses (they name the table or column at fault).
 pub(crate) fn err(e: rusqlite::Error) -> String {
     match e {
@@ -164,6 +186,9 @@ pub(crate) fn err(e: rusqlite::Error) -> String {
                     " (database sedang dipakai, coba lagi)"
                 }
                 rusqlite::ErrorCode::ReadOnly => " (database ini hanya bisa dibaca)",
+                rusqlite::ErrorCode::OperationInterrupted => {
+                    " (dihentikan karena terlalu lama: tambahkan LIMIT atau persempit WHERE)"
+                }
                 _ if message.starts_with("too many attached") => {
                     " (ATTACH dan VACUUM tidak bisa dari SQL di sini; pakai tombol Salin atau Kecilkan file di Operasi)"
                 }

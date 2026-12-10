@@ -31,6 +31,7 @@ pub(super) fn call(ctx: &Ctx, action: &str, req: &Value) -> Answer {
                 return Err("Database sistem hanya bisa dibaca.".into());
             }
             let conn = super::sealed(open(ctx, &db, true)?);
+            let _running = super::time_limit(&conn, super::IMPORT_TIME);
             import(&conn, &text(req, "table"), &format, Path::new(&path))
         }
     }
