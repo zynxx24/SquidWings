@@ -1,8 +1,8 @@
 """Feature flags for the web UI.
 
-Development runs chat-only: the team canvas tab is hidden and the team API is
-not mounted at all. Other environments keep the canvas. ``WEB_TEAMS_ENABLED``
-overrides the APP_ENV default in both directions.
+``APP_ENV=development`` runs chat-only: the team canvas tab is hidden and the
+team API is not mounted. Other environments, and a fresh install that sets
+nothing, keep it. ``WEB_TEAMS_ENABLED`` overrides in both directions.
 """
 
 from __future__ import annotations
@@ -20,6 +20,12 @@ def test_teams_follow_app_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("WEB_TEAMS_ENABLED", raising=False)
     assert Settings(app_env="development", _env_file=None).teams_enabled is False
     assert Settings(app_env="production", _env_file=None).teams_enabled is True
+
+
+def test_a_fresh_install_has_teams(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("WEB_TEAMS_ENABLED", raising=False)
+    monkeypatch.delenv("APP_ENV", raising=False)
+    assert Settings(_env_file=None).teams_enabled is True
 
 
 def test_explicit_flag_wins() -> None:

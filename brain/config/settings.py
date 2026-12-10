@@ -173,14 +173,16 @@ class Settings(BaseSettings):
 
     @property
     def teams_enabled(self) -> bool:
-        """Whether the multi-agent team canvas is available.
+        """Whether Tim agent and Grup AI are available.
 
-        Development runs chat-only: the team API is not mounted and the UI
-        hides the canvas tab. Other environments keep the canvas unless the
-        flag is switched off explicitly.
+        ``WEB_TEAMS_ENABLED`` decides when set. Otherwise an ``APP_ENV`` chosen as
+        development runs chat-only; a fresh install that sets neither has them,
+        as the README shows.
         """
         if self.web_teams_enabled is not None:
             return self.web_teams_enabled
+        if "app_env" not in self.model_fields_set:
+            return True
         return self.app_env.lower() not in {"development", "dev", "local"}
 
 

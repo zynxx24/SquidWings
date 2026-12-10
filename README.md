@@ -444,7 +444,7 @@ Test menyalakan kedua add-on sendiri dan memakai folder `data/` sementara, jadi 
 | Hasil riset kurang lengkap | Pasang SearXNG atau isi `BRAVE_SEARCH_API_KEY` |
 | Gambar atau PDF scan tidak terbaca | Periksa `DOCUMENT_OCR=true` dan `pip install -r requirements.txt` (rapidocr). `OCR_TIER=max` untuk scan sangat sulit |
 | Nilai env tidak terbaca | Pindahkan komentar ke baris sendiri |
-| Menu tim tidak muncul | Atur `WEB_TEAMS_ENABLED=true` |
+| Menu tim tidak muncul | `.env` berisi `APP_ENV=development` mematikannya: atur `WEB_TEAMS_ENABLED=true` |
 | Menu Trading atau Studio tidak ada | Add-on mati bawaan: `python main.py addon install trading` (atau `studio`), lalu restart |
 | "This host is not allowed" | Domain tunnel sendiri (bukan `*.trycloudflare.com` atau `*.ts.net`): tambahkan namanya ke `WEB_ALLOWED_HOSTS` |
 | Link HP berganti setiap restart | Jalankan penjaga link (`python main.py tunnel`, lihat [Link tetap untuk HP](#-link-tetap-untuk-hp)) |
