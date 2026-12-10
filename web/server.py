@@ -1180,7 +1180,9 @@ async def _read_pending(live: live_turns.LiveTurn, session_id: str, message: str
             result = await asyncio.to_thread(_upload_payload, name, ext, data, session_id)
         except Exception as exc:  # noqa: BLE001 - one unreadable file must not stop the turn
             logger.error(f"[upload] {name}: {exc}")
-            note = f"[File {name} tidak bisa dibaca: {exc}]"
+            # The converter's own words ("File is not a zip file", an object address) help nobody here.
+            note = (f"[File {name} tidak bisa dibaca: mungkin rusak, terkunci, atau isinya bukan jenis yang sesuai "
+                    "namanya. Coba simpan ulang atau kirim versi lain.]")
             live.emit({"type": "progress", "kind": "status", "text": note.strip("[]"), "note": True})
             blocks.append((match.group(0), f'<file name="{name}">\n{note}\n</file>'))
             continue

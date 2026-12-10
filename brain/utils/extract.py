@@ -340,10 +340,21 @@ def _add_ocr(result: Extracted, prefix: str) -> None:
             result.markdown = f"{result.markdown[:link.end()]}\n\n{note}{result.markdown[link.end():]}"
 
 
+def _damaged_pdf_text(data: bytes) -> str:
+    """What MarkItDown can still read of a PDF the reader refused.
+
+    From a truncated file it hands back the PDF's own source ("%PDF-1.7 1 0 obj ..."), which is no text at all."""
+    try:
+        text = _LOCAL_IMAGE_LINK.sub("", _markitdown_text(data, ".pdf")).strip()
+    except Exception:  # noqa: BLE001 - not readable that way either; the reader's own error is logged
+        return UNREADABLE
+    return UNREADABLE if not text or text.startswith("%PDF") else text
+
+
 def has_text(markdown: str) -> bool:
     """Whether anything readable came out: more than page headings, pictures and our own notes."""
     text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", markdown)
-    for note in (NO_TEXT, GARBLED, OCR_FAILED):
+    for note in (NO_TEXT, GARBLED, OCR_FAILED, UNREADABLE):
         text = text.replace(note, "")
     return bool(re.sub(r"(?m)^#{1,6} Halaman \d+\s*$", "", text).strip())
 
@@ -363,6 +374,7 @@ def _extract_raw(data: bytes, name: str, prefix: str) -> Extracted:
             return extract_pdf(data, prefix)
         except Exception as exc:  # noqa: BLE001 - a damaged PDF may still open the other way
             logger.warning(f"[extract] {name}: PDF reader failed, using MarkItDown: {exc}")
+            return Extracted(_damaged_pdf_text(data))
     if suffix in ARCHIVE_SUFFIXES and _unpacked_bytes(data) > MAX_ARCHIVE_BYTES:
         return Extracted(TOO_BIG.format(size=_unpacked_bytes(data) // 2**20, limit=MAX_ARCHIVE_BYTES // 2**20))
     native = rust_worker.office_markdown(data, suffix) if suffix in DOCUMENT_SUFFIXES else None

@@ -51,6 +51,18 @@ def test_a_file_no_longer_kept_becomes_a_note_for_the_ai() -> None:
     assert "sudah tidak ada di server" in filled and "lama.pdf" in filled
 
 
+def test_a_broken_file_is_explained_without_the_converter_s_words(client: TestClient) -> None:
+    """A damaged picture used to show "cannot identify image file <_io.BytesIO object at 0x...>"."""
+    token = client.post("/api/upload", params={"name": "foto.png", "session": "s1"},
+                        content=b"\x89PNG\r\n\x1a\nrusak").json()["pending"]
+    live = live_turns.LiveTurn(session_id="s1")
+    filled, _ = asyncio.run(server._read_pending(live, "s1", f'<file name="foto.png" pending="{token}"></file>'))
+    notes = [item["text"] for item in live.log if item.get("kind") == "status" and item.get("note")]
+    for shown in (filled, *notes):
+        assert "foto.png" in shown and "tidak bisa dibaca" in shown
+        assert "BytesIO" not in shown and "cannot identify" not in shown
+
+
 def test_a_token_cannot_reach_another_file(tmp_path: Path) -> None:
     for bad in ("../../etc/passwd", "a" * 31, "A" * 32, "a" * 32 + "/x", ""):
         assert pending_uploads.take(bad) is None

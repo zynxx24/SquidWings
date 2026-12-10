@@ -465,3 +465,13 @@ def test_the_upload_step_says_what_was_read(client):
     out = _upload(client, {"name": "soal.pdf", "session": "s1"}, _pdf(WORKSHEET))
     summary = server._upload_summary("soal.pdf", out)
     assert "3 halaman" in summary and "karakter" in summary and not out["unreadable"]
+
+
+@pytest.mark.parametrize("data", [b"", b"%PDF-1.7\n1 0 obj << /Type /Catalog >>"])
+def test_a_damaged_pdf_is_reported_unreadable_not_read_as_source(data: bytes) -> None:
+    """A truncated PDF used to reach the model as "%PDF-1.7 1 0 obj ..." and count as readable text."""
+    from brain.utils import extract
+
+    found = extract.extract(data, "laporan.pdf")
+    assert not found.markdown.startswith("%PDF") and not extract.has_text(found.markdown)
+    assert "tidak bisa dibaca" in found.markdown
