@@ -310,7 +310,7 @@ async def answer(orch: TeamOrchestrator, team: Team, chat_id: str, message: dict
     elif kind == "status":
         await send_card(chat_id, status_text(orch, team, chat_id, widgets))
     elif kind == "new":
-        orch._chats.forget_chat(team.id, chat_id)
+        orch.start_new_topic(team, chat_id)
         await send_card(chat_id, "🧹 <b>Chat baru.</b> Ingatan percakapan sebelumnya sudah dikosongkan. File di folder chat tetap ada.")
     elif kind == "queue":
         await send_card(chat_id, orch.owner_tasks.describe(chat_id))

@@ -1830,6 +1830,10 @@ class TeamOrchestrator:
         """The session and folder a run works in. None as the folder means "the session's own folder"."""
         if team.folder == "run":
             return run.id, None
+        return self._flow_session(team)
+
+    def _flow_session(self, team: Team) -> tuple[str, Path | None]:
+        """The session (the conversation and folder) a flow keeps from run to run."""
         if team.folder.startswith("s:"):
             folder = workspace_context.SESSIONS_ROOT / team.folder[2:]
             if folder.is_dir():
@@ -3502,6 +3506,12 @@ class TeamOrchestrator:
         self._take_chat(team, chat_id, message, f"{ask}\n\n[Unggahan dari Telegram] {received.note}", owner=True)
 
     # ── Telegram chats ────────────────────────────────────────────────────────
+    def start_new_topic(self, team: Team, chat_id: str) -> None:
+        """Telegram /baru: forget the chat's recent turns, and the harness conversation it continues."""
+        self._chats.forget_chat(team.id, chat_id)
+        store = getattr(self.orchestrator, "conversation_store", None)
+        if store is not None and team.folder != "run" and any(m.config.get("harness") for m in team.members):
+            store.start_fresh(self._flow_session(team)[0])
     @staticmethod
     def _sender_name(message: dict[str, Any]) -> str:
         """Who writes, as a short line the agent and the owner can read. Telegram lets people pick any name."""

@@ -11,9 +11,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from brain.agent import telegram_quick, telegram_widgets
+from brain.agent import team_flow, telegram_quick, telegram_widgets
 from brain.agent.team_chats import ChatLog
+from brain.agent.team_orchestrator import team_templates
 from brain.agent.telegram_widgets import WidgetError, WidgetStore, validate
+from brain.memory.conversation_store import ConversationStore
 from tests.test_harness_template import setup  # noqa: F401 - the owner's Telegram harness flow
 
 
@@ -163,3 +165,20 @@ def test_widgets_api(widget_store: WidgetStore, cards: list[dict[str, Any]]) -> 
     good = client.put("/api/teams/telegram/widgets", json={"widgets": [{"label": "A", "kind": "status"}], "push": False}).json()
     assert good["widgets"] == [{"label": "A", "kind": "status", "text": ""}] and good["pushed"] == ""
     assert len(client.delete("/api/teams/telegram/widgets").json()["widgets"]) == len(telegram_widgets.DEFAULTS)
+
+
+async def test_new_chat_also_starts_the_harness_conversation_fresh(setup: Any, widget_store: WidgetStore,  # noqa: F811
+                                                                   cards: list[dict[str, Any]], tmp_path: Path) -> None:
+    """The harness chat keeps its own conversation: /baru said it was emptied while all of it still went to the model."""
+    manager, _team, _sent = setup
+    template = next(t for t in team_templates(["m"]) if t["key"] == "harness-telegram")
+    members, starts = team_flow.to_flow(template["members"], None, None)
+    team = manager.create_team("Chat", "", members, None, schedule=template["schedule"], style="flow", starts=starts)
+    store = ConversationStore(storage_dir=tmp_path / "chats")
+    manager.orchestrator.conversation_store = store
+    store.add_message(team.id, "user", "kata rahasia zebra")
+    manager.start_new_topic(team, "42")
+    store.add_message(team.id, "user", "topik baru")
+    for reloaded in (store, ConversationStore(storage_dir=tmp_path / "chats")):
+        assert [m["content"] for m in reloaded.get_history_as_api_messages(team.id)] == ["topik baru"]
+        assert [m.content for m in reloaded.get_history(team.id)] == ["kata rahasia zebra", "topik baru"], "kept, not deleted"

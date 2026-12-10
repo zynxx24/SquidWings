@@ -140,6 +140,7 @@ class ConversationStore:
                 "model_used": data.get("model_used") or (messages[-1].model_used if messages else ""),
                 "source": data.get("source") or "",
                 "titled": bool(data.get("titled")),
+                "context_after": data.get("context_after") or 0,
             }
             self._mtimes[session_id] = stamp
         except Exception as e:
@@ -205,6 +206,7 @@ class ConversationStore:
                 "title": title,
                 "source": meta.get("source") or "",
                 "titled": bool(meta.get("titled")),
+                **({"context_after": meta["context_after"]} if meta.get("context_after") else {}),
                 "created_at": created_at,
                 "updated_at": updated_at,
                 "model_used": model_used,
@@ -327,12 +329,23 @@ class ConversationStore:
         limit: int | None = None,
     ) -> list[dict[str, Any]]:
         """Get history formatted for the API. A failed or stopped turn is left out: the model never sees it."""
-        messages = self.get_history(session_id, limit)
+        messages = self._since_new_topic(session_id, self.get_history(session_id, limit))
         return [m.to_api_format() for m in messages if not m.failed]
 
     def get_total_tokens(self, session_id: str) -> int:
         """Get total token count for a session."""
-        return sum(m.token_count for m in self._sessions.get(session_id, []))
+        return sum(m.token_count for m in self._since_new_topic(session_id, self._sessions.get(session_id, [])))
+
+    def start_fresh(self, session_id: str) -> None:
+        """A new topic: earlier messages stay saved (and shown in the web chat) but no longer go to the model."""
+        self._sync(session_id)
+        if session_id in self._sessions:
+            self._session_metadata.setdefault(session_id, {})["context_after"] = time.time()
+            self._save_session(session_id)
+
+    def _since_new_topic(self, session_id: str, messages: list[Message]) -> list[Message]:
+        after = float(self._session_metadata.get(session_id, {}).get("context_after") or 0)
+        return [m for m in messages if m.timestamp > after] if after else messages
 
     def clear_session(self, session_id: str) -> None:
         """Clear all messages for a session."""
