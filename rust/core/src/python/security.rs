@@ -68,11 +68,31 @@ fn assess_command(
     }
 }
 
+/// command_risk.second_look: (blocked, reason, uploads), run after assess_command allowed a command.
+#[pyfunction]
+#[pyo3(signature = (command, cwd, workspace, home, secrets, process_cwd))]
+fn second_look(
+    command: &str,
+    cwd: Option<&str>,
+    workspace: Option<&str>,
+    home: &str,
+    secrets: Vec<String>,
+    process_cwd: Option<&str>,
+) -> PyResult<(bool, String, bool)> {
+    let machine = Machine { home, secrets: Some(&secrets), process_cwd };
+    match command_risk::second_look(command, cwd, workspace, &machine) {
+        Ok(look) => Ok((look.blocked, look.reason, look.uploads)),
+        Err(Stop::Value(message)) => Err(PyValueError::new_err(message)),
+        Err(_) => Err(PyFileNotFoundError::new_err((2, "No such file or directory"))),
+    }
+}
+
 pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "security")?;
     m.add_function(wrap_pyfunction!(scan_text, &m)?)?;
     m.add_function(wrap_pyfunction!(scan_tree, &m)?)?;
     m.add_function(wrap_pyfunction!(assess_command, &m)?)?;
+    m.add_function(wrap_pyfunction!(second_look, &m)?)?;
     m.add("SEVERITIES", security::SEVERITIES)?;
     Ok(m)
 }

@@ -16,6 +16,11 @@ is judged:
 * **Root shells** (``sudo -i``, ``sudo su``, ``sudo bash``) are refused; ``sudo <one command>`` is judged as that
   command, so framework work (apt, nginx, MySQL) still runs.
 
+A second look (``second_look`` in the same file) catches what the first one cannot see: secret paths glued to a
+flag, ``@`` or ``=``, or relative to a ``cd`` or ``tar -C``; copying a whole folder that holds keys; recursive
+deletes fed by ``xargs``, a loop or ``$(...)``; and ``env`` piped to the network. Local files sent to another
+machine are allowed but marked ``uploads``, so a chat holding outside text asks first (brain/security/taint.py).
+
 The judging is Rust (``rust/core/src/command_risk.rs``: Python's ``shlex``, ``normpath``, ``pathlib`` and
 ``urlsplit`` rules reproduced, checked against the old Python on 25,562 commands in
 ``tests/eval_data/command_risk_golden.json.gz``). This file looks up what lives on the machine: the home folder,
@@ -38,6 +43,7 @@ class Risk:
     reason: str = ""
     root: bool = False          # the command asks for sudo (judged by the rest of it)
     fetches: bool = False       # it runs something fetched from the network (an installer)
+    uploads: bool = False       # it sends local files to another machine
 
     @property
     def ok(self) -> bool:
@@ -86,4 +92,8 @@ def assess(command: str, cwd: str | Path | None = None, workspace: str | Path | 
     if out is None:  # with the secret paths given, the judge always answers
         raise RuntimeError("command_risk: the Rust judge asked for the secret paths twice")
     blocked, reason, root, fetches = out
-    return Risk(blocked, reason, root, fetches)
+    if blocked:
+        return Risk(blocked, reason, root, fetches)
+    blocked, reason, uploads = rust_core.core().security.second_look(
+        command, where, base, str(home), [str(p) for p in secret_paths(home)], _process_cwd())
+    return Risk(blocked, reason, root, fetches, uploads)

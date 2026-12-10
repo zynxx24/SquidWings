@@ -184,8 +184,9 @@ impl TaintChat {
         self.chat().tainted()
     }
 
-    fn needs_yes(&self, command: &Bound<'_, PyString>, root: bool, fetches: bool) -> String {
-        self.chat().needs_yes(&command.to_string_lossy(), root, fetches)
+    #[pyo3(signature = (command, root, fetches, uploads = false))]
+    fn needs_yes(&self, command: &Bound<'_, PyString>, root: bool, fetches: bool, uploads: bool) -> String {
+        self.chat().needs_yes(&command.to_string_lossy(), root, fetches, uploads)
     }
 }
 

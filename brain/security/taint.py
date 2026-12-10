@@ -5,8 +5,8 @@ the prompt asking the model to ignore them is a request, not a control. So:
 
 * Results of tools that bring outside text in (``UNTRUSTED_TOOLS``) are labelled as untrusted for the model.
 * Such a result *taints* the chat for the rest of this turn and the next one.
-* While tainted, a command that runs as root (``sudo``), runs an installer fetched from the network, or pushes
-  with git does not run straight away: the agent must ask, and only the **user's next message** can approve it
+* While tainted, a command that runs as root (``sudo``), runs an installer fetched from the network, sends local
+  files to another machine, or pushes with git does not run straight away: the agent must ask, and only the **user's next message** can approve it
   ("ya", "boleh", "lanjut", "gas" ...). Text the model reads cannot approve anything, because approval is taken
   from the user's own message, never from tool output or the model.
 
@@ -93,9 +93,9 @@ def tainted(session: str) -> list[str]:
     return _chat(session).tainted()
 
 
-def needs_yes(session: str, command: str, *, root: bool, fetches: bool) -> str:
+def needs_yes(session: str, command: str, *, root: bool, fetches: bool, uploads: bool = False) -> str:
     """"" when ``command`` may run now; otherwise the question the agent must ask the user (and then stop)."""
-    return _chat(session).needs_yes(command, root, fetches)
+    return _chat(session).needs_yes(command, root, fetches, uploads)
 
 
 def forget(session: str) -> None:

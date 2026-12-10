@@ -139,11 +139,11 @@ impl Chat {
     }
 
     /// "" when `command` may run now; otherwise the question the agent must ask the user (and then stop).
-    pub fn needs_yes(&mut self, command: &str, root: bool, fetches: bool) -> String {
+    pub fn needs_yes(&mut self, command: &str, root: bool, fetches: bool, uploads: bool) -> String {
         let sources = self.tainted();
         let chars: Vec<char> = command.chars().collect();
         let pushes = git_push().search_at(&chars, 0).is_some();
-        if sources.is_empty() || !(root || fetches || pushes) {
+        if sources.is_empty() || !(root || fetches || pushes || uploads) {
             return String::new();
         }
         let k = key(command);
@@ -157,6 +157,8 @@ impl Chat {
             "pakai sudo"
         } else if fetches {
             "menjalankan installer dari internet"
+        } else if uploads {
+            "mengirim file ke komputer lain"
         } else {
             "mendorong ke git remote"
         };
@@ -185,14 +187,14 @@ mod tests {
     #[test]
     fn outside_text_makes_root_commands_wait_for_a_yes() {
         let mut chat = Chat::default();
-        assert_eq!(chat.needs_yes("sudo ls", true, false), "");
+        assert_eq!(chat.needs_yes("sudo ls", true, false, false), "");
         chat.new_turn("cari cara install nginx");
         chat.mark("web_read");
-        assert!(chat.needs_yes("sudo  apt install nginx", true, false).contains("Boleh saya jalankan"));
-        assert_eq!(chat.needs_yes("npm test", false, false), "");
+        assert!(chat.needs_yes("sudo  apt install nginx", true, false, false).contains("Boleh saya jalankan"));
+        assert_eq!(chat.needs_yes("npm test", false, false, false), "");
         chat.new_turn("ya, lanjut");
-        assert_eq!(chat.needs_yes("sudo apt install   nginx", true, false), "");
-        assert!(!chat.needs_yes("sudo apt install nginx", true, false).is_empty(), "one yes, one run");
+        assert_eq!(chat.needs_yes("sudo apt install   nginx", true, false, false), "");
+        assert!(!chat.needs_yes("sudo apt install nginx", true, false, false).is_empty(), "one yes, one run");
         chat.new_turn("oke sekarang hal lain");
         assert!(chat.tainted().is_empty());
     }

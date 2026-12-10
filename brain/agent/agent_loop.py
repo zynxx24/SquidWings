@@ -1078,7 +1078,8 @@ class AgentLoop:
             if _ws:
                 arguments[workspace_key] = _ws
 
-        # Outside text in this chat: commands that run as root, run fetched installers or push need the user's yes.
+        # Outside text in this chat: commands that run as root, run fetched installers, upload files or push need
+        # the user's yes.
         resolved = self._tool_registry.resolve_name(tool_name)
         if resolved in policy_engine.SHELL_TOOLS and isinstance(arguments, dict):
             command = str(arguments.get("command") or arguments.get("answer") or "")
@@ -1087,7 +1088,8 @@ class AgentLoop:
                 from brain.utils.workspace_context import get_active_session
 
                 risk = command_risk.assess(command, cwd=arguments.get("cwd"))
-                ask = taint.needs_yes(get_active_session(), command, root=risk.root, fetches=risk.fetches)
+                ask = taint.needs_yes(get_active_session(), command, root=risk.root, fetches=risk.fetches,
+                                      uploads=risk.uploads)
                 if ask:
                     return {"success": False, "error": ask, "tool_name": tool_name, "needs_approval": True}
 
