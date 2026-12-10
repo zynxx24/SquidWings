@@ -63,7 +63,7 @@ from brain.utils.cli_formatter import (
     render_terminal_markdown,
 )
 from brain.utils.helpers import format_tokens, generate_session_id
-from brain.utils.logger import get_logger
+from brain.utils.logger import get_logger, quiet_console
 from brain.utils.session_settings import PONYTAIL_MODES
 from brain.utils.workspace_context import PROJECTS_ROOT, folder_label, set_active_ponytail
 from tools.edit_change_file.file_editor import FileEditor
@@ -1066,7 +1066,7 @@ def _display_help() -> None:
             ("/brief", "Ringkasan sejak kemarin: yang dikerjakan dan yang masih menggantung"),
             ("/help, /h, /?", "Bantuan ini"),
             ("clear", "Hapus riwayat obrolan sesi ini"),
-            ("exit, quit, q", "Keluar"),
+            ("/exit, exit, q", "Keluar"),
         ]),
     ]
     table = Table(box=box.SIMPLE, expand=True, show_header=False, pad_edge=False)
@@ -1610,7 +1610,7 @@ async def chat_mode(project: str | None = None) -> None:
             user_input = user_input.strip()
             if not user_input:
                 continue
-            if user_input.lower() in ("exit", "quit", "q"):
+            if user_input.lower() in ("exit", "quit", "q", "keluar", "/exit", "/quit", "/q", "/keluar"):
                 break
             if user_input.lower() == "clear":
                 conversation_store.clear_session(session_id)
@@ -1678,6 +1678,11 @@ async def chat_mode(project: str | None = None) -> None:
                         override_model = new_model or None   # "" from /model auto means no model locked
                     if new_ws != active_workspace:
                         active_workspace = new_ws
+                    continue
+                if re.fullmatch(r"/[A-Za-z][\w-]*", user_input.split()[0]):
+                    # A typo must not cost a model call; a path ("/etc/hosts ...") still goes to the model.
+                    console.print(f"[yellow]Perintah {escape(user_input.split()[0])} tidak ada. "
+                                  "Ketik /help untuk daftar perintah.[/yellow]")
                     continue
 
             if _UPLOAD_NOTES:
@@ -2498,6 +2503,9 @@ Examples:
             from tools.code_intel import tool_updates
 
             tool_updates.start_background(_settings().project_root / ".agent_memory" / "tool_updates.json")
+
+    if args.command in ("chat", "ask", None):
+        quiet_console()
 
     if (args.command == "chat" or args.command is None) and not os.getenv("PYTEST_CURRENT_TEST"):
         # Telegram answers through the harness while the terminal runs (the web server runs its own).

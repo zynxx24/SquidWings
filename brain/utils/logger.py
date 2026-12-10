@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -109,7 +110,6 @@ def get_logger(name: str, level: str | None = None) -> logging.Logger:
     """
     # Lazy initialization — use env level or default
     if not _logging_configured:
-        import os
         env_level: str = level or os.getenv("LOG_LEVEL") or "INFO"
         _setup_logging(level=env_level)
 
@@ -118,6 +118,16 @@ def get_logger(name: str, level: str | None = None) -> logging.Logger:
         logger.setLevel(getattr(logging, level.upper(), logging.INFO))
 
     return logger
+
+
+def quiet_console() -> None:
+    """For the interactive terminal: INFO lines would land in the middle of an answer, so only warnings and
+    errors reach the screen. LOG_LEVEL=DEBUG shows everything again."""
+    if (os.getenv("LOG_LEVEL") or "").upper() == "DEBUG":
+        return
+    for handler in logging.getLogger().handlers:
+        if isinstance(handler, RichHandler):
+            handler.setLevel(logging.WARNING)
 
 
 class LogContext:
