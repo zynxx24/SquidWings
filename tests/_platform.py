@@ -37,3 +37,13 @@ def shell_works() -> bool:
     except (OSError, subprocess.SubprocessError):
         return False
     return "shell-ok" in done.stdout
+
+
+def missing_github_skills(*names: str) -> bool:
+    """True on a checkout whose GitHub skills were never cloned (``python main.py skills sync``), when one of
+    ``names`` comes from them. A checkout that has the clones runs the test and must find every name."""
+    import skills
+    from skills import sources
+
+    cloned = sources.SOURCES_DIR.is_dir() and any(sources.SOURCES_DIR.iterdir())
+    return not cloned and not set(names) <= set(skills.load_all())

@@ -10,6 +10,7 @@ from brain.classifier.intent_classifier import IntentClassifier
 from brain.config.constants import TaskType
 from brain.harness.tiers import scaffold_for
 from brain.harness.tool_select import select_tools
+from tests._platform import missing_github_skills
 from tests.routing_eval import INTENT_FLOOR, check_intent, check_routing, intent_accuracy, load
 from tools import toolbox
 from tools.register_tools import register_all_tools
@@ -39,6 +40,8 @@ def test_intent_case(case: dict) -> None:
 
 @pytest.mark.parametrize("case", _params(load("routing_cases")))
 def test_routing_case(case: dict) -> None:
+    if missing_github_skills(*case.get("skills", [])):
+        pytest.skip("needs the GitHub skills: python main.py skills sync")
     verdict = check_routing(case)
     assert verdict.ok, verdict.problems
 

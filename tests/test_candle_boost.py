@@ -55,6 +55,7 @@ def test_the_walk_forward_line_counts_the_months_that_held():
 
 @pytest.fixture
 def runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    pytest.importorskip("torch", reason="the GPT needs torch")
     from addons.trading.quant import candle_lm
 
     monkeypatch.setattr(candle_boost, "RUNS", tmp_path)

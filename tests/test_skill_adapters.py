@@ -11,9 +11,11 @@ import pytest
 
 import skills
 from skills import adapters, sources
-from tests._platform import has_git
+from tests._platform import has_git, missing_github_skills
 
 pytestmark = pytest.mark.skipif(not has_git(), reason="these tests make real git repos; git is not installed")
+needs_design_guides = pytest.mark.skipif(missing_github_skills("impeccable"),
+                                         reason="needs the GitHub skills: python main.py skills sync")
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -144,12 +146,14 @@ def test_google_maps_works_without_its_clone(monkeypatch: pytest.MonkeyPatch, tm
 # ─── design partner ───────────────────────────────────────────────────
 
 
+@needs_design_guides
 def test_design_requests_take_turns_across_chats():
     members = {s.name for s in skills.pool_members(skills.DESIGN_POOL, "code")}
     picked = [skills.claim_design_partner("buatkan landing page kopi", "code", []) for _ in members]
     assert set(picked) == members and len(members) >= 4, picked
 
 
+@needs_design_guides
 def test_a_chat_keeps_its_design_partner():
     first = skills.claim_design_partner("bikin website portfolio", "code", [])
     again = skills.claim_design_partner("lanjutkan, ubah warnanya", "code", [first]) or first
@@ -158,6 +162,7 @@ def test_a_chat_keeps_its_design_partner():
     assert first in names and sum(s.name in names for s in skills.pool_members(skills.DESIGN_POOL)) == 1
 
 
+@needs_design_guides
 def test_naming_a_design_guide_picks_it():
     assert skills.design_partner("redesign tampilan toko online ini", "code").name == "impeccable"
 
