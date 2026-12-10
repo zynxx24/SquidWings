@@ -48,12 +48,32 @@ fn user_tables(conn: &Connection) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+/// A text cell Excel or Sheets would run as a formula (OWASP CSV injection). Numbers written as text, such as
+/// "-5000" or "+62 812-3456", are not formulas and stay as they are.
+fn formula_like(raw: &str) -> bool {
+    match raw.chars().next() {
+        Some('=' | '@' | '\t' | '\r') => true,
+        Some('+' | '-') => !raw[1..].chars().all(|c| c.is_ascii_digit() || " .,-()".contains(c)),
+        _ => false,
+    }
+}
+
+/// Text for a CSV cell, with an apostrophe before anything a spreadsheet would execute.
+fn inert(raw: String) -> String {
+    if formula_like(&raw) { format!("'{raw}") } else { raw }
+}
+
+/// The reverse of `inert`, so an exported file imports back as it was.
+fn from_inert(cell: &str) -> &str {
+    cell.strip_prefix('\'').filter(|rest| formula_like(rest)).unwrap_or(cell)
+}
+
 fn csv_field(value: ValueRef<'_>) -> String {
     let raw = match value {
         ValueRef::Null => return String::new(),
         ValueRef::Integer(i) => i.to_string(),
         ValueRef::Real(f) => f.to_string(),
-        ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
+        ValueRef::Text(t) => inert(String::from_utf8_lossy(t).into_owned()),
         ValueRef::Blob(b) => b.iter().map(|x| format!("{x:02x}")).collect(),
     };
     if raw.contains([',', '"', '\n', '\r']) || raw.starts_with(' ') || raw.ends_with(' ') {
@@ -100,7 +120,8 @@ fn export(conn: &Connection, table: Option<&str>, format: &str, path: &Path) -> 
                 "{}",
                 names
                     .iter()
-                    .map(|n| if n.contains([',', '"']) { format!("\"{}\"", n.replace('"', "\"\"")) } else { n.clone() })
+                    .map(|n| inert(n.clone()))
+                    .map(|n| if n.contains([',', '"']) { format!("\"{}\"", n.replace('"', "\"\"")) } else { n })
                     .collect::<Vec<_>>()
                     .join(",")
             )
@@ -285,16 +306,19 @@ fn import(conn: &Connection, table: &str, format: &str, path: &Path) -> Answer {
             let table = ident(table, "tabel")?;
             let rows = parse_csv(&body);
             let (header, data) = rows.split_first().ok_or("File CSV kosong.")?;
-            let header: Vec<String> = header
-                .iter()
-                .enumerate()
-                .map(|(i, h)| if h.trim().is_empty() { format!("kolom_{}", i + 1) } else { h.trim().to_string() })
-                .collect();
+            let header: Vec<String> =
+                header
+                    .iter()
+                    .enumerate()
+                    .map(|(i, h)| {
+                        if h.trim().is_empty() { format!("kolom_{}", i + 1) } else { from_inert(h.trim()).to_string() }
+                    })
+                    .collect();
             fill(
                 conn,
                 &table,
                 &header,
-                data.iter().map(|r| r.iter().map(|c| Value::String(c.clone())).collect()).collect(),
+                data.iter().map(|r| r.iter().map(|c| Value::String(from_inert(c).to_string())).collect()).collect(),
             )
         }
         "json" => {

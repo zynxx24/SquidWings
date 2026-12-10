@@ -326,3 +326,23 @@ fn layout_is_kept_beside_the_database() {
     assert_eq!(stats["tables"], 2);
     assert!(stats["sqlite"].as_str().unwrap().starts_with('3'));
 }
+
+#[test]
+fn csv_export_never_hands_a_spreadsheet_a_formula() {
+    let (dir, ctx) = ctx();
+    let path = dir.path().join("rumus.csv").to_string_lossy().to_string();
+    ok(&ctx, json!({"action": "create_db", "name": "jahat"}));
+    ok(
+        &ctx,
+        json!({"action": "query", "db": "jahat", "sql": "CREATE TABLE t (isi TEXT); INSERT INTO t VALUES \
+        ('=HYPERLINK(\"http://x\",\"klik\")'), ('-2+3*cmd|'' /C calc''!A0'), ('@SUM(A1)'), ('+62 812-3456'), ('-5000')"}),
+    );
+    ok(&ctx, json!({"action": "export", "db": "jahat", "table": "t", "format": "csv", "path": path}));
+    let csv = std::fs::read_to_string(&path).unwrap();
+    assert!(csv.contains("\n\"'=HYPERLINK(") && csv.contains("\n'-2+3*cmd|") && csv.contains("\n'@SUM(A1)"), "{csv}");
+    assert!(csv.contains("\n+62 812-3456\n-5000\n"), "numbers stay as they are: {csv}");
+    ok(&ctx, json!({"action": "import", "db": "jahat", "table": "balik", "format": "csv", "path": path}));
+    let rows = ok(&ctx, json!({"action": "rows", "db": "jahat", "table": "balik"}));
+    assert_eq!(rows["rows"][0][0], "=HYPERLINK(\"http://x\",\"klik\")");
+    assert_eq!(rows["rows"][2][0], "@SUM(A1)");
+}
