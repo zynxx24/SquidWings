@@ -160,3 +160,13 @@ addons/game/source/riso-range.html
 go/bin/
 rust/target/
 rust/bin/
+
+# === Source files the broad rules above must never swallow (a fresh clone has to be complete) ===
+!addons/studio/templates/**/*.json
+!addons/studio/templates/**/*.md
+!tests/eval_data/skill_files/**
+!addons/ide/build/
+addons/ide/build/*
+!addons/ide/build/package.json
+!addons/ide/build/package-lock.json
+!addons/ide/build/entry.js

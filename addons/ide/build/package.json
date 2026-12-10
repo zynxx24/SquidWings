@@ -1,0 +1,36 @@
+{
+  "name": "squidwings-ide-editor",
+  "private": true,
+  "description": "Builds web/static/vendor/codemirror.js for the IDE add-on: npm install && npm run build",
+  "scripts": {
+    "build": "esbuild entry.js --bundle --minify --format=iife --global-name=CM --outfile=../web/static/vendor/codemirror.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "codemirror": "^6.0.1",
+    "@codemirror/autocomplete": "^6.18.0",
+    "@codemirror/commands": "^6.7.0",
+    "@codemirror/language": "^6.10.0",
+    "@codemirror/language-data": "^6.5.1",
+    "@codemirror/lang-javascript": "^6.2.2",
+    "@codemirror/lang-python": "^6.1.6",
+    "@codemirror/lang-html": "^6.4.9",
+    "@codemirror/lang-css": "^6.3.0",
+    "@codemirror/lang-json": "^6.0.1",
+    "@codemirror/lang-markdown": "^6.3.0",
+    "@codemirror/lang-php": "^6.0.1",
+    "@codemirror/lang-sql": "^6.8.0",
+    "@codemirror/lang-xml": "^6.1.0",
+    "@codemirror/lang-yaml": "^6.1.1",
+    "@codemirror/lang-cpp": "^6.0.2",
+    "@codemirror/lang-java": "^6.0.1",
+    "@codemirror/lang-rust": "^6.0.1",
+    "@codemirror/lang-go": "^6.0.1",
+    "@codemirror/legacy-modes": "^6.4.1",
+    "@codemirror/merge": "^6.7.0",
+    "@codemirror/search": "^6.5.6",
+    "@codemirror/state": "^6.4.1",
+    "@codemirror/view": "^6.34.0",
+    "@lezer/highlight": "^1.2.1"
+  }
+}

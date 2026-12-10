@@ -1,0 +1,11 @@
+{
+  "name": "{{NAMA}}",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prerender": "node alat/waktu.mjs",
+    "dev": "npx --yes hyperframes@0.9.106 preview",
+    "check": "npx --yes hyperframes@0.9.106 check",
+    "render": "npx --yes hyperframes@0.9.106 render"
+  }
+}
