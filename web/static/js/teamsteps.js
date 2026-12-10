@@ -80,7 +80,7 @@
     const issues = E.issuesOf(member);
     const open = S.openStep === block.id;
     const no = lines.get(block.id);
-    return `<div class="ln" data-step="${esc(block.id)}" data-kind="${kind}" data-cat="${E.CATEGORY[kind] || 'ai'}">
+    return `<div class="ln" data-step="${esc(block.id)}" data-kind="${esc(kind)}" data-cat="${E.CATEGORY[kind] || 'ai'}">
         <span class="ln-no" aria-hidden="true">${no}</span>
         <div class="ln-card ${open ? 'open' : ''}">
           <div class="ln-head">

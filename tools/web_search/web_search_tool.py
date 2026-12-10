@@ -264,7 +264,7 @@ def _clean_ddg_url(raw: str) -> str:
     if raw.startswith("//"):
         raw = "https:" + raw
     parsed = urlparse(raw)
-    if "duckduckgo.com" in parsed.netloc and parsed.path.startswith("/l/"):
+    if _on_host(parsed.hostname, "duckduckgo.com") and parsed.path.startswith("/l/"):
         target = parse_qs(parsed.query).get("uddg", [""])[0]
         if target:
             return unquote(target)
@@ -305,6 +305,10 @@ def _strip_tags(fragment: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", fragment)).strip()
 
 
+def _on_host(host: str | None, domain: str) -> bool:
+    return host == domain or (host or "").endswith("." + domain)
+
+
 def _decode_bing_redirect(raw: str) -> str:
     """Unwrap ``bing.com/ck/a?...&u=a1<base64url>`` tracking links."""
     if not raw:
@@ -313,7 +317,7 @@ def _decode_bing_redirect(raw: str) -> str:
     if url.startswith("//"):
         url = "https:" + url
     parsed = urlparse(url)
-    if "bing.com" in parsed.netloc and parsed.path.startswith("/ck/"):
+    if _on_host(parsed.hostname, "bing.com") and parsed.path.startswith("/ck/"):
         token = parse_qs(parsed.query).get("u", [""])[0]
         if token.startswith("a1"):
             payload = token[2:]

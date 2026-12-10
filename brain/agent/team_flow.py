@@ -12,6 +12,7 @@ any of them or all of them.
 from __future__ import annotations
 
 import re
+import string
 import unicodedata
 from datetime import datetime, timedelta
 from typing import Any
@@ -582,9 +583,8 @@ def json_values(text: str) -> dict[str, str]:
 
     body = text.strip()
     # A model often wraps its JSON in a ```json block.
-    fenced = re.fullmatch(r"```[a-zA-Z]*\s*(.*?)\s*```", body, re.DOTALL)
-    if fenced:
-        body = fenced.group(1)
+    if body.startswith("```") and body.endswith("```"):  # string work: a regex here is cubic on a run of spaces
+        body = body[3:-3].lstrip(string.ascii_letters).strip()
     try:
         data = json.loads(body) if body[:1] in ("{", "[") else None
     except ValueError:

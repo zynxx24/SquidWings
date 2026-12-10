@@ -282,3 +282,12 @@ def test_engines_repeating_each_other_count_once() -> None:
             {"title": "Berita Teknologi - Kompas", "url": "https://kompas.com/tekno?utm=x", "snippet": ""},
             {"title": "Berita Terkini - CNN", "url": "https://cnnindonesia.com/teknologi", "snippet": ""}]
     assert [h["url"] for h in _dedupe(hits)] == ["https://www.kompas.com/tekno", "https://cnnindonesia.com/teknologi"]
+
+
+def test_search_redirects_are_unwrapped_only_for_the_search_engine_itself() -> None:
+    from tools.web_search.web_search_tool import _clean_ddg_url
+
+    wrapped = "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2F"
+    lookalike = wrapped.replace("duckduckgo.com", "duckduckgo.com.evil.test")
+    assert _clean_ddg_url(wrapped) == "https://example.com/"
+    assert _clean_ddg_url(lookalike) == lookalike

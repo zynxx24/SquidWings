@@ -1215,7 +1215,8 @@ async def health_check() -> dict[str, Any]:
         healthy = await orch.api_client.health_check()
         return {"status": "healthy" if healthy else "unhealthy", "healthy": healthy}
     except Exception as e:
-        return {"status": "error", "healthy": False, "error": str(e)}
+        logger.warning(f"[health] check failed: {e}")  # the message can carry the provider URL
+        return {"status": "error", "healthy": False, "error": type(e).__name__}
 
 
 @app.get("/api/config")
@@ -1236,7 +1237,8 @@ async def security_status() -> dict[str, Any]:
 
         return get_guard_facade().status()
     except Exception as e:
-        return {"enabled": False, "error": str(e)}
+        logger.warning(f"[guard] status failed: {e}")
+        return {"enabled": False, "error": type(e).__name__}
 
 
 @app.get("/api/update")

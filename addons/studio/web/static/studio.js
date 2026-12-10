@@ -1401,8 +1401,8 @@
       || '<li class="st-hint">Belum ada musik</li>';
     const notes = S.doc.notes || [];
     $('note-count').textContent = notes.filter(n => n.status !== 'done').length || '';
-    $('note-list').innerHTML = notes.map(n => `<li data-note="${n.n}" class="${n.status === 'done' ? 'done' : ''} ${S.sel?.kind === 'note' && S.sel.id === n.n ? 'on' : ''}">
-      <span class="kind">#${n.n} ${clock(n.t)}</span><span class="name">${esc(n.text)}</span>${n.status === 'done' ? '<span class="kind">✓</span>' : ''}</li>`).join('')
+    $('note-list').innerHTML = notes.map(n => `<li data-note="${esc(n.n)}" class="${n.status === 'done' ? 'done' : ''} ${S.sel?.kind === 'note' && S.sel.id === n.n ? 'on' : ''}">
+      <span class="kind">#${esc(n.n)} ${clock(n.t)}</span><span class="name">${esc(n.text)}</span>${n.status === 'done' ? '<span class="kind">✓</span>' : ''}</li>`).join('')
       || '<li class="st-hint">Belum ada catatan</li>';
   }
   $('layer-list').addEventListener('click', e => {
@@ -1754,8 +1754,8 @@
       const keyInfo = S.key && S.key.layer === l.id ? (l.keys[S.key.prop] || [])[S.key.index] : null;
       box.innerHTML = `<h2>${esc(TYPE_NAMES[l.type] || l.type)}</h2>
         ${field('Nama', `<input type="text" data-meta="name" value="${esc(l.name || '')}">`)}
-        ${field('Mulai (dtk)', `<input type="number" step="${(1 / S.doc.fps).toFixed(3)}" data-meta="start" value="${l.start ?? 0}">`)}
-        ${field('Selesai (dtk)', `<input type="number" step="${(1 / S.doc.fps).toFixed(3)}" data-meta="end" value="${l.end ?? S.doc.duration}">`)}
+        ${field('Mulai (dtk)', `<input type="number" step="${(1 / S.doc.fps).toFixed(3)}" data-meta="start" value="${esc(l.start ?? 0)}">`)}
+        ${field('Selesai (dtk)', `<input type="number" step="${(1 / S.doc.fps).toFixed(3)}" data-meta="end" value="${esc(l.end ?? S.doc.duration)}">`)}
         <p class="st-sub">Posisi dan gerak <span class="st-hint">◇ = buat keyframe di waktu ini</span></p>
         ${TRANSFORM_FIELDS.map(([p, label, step]) => field(label, control(l, p, 'num', step, currentValue(l, p)), keyButton(l, p))).join('')}
         <p class="st-sub">Tampilan</p>
@@ -1788,13 +1788,13 @@
       box.innerHTML = `<h2>Musik</h2>
         ${field('Nama', `<input type="text" data-ameta="name" value="${esc(a.name || '')}">`)}
         <p class="st-hint">${esc(a.src)}${length ? ` · ${length.toFixed(1)} dtk` : ''}</p>
-        ${field('Mulai di video', `<input type="number" step="0.05" data-ameta="start" value="${a.start ?? 0}">`)}
-        ${field('Mulai dari lagu', `<input type="number" step="0.05" data-ameta="offset" value="${a.offset ?? 0}">`)}
-        ${field('Durasi', `<input type="number" step="0.05" data-ameta="duration" value="${a.duration ?? ''}" placeholder="sampai habis">`)}
+        ${field('Mulai di video', `<input type="number" step="0.05" data-ameta="start" value="${esc(a.start ?? 0)}">`)}
+        ${field('Mulai dari lagu', `<input type="number" step="0.05" data-ameta="offset" value="${esc(a.offset ?? 0)}">`)}
+        ${field('Durasi', `<input type="number" step="0.05" data-ameta="duration" value="${esc(a.duration ?? '')}" placeholder="sampai habis">`)}
         ${field('Volume', `<input type="number" step="0.05" min="0" max="4" data-ameta="volume" value="${(+vol).toFixed(2)}">`,
           `<button type="button" class="st-key ${frames && frames.length ? 'has' : ''} ${on ? 'on' : ''}" data-akey="volume" title="Keyframe volume" aria-label="Keyframe volume">${on ? '◆' : '◇'}</button>`)}
-        ${field('Fade in', `<input type="number" step="0.1" min="0" data-ameta="fadeIn" value="${a.fadeIn ?? 0}">`)}
-        ${field('Fade out', `<input type="number" step="0.1" min="0" data-ameta="fadeOut" value="${a.fadeOut ?? 0}">`)}
+        ${field('Fade in', `<input type="number" step="0.1" min="0" data-ameta="fadeIn" value="${esc(a.fadeIn ?? 0)}">`)}
+        ${field('Fade out', `<input type="number" step="0.1" min="0" data-ameta="fadeOut" value="${esc(a.fadeOut ?? 0)}">`)}
         ${field('Bisu', `<input type="checkbox" data-ameta="muted" ${a.muted ? 'checked' : ''}>`)}
         ${trackField(a, 'audio')}
         <div class="st-row"><button type="button" class="st-btn" data-act="del-audio">Hapus musik</button></div>`;
@@ -1811,10 +1811,10 @@
         <div class="st-row"><button type="button" class="st-btn" data-act="track-del">Hapus track</button></div>`;
     } else if (sel.kind === 'note' && noteByN(sel.id)) {
       const n = noteByN(sel.id);
-      box.innerHTML = `<h2>Catatan #${n.n}</h2>
+      box.innerHTML = `<h2>Catatan #${esc(n.n)}</h2>
         ${field('Isi', `<textarea data-nmeta="text" rows="4">${esc(n.text)}</textarea>`)}
-        ${field('Waktu (dtk)', `<input type="number" step="0.05" data-nmeta="t" value="${n.t}">`)}
-        ${field('Sampai (dtk)', `<input type="number" step="0.05" data-nmeta="end" value="${n.end ?? ''}" placeholder="satu titik waktu">`)}
+        ${field('Waktu (dtk)', `<input type="number" step="0.05" data-nmeta="t" value="${esc(n.t)}">`)}
+        ${field('Sampai (dtk)', `<input type="number" step="0.05" data-nmeta="end" value="${esc(n.end ?? '')}" placeholder="satu titik waktu">`)}
         <p class="st-hint">Status: ${n.status === 'done' ? 'selesai' : 'terbuka'}${n.layer ? ` · lapisan ${esc(n.layer)}` : ''}</p>
         ${n.reply ? `<p class="st-sub">Jawaban AI</p><div class="st-reply">${esc(n.reply)}</div>` : ''}
         <div class="st-row">
@@ -1824,10 +1824,10 @@
     } else {
       const d = S.doc;
       box.innerHTML = `<h2>Video</h2>
-        ${field('Lebar', `<input type="number" data-dmeta="width" value="${d.width}">`)}
-        ${field('Tinggi', `<input type="number" data-dmeta="height" value="${d.height}">`)}
-        ${field('FPS', `<input type="number" data-dmeta="fps" value="${d.fps}">`)}
-        ${field('Durasi (dtk)', `<input type="number" step="0.1" data-dmeta="duration" value="${d.duration}">`)}
+        ${field('Lebar', `<input type="number" data-dmeta="width" value="${esc(d.width)}">`)}
+        ${field('Tinggi', `<input type="number" data-dmeta="height" value="${esc(d.height)}">`)}
+        ${field('FPS', `<input type="number" data-dmeta="fps" value="${esc(d.fps)}">`)}
+        ${field('Durasi (dtk)', `<input type="number" step="0.1" data-dmeta="duration" value="${esc(d.duration)}">`)}
         ${field('Latar', `<input type="color" data-dmeta="background" value="${esc(String(d.background || '#000000').slice(0, 7))}">`)}
         ${field('Kamera 3D (px)', `<input type="number" min="100" step="50" data-dmeta="perspective" value="${d.perspective ?? 2000}" title="Jarak kamera untuk lapisan 3D. Makin kecil, makin kuat perspektifnya">`)}
         ${field('Font', `<input type="text" data-dmeta="fonts" value="${esc((d.fonts || []).join(', '))}" placeholder="Fraunces, Plus Jakarta Sans">`)}

@@ -413,7 +413,7 @@
       const issues = issuesOf(member);
       const off = !live.has(member.id);
       return `
-        <div class="node ${member.id === S.selected ? 'selected' : ''} ${off ? 'off' : ''}" data-id="${esc(member.id)}" data-kind="${kind}" data-cat="${CATEGORY[kind] || 'ai'}"
+        <div class="node ${member.id === S.selected ? 'selected' : ''} ${off ? 'off' : ''}" data-id="${esc(member.id)}" data-kind="${esc(kind)}" data-cat="${CATEGORY[kind] || 'ai'}"
           style="left:${member.x}px;top:${member.y}px;width:${widthOf(member)}px;height:${heightOf(member)}px" tabindex="0" role="group" aria-roledescription="node"
           aria-label="${esc(member.name)}, ${esc(LABEL[kind] || 'Node')}${off ? ', tidak tersambung' : ''}. Enter untuk mengatur" ${off ? 'title="Tidak tersambung ke Pemicu, jadi tidak dijalankan"' : ''}>
           <span class="port in" data-to="${esc(member.id)}"></span>

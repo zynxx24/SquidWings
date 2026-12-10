@@ -102,3 +102,15 @@ func TestGamePortHoldsOnlyTheGame(t *testing.T) {
 		t.Errorf("friend on the game port: %d", code)
 	}
 }
+
+func TestGameOnFollowsTheOwnersSwitch(t *testing.T) {
+	on := false
+	g := New(gamePython(t, &on), staticDir(t))
+	if g.GameOn() {
+		t.Error("add-on off: no game port")
+	}
+	on = true
+	if !g.GameOn() {
+		t.Error("add-on on: the game port opens")
+	}
+}

@@ -318,7 +318,9 @@
     $('theme-label').textContent = THEMES[name];
     document.querySelectorAll('#app-frames iframe').forEach(frame => tellFrame(frame, { type: 'sq-theme', theme: name }));
   }
-  const tellFrame = (frame, message) => { try { frame.contentWindow.postMessage(message, '*'); } catch { /* not loaded */ } };
+  // Only the page the frame was opened with may hear us: a frame that wandered elsewhere gets nothing.
+  const frameOrigin = frame => new URL(frame.src, location.href).origin;
+  const tellFrame = (frame, message) => { try { frame.contentWindow.postMessage(message, frameOrigin(frame)); } catch { /* not loaded */ } };
   let theme = THEMES[store.get('theme')] ? store.get('theme') : 'system';
   applyTheme(theme);
   $('toggle-theme').onclick = () => {
@@ -1929,7 +1931,7 @@
 
   window.addEventListener('message', e => {
     const f = Object.values(frames).find(x => x.frame.contentWindow === e.source);
-    if (!f || !e.data || typeof e.data !== 'object') return;
+    if (!f || e.origin !== frameOrigin(f.frame) || !e.data || typeof e.data !== 'object') return;
     if (e.data.type === 'sq-ready') readyApp(f);
     else if (e.data.type === 'sq-models') refreshModels(true);
     else if (e.data.type === 'sq-nav' && (e.data.view === 'chat' || APPS[e.data.view])) showView(e.data.view);

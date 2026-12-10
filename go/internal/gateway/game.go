@@ -79,7 +79,7 @@ func (o *gameOnly) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/":
 		http.Redirect(w, r, "/game/play", http.StatusFound)
 	case p == gameSocket || p == "/game/play":
-		if !o.on.get(o.addonOn) {
+		if !o.on.get(o.g.GameOn) {
 			http.Error(w, "Game belum aktif di komputer ini.", http.StatusNotFound)
 			return
 		}
@@ -96,11 +96,11 @@ func (o *gameOnly) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// addonOn asks Python as this machine: the visitor needs no PIN here, but the owner's switch still counts.
-func (o *gameOnly) addonOn() bool {
+// GameOn asks Python as this machine whether the owner has the game add-on switched on.
+func (g *Gateway) GameOn() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	r, err := http.NewRequestWithContext(ctx, http.MethodHead, o.g.backend.JoinPath(gameProbe).String(), nil)
+	r, err := http.NewRequestWithContext(ctx, http.MethodHead, g.backend.JoinPath(gameProbe).String(), nil)
 	if err != nil {
 		return false
 	}

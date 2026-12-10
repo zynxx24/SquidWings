@@ -254,3 +254,8 @@ def test_json_values_read_a_related_row_through_the_first_row() -> None:
     values = team_flow.json_values('[{"kode": "KS-1", "produk": {"nama": "Kaos"}}]')
     assert values["json.produk.nama"] == "Kaos"
     assert values["json.0.produk.nama"] == "Kaos"
+
+
+def test_json_values_read_a_fenced_answer_and_stay_quick_on_a_run_of_spaces() -> None:
+    assert team_flow.json_values('```json\n{"kode": "TP-3"}\n```')["json.kode"] == "TP-3"
+    assert team_flow.json_values("```" + " " * 20_000) == {}  # the old pattern needed cubic time here

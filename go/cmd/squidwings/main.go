@@ -35,7 +35,7 @@ func run() error {
 	port := flag.Int("port", 8080, "port gateway")
 	backendPort := flag.Int("backend-port", 8090, "port internal server Python")
 	attach := flag.String("attach", "", "pakai server Python yang sudah jalan di alamat ini (contoh http://127.0.0.1:8090), tanpa menyalakan yang baru")
-	gamePort := flag.Int("game-port", 8095, "port berisi game saja (add-on game) untuk link mabar ke teman, tanpa akses ke SquidWings; 0 = mati")
+	gamePort := flag.Int("game-port", 8095, "port berisi game saja untuk link mabar ke teman, tanpa akses ke SquidWings; dibuka hanya bila add-on game aktif; 0 = mati")
 	root := flag.String("root", "", "folder repo SquidWings (bawaan: induk folder go/)")
 	python := flag.String("python", "", "interpreter Python (bawaan: .venv repo)")
 	tunnel := flag.Bool("tunnel", false, "buka link Cloudflare untuk HP ke gateway ini; PIN akses tetap diperiksa Python, link dikirim ke Telegram")
@@ -84,7 +84,7 @@ func run() error {
 	}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
-	if *gamePort != 0 {
+	if *gamePort != 0 && gw.GameOn() { // Python is up by now; switching the add-on on needs a restart anyway
 		game := newServer(*host, *gamePort, gw.GameOnly(filepath.Join(repo, "addons", "game", "web", "static")))
 		if gameListener, err := net.Listen("tcp", game.Addr); err != nil {
 			log.Printf("[gateway] port game %d sedang dipakai, link khusus mabar tidak tersedia (pilih yang lain dengan --game-port): %v", *gamePort, err)
