@@ -41,7 +41,11 @@ async def share_file(path: str, caption: str = "") -> dict[str, Any]:
 
     if app_links.is_app(target):
         try:
-            app_url = app_links.path_for(app_links.publish(target))
+            token = app_links.publish(target)
+            app_url = app_links.path_for(token)
+            if held_back := app_links.left_out(token):
+                result["app_note"] = (f"Not published because they look like keys or credentials: {', '.join(held_back)}. "
+                                      "Move such values to a server, never into a shared page.")
         except (OSError, ValueError) as exc:
             result["app_error"] = str(exc)
         else:

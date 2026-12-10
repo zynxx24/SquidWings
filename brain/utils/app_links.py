@@ -32,17 +32,26 @@ MAX_BYTES = 1024 * 1024 * 1024
 MAX_FILES = 2000
 LINK_FROM_BYTES = 1024 * 1024          # files this size and up are hard-linked instead of copied
 UNREFERENCED_MAX_BYTES = 25 * 1024 * 1024
-# Files the page does not name are copied only when they are web assets a script might load by itself.
-WEB_ASSETS = frozenset({
-    ".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".json", ".map", ".wasm", ".txt", ".csv", ".xml", ".md",
-    ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".ico", ".bmp",
+# A script may load these by a name it builds ("sprite" + i + ".png"), so they come along even unnamed. Data and
+# code (.json, .csv, .txt, .js, .html ...) go only when the page, or a file it loads, names them: a page next to
+# a key file or a customer list must not publish them.
+LOADED_BY_NAME = frozenset({
+    ".wasm", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".ico", ".bmp",
     ".woff", ".woff2", ".ttf", ".otf", ".eot",
     ".mp3", ".wav", ".ogg", ".m4a", ".mp4", ".webm", ".m4v", ".glb", ".gltf", ".bin", ".hdr", ".vtt", ".srt",
 })
+_TEXT = frozenset({".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".json", ".svg", ".gltf"})
+_SCAN_MAX_BYTES = 4 * 1024 * 1024
+_QUOTED = re.compile(r"""["'`]([^"'`\n]{1,300})["'`]""")
+_FILE_WORD = re.compile(r"[\w.-]+\.[A-Za-z0-9]{1,8}")
 _REF = re.compile(r"""(?:\b(?:src|href|poster|data-src|data)\s*=\s*["']([^"'#?]+)|url\(\s*["']?([^"')#?]+)|"""
                   r"""\bimport\s*(?:[^"']*?from\s*)?["']([^"']+)["']|\bsrcset\s*=\s*["']([^"']+))""", re.IGNORECASE)
 _SKIP_DIRS = frozenset({"node_modules", ".git", ".agent_memory", ".vault", "__pycache__", "uploads", ".venv", "vendor"})
-_SKIP_FILES = re.compile(r"(^\.env.*|.*\.(pem|key|p12|pfx|sqlite|db)$|^id_(rsa|ed25519|ecdsa)$)", re.IGNORECASE)
+# Never published, even when the page names them.
+_SKIP_FILES = re.compile(
+    r"(^\.env.*|.*\.(pem|key|p12|pfx|keystore|jks|sqlite3?|db)$|^id_(rsa|ed25519|ecdsa|dsa)$|^\.(npmrc|netrc|pypirc)$"
+    r"|(.*[-_.])?(secrets?|credentials?|client_secret|service[-_]?account(key)?|private[-_]?key|firebase-adminsdk)"
+    r"([-_.].*)?\.(json|ya?ml|txt|ini|toml)$|tokens?\.(json|ya?ml|txt)$)", re.IGNORECASE)
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
 HEADERS = {
     # frame-ancestors 'self': only this server's own pages (the Studio's Video Editor preview) may frame an app.
@@ -105,47 +114,85 @@ def _place(source: Path, destination: Path) -> None:
     shutil.copy2(source, destination)
 
 
+def _named_in(path: Path) -> set[str]:
+    """File names written anywhere in a text file: quoted strings (``fetch("data/x.json")``) and plain words."""
+    try:
+        if path.suffix.lower() not in _TEXT or path.stat().st_size > _SCAN_MAX_BYTES:
+            return set()
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return set()
+    quoted = {m.group(1).split("?")[0].split("#")[0].rsplit("/", 1)[-1] for m in _QUOTED.finditer(text)}
+    return quoted | {m.group(0) for m in _FILE_WORD.finditer(text)}
+
+
+def _wanted(html: Path, root: Path) -> tuple[list[Path], list[str]]:
+    """What the app needs from ``root``, and the secret-looking files it names that stay behind."""
+    referenced = _referenced(html, root)
+    here: dict[str, list[Path]] = {}
+    chosen = {html}
+    for source in sorted(root.rglob("*")):
+        relative = source.relative_to(root)
+        if source.is_symlink() or not source.is_file():
+            continue
+        if any(part in _SKIP_DIRS or part.startswith(".") for part in relative.parts[:-1]):
+            continue
+        here.setdefault(source.name, []).append(source)
+        if source.resolve() in referenced or (
+                source.suffix.lower() in LOADED_BY_NAME and source.stat().st_size <= UNREFERENCED_MAX_BYTES):
+            chosen.add(source)
+    queue = list(chosen)
+    left_out: set[str] = {s.name for s in chosen if _SKIP_FILES.match(s.name)}
+    while queue and len(chosen) <= MAX_FILES:
+        for name in _named_in(queue.pop()):
+            for source in here.get(name, []):
+                if _SKIP_FILES.match(name):
+                    left_out.add(name)
+                elif source not in chosen:
+                    chosen.add(source)
+                    queue.append(source)
+    return sorted(s for s in chosen if not _SKIP_FILES.match(s.name)), sorted(left_out)
+
+
 def publish(html: Path) -> str:
     """Freeze ``html`` and what it needs from its folder; returns the token. Raises ValueError when that is too big.
 
-    Copied: every file the page names (and what those name), plus the web assets beside it up to 25 MB each,
-    which a script may load without naming them in the markup. Videos, archives and documents the page does
-    not use stay behind, so a page next to a big download is still shared.
+    Copied: every file the page names (and what those name), plus images, fonts, sound, video and 3D files beside
+    it up to 25 MB each, which a script may load by a built name. Other data files stay behind unless named, and
+    files that look like keys or credentials never go (``left_out`` lists the ones the page asked for).
     """
     html = html.resolve()
     if not html.is_file() or not is_app(html):
         raise ValueError(f"{html.name} is not an HTML file")
     prune()
     root = html.parent
-    referenced = _referenced(html, root)
+    sources, held_back = _wanted(html, root)
     token = secrets.token_urlsafe(32)
     target = store() / token
     target.mkdir(parents=True)
-    copied, size = 0, 0
+    size = 0
     try:
-        for source in sorted(root.rglob("*")):
-            relative = source.relative_to(root)
-            if source.is_symlink() or not source.is_file() or _SKIP_FILES.match(source.name):
-                continue
-            if any(part in _SKIP_DIRS or part.startswith(".") for part in relative.parts[:-1]):
-                continue
-            bytes_ = source.stat().st_size
-            wanted = source == html or source.resolve() in referenced or (
-                source.suffix.lower() in WEB_ASSETS and bytes_ <= UNREFERENCED_MAX_BYTES)
-            if not wanted:
-                continue
-            size += bytes_
-            copied += 1
-            if size > MAX_BYTES or copied > MAX_FILES:
+        for source in sources:
+            size += source.stat().st_size
+            if size > MAX_BYTES or len(sources) > MAX_FILES:
                 raise ValueError(f"{html.name} needs more than {MAX_BYTES // 2**20} MB or {MAX_FILES} files "
                                  "to open as an app")
-            _place(source, target / "files" / relative)
-        (target / "meta.json").write_text(json.dumps({"entry": html.name, "made_at": time.time(), "source": str(root)}),
-                                          encoding="utf-8")
+            _place(source, target / "files" / source.relative_to(root))
+        meta = {"entry": html.name, "made_at": time.time(), "source": str(root), "left_out": held_back}
+        (target / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     except Exception:
         shutil.rmtree(target, ignore_errors=True)
         raise
     return token
+
+
+def left_out(token: str) -> list[str]:
+    """Secret-looking files the page names that were not published."""
+    if not _TOKEN.match(token or ""):
+        return []
+    with contextlib.suppress(OSError, ValueError, TypeError):
+        return list(json.loads((store() / token / "meta.json").read_text(encoding="utf-8")).get("left_out") or [])
+    return []
 
 
 def source_of(token: str) -> str:

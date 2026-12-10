@@ -99,6 +99,22 @@ def test_html_becomes_a_sandboxed_app_with_its_assets(tmp_path: Path) -> None:
     assert app_links.resolve("tidak-ada-token-seperti-ini", "index.html") is None
 
 
+def test_a_shared_app_publishes_only_what_the_page_uses(tmp_path: Path) -> None:
+    """A page next to a key file or a customer list must not put them on its public link."""
+    (tmp_path / "index.html").write_text('<img src="logo.png"><script src="app.js"></script>', encoding="utf-8")
+    (tmp_path / "app.js").write_text("fetch('data/menu.json'); fetch(\"secrets.json\")", encoding="utf-8")
+    (tmp_path / "data").mkdir()
+    for name in ("data/menu.json", "secrets.json", "serviceAccountKey.json", "pelanggan.csv", "server.js",
+                 "catatan.txt", "logo.png", "sprite3.png"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    token = app_links.publish(tmp_path / "index.html")
+    for name in ("app.js", "data/menu.json", "logo.png", "sprite3.png"):
+        assert app_links.resolve(token, name) is not None, name
+    for name in ("secrets.json", "serviceAccountKey.json", "pelanggan.csv", "server.js", "catatan.txt"):
+        assert app_links.resolve(token, name) is None, name
+    assert app_links.left_out(token) == ["secrets.json"]
+
+
 def test_the_app_route_sends_the_sandbox_policy_and_needs_no_pin(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
 
