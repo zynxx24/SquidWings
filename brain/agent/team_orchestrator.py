@@ -2158,7 +2158,11 @@ class TeamOrchestrator:
                 command = ["node", str(tools / step), target, *(["--share"] if step == "export.mjs" else [])]
                 done, _ = sandbox.run_blocking(command, ".", root=workspace, timeout=timeout)
                 if done.returncode != 0:
-                    tail = (done.stderr or done.stdout or "").strip().splitlines()[-4:]
+                    lines = (done.stderr or done.stdout or "").strip().splitlines()
+                    # Node prints the cause near the top of its stack: keep it, or the message says only "Node.js v25".
+                    cause = [line for line in lines[:-4]
+                             if re.search(r"(?i)error:|cannot find|doesn't exist|not found|launch:", line)][:2]
+                    tail = cause + lines[-4:]
                     return None, f"{step} gagal untuk {target}: {' | '.join(tail) or 'tanpa keterangan'}"
         except Exception as exc:  # noqa: BLE001 - a failed fallback must not hide the agents' reports
             return None, f"render {target} gagal: {exc}"
