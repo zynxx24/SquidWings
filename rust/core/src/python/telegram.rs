@@ -128,6 +128,14 @@ fn as_text(py: Python<'_>, markdown: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(py.detach(|| telegram::as_text(&body)))
 }
 
+/// Telegram HTML as messages it accepts, each at most `limit` characters.
+#[pyfunction]
+#[pyo3(signature = (html, limit = 4000))]
+fn fit(py: Python<'_>, html: &Bound<'_, PyAny>, limit: usize) -> PyResult<Vec<String>> {
+    let body = super::text(html)?;
+    Ok(py.detach(|| telegram::fit(&body, limit)))
+}
+
 pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "telegram")?;
     m.add_class::<Message>()?;
@@ -138,6 +146,7 @@ pub(super) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(page_html, &m)?)?;
     m.add_function(wrap_pyfunction!(drop_local_links, &m)?)?;
     m.add_function(wrap_pyfunction!(as_text, &m)?)?;
+    m.add_function(wrap_pyfunction!(fit, &m)?)?;
     m.add("MESSAGE_LIMIT", telegram::MESSAGE_LIMIT)?;
     m.add("SUMMARY_ROWS", telegram::SUMMARY_ROWS)?;
     m.add("LONG_TEXT", telegram::LONG_TEXT)?;

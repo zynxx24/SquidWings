@@ -13,6 +13,7 @@
 - Input yang salah ke API web dijawab 4xx, bukan 500: JSON terlalu dalam atau berisi NaN, judul chat bukan teks, id pesan grup yang terlalu besar, byte NUL di path IDE, dan nama atau angka proyek Studio yang salah.
 - Skor kemiripan teks panjang kini benar (teks yang hampir sama dulu dinilai jauh lebih berbeda), dan selesai sekitar satu detik.
 - Alur video yang selesai tanpa membuat proyek tidak lagi menyuruh membuka proyek yang tidak ada.
+- Telegram: balasan panjang (misalnya skrip) tidak lagi hilang. Pesan dipotong di batas baris atau kata tanpa merusak format, jadi tiap bagian diterima Telegram.
 
 **Terminal**
 

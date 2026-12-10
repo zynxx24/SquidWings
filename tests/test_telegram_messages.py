@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -219,3 +220,22 @@ async def test_preview_fills_the_same_names_a_run_does() -> None:
                                                  input='[{"nama": "A"}, {"nama": "B"}]'))
     assert out["html"] and out["parts"][0].startswith("<b>2</b> pesanan, 20")
     assert "{{" not in out["parts"][0]
+
+
+async def test_a_long_code_answer_arrives_in_valid_pieces(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Telegram refuses a message over 4096 characters, so a long script used to reach nobody."""
+    posted: list[str] = []
+
+    async def fake_post(client: Any, url: str, target: str, text: str, extra: Any = None) -> None:
+        posted.append(text)
+
+    monkeypatch.setattr(team_outputs, "_post_message", fake_post)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:" + "a" * 30)
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "111")
+    code = "\n".join(f"def f{i}(x):\n    return x * {i}" for i in range(300))
+    composed = telegram.compose(f"Skripnya:\n\n```python\n{code}\n```")
+    assert max(len(part) for part in composed.parts) > 4096, "compose alone does not cut a code block"
+    await team_outputs.send_rich(composed.parts, "111", html=composed.html)
+    assert len(posted) > 1 and all(len(re.sub(r"<[^>]+>", "", part)) <= 4000 for part in posted)
+    assert all(part.count("<pre>") == part.count("</pre>") for part in posted)
+    assert "return x * 299" in posted[-1] and "def f0(x)" in "".join(posted)

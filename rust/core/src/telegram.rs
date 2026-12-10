@@ -871,6 +871,104 @@ pub fn compose(text: &str, style: &str, summarize: bool) -> Result<Message> {
     Ok(Message { parts, html: true, cut: false })
 }
 
+// ── Telegram's limits ────────────────────────────────────────────────────────
+
+/// An open tag as (name, opening tag); None for one that is flattened away.
+type Tag = Option<(String, String)>;
+
+/// A place a message can be cut: the byte and the characters before it, and the tags open there.
+struct Cut {
+    at: usize,
+    count: usize,
+    open: Vec<Tag>,
+}
+
+fn closers(open: &[Tag]) -> String {
+    open.iter().rev().flatten().map(|(name, _)| format!("</{name}>")).collect()
+}
+
+fn openers(open: &[Tag]) -> String {
+    open.iter().flatten().map(|(_, tag)| tag.as_str()).collect()
+}
+
+fn shows_text(part: &str) -> bool {
+    let mut inside = false;
+    part.chars().any(|c| {
+        match c {
+            '<' => inside = true,
+            '>' => inside = false,
+            _ => return !inside && !pytext::is_space(c),
+        }
+        false
+    })
+}
+
+/// Telegram HTML as messages it accepts: each at most `limit` characters (UTF-16 units, an entity counted
+/// once) and valid on its own, with the open tags closed at a cut and opened again after it. A cut falls at a
+/// line break, else a space. A quote in a quote and a link in a link, which Telegram refuses, are flattened,
+/// and a message with nothing to read is dropped.
+pub fn fit(html: &str, limit: usize) -> Vec<String> {
+    let limit = limit.max(2);
+    let mut parts = Vec::new();
+    let mut open: Vec<Tag> = Vec::new();
+    let mut current = String::new();
+    let mut count = 0;
+    let (mut line, mut space): (Option<Cut>, Option<Cut>) = (None, None);
+    let mut rest = html;
+    while let Some(first) = rest.chars().next() {
+        if let Some(end) = (first == '<').then(|| rest.find('>')).flatten() {
+            let tag = &rest[..=end];
+            rest = &rest[end + 1..];
+            if tag.starts_with("</") {
+                if let Some(Some((name, _))) = open.pop() {
+                    current.push_str(&format!("</{name}>"));
+                }
+            } else {
+                let name = tag[1..tag.len() - 1].split(' ').next().unwrap_or_default().to_string();
+                let nested =
+                    matches!(name.as_str(), "a" | "blockquote") && open.iter().flatten().any(|(n, _)| *n == name);
+                if nested {
+                    open.push(None);
+                } else {
+                    current.push_str(tag);
+                    open.push(Some((name, tag.to_string())));
+                }
+            }
+            continue;
+        }
+        let entity = (first == '&').then(|| rest.find(';')).flatten().filter(|end| *end <= 10);
+        let (unit, width) = match entity {
+            Some(end) => (&rest[..=end], if rest.starts_with("&#") { 2 } else { 1 }),
+            None => (&rest[..first.len_utf8()], first.len_utf16()),
+        };
+        if count > 0 && count + width > limit {
+            let good = |cut: &Cut| cut.count > limit / 2;
+            let cut = line.take().filter(good).or_else(|| space.take().filter(good));
+            let (at, kept, tags) = match cut {
+                Some(cut) => (cut.at, cut.count, cut.open),
+                None => (current.len(), count, open.clone()),
+            };
+            let after = current.split_off(at);
+            current.push_str(&closers(&tags));
+            parts.push(std::mem::replace(&mut current, openers(&tags) + &after));
+            count -= kept;
+            (line, space) = (None, None);
+        }
+        current.push_str(unit);
+        count += width;
+        rest = &rest[unit.len()..];
+        if unit == "\n" {
+            line = Some(Cut { at: current.len(), count, open: open.clone() });
+        } else if unit == " " {
+            space = Some(Cut { at: current.len(), count, open: open.clone() });
+        }
+    }
+    current.push_str(&closers(&open));
+    parts.push(current);
+    parts.retain(|part| shows_text(part));
+    parts
+}
+
 // ── The page a button opens ──────────────────────────────────────────────────
 
 fn cell(value: Option<&Json>) -> Result<String> {
@@ -1000,6 +1098,24 @@ mod tests {
         assert_eq!(parse_json(&deep), None, "too deep to read is sent as text");
         let deepest = "[".repeat(200_000);
         assert_eq!(parse_json(&deepest), None, "never recurses past MAX_DEPTH");
+    }
+
+    #[test]
+    fn fit_cuts_where_telegram_accepts_it() {
+        assert_eq!(fit("<b>halo</b>", 100), ["<b>halo</b>"]);
+        assert_eq!(
+            fit("<pre><code class=\"language-py\">satu\ndua\ntiga</code></pre>", 9),
+            [
+                "<pre><code class=\"language-py\">satu\ndua\n</code></pre>",
+                "<pre><code class=\"language-py\">tiga</code></pre>"
+            ]
+        );
+        assert_eq!(fit("aaaa bbbb cccc", 11), ["aaaa bbbb ", "cccc"]);
+        assert_eq!(fit("&amp;&amp;&amp;", 2), ["&amp;&amp;", "&amp;"]);
+        assert_eq!(fit("😀😀😀", 4), ["😀😀", "😀"]);
+        assert_eq!(fit("<blockquote>a <blockquote>b</blockquote></blockquote>", 100), ["<blockquote>a b</blockquote>"]);
+        assert_eq!(fit("<a href=\"u\">a <a href=\"v\">b</a> c</a>", 100), ["<a href=\"u\">a b c</a>"]);
+        assert_eq!(fit("<blockquote></blockquote>", 100), Vec::<String>::new());
     }
 
     #[test]

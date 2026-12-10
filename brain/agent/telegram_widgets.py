@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from brain.agent.team_outputs import OutputError, telegram_call
+from brain.agent.team_outputs import OutputError, clip_html, telegram_call
 from brain.config.paths import data_dir
 from brain.utils.logger import get_logger
 
@@ -248,7 +248,7 @@ def manage(rest: str, widgets_store: WidgetStore) -> str:
 # ── talking to the owner ───────────────────────────────────────────────────────
 async def send_card(chat_id: str, text_html: str, widgets: list[Widget] | None = None) -> None:
     """An HTML message; with ``widgets`` it also (re)places the keyboard under the message box. Best effort."""
-    payload: dict[str, Any] = {"chat_id": chat_id, "text": text_html[:4000], "parse_mode": "HTML",
+    payload: dict[str, Any] = {"chat_id": chat_id, "text": clip_html(text_html), "parse_mode": "HTML",
                                "link_preview_options": {"is_disabled": True}}
     if widgets is not None:
         payload["reply_markup"] = reply_keyboard(widgets)

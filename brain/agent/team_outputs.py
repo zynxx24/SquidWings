@@ -28,6 +28,7 @@ import httpx
 
 from brain.agent.team_flow import is_valid_table
 from brain.config import credentials
+from brain.utils import rust_core
 from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -185,6 +186,10 @@ async def send_rich(parts: list[str], chat_id: str = "", *, html: bool = True, b
     the message.
     """
     url, target = _target(chat_id)
+    if html:
+        # Telegram refuses a message over 4096 characters or with a quote in a quote: cut and flatten first.
+        pieces = [piece for part in parts for piece in rust_core.core().telegram.fit(part, _TELEGRAM_LIMIT)]
+        parts, html = (pieces, True) if pieces else (fallback or [], False)
     parts = [p for p in parts if p.strip()]
     if not parts:
         raise OutputError("Tidak ada isi untuk dikirim")
@@ -304,11 +309,17 @@ async def telegram_call(method: str, payload: dict[str, Any]) -> dict[str, Any]:
     return result if isinstance(result, dict) else {"value": result}
 
 
+def clip_html(html: str) -> str:
+    """The first message's worth of Telegram HTML, still valid (a plain cut could split a tag)."""
+    pieces = rust_core.core().telegram.fit(html, _TELEGRAM_LIMIT)
+    return pieces[0] if pieces else ""
+
+
 async def send_buttons(chat_id: str, html: str, rows: list[list[tuple[str, str]]]) -> int:
     """A formatted message with callback buttons under it (label, callback data). Returns its message id."""
     keyboard_rows = [[{"text": label[:64], "callback_data": data[:64]} for label, data in row] for row in rows if row]
     result = await telegram_call("sendMessage", {
-        "chat_id": chat_id, "text": html[:4000], "parse_mode": "HTML", "link_preview_options": {"is_disabled": True},
+        "chat_id": chat_id, "text": clip_html(html), "parse_mode": "HTML", "link_preview_options": {"is_disabled": True},
         **({"reply_markup": {"inline_keyboard": keyboard_rows}} if keyboard_rows else {}),
     })
     return int(result.get("message_id") or 0)
@@ -325,7 +336,7 @@ async def answer_callback(callback_id: str, text: str = "") -> None:
 async def replace_buttons(chat_id: str, message_id: int, html: str) -> None:
     """Turn a menu message into what was picked, without its buttons, so it is not pressed twice. Best effort."""
     try:
-        await telegram_call("editMessageText", {"chat_id": chat_id, "message_id": message_id, "text": html[:4000],
+        await telegram_call("editMessageText", {"chat_id": chat_id, "message_id": message_id, "text": clip_html(html),
                                                 "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}})
     except OutputError as exc:
         logger.info("[teams] editMessageText: %s", exc)
