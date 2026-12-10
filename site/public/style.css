@@ -149,7 +149,6 @@ section { padding-block: clamp(48px, 7vw, 80px); border-top: 1px solid var(--lin
 .steps li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 4px 18px; padding: 22px 0; border-bottom: 1px solid var(--line); }
 .steps li:first-child { border-top: 1px solid var(--line); }
 .steps li::before { counter-increment: step; content: counter(step, decimal-leading-zero); grid-row: span 2; font: 700 30px/1 var(--mono); color: var(--accent-text); }
-.steps h3 { align-self: end; }
 .steps p { margin: 0; color: var(--muted); max-width: 66ch; }
 @media (min-width: 760px) { .steps li { grid-template-columns: 96px minmax(0, 0.8fr) minmax(0, 1.2fr); align-items: baseline; } .steps li::before { grid-row: auto; font-size: 38px; } }
 
