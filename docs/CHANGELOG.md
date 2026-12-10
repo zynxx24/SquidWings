@@ -1,5 +1,42 @@
 # Catatan perubahan
 
+## 2026-12-10: perbaikan dari pemeriksaan menyeluruh (keamanan, keandalan, tampilan)
+
+**Keamanan**
+
+- **Penjaga perintah memeriksa dua kali.** File rahasia yang disentuh lewat jalur tersamar, hapus massal lewat keluaran perintah lain, dan isi environment yang dialirkan ke jaringan kini ditolak. Mengunggah file lokal dari chat yang berisi teks dari luar sekarang minta persetujuan, sama seperti sudo dan `git push`.
+- **Berbagi halaman hanya menyertakan file yang dipakai halamannya.** Sebelumnya `.json`, `.csv`, `.txt`, dan skrip di sebelahnya ikut terbit. File yang namanya terdengar rahasia tidak pernah ikut, dan tool menyebutkan apa yang ditahan.
+- **Jawaban model tidak bisa lagi mengubah tampilan aplikasi atau menggambar formulir palsu** (chat, Grup AI, IDE, Studio).
+- **Ekspor CSV tidak lagi membawa rumus** yang bisa berjalan saat dibuka di Excel; impor mengembalikannya seperti semula.
+- **Log error tidak lagi mencetak isi variabel**, yang bisa memuat API key.
+- Dependensi dengan celah yang sudah diketahui diperbarui: lopdf 0.42.0 dan soupsieve 4.1.4.
+- Dokumen kini jujur: sandbox tetap punya akses jaringan secara bawaan.
+
+**Keandalan**
+
+- **Satu jawaban per chat.** Pesan dari tab kedua menunggu jawaban yang sedang berjalan, dan menghapus chat menghentikan jawabannya sehingga chat tidak muncul lagi.
+- **Key yang ditolak (401, 402, 403) tidak lagi dilaporkan sebagai "429, tunggu".** Pesan pertama tanpa model menjawab dalam bahasa Indonesia dan menunjuk ke halaman Router.
+- **Pemasangan baru langsung punya Tim agent dan Grup AI.**
+- **File yang teksnya tidak bisa dibaca kini dikatakan terus terang,** dan langkah unggah kembali menyebut jumlah halaman dan karakternya.
+- Render yang gagal tetap membawa baris penyebabnya.
+- **Clone baru tidak lagi kehilangan file sumber** (template video, sumber editor IDE) yang sebelumnya tertelan `.gitignore`. Tes yang tidak bisa jalan di clone bersih dilewati dengan alasan.
+
+**Terminal**
+
+- `/exit` dan `/quit` keluar dari chat, perintah yang salah ketik tidak dikirim ke model, dan baris log tidak lagi tercetak di tengah jawaban.
+
+**Tampilan dan aksesibilitas** (diperiksa terhadap WCAG 2.2 AA: axe, jalan keyboard, layar 320 px, zoom 200%, jarak teks, kurangi gerak)
+
+- Panel yang tertutup tidak lagi masuk urutan Tab; dialog menerima fokus dan mengembalikannya. Palet perintah (Ctrl+K) terbaca pembaca layar.
+- Tombol tanpa nama atau salah nama diberi nama; jawaban selesai, berhenti, atau gagal diumumkan, dan judul tab mengikuti halaman.
+- Kartu alur, kepala grup, dan node Peta tidak lagi menumpuk tombol di dalam tombol.
+- Kotak penjelasan template dan kotak Jalankan tidak lagi menutupi langkah, peta, atau tombol zoom.
+- Di HP, Peta dibuka pada ukuran yang terbaca; tombol muat semua tetap menampilkan seluruhnya.
+- Router: tabel akun tetap di dalam kartunya, tombol periode tidak terpotong, angka biaya lebih kontras, dan titik tiruan jendela dihapus. Tombol ikon Database di HP tetap punya nama.
+- Halaman yang tidak ada kini halaman berbahasa Indonesia dengan jalan pulang.
+- Hapus chat: tombol Urungkan tampil 10 detik (sebelumnya 6) dan fokus keyboard pindah ke sana.
+- Situs: judul langkah kembali sejajar dengan nomornya (tampil setelah situs diterbitkan ulang).
+
 ## 2026-12-10: AI bisa "melihat" gambar dan frame: warna dan tulisan beserta letaknya
 
 - **Tool baru `image_look`.** Gambar, foto, screenshot, poster, pratinjau 3D, atau frame video diukur di Rust dan dijawab dengan kata dan angka: warna apa dan di bagian mana (kiri atas sampai kanan bawah), seberapa terang dan kontras, hangat atau dingin, titik yang pertama dilihat mata, ruang kosong untuk teks, dan setiap baris tulisan beserta kotaknya (piksel dan persen), warna tulisan dan latarnya, kontrasnya, apakah terbaca, dan apakah terlalu dekat tepi. Ada juga sketsa tata letak dari huruf. Untuk video, frame di detik yang diminta.
