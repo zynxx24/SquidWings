@@ -9,6 +9,7 @@ import asyncio
 import json
 import math
 import random
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -1189,3 +1190,29 @@ def test_every_network_tool_is_marked():
 
 def test_deferred_names_cover_the_catalog():
     assert deferred_names() == frozenset(CATALOG)
+
+
+def test_typed_sql_cannot_write_elsewhere_or_run_forever(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sqlite3
+
+    from tools.toolbox import data_tools
+
+    outside = tmp_path / "luar.pth"
+    answer = data_tools.sql_check("SELECT 1", schema=f"ATTACH DATABASE '{outside}' AS x; CREATE TABLE x.t(v);")
+    assert answer["valid"] is False and not outside.exists()
+    answer = data_tools.sql_check("SELECT 1", schema=f"VACUUM INTO '{outside}';")
+    assert answer["valid"] is False and not outside.exists()
+
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    named = sqlite3.connect(workspace / "laporan #2 100%.db")
+    named.execute("CREATE TABLE jual (x INTEGER)")
+    named.close()
+    found = data_tools.sqlite_query("laporan #2 100%.db", workspace_path=str(workspace))
+    assert list(found["tables"]) == ["jual"]
+    assert [p.name for p in workspace.iterdir()] == ["laporan #2 100%.db"], "no stray file from the name"
+
+    monkeypatch.setattr(data_tools, "SQL_SECONDS", 0.2)
+    forever = "WITH RECURSIVE x(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM x) SELECT count(*) FROM x"
+    with pytest.raises(ValueError, match="interrupted"):
+        data_tools.sqlite_query("laporan #2 100%.db", forever, workspace_path=str(workspace))

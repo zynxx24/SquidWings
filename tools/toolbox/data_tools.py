@@ -6,6 +6,7 @@ import io
 import json
 import re
 import sqlite3
+import time
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -460,6 +461,18 @@ def _xml(text: str) -> Any:
     return {root.tag.split("}")[-1]: node(root)}
 
 
+SQL_SECONDS = 30.0
+
+
+def _sealed(conn: sqlite3.Connection) -> sqlite3.Connection:
+    """Typed SQL stays on its own database and ends: ATTACH (and VACUUM INTO) could write a file anywhere, and a
+    recursive query with no LIMIT never returns."""
+    conn.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
+    deadline = time.monotonic() + SQL_SECONDS
+    conn.set_progress_handler(lambda: time.monotonic() > deadline, 10_000)
+    return conn
+
+
 @spec("sqlite_query", "Run a read-only SQL query on a SQLite database file in the workspace, or list its tables and columns "
       "when no query is given. Writes are refused.",
       "data", [param("path", description="The .db / .sqlite file."), param("query", description="SELECT ... (optional).", required=False),
@@ -467,7 +480,8 @@ def _xml(text: str) -> Any:
       keywords="sqlite, sql, database, db, query sql, select from, tabel database", lead=True, workspace=True)
 def sqlite_query(path: str, query: str | None = None, limit: int = 100, workspace_path: str | None = None) -> dict[str, Any]:
     file = _files.source(path, workspace_path)
-    conn = sqlite3.connect(f"file:{file}?mode=ro", uri=True)
+    # as_uri() escapes the name: "laporan #2.db" used to open (and create) another, empty file.
+    conn = _sealed(sqlite3.connect(f"{file.resolve().as_uri()}?mode=ro", uri=True))
     conn.row_factory = sqlite3.Row
     try:
         if not query:
@@ -493,7 +507,7 @@ def sqlite_query(path: str, query: str | None = None, limit: int = 100, workspac
       "data", [param("query"), param("schema", description="CREATE TABLE statements the query needs.", required=False, default="")],
       keywords="cek sql, check sql, sql error, sql syntax, query salah, validasi sql")
 def sql_check(query: str, schema: str = "") -> dict[str, Any]:
-    conn = sqlite3.connect(":memory:")
+    conn = _sealed(sqlite3.connect(":memory:"))
     try:
         if schema:
             conn.executescript(schema)
