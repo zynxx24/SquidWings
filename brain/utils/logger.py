@@ -60,7 +60,8 @@ def _setup_logging(level: str = "INFO", log_file: Path | None = None) -> None:
         show_path=True,
         show_level=True,
         rich_tracebacks=True,
-        tracebacks_show_locals=True,
+        # Locals hold API keys and headers; a service writes this output to the journal.
+        tracebacks_show_locals=False,
         markup=True,
     )
     rich_handler.setLevel(log_level)
