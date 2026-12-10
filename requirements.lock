@@ -314,7 +314,7 @@ six==1.17.0
     #   python-dateutil
     #   rapidocr
     #   rapidocr-onnxruntime
-soupsieve==3.0.4
+soupsieve==4.1.4
     # via beautifulsoup4
 speechrecognition==3.17.0
     # via markitdown
