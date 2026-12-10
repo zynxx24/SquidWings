@@ -29,8 +29,9 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -493,6 +494,27 @@ _ENTERPRISE_PAGE = """<!doctype html><html lang="id"><head><meta charset="utf-8"
 background:#0f1115;color:#e6e8ee}main{max-width:30rem;padding:2rem;text-align:center}
 h1{font-size:1.2rem;margin:0 0 .5rem}p{color:#a6adbb;margin:0}</style></head>
 <body><main><h1>Modul trading tidak terpasang</h1><p>%s</p></main></body></html>"""
+
+
+_NOT_FOUND_PAGE = """<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Halaman tidak ada · SquidWings</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;font:16px/1.6 system-ui,sans-serif;
+background:#F2F8F7;color:#141B1A}main{max-width:28rem;text-align:center}h1{font-size:1.4rem;margin:0 0 .5rem}
+p{color:#55605E;margin:0 0 1.2rem}a{display:inline-block;min-height:44px;line-height:44px;padding:0 20px;border-radius:10px;
+background:#007467;color:#fff;font-weight:600;text-decoration:none}a:focus-visible{outline:3px solid #141B1A;outline-offset:2px}
+@media (prefers-color-scheme:dark){body{background:#0A100F;color:#E9EEED}p{color:#A4ADAB}a{background:#4EBFAE;color:#08201C}
+a:focus-visible{outline-color:#E9EEED}}</style></head>
+<body><main><h1>Halaman ini tidak ada</h1><p>Alamatnya mungkin salah ketik, atau halamannya sudah dipindah.</p>
+<a href="/">Kembali ke chat</a></main></body></html>"""
+
+
+@app.exception_handler(404)
+async def not_found(request: Request, exc: HTTPException) -> Response:
+    """A person following a link gets a page that leads back; programs keep the JSON."""
+    if (request.method == "GET" and "text/html" in request.headers.get("accept", "")
+            and not request.url.path.startswith("/api/")):
+        return HTMLResponse(_NOT_FOUND_PAGE, status_code=404)
+    return await http_exception_handler(request, exc)
 
 
 # Static URLs in the pages carry a fingerprint so the browser keeps those files (filled in after the mounts below).

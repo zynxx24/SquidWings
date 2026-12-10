@@ -244,7 +244,7 @@
       type: 'number', min: '0', step: 'any', value: value ?? '', 'aria-label': `${key} ${model}`, class: 'price-in',
       'data-key': key, disabled: !S.canEdit, placeholder: key === 'input' || key === 'output' ? 'wajib' : 'auto',
     });
-    const head = h('tr', null, ['Model', 'Token', 'Sumber', 'Input', 'Cached', 'Output', ''].map(t => h('th', null, t)));
+    const head = h('tr', null, ['Model', 'Token', 'Sumber', 'Input', 'Cached', 'Output', ''].map(t => h('th', null, t || h('span', { class: 'visually-hidden' }, 'Aksi'))));
     const body = r.models.length ? r.models.map(m => {
       const p = m.price || {};
       const tr = h('tr', null, h('td', { class: 'name', title: m.model }, m.model), h('td', null, fmt(m.tokens)),
@@ -320,7 +320,7 @@
         h('button', { class: 'btn small', disabled: edit, onclick: () => editProvider(p) }, 'Ubah'),
         h('button', { class: 'btn small danger', disabled: edit, onclick: () => { if (confirm(`Hapus provider ${p.name} beserta semua API key-nya?`)) act(() => api(`/api/router/providers/${p.id}`, { method: 'DELETE' }), 'Provider dihapus.').then(loadModels); } }, 'Hapus')));
 
-    const accHead = h('tr', null, ['Akun', 'Key', 'Status', 'Sukses', 'Latensi', 'Jalan', 'Sesi', 'Request', 'Gagal', 'Bobot', ''].map(t => h('th', null, t)));
+    const accHead = h('tr', null, ['Akun', 'Key', 'Status', 'Sukses', 'Latensi', 'Jalan', 'Sesi', 'Request', 'Gagal', 'Bobot', ''].map(t => h('th', null, t || h('span', { class: 'visually-hidden' }, 'Aksi'))));
     const accRows = p.accounts.map((a, i) => {
       const st = a.state || {};
       const status = st.status || (a.enabled ? 'siap' : 'mati');
@@ -445,7 +445,7 @@
   const tabs = (id, key, attr) => $(id).addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     S[key] = b.dataset[attr];
-    $(id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    $(id).querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
     loadUsage();
   });
   tabs('periods', 'period', 'period');

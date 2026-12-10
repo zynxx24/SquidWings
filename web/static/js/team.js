@@ -338,7 +338,7 @@
     $('zoom-level').textContent = `${Math.round(V.k * 100)}%`;
   }
 
-  function fitView() {
+  function fitView(whole) {
     const board = $('board');
     const items = [{ x: S.trigger.x, y: S.trigger.y, w: BOX, h: BOX }, ...S.members.map(m => ({ x: m.x, y: m.y, w: widthOf(m), h: heightOf(m) }))];
     const minX = Math.min(...items.map(i => i.x)) - 70;
@@ -347,8 +347,11 @@
     const maxY = Math.max(...items.map(i => i.y + i.h)) + 90;   // labels sit under the boxes
     const width = board.clientWidth || 900;
     const height = (board.clientHeight || 600) - 80;            // the run bar sits at the bottom
-    V.k = Math.max(0.35, Math.min(1.2, Math.min(width / (maxX - minX), height / (maxY - minY))));
-    V.x = (width - (maxX - minX) * V.k) / 2 - minX * V.k;
+    // A phone opens a wide flow at a readable size, from its start; "fit all" still shows everything.
+    const floor = whole === true || width >= 600 ? 0.35 : 0.6;
+    V.k = Math.max(floor, Math.min(1.2, Math.min(width / (maxX - minX), height / (maxY - minY))));
+    const spare = width - (maxX - minX) * V.k;
+    V.x = (spare >= 0 || whole === true ? spare / 2 : 12) - minX * V.k;
     V.y = (height - (maxY - minY) * V.k) / 2 - minY * V.k;
     applyView();
   }
@@ -397,7 +400,7 @@
     const triggerMode = (S.schedule || {}).mode || 'off';
     const triggerIssues = flowIssues().filter(i => i.id === TRIGGER).map(i => i.text);
     const trigger = `
-      <div class="node trigger ${S.selected === TRIGGER ? 'selected' : ''}" data-id="${TRIGGER}" data-cat="trigger" style="left:${S.trigger.x}px;top:${S.trigger.y}px;width:${BOX}px;height:${BOX}px" tabindex="0" role="button" aria-label="Pemicu: ${esc(triggerLabel())}">
+      <div class="node trigger ${S.selected === TRIGGER ? 'selected' : ''}" data-id="${TRIGGER}" data-cat="trigger" style="left:${S.trigger.x}px;top:${S.trigger.y}px;width:${BOX}px;height:${BOX}px" tabindex="0" role="group" aria-roledescription="node" aria-label="Pemicu: ${esc(triggerLabel())}">
         <span class="node-icon">${nodeIcon('trigger', 30)}</span>
         <span class="node-status" aria-hidden="true"></span>
         ${triggerIssues.length ? `<span class="node-issue" title="${esc(triggerIssues.join('\n'))}">!</span>` : ''}
@@ -411,8 +414,8 @@
       const off = !live.has(member.id);
       return `
         <div class="node ${member.id === S.selected ? 'selected' : ''} ${off ? 'off' : ''}" data-id="${esc(member.id)}" data-kind="${kind}" data-cat="${CATEGORY[kind] || 'ai'}"
-          style="left:${member.x}px;top:${member.y}px;width:${widthOf(member)}px;height:${heightOf(member)}px" tabindex="0" role="button"
-          aria-label="${esc(member.name)}, ${esc(LABEL[kind] || 'Node')}${off ? ', tidak tersambung' : ''}" ${off ? 'title="Tidak tersambung ke Pemicu, jadi tidak dijalankan"' : ''}>
+          style="left:${member.x}px;top:${member.y}px;width:${widthOf(member)}px;height:${heightOf(member)}px" tabindex="0" role="group" aria-roledescription="node"
+          aria-label="${esc(member.name)}, ${esc(LABEL[kind] || 'Node')}${off ? ', tidak tersambung' : ''}. Enter untuk mengatur" ${off ? 'title="Tidak tersambung ke Pemicu, jadi tidak dijalankan"' : ''}>
           <span class="port in" data-to="${esc(member.id)}"></span>
           <span class="node-icon">${nodeIcon(kind, kind === 'agent' ? 26 : 30)}</span>
           ${kind === 'agent' ? `<span class="node-inner"><b>AI Agent</b><small>${esc(shortModel(member.model_id) || 'pilih model')}</small></span>` : ''}
@@ -940,7 +943,7 @@
       { label: 'Urungkan', hint: 'Ctrl+Z', disabled: S.past.length ? false : 'Tidak ada', run: undo },
       { label: 'Ulangi', hint: 'Ctrl+Shift+Z', disabled: S.future.length ? false : 'Tidak ada', run: redo },
       { separator: true },
-      { label: 'Muat semua node', hint: '1', run: fitView },
+      { label: 'Muat semua node', hint: '1', run: () => fitView(true) },
       { label: 'Zoom 100%', hint: '0', run: () => { V.k = 1; applyView(); } },
       { label: 'Rapikan tata letak', run: tidy },
       { separator: true },
@@ -2578,9 +2581,9 @@
       const manual = ((t.schedule || {}).mode || 'off') === 'off';
       const nodes = (t.style === 'flow' ? t.members : (t.as_flow || t).members).length;
       const kinds = [...new Set((t.members || []).map(kindOf))].slice(0, 3);   // the slot is three icons wide
-      return `<article class="flow-row" data-team="${esc(t.id)}" tabindex="0" role="button" aria-label="Buka ${esc(t.name)}">
+      return `<article class="flow-row" data-team="${esc(t.id)}">
         <span class="flow-kinds" aria-hidden="true">${kinds.map(k => `<span class="node-icon" data-cat="${CATEGORY[k] || 'ai'}">${nodeIcon(k, 15)}</span>`).join('')}</span>
-        <span class="flow-main"><b>${esc(t.name)}</b><small>${esc(scheduleLabel(t.schedule))} · ${nodes} node · diperbarui ${esc(ago(t.updated_at || t.created_at))}${t.style === 'flow' ? '' : ' · format lama'}</small></span>
+        <span class="flow-main"><button type="button" class="flow-open" title="Buka ${esc(t.name)}"><b>${esc(t.name)}</b></button><small>${esc(scheduleLabel(t.schedule))} · ${nodes} node · diperbarui ${esc(ago(t.updated_at || t.created_at))}${t.style === 'flow' ? '' : ' · format lama'}</small></span>
         <label class="wf-switch ${manual ? 'disabled' : ''}" title="${manual ? 'Pemicu Manual, tidak perlu diaktifkan' : 'Aktif: jadwal dan pemicu berjalan sendiri'}">
           <input type="checkbox" data-active="${esc(t.id)}" ${t.active !== false && !manual ? 'checked' : ''} ${manual ? 'disabled' : ''} aria-label="Aktifkan ${esc(t.name)}"><span class="switch-track" aria-hidden="true"></span></label>
         <button class="icon-btn" type="button" data-flow-more="${esc(t.id)}" aria-label="Menu ${esc(t.name)}">⋯</button>
@@ -2589,7 +2592,6 @@
       : '<h3>Belum ada alur</h3><p>Buat alur kosong, atau mulai dari salah satu template di bawah.</p><button class="btn btn-primary" type="button" data-empty-new>Alur baru</button>'}</div>`;
     $('flow-list').querySelectorAll('.flow-row').forEach(row => {
       row.onclick = e => { if (!e.target.closest('.wf-switch, [data-flow-more]')) openTeam(row.dataset.team); };
-      row.onkeydown = e => { if (e.key === 'Enter' && e.target === row) openTeam(row.dataset.team); };
     });
     $('flow-list').querySelectorAll('[data-active]').forEach(check => { check.onchange = () => setActive(check.dataset.active, check.checked); });
     $('flow-list').querySelectorAll('[data-flow-more]').forEach(button => {
@@ -2632,7 +2634,7 @@
   /* ── Zoom controls and keys ──────────────────────── */
   $('zoom-in').onclick = () => zoomAt(1.2);
   $('zoom-out').onclick = () => zoomAt(1 / 1.2);
-  $('zoom-fit').onclick = fitView;
+  $('zoom-fit').onclick = () => fitView(true);
   $('zoom-tidy').onclick = tidy;
   $('board').addEventListener('pointerdown', boardPointerDown);
   $('board').addEventListener('wheel', e => {
@@ -2702,7 +2704,7 @@
       e.preventDefault();
       openCreator({});
     } else if (e.key === 'Enter' && S.selected) openNdv(S.selected);
-    else if (e.key === '1') fitView();
+    else if (e.key === '1') fitView(true);
     else if (e.key === '0') { V.k = 1; applyView(); }
     else if (e.key === '+' || e.key === '=') zoomAt(1.2);
     else if (e.key === '-') zoomAt(1 / 1.2);

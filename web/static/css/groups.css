@@ -85,7 +85,7 @@
 #view-group .grp-log { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding: 80px clamp(10px, 5%, 72px) 14px; outline-offset: -2px; overscroll-behavior: contain; }
 #view-group .grp-hello { max-width: 400px; margin: 6vh auto 12px; text-align: center; color: var(--muted); }
 #view-group .grp-hello .av { margin-bottom: 10px; }
-#view-group .grp-hello h3 { margin-bottom: 6px; color: var(--text); font-size: 18px; font-weight: 800; }
+#view-group .grp-hello h2 { margin-bottom: 6px; color: var(--text); font-size: 18px; font-weight: 800; }
 #view-group .grp-hello p { font-size: 14.5px; line-height: 1.55; }
 #view-group .grp-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
 #view-group .grp-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 14px 6px 8px; border: 1px solid var(--g-sep); border-radius: 999px; background: var(--surface); color: var(--text); font: 600 14px var(--sans); cursor: pointer; transition: transform .2s var(--g-spring), background-color var(--dur); }

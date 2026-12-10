@@ -68,10 +68,10 @@
           <button id="app-reload" class="icon-btn" aria-label="Muat ulang halaman ini" title="Muat ulang" data-icon="refresh"></button>
           <a id="app-open" class="icon-btn" href="/" target="_blank" rel="noopener" aria-label="Buka di tab baru" title="Buka di tab baru" data-icon="external"></a>
         </div>
-        <button id="nav-chat" class="btn btn-ghost hidden"><span data-icon="chat"></span><span class="hide-small">Kembali ke chat</span></button>
+        <button id="nav-chat" class="btn btn-ghost hidden" aria-label="Kembali ke chat"><span data-icon="chat"></span><span class="hide-small">Kembali ke chat</span></button>
         <button id="open-cmdk" class="btn btn-ghost cmdk-open" type="button" title="Cari chat, halaman, atau aksi (Ctrl+K)"><span data-icon="search"></span><span class="hide-small">Cari</span><kbd class="hide-small">Ctrl K</kbd></button>
         <button id="open-terminal" class="btn btn-ghost" aria-controls="term-panel" aria-expanded="false" title="Terminal (Ctrl+`)"><span data-icon="terminal"></span><span class="hide-small">Terminal</span></button>
-        <button id="open-inspector" class="btn btn-ghost" aria-controls="inspector"><span data-icon="layers"></span><span class="hide-small">Sesi ini</span></button>
+        <button id="open-inspector" class="btn btn-ghost" aria-label="Sesi ini" aria-expanded="false" aria-controls="inspector"><span data-icon="layers"></span><span class="hide-small">Sesi ini</span></button>
       </div>
     </header>
 
@@ -93,10 +93,8 @@
           <div id="chips" class="chips"></div>
           <textarea id="input" rows="1" placeholder="Tulis tugas atau pertanyaan" aria-label="Pesan"></textarea>
           <div class="composer-row">
-            <label class="icon-btn" title="Lampirkan file" aria-label="Lampirkan file">
-              <span data-icon="clip"></span>
-              <input id="file-input" type="file" multiple class="visually-hidden">
-            </label>
+            <button id="attach-btn" type="button" class="icon-btn" title="Lampirkan file" aria-label="Lampirkan file" data-icon="clip"></button>
+            <input id="file-input" type="file" multiple hidden>
             <button id="quick-btn" type="button" class="icon-btn quick-btn" aria-expanded="false" aria-controls="quick-panel"
                     title="Menu cepat: download video, analisa dokumen, perbaiki ZIP, dan lainnya"><span data-icon="bolt"></span><span class="quick-btn-label">Menu</span></button>
             <button id="mic" type="button" class="icon-btn hidden" title="Bicara" aria-label="Bicara" aria-pressed="false" data-icon="mic"></button>
@@ -142,7 +140,7 @@
           <div class="grp-blank"><h2>Pilih grup di sebelah kiri</h2><p>Tiap grup berisi AI dengan kerjaan masing-masing. Admin membagi tugas, yang lain mengerjakan, dan kamu tinggal mengobrol.</p><button id="grp-new-empty" class="btn btn-primary" type="button">Buat grup baru</button></div>
           <header class="grp-head">
             <div class="grp-head-left"><button id="grp-back" type="button" aria-label="Kembali ke daftar grup"><span data-icon="back"></span>Grup</button></div>
-            <button id="grp-open-info" class="grp-head-main" type="button" aria-label="Info grup"><span id="grp-head-av"></span><span class="grp-head-text"><b id="grp-head-name"></b><small id="grp-head-sub"></small></span></button>
+            <button id="grp-open-info" class="grp-head-main" type="button" title="Info grup"><span id="grp-head-av"></span><span class="grp-head-text"><b id="grp-head-name"></b><small id="grp-head-sub"></small></span><span class="visually-hidden">, buka info grup</span></button>
             <div class="grp-head-right">
               <button id="grp-stop" class="btn btn-ghost btn-small hidden" type="button"><span data-icon="stop"></span>Stop</button>
               <button id="grp-info-btn" class="icon-btn" type="button" aria-label="Anggota dan pengaturan grup" title="Anggota dan pengaturan" data-icon="info"></button>
@@ -159,7 +157,7 @@
               <button id="grp-attach" class="icon-btn" type="button" aria-label="Lampirkan file" title="Lampirkan file" data-icon="plus"></button>
               <input id="grp-file" type="file" multiple hidden>
               <div class="grp-pill">
-                <textarea id="grp-input" rows="1" maxlength="50000" placeholder="Tulis pesan, @ untuk memanggil anggota" aria-label="Pesan" role="combobox" aria-autocomplete="list" aria-controls="grp-mention" aria-expanded="false"></textarea>
+                <textarea id="grp-input" rows="1" maxlength="50000" placeholder="Tulis pesan, @ untuk memanggil anggota" aria-label="Pesan" aria-autocomplete="list" aria-controls="grp-mention"></textarea>
                 <button class="grp-send" type="submit" aria-label="Kirim" data-icon="send"></button>
               </div>
             </div>
@@ -238,7 +236,7 @@
           </nav>
           <div class="wf-actions">
             <label id="wf-active-wrap" class="wf-switch" title="Jadwal dan pemicu Telegram berjalan sendiri bila aktif">
-              <input id="wf-active" type="checkbox"><span class="switch-track" aria-hidden="true"></span><span class="switch-text">Aktif</span>
+              <input id="wf-active" type="checkbox" aria-label="Aktif"><span class="switch-track" aria-hidden="true"></span><span class="switch-text">Aktif</span>
             </label>
             <button id="wf-undo" class="icon-btn" type="button" aria-label="Urungkan (Ctrl+Z)" title="Urungkan (Ctrl+Z)">↶</button>
             <button id="wf-redo" class="icon-btn" type="button" aria-label="Ulangi (Ctrl+Shift+Z)" title="Ulangi (Ctrl+Shift+Z)">↷</button>
@@ -322,9 +320,9 @@
             <button data-pane="output" type="button">Output</button>
           </nav>
           <div class="ndv-cols">
-            <section class="ndv-col ndv-in"><h4>Input</h4><div id="ndv-input"></div></section>
-            <section class="ndv-col ndv-params"><h4>Parameter</h4><div id="ndv-params"></div></section>
-            <section class="ndv-col ndv-out"><h4>Output</h4><div id="ndv-output"></div></section>
+            <section class="ndv-col ndv-in"><h2>Input</h2><div id="ndv-input"></div></section>
+            <section class="ndv-col ndv-params"><h2>Parameter</h2><div id="ndv-params"></div></section>
+            <section class="ndv-col ndv-out"><h2>Output</h2><div id="ndv-output"></div></section>
           </div>
         </div>
       </div>
@@ -360,6 +358,7 @@
 
 <div id="scrim" class="scrim hidden"></div>
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<p id="sr-status" class="visually-hidden" role="status"></p>
 
 <script src="/static/js/marked.min.js"></script>
 <script src="/static/js/purify.min.js"></script>

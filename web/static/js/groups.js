@@ -289,7 +289,7 @@
       group.topic ? [`Bantu aku: ${group.topic.split(/[.!?\n]/)[0].slice(0, 80)}`, 'Mulai dari tujuan grup', null] : null,
     ].filter(Boolean);
     return `<div class="grp-hello">${avatar(group.name, groupColor(group), 'av-group av-big')}
-      <h3>${esc(group.name)}</h3><p>${esc(REPLY.find(r => r[0] === group.reply_mode)[1])}. Ketik @ untuk memanggil anggota tertentu.</p>
+      <h2>${esc(group.name)}</h2><p>${esc(REPLY.find(r => r[0] === group.reply_mode)[1])}. Ketik @ untuk memanggil anggota tertentu.</p>
       <div class="grp-chips">${asks.map(([text, label, who]) => `<button type="button" class="grp-chip ${who ? '' : 'plain'}" data-say="${esc(text)}">${who ? avatar(who.name, who.color, 'av-small') : ''}${esc(label)}</button>`).join('')}</div></div>`;
   }
   function toBottom() {
@@ -391,7 +391,6 @@
       ...('semua'.startsWith(q) ? [{ name: 'semua', job: 'Semua anggota', color: 0 }] : [])];
     chosen = Math.min(chosen, Math.max(0, options.length - 1));
     menu.classList.toggle('hidden', !options.length);
-    input.setAttribute('aria-expanded', String(options.length > 0));
     if (options.length) input.setAttribute('aria-activedescendant', `grp-at-${chosen}`); else input.removeAttribute('aria-activedescendant');
     menu.innerHTML = options.map((m, i) => `<button type="button" role="option" tabindex="-1" id="grp-at-${i}" aria-selected="${i === chosen}" data-at="${i}">${avatar(m.name, m.color, 'av-small')}<b>${esc(m.name)}</b><span>${esc(m.job)}</span></button>`).join('');
   }

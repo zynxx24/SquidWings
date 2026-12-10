@@ -200,7 +200,7 @@
   };
 
   /* ── Helpers ──────────────────────────────────────── */
-  const UNDO_MS = 6000;
+  const UNDO_MS = 10000;   // long enough to reach Urungkan with a keyboard or a screen reader
   // action: { label, run } adds one button (Urungkan, Buka ...) and keeps the toast up a little longer.
   function toast(message, action = null) {
     const el = $('toast');
@@ -240,7 +240,14 @@
     const m = /^\[(web|terminal|team|telegram)\]\s*/i.exec(title || '');
     return m ? [m[1].toLowerCase(), title.slice(m[0].length)] : ['', title || ''];
   };
-  const showTitle = title => { $('chat-title').textContent = splitTag(title)[1] || 'Chat'; };
+  // The tab says which chat or page it is.
+  const pageTitle = text => { document.title = text && !['Chat', 'Chat baru'].includes(text) ? `${text} · SquidWings` : 'SquidWings'; };
+  const showTitle = title => {
+    $('chat-title').textContent = splitTag(title)[1] || 'Chat';
+    if (S.view === 'chat') pageTitle(splitTag(title)[1]);
+  };
+  // Screen readers hear when an answer starts and ends, not every streamed word.
+  const announce = text => { $('sr-status').textContent = text; };
   const formatTokens = n => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n || 0));
   const formatSeconds = ms => {
     const seconds = Math.round((ms || 0) / 1000);
@@ -249,14 +256,21 @@
   };
 
   /* ── Drawers and theme ────────────────────────────── */
+  let drawerOpener = null;
   function closeDrawers() {
+    const hadFocus = $('rail').contains(document.activeElement) || $('inspector').contains(document.activeElement);
     $('rail').classList.remove('open');
     $('inspector').classList.remove('open');
     $('scrim').classList.add('hidden');
+    $('open-inspector').setAttribute('aria-expanded', String(!isMedium() && !$('shell').classList.contains('no-panel')));
+    if (hadFocus && drawerOpener) drawerOpener.focus();
   }
+  // The keyboard goes where the eyes go: into the drawer when it opens, back to its button when it closes.
   function openDrawer(id) {
+    drawerOpener = document.activeElement;
     $(id).classList.add('open');
     $('scrim').classList.remove('hidden');
+    $(id === 'rail' ? 'close-rail' : 'close-inspector').focus();
   }
   const isNarrow = () => window.matchMedia('(max-width: 820px)').matches;
   const isMedium = () => window.matchMedia('(max-width: 1180px)').matches;
@@ -269,18 +283,28 @@
   if (store.get('panel-collapsed') !== '0') $('shell').classList.add('no-panel');
   $('open-rail').onclick = () => (isNarrow() ? openDrawer('rail') : togglePanel('rail-collapsed', 'no-rail'));
   $('close-rail').onclick = closeDrawers;
+  function toggleInspectorColumn() {
+    togglePanel('panel-collapsed', 'no-panel');
+    const open = !$('shell').classList.contains('no-panel');
+    $('open-inspector').setAttribute('aria-expanded', String(open));
+    $(open ? 'close-inspector' : 'open-inspector').focus();
+  }
   $('open-inspector').onclick = () => {
-    if (isMedium()) openDrawer('inspector');
-    else togglePanel('panel-collapsed', 'no-panel');
+    if (isMedium()) {
+      openDrawer('inspector');
+      $('open-inspector').setAttribute('aria-expanded', 'true');
+    } else toggleInspectorColumn();
     loadStack();
   };
-  $('close-inspector').onclick = () => {
-    if (isMedium()) closeDrawers();
-    else togglePanel('panel-collapsed', 'no-panel');
-  };
+  $('close-inspector').onclick = () => (isMedium() ? closeDrawers() : toggleInspectorColumn());
+  $('open-inspector').setAttribute('aria-expanded', String(!isMedium() && !$('shell').classList.contains('no-panel')));
   $('scrim').onclick = closeDrawers;
   window.addEventListener('keydown', e => {
-    if (e.key === 'Escape') closeDrawers();
+    // The palette and open dialogs close themselves: Escape must not also shut the drawer under them.
+    if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]')) {
+      if (!isMedium() && $('inspector').contains(document.activeElement)) toggleInspectorColumn();
+      closeDrawers();
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
       e.preventDefault();
       $('open-rail').click();
@@ -459,6 +483,8 @@
     if (id === S.session) await newChat().catch(e => toast(e.message));
     pendingDeletes.set(id, { removed, index, timer: setTimeout(() => finishDelete(id), UNDO_MS) });
     toast(`"${splitTag(removed.title)[1] || 'Chat'}" dihapus.`, { label: 'Urungkan', run: () => undoDelete(id) });
+    // The deleted row took the keyboard focus with it: hand it to Urungkan instead of the top of the page.
+    if (document.activeElement === document.body) $('toast').querySelector('.toast-action')?.focus({ preventScroll: true });
   }
 
   function restoreSession(pending) {
@@ -737,6 +763,7 @@
       if (window.hljs) window.hljs.highlightElement(code);
       const language = (code.className.match(/language-([\w-]+)/) || [])[1] || 'code';
       const lines = code.textContent.replace(/\n$/, '').split('\n').length;
+      pre.tabIndex = 0;   // a long line scrolls with the arrow keys too
       const wrap = document.createElement('div');
       wrap.className = 'code';
       wrap.innerHTML = `<div class="code-head"><span class="code-lang">${esc(language)}</span><span class="code-lines">${lines} baris</span>
@@ -1155,6 +1182,7 @@
 
   function setBusy(busy) {
     S.busy = busy;
+    if (busy) announce('SquidWings sedang menjawab');
     const send = $('send');
     send.classList.toggle('stop', busy);
     send.setAttribute('aria-label', busy ? 'Hentikan' : 'Kirim');
@@ -1185,7 +1213,7 @@
     quickClose();
 
     S.liveUserRow = addUser(label);
-    if ($('chat-title').textContent === 'Chat baru') $('chat-title').textContent = label.replace(/\s+/g, ' ').slice(0, 70);
+    if ($('chat-title').textContent === 'Chat baru') $('chat-title').textContent = label.replace(/[#*_>`~|]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 70);
     const turn = createTurn();
     scrollDown(true);
     setBusy(true);
@@ -1237,12 +1265,13 @@
       else if (m.type === 'meta' && m.event === 'title' && m.session_id === S.session) showTitle(m.title);
       else if (m.type === 'files' && m.turn) turn.files(m.turn);
       else if (m.type === 'done') {
+        announce('Jawaban selesai');
         turn.finish();
         turn.foot({ model: m.model_used, tokens: m.total_tokens, ms: m.latency_ms, harness: m.harness });
         settleTurn();
         if (m.naming) awaitTitle(S.session);
-      } else if (m.type === 'stopped') { turn.finish(); turn.stopped(); settleTurn(); }
-      else if (m.type === 'error') { turn.finish(); turn.error(m.content); settleTurn(); }
+      } else if (m.type === 'stopped') { announce('Jawaban dihentikan'); turn.finish(); turn.stopped(); settleTurn(); }
+      else if (m.type === 'error') { announce(`Gagal: ${m.content}`); turn.finish(); turn.error(m.content); settleTurn(); }
     };
   }
 
@@ -1334,6 +1363,7 @@
     });
     quickFilesChanged();
   }
+  $('attach-btn').onclick = () => $('file-input').click();
   $('file-input').onchange = async e => { await attachFiles(e.target.files); e.target.value = ''; };
   async function attachFiles(fileList) {
     for (const file of fileList) {
@@ -1787,7 +1817,7 @@
     $('nav-more-now').classList.toggle('hidden', !inMore);
     if ($('more-sheet').open) $('more-sheet').close();
     $('chat-title').textContent = name === 'team' ? 'Tim agent' : name === 'group' ? 'Grup AI' : app ? app.title : sessionTitle();
-    document.title = app ? `${app.title} · SquidWings` : 'SquidWings';
+    pageTitle(name === 'chat' ? sessionTitle() : $('chat-title').textContent);
     if (name === 'team') openTeam();
     if (name === 'group' && window.SQGroups) window.SQGroups.open();
     if (was && was !== name && !app && Date.now() - (S.modelsAt || 0) > 3000) refreshModels(true);
@@ -2191,14 +2221,16 @@
     if (palette.el) { closePalette(); return; }
     const wrap = document.createElement('div');
     wrap.className = 'cmdk';
-    wrap.innerHTML = `<div class="cmdk-box" role="dialog" aria-label="Palet perintah">
-        <div class="cmdk-search">${icon('search', 18)}<input type="text" placeholder="Cari chat, halaman, atau aksi…" aria-label="Cari perintah" autocomplete="off"><kbd>Esc</kbd></div>
-        <div class="cmdk-list" role="listbox"></div>
+    wrap.innerHTML = `<div class="cmdk-box" role="dialog" aria-modal="true" aria-label="Palet perintah">
+        <div class="cmdk-search">${icon('search', 18)}<input type="text" placeholder="Cari chat, halaman, atau aksi…" aria-label="Cari perintah" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="cmdk-list"><kbd>Esc</kbd></div>
+        <div id="cmdk-list" class="cmdk-list" role="listbox" aria-label="Hasil pencarian"></div>
         <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> pilih</span><span><kbd>Enter</kbd> buka</span><span><kbd>Ctrl</kbd><kbd>K</kbd> tutup</span></div>
       </div>`;
+    palette.back = document.activeElement;
     document.body.append(wrap);
     palette.el = wrap;
     const input = wrap.querySelector('input');
+    const active = () => input.setAttribute('aria-activedescendant', palette.items.length ? `cmdk-opt-${palette.index}` : '');
     const all = commands();
     const render = () => {
       const q = input.value.trim().toLowerCase();
@@ -2209,19 +2241,21 @@
       const listEl = wrap.querySelector('.cmdk-list');
       listEl.innerHTML = palette.items.length ? palette.items.map((c, i) => {
         const head = c.group !== group ? `<div class="cmdk-group">${esc((group = c.group))}</div>` : '';
-        return `${head}<button type="button" class="cmdk-item${i === palette.index ? ' on' : ''}" data-i="${i}" role="option" aria-selected="${i === palette.index}">
+        return `${head}<button type="button" id="cmdk-opt-${i}" tabindex="-1" class="cmdk-item${i === palette.index ? ' on' : ''}" data-i="${i}" role="option" aria-selected="${i === palette.index}">
           ${icon(c.icon || 'chevron', 16)}<span>${esc(c.label)}</span>${c.hint ? `<kbd>${esc(c.hint)}</kbd>` : ''}</button>`;
       }).join('') : '<p class="cmdk-none">Tidak ada yang cocok.</p>';
       listEl.querySelectorAll('.cmdk-item').forEach(b => {
         b.onclick = () => runPalette(Number(b.dataset.i));
         b.onmousemove = () => { if (palette.index !== Number(b.dataset.i)) { palette.index = Number(b.dataset.i); mark(); } };
       });
+      active();
     };
     const mark = () => wrap.querySelectorAll('.cmdk-item').forEach(b => {
       const on = Number(b.dataset.i) === palette.index;
       b.classList.toggle('on', on);
       b.setAttribute('aria-selected', String(on));
       if (on) b.scrollIntoView({ block: 'nearest' });
+      active();
     });
     input.oninput = () => { palette.index = 0; render(); };
     input.onkeydown = e => {
@@ -2229,13 +2263,14 @@
       else if (e.key === 'ArrowUp') { e.preventDefault(); palette.index = Math.max(0, palette.index - 1); mark(); }
       else if (e.key === 'Enter') { e.preventDefault(); runPalette(palette.index); }
       else if (e.key === 'Escape') { e.preventDefault(); closePalette(); }
+      else if (e.key === 'Tab') e.preventDefault();
     };
     wrap.onmousedown = e => { if (e.target === wrap) closePalette(); };
     palette.index = 0;
     render();
     input.focus();
   }
-  function closePalette() { if (palette.el) { palette.el.remove(); palette.el = null; } }
+  function closePalette() { if (palette.el) { palette.el.remove(); palette.el = null; palette.back?.focus?.(); } }
   function runPalette(i) {
     const c = palette.items[i];
     closePalette();
@@ -2244,6 +2279,7 @@
 
   function showShortcuts() {
     if (document.querySelector('.kbd-sheet')) return;
+    const back = document.activeElement;
     const rows = [
       ['Ctrl+K', 'Palet perintah: cari chat dan aksi'], ['Ctrl+Shift+O', 'Chat baru'], ['Ctrl+B', 'Tampilkan/sembunyikan daftar chat'],
       ['Ctrl+`', 'Terminal'], ['Alt+1 … Alt+9', 'Chat, tim, trading, router, studio, IDE, game, grup, database'], ['Alt+0', 'Fitur lainnya'], ['Enter', 'Kirim'], ['Shift+Enter', 'Baris baru'],
@@ -2254,8 +2290,11 @@
     wrap.innerHTML = `<div class="cmdk-box" role="dialog" aria-label="Pintasan keyboard"><h2>Pintasan keyboard</h2>
       <dl>${rows.map(([k, v]) => `<div><dt>${k.split(/(\s…\s|\+)/).map(x => (x === '+' || x.includes('…') ? esc(x) : `<kbd>${esc(x)}</kbd>`)).join('')}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
       <button type="button" class="btn btn-primary">Mengerti</button></div>`;
-    const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey, true); };
-    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey, true); back?.focus?.(); };
+    const onKey = e => {
+      if (e.key === 'Escape') { e.stopPropagation(); close(); }
+      else if (e.key === 'Tab') e.preventDefault();   // the sheet has one button: focus stays on it
+    };
     wrap.querySelector('button').onclick = close;
     wrap.onmousedown = e => { if (e.target === wrap) close(); };
     document.addEventListener('keydown', onKey, true);

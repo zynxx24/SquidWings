@@ -230,6 +230,8 @@ body.page-db { margin: 0; background: var(--bg); color: var(--text); font: 14px/
   .db-col { grid-template-columns: 28px minmax(0, 1fr) 36px; }
   .db-col > :nth-child(3), .db-col > :nth-child(4), .db-col > :nth-child(5) { grid-column: 2; }
   .db-col > :last-child { grid-row: 1; grid-column: 3; }
-  .db-bar .btn span { display: none; }
+  /* icon only on phones; the words stay for screen readers */
+  .db-bar .btn { position: relative; min-width: 38px; justify-content: center; }
+  .db-bar .btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (prefers-reduced-motion: reduce) { .page-db * { animation: none !important; transition: none !important; } }

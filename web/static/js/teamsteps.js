@@ -84,8 +84,8 @@
         <span class="ln-no" aria-hidden="true">${no}</span>
         <div class="ln-card ${open ? 'open' : ''}">
           <div class="ln-head">
-            <button class="ln-main" type="button" data-open="${esc(block.id)}" aria-expanded="${open}" aria-label="Langkah ${no}: ${esc(member.name)}">
-              <span class="kw">${WORD[kind] || 'LANGKAH'}</span><span class="ln-text">${summary(member)}</span></button>
+            <button class="ln-main" type="button" data-open="${esc(block.id)}" aria-expanded="${open}">
+              <span class="visually-hidden">Langkah ${no}: </span><span class="kw">${WORD[kind] || 'LANGKAH'}</span><span class="ln-text">${summary(member)}</span></button>
             ${issues.length ? `<span class="ln-issue" title="${esc(issues.join('\n'))}">${esc(issues[0])}</span>` : ''}
             ${kind === 'agent' ? `<span class="ln-model">${esc(member.model_id === 'auto' || !member.model_id ? 'Auto' : shortModel(member.model_id))}</span>` : ''}
             ${kind === 'agent' && alone ? stepper(1, `data-split="${esc(block.id)}"`, 'Jumlah AI di langkah ini') : ''}
@@ -154,7 +154,7 @@
         ${!manual || q.default ? `<input class="ask-wide" data-q="default" maxlength="2000" value="${esc(q.default || '')}" placeholder="Isi bawaan${manual ? '' : ', dipakai saat berjalan otomatis'}" aria-label="Isi bawaan pertanyaan ${i + 1}">` : ''}
       </div>`).join('');
     return `<div class="ln" data-cat="trigger"><span class="ln-no" aria-hidden="true"></span><div class="ln-card">
-        <div class="ln-head"><button class="ln-main" type="button" data-trigger aria-label="Ubah kapan alur berjalan"><span class="kw">MULAI</span><span class="ln-text">${esc(when)}</span></button>
+        <div class="ln-head"><button class="ln-main" type="button" data-trigger><span class="kw">MULAI</span><span class="ln-text">${esc(when)}</span><span class="visually-hidden">, ubah kapan alur berjalan</span></button>
           <button class="link-btn" type="button" data-trigger>Ubah</button></div></div></div>
       <div class="ln" data-cat="data"><span class="ln-no" aria-hidden="true"></span><div class="ln-card">
         <div class="ln-head static"><span class="kw">MINTA</span><span class="ln-text">${S.inputs.length ? `${S.inputs.length} isian sebelum mulai` : 'satu kotak tugas di bawah. Tambah pertanyaan kalau butuh isian yang lebih jelas.'}</span></div>

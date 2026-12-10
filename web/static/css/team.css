@@ -35,7 +35,16 @@
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); cursor: pointer;
   transition: border-color var(--dur), box-shadow var(--dur), transform var(--dur) var(--ease); }
 #view-team .flow-row:hover { border-color: var(--line-strong); box-shadow: var(--shadow-sm); transform: translateY(-1px); }
-#view-team .flow-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#view-team summary, #view-team label.check { min-height: 24px; }
+/* The name is the button; it covers the card, and the switch and menu sit above it. */
+#view-team .flow-row { position: relative; }
+#view-team .flow-open { display: block; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+#view-team .flow-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+#view-team .flow-open { min-height: 24px; }
+#view-team .flow-open b { display: block; line-height: 24px; }
+#view-team .flow-open:focus-visible { outline: none; }
+#view-team .flow-row:has(.flow-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+#view-team .flow-row :is(.wf-switch, [data-flow-more]) { position: relative; z-index: 1; }
 /* a fixed slot (three overlapping icons) so every flow name starts at the same line */
 #view-team .flow-kinds { display: flex; width: 68px; }
 #view-team .flow-kinds .node-icon { width: 28px; height: 28px; border-radius: 8px; border: 2px solid var(--surface); margin-left: -8px; }
@@ -57,9 +66,9 @@
 
 /* A switch, for Aktif. The text sits beside it so its meaning does not depend on colour. */
 #view-team .wf-switch { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); }
-#view-team .wf-switch input { position: absolute; opacity: 0; width: 36px; height: 20px; margin: 0; cursor: pointer; }
-#view-team .switch-track { position: relative; flex: none; width: 36px; height: 20px; border-radius: 999px; background: var(--line-strong); transition: background-color var(--dur); }
-#view-team .switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface);
+#view-team .wf-switch input { position: absolute; opacity: 0; width: 40px; height: 24px; margin: 0; cursor: pointer; }
+#view-team .switch-track { position: relative; flex: none; width: 40px; height: 24px; border-radius: 999px; background: var(--line-strong); transition: background-color var(--dur); }
+#view-team .switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--surface);
   box-shadow: var(--shadow-sm); transition: transform 240ms var(--ease); }
 #view-team .wf-switch input:checked + .switch-track { background: var(--ok); }
 #view-team .wf-switch input:checked + .switch-track::after { transform: translateX(16px); }
@@ -88,10 +97,10 @@
 
 #view-team .wf-body { position: relative; flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--line); }
 #view-team .wf-pane { flex: 1; min-width: 0; min-height: 0; }
-#view-team .wf-editor { position: relative; display: flex; }
+#view-team .wf-editor { position: relative; display: flex; flex-direction: column; }
 
 /* ── Canvas ──────────────────────────────────────── */
-#view-team .board { position: relative; flex: 1; min-width: 0; overflow: hidden; cursor: grab; touch-action: none; outline: none;
+#view-team .board { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; cursor: grab; touch-action: none; outline: none;
   background-color: var(--bg); background-image: radial-gradient(circle, color-mix(in srgb, var(--line-strong) 75%, transparent) 1px, transparent 1.2px); }
 #view-team .board.panning { cursor: grabbing; }
 #view-team .board.connecting, #view-team .board.connecting * { cursor: crosshair !important; }
@@ -114,8 +123,8 @@
 #view-team #edge-delete:hover { border-color: var(--err); background: var(--err); color: var(--surface); }
 #view-team .nodes { position: absolute; inset: 0; pointer-events: none; }
 #view-team .nodes .node { pointer-events: auto; }
-#view-team .wf-note { position: absolute; top: 12px; left: 50%; z-index: 7; display: flex; align-items: center; gap: 10px; width: min(640px, calc(100% - 140px));
-  transform: translateX(-50%); padding: 10px 8px 10px 14px; border: 1px solid var(--info); border-radius: 12px; background: var(--info-soft); color: var(--text);
+/* in the layout, not floating: it must not cover the steps or the map */
+#view-team .wf-note { flex: none; align-self: center; display: flex; align-items: center; gap: 10px; width: min(640px, calc(100% - 24px)); margin: 10px 0; padding: 10px 8px 10px 14px; border: 1px solid var(--info); border-radius: 12px; background: var(--info-soft); color: var(--text);
   font-size: 13px; line-height: 1.45; box-shadow: var(--shadow-md); cursor: default; }
 #view-team .wf-note span { flex: 1; }
 
@@ -158,7 +167,7 @@
 #view-team .node[data-status="running"] .node-status::after { content: ""; width: 9px; height: 9px; border: 2px solid var(--surface); border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 #view-team .node[data-status="skipped"] { opacity: .5; border-style: dashed; }
 #view-team .node[data-status="cancelled"] { opacity: .7; }
-#view-team .node-more { position: absolute; top: 3px; right: 3px; z-index: 2; display: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px;
+#view-team .node-more { position: absolute; top: 3px; right: 3px; z-index: 2; display: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px;
   background: transparent; color: var(--muted); font: 700 15px/1 var(--sans); cursor: pointer; }
 #view-team .node:hover .node-more, #view-team .node.selected .node-more, #view-team .node:focus-within .node-more { display: grid; place-items: center; }
 #view-team .node-more:hover { background: var(--surface-2); color: var(--text); }
@@ -186,7 +195,9 @@
 #view-team .wf-zoom button { width: 30px; height: 30px; border: 0; border-radius: 7px; background: none; color: var(--text); font: 600 15px var(--sans); cursor: pointer; }
 #view-team .wf-zoom button:hover { background: var(--surface-2); }
 #view-team .zoom-level { min-width: 42px; font: 11px var(--mono); color: var(--muted); text-align: center; }
-#view-team .wf-run { position: absolute; left: 50%; bottom: 14px; z-index: 6; width: min(680px, calc(100% - 260px)); transform: translateX(-50%); display: grid; gap: 8px; }
+#view-team .wf-run { position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 6; max-width: 680px; margin: 0 auto; display: grid; gap: 8px; }
+/* the map has zoom buttons bottom left: centre in the room right of them */
+@media (min-width: 981px) { #view-team .wf-editor[data-show="editor"] .wf-run { left: 210px; } }
 #view-team .run-form { display: flex; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-lg); }
 #view-team .run-form input { flex: 1; min-width: 0; border-color: transparent; }
 #view-team .run-btn { white-space: nowrap; }
@@ -230,7 +241,7 @@
 #view-team .ndv-tabs { display: none; }
 #view-team .ndv-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 1.2fr) minmax(0, 1fr); }
 #view-team .ndv-col { min-height: 0; overflow-y: auto; padding: 14px 16px 24px; }
-#view-team .ndv-col h4 { position: sticky; top: -14px; z-index: 1; margin: -14px -16px 12px; padding: 10px 16px; background: inherit;
+#view-team .ndv-col h2 { position: sticky; top: -14px; z-index: 1; margin: -14px -16px 12px; padding: 10px 16px; background: inherit;
   font-size: 11px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); border-bottom: 1px solid var(--line); }
 #view-team .ndv-in, #view-team .ndv-out { background: var(--surface-2); }
 #view-team .ndv-params { border-inline: 1px solid var(--line); background: var(--surface); }
@@ -353,9 +364,8 @@
 @media (max-width: 980px) {
   #view-team .wf-top { grid-template-columns: minmax(0, 1fr) auto; }
   #view-team .wf-tabs { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
-  #view-team .wf-run { width: auto; left: 10px; right: 10px; transform: none; bottom: 10px; }
+  #view-team .wf-run { left: 10px; right: 10px; bottom: 10px; }
   #view-team .wf-zoom { bottom: auto; top: 14px; left: 14px; }
-  #view-team .wf-note { top: 62px; width: calc(100% - 28px); }
   #view-team .ndv { padding: 0; }
   #view-team .ndv-box { height: 100%; border-radius: 0; }
   #view-team .ndv-tabs { display: flex; gap: 2px; padding: 6px 12px 0; border-bottom: 1px solid var(--line); }
@@ -363,7 +373,7 @@
   #view-team .ndv-tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
   #view-team .ndv-cols { grid-template-columns: 1fr; }
   #view-team .ndv-col { display: none; }
-  #view-team .ndv-col h4 { display: none; }
+  #view-team .ndv-col h2 { display: none; }
   #view-team .ndv[data-pane="input"] .ndv-in, #view-team .ndv[data-pane="params"] .ndv-params, #view-team .ndv[data-pane="output"] .ndv-out { display: block; }
   #view-team .wf-runs { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   #view-team .runs-list { max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); }

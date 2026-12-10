@@ -48,3 +48,13 @@ def test_team_api_degrades_when_backend_missing() -> None:
     app.include_router(team_api.router)
     response = TestClient(app).get("/api/teams")
     assert response.status_code == 503
+
+
+def test_a_missing_page_is_a_page_for_people_and_json_for_programs() -> None:
+    client = TestClient(server.app)
+    page = client.get("/tidak-ada", headers={"accept": "text/html,application/xhtml+xml"})
+    assert page.status_code == 404
+    assert "Halaman ini tidak ada" in page.text and 'href="/"' in page.text
+    for response in (client.get("/api/tidak-ada", headers={"accept": "text/html"}), client.get("/tidak-ada")):
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Not Found"}

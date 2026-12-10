@@ -13,7 +13,6 @@
 <body class="page-router">
 <div class="rt-shell">
 <aside class="rt-side" aria-label="Navigasi router">
-  <div class="rt-dots" aria-hidden="true"><i></i><i></i><i></i></div>
   <div class="rt-brand">
     <span class="rt-logo" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.6"/><circle cx="5" cy="5" r="1.8"/><circle cx="19" cy="5" r="1.8"/><circle cx="5" cy="19" r="1.8"/><circle cx="19" cy="19" r="1.8"/><path d="M6.4 6.4 10 10M17.6 6.4 14 10M6.4 17.6 10 14M17.6 17.6 14 14"/></svg></span>
     <div><b>Router Model</b><small id="rt-version">SquidWings · lokal</small></div>
@@ -47,16 +46,16 @@
   <button class="btn primary" type="submit">Buka</button>
 </form>
 
-<main>
+<main aria-label="Isi router">
   <section class="card rt-view" data-view="usage" aria-labelledby="usage-title">
     <div class="section-head">
       <h2 id="usage-title">Pemakaian token</h2>
-      <div class="seg" id="periods" role="tablist" aria-label="Periode">
-        <button data-period="1h">1 jam</button>
-        <button data-period="24h" class="on">24 jam</button>
-        <button data-period="7d">1 minggu</button>
-        <button data-period="30d">1 bulan</button>
-        <button data-period="all">Semua</button>
+      <div class="seg" id="periods" role="group" aria-label="Periode">
+        <button data-period="1h" aria-pressed="false">1 jam</button>
+        <button data-period="24h" class="on" aria-pressed="true">24 jam</button>
+        <button data-period="7d" aria-pressed="false">1 minggu</button>
+        <button data-period="30d" aria-pressed="false">1 bulan</button>
+        <button data-period="all" aria-pressed="false">Semua</button>
       </div>
     </div>
     <div class="kpis" id="kpis"><span class="sq-skeleton" style="height:64px"></span><span class="sq-skeleton" style="height:64px"></span><span class="sq-skeleton" style="height:64px"></span><span class="sq-skeleton" style="height:64px"></span></div>
@@ -67,7 +66,7 @@
       </figure>
       <aside class="rt-recent-card" aria-labelledby="recent-title">
         <div class="rt-cap" id="recent-title">Request terbaru <span class="rt-live-dot" title="Diperbarui tiap 5 detik"></span></div>
-        <ol id="recent" class="rt-recent"></ol>
+        <ol id="recent" class="rt-recent" tabindex="0" aria-label="Request terbaru"></ol>
       </aside>
     </div>
     <figure class="chart">
@@ -84,13 +83,13 @@
     </figure>
     <div class="section-head small">
       <h3>Rincian</h3>
-      <div class="seg" id="groups" role="tablist" aria-label="Kelompokkan">
-        <button data-group="provider" class="on">Provider</button>
-        <button data-group="account">Akun</button>
-        <button data-group="model">Model</button>
+      <div class="seg" id="groups" role="group" aria-label="Kelompokkan">
+        <button data-group="provider" class="on" aria-pressed="true">Provider</button>
+        <button data-group="account" aria-pressed="false">Akun</button>
+        <button data-group="model" aria-pressed="false">Model</button>
       </div>
     </div>
-    <div class="table-wrap"><table class="grid" id="usage-table"></table></div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Tabel pemakaian"><table class="grid" id="usage-table"></table></div>
     <p class="hint">Input sudah termasuk token cached. Cached = dibaca dari cache provider (lebih murah). Request stream tanpa laporan usage tetap dihitung, tanpa token.</p>
   </section>
 
@@ -102,7 +101,7 @@
       </div>
       <label class="rate">Kurs USD→IDR <input id="usd-idr" type="number" min="0" step="1" placeholder="mis. 16500" style="width:110px"></label>
     </div>
-    <div class="table-wrap"><table class="grid" id="price-table"></table></div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Tabel harga"><table class="grid" id="price-table"></table></div>
     <p class="hint" id="price-note">Biaya dihitung: input baru × harga input + cached × harga cache + output × harga output. Bila harga cache kosong: baca cache 10% dan tulis cache 125% dari harga input. Ini perkiraan, tagihan provider tetap angka sebenarnya.</p>
   </section>
 
