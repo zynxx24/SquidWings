@@ -325,7 +325,7 @@ fn query(conn: &Connection, sql: &str, limit: usize) -> Answer {
 fn run_one(conn: &Connection, statement: &str, limit: usize) -> Answer {
     let began = Instant::now();
     let mut stmt = conn.prepare(statement).map_err(err)?;
-    let columns: Vec<String> = stmt.column_names().iter().map(|c| c.to_string()).collect();
+    let columns: Vec<String> = stmt.column_names().map(|c| c.to_string()).collect();
     if columns.is_empty() {
         let changed = stmt.raw_execute().map_err(err)?;
         return Ok(json!({"sql": statement, "changes": changed, "ms": began.elapsed().as_secs_f64() * 1000.0}));

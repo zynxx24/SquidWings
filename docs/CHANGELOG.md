@@ -9,7 +9,7 @@
 - **Jawaban model tidak bisa lagi mengubah tampilan aplikasi atau menggambar formulir palsu** (chat, Grup AI, IDE, Studio).
 - **Ekspor CSV tidak lagi membawa rumus** yang bisa berjalan saat dibuka di Excel; impor mengembalikannya seperti semula.
 - **Log error tidak lagi mencetak isi variabel**, yang bisa memuat API key.
-- Dependensi dengan celah yang sudah diketahui diperbarui: lopdf 0.42.0 dan soupsieve 4.1.4.
+- Dependensi dengan celah yang sudah diketahui diperbarui: lopdf 0.42.0, soupsieve 4.1.4, serde_json 1.0.157, SQLite bawaan 3.54 (lewat rusqlite 0.43), dan esbuild 0.25 (hanya untuk membangun editor IDE).
 - Dokumen kini jujur: sandbox tetap punya akses jaringan secara bawaan.
 
 **Keandalan**

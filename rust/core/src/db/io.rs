@@ -113,7 +113,7 @@ fn export(conn: &Connection, table: Option<&str>, format: &str, path: &Path) -> 
         "csv" => {
             let table = table.ok_or("CSV butuh satu tabel. Pilih tabelnya dulu.")?;
             let mut stmt = conn.prepare(&format!("SELECT * FROM {}", q(table))).map_err(err)?;
-            let names: Vec<String> = stmt.column_names().iter().map(|c| c.to_string()).collect();
+            let names: Vec<String> = stmt.column_names().map(|c| c.to_string()).collect();
             out.write_all("\u{feff}".as_bytes()).map_err(w)?; // Excel reads UTF-8 only with the mark
             writeln!(
                 out,
@@ -138,7 +138,7 @@ fn export(conn: &Connection, table: Option<&str>, format: &str, path: &Path) -> 
             let mut all = Map::new();
             for t in &tables {
                 let mut stmt = conn.prepare(&format!("SELECT * FROM {}", q(t))).map_err(err)?;
-                let names: Vec<String> = stmt.column_names().iter().map(|c| c.to_string()).collect();
+                let names: Vec<String> = stmt.column_names().map(|c| c.to_string()).collect();
                 let mut found = stmt.query([]).map_err(err)?;
                 let mut list = Vec::new();
                 while let Some(row) = found.next().map_err(err)? {

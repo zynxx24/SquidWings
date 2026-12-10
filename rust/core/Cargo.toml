@@ -22,7 +22,7 @@ memchr = "2.8.3"
 portable-pty = "0.9.0"  # the Terminal panel's shell: a pty on Unix, ConPTY on Windows (terminal.rs)
 rayon = "1.12.0"
 regex = "1.13.2"
-rusqlite = { version = "0.31.0", features = ["bundled"] }  # the harness database (db/): SQLite compiled in, the same on every machine
+rusqlite = { version = "0.43.0", features = ["bundled"] }  # the harness database (db/): SQLite compiled in, the same on every machine
 serde_json = { version = "1.0.154", features = ["preserve_order"] }  # JSON objects keep their order, as Python dicts do
 sha2 = "0.10.9"  # HMAC-SHA256 of Telegram Mini App data (webapp.rs)
 tiktoken-rs = "0.12.1"
