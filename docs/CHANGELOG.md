@@ -1,5 +1,20 @@
 # Catatan perubahan
 
+## 2026-12-15: link Cloudflare di Telegram tidak lagi mati saat web dimulai ulang
+
+Diminta: restart layanan web supaya perbaikan sesi di bawah aktif. Sesudah restart, link di Telegram menjawab 530: Cloudflare tidak lagi menemukan tunnel-nya.
+
+**Diperbaiki**
+- Saat laptop menyala kemarin pukul 21.37, penjaga link (squidwings-tunnel) sudah jalan, tapi jaringan belum siap ("failed to request quick Tunnel"). Web app berhenti menunggu dan pukul 21.39 membuka tunnel sendiri, lalu mengirim alamatnya ke Telegram. Tiga detik kemudian tunnel penjaga menyala di file log yang sama, `tunnel.log`. Penjaga mengambil alamat pertama di file itu, yaitu alamat milik web app, lalu menganggapnya miliknya. Restart web menghentikan tunnel web app, jadi link itu mati, padahal tunnel penjaga masih jalan di alamat lain yang tidak pernah dikirim.
+- Tunnel milik aplikasi sekarang menulis lognya sendiri (`tunnel-app-<port>.log`), tidak pernah log penjaga.
+- Web app tidak lagi membuka tunnel kedua selama penjaga jalan. Kalau penjaga belum punya alamat, misalnya karena menunggu jaringan, web app menampilkan alamatnya begitu ada, dan penjaga yang mengirimnya ke Telegram.
+- Link hari ini dibetulkan tanpa restart: link tetap diarahkan ke alamat yang benar-benar dilayani tunnel penjaga, lalu dikirim lagi ke Telegram pukul 13.22 beserta tombol menunya.
+
+**Teruji**
+- Dua tes baru gagal di kode lama (untuk port 8080, tunnel web app dan penjaga memakai file log yang sama; penjaga yang belum punya alamat tidak dikenali) dan lulus sekarang.
+- Link yang baru menjawab 200 lewat Cloudflare, dan halaman trading membaca EA tersambung (mt4).
+- Perbaikan tunnel berlaku untuk penjaga dan web app yang dijalankan berikutnya: saat restart berikutnya atau saat laptop menyala. Yang jalan sekarang sudah memakai alamat yang benar.
+
 ## 2026-12-15: halaman trading di HP tidak lagi menghabiskan sesi web
 
 Diminta: setelah link Cloudflare dikirim ke Telegram, HP mendapat "10 sesi web terisi semua", dan halaman trading menulis "Belum ada grafik" padahal EA tersambung.
@@ -10,7 +25,7 @@ Diminta: setelah link Cloudflare dikirim ke Telegram, HP mendapat "10 sesi web t
 
 **Teruji**
 - Tes baru menjalankan HP lewat pemeriksaan keamanan yang asli di web app dan server trading, dengan 3 tempat sesi. Sebelum perbaikan, panggilan kelima ditolak 503. Sesudahnya, 12 panggilan lolos dengan satu sesi.
-- Perbaikan ini ada di web app, jadi berlaku setelah layanan web dimulai ulang.
+- Layanan web dimulai ulang pukul 13.18. Lewat link Cloudflare, 12 panggilan halaman trading dengan satu cookie jar lolos semua (200), sesinya tetap satu, dan tidak ada cookie dari server trading yang sampai ke browser.
 
 ## 2026-12-15: kolom candle kembali ke Pelatih Rust, model yang tidak bisa berdagang tidak dipertahankan lagi
 

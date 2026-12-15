@@ -114,7 +114,9 @@ class CloudflareTunnel:
         if self._log_file is None:
             from brain.config.paths import log_file
 
-            self._log_file = log_file("tunnel.log")
+            # Never the keeper's log for this port (_log_for): each cloudflared takes the first address in its log,
+            # and with one file for two the keeper once announced the web app's tunnel as its own.
+            self._log_file = log_file(f"tunnel-app-{self.port}.log")
         target_url = f"http://{self.host}:{self.port}"
 
         cmd = [
@@ -165,12 +167,12 @@ class CloudflareTunnel:
 
         if not self.public_url:
             self._read_failure()
-            logger.warning("[tunnel] Tunnel started but public URL not detected within timeout. Check tunnel.log")
+            logger.warning(f"[tunnel] Tunnel started but public URL not detected within timeout. Check {self._log_file}")
 
         return self.public_url
 
     def _read_failure(self) -> None:
-        """Remember the last error line of tunnel.log so the CLI can show it."""
+        """Remember the last error line of this tunnel's log so the CLI can show it."""
         if self._log_file is None:
             return
         try:
@@ -301,12 +303,28 @@ def kept_link(port: int, wait: float = 30.0) -> str | None:
         time.sleep(0.5)
 
 
+def keeper_running(port: int) -> bool:
+    """A keeper (``main.py tunnel``) runs for ``port``, whether or not its address is up yet."""
+    state = _read_state(port)
+    return state.get("port") == port and _alive(state.get("keeper_pid"))
+
+
 def adopt(port: int, wait: float = 30.0) -> str | None:
-    """Use the kept address for ``port`` in this process (``get_public_url``), when there is one."""
+    """Use the kept address for ``port`` in this process (``get_public_url``), when there is one.
+
+    A keeper that runs without an address yet (at boot it waits for the network) is adopted too: the address shows
+    in ``get_public_url`` once it is there, and the keeper sends it to Telegram. A second tunnel of the app's own next
+    to it would send another address, one that dies when the app restarts.
+    """
     global _ADOPTED_PORT
     url = kept_link(port, wait)
-    _ADOPTED_PORT = port if url else None
+    _ADOPTED_PORT = port if url or keeper_running(port) else None
     return url
+
+
+def adopted() -> bool:
+    """This process uses a keeper's link (``adopt``) instead of a tunnel of its own."""
+    return _ADOPTED_PORT is not None
 
 
 def keep(port: int, announce: Callable[[str], bool], *, sleep: Callable[[float], None] = time.sleep,

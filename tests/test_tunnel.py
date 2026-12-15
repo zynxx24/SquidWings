@@ -126,6 +126,48 @@ def test_kept_link_is_announced_once_and_adopted_by_the_app(tmp_path, monkeypatc
     assert state["announced"] == "https://dua.trycloudflare.com" and state["keeper_pid"] is None
 
 
+@pytest.mark.parametrize("port", [8080, 9123])
+def test_an_app_tunnel_never_writes_the_keepers_log(tmp_path, monkeypatch, port):
+    """Both wrote tunnel.log for the gateway port, and each cloudflared's address is read as the first one in its log.
+    At boot the web app opened a tunnel of its own (the keeper was still waiting for the network); the keeper's started
+    3 s later in the same file and took the app's address for its own. That address went to Telegram and died with the
+    web app's next restart, while the keeper's cloudflared served an address nobody was given."""
+    from brain.utils import tunnel as tunnels
+
+    monkeypatch.setattr(tunnels, "find_cloudflared_binary", lambda: tmp_path / "cloudflared")
+    tunnel = CloudflareTunnel(port=port)
+    proc = MagicMock()
+    proc.poll.return_value = None
+
+    def popen(*args, **kwargs):
+        tunnel._log_file.write_text("INF |  https://eigen.trycloudflare.com\n", encoding="utf-8")
+        return proc
+
+    with patch("subprocess.Popen", side_effect=popen):
+        assert tunnel.start(timeout=1.0) == "https://eigen.trycloudflare.com"
+    tunnel.stop()
+    assert tunnel._log_file != tunnels._log_for(port)
+
+
+def test_a_keeper_still_opening_its_link_is_adopted_not_doubled(tmp_path, monkeypatch):
+    """The web app gave up waiting for a keeper with no address yet and opened a second tunnel beside it. Now it adopts
+    the running keeper and shows its address once the keeper has one; only without a keeper does it open its own."""
+    from brain.utils import tunnel as tunnels
+
+    monkeypatch.setattr(tunnels, "link_file", lambda port=8080: tmp_path / f"link-{port}.json")
+    monkeypatch.setattr(tunnels, "_ADOPTED_PORT", None)      # restored to None after the test
+    monkeypatch.setattr(tunnels, "_cloudflared_alive", tunnels._alive)
+    tunnels._write_state({"port": 8080, "keeper_pid": os.getpid(), "url": None, "cloudflared_pid": None})
+    assert tunnels.adopt(8080, wait=0) is None and tunnels.adopted()
+    assert tunnels.get_public_url() is None
+    tunnels._write_state({"port": 8080, "keeper_pid": os.getpid(), "cloudflared_pid": os.getpid(),
+                          "url": "https://tetap.trycloudflare.com"})
+    assert tunnels.get_public_url() == "https://tetap.trycloudflare.com"
+    assert not tunnels.keeper_running(9999)
+    tunnels._write_state({"port": 8080, "keeper_pid": None, "url": None})          # no keeper: the app opens its own
+    assert tunnels.adopt(8080, wait=0) is None and not tunnels.adopted()
+
+
 def test_app_adopts_a_running_keeper(tmp_path, monkeypatch):
     import os
 

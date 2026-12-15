@@ -2600,7 +2600,7 @@ Examples:
             # because the gateway passes the tunnel's headers on (go/internal/gateway IsLocal).
             target = args.tunnel_port or args.port
             public_url = tunnels.adopt(target)   # the squidwings-tunnel service keeps one link across restarts
-            kept = public_url is not None
+            kept = tunnels.adopted()             # also while it still opens the link: never a second tunnel beside it
             if not kept:
                 console.print("[bold yellow]🌐 Starting Cloudflare Tunnel...[/bold yellow]")
                 tunnel = CloudflareTunnel(port=target)
@@ -2619,6 +2619,9 @@ Examples:
             else:
                 panel_lines.append("[dim]🔗 Bisa diakses dari luar jaringan / HP tanpa port forwarding.[/dim]")
                 send_access_link(public_url)
+        elif kept:
+            panel_lines.append("[dim]🔗 Layanan squidwings-tunnel masih membuka link tetap (biasanya menunggu jaringan). "
+                               "Link-nya dikirim ke Telegram begitu siap.[/dim]")
         elif enable_tunnel:
             reason = getattr(tunnel, "last_error", None)
             panel_lines.append("[bold red]✘ Cloudflare Tunnel gagal, tidak ada URL publik.[/bold red]")
