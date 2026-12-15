@@ -48,6 +48,9 @@ from addons.trading.quant import daily, memory, playbook, riskmath, sessions, tr
 KEEP = 500
 DEFAULT_STOP_ATR, DEFAULT_TARGET_ATR = memory.REFERENCE
 MAX_VALID_BARS = 6
+# Plans are timed on the wall clock (UTC) and followed on bars stamped in server time: ``bar_offset`` is the gap. Plans
+# written before CLOCK had none and were followed on the bars of two hours before they were made; they are followed again.
+CLOCK = 2
 
 SYSTEM = (
     "You are the trade analyst for one symbol on intraday bars. You write one trade plan for a person to read; "
@@ -133,12 +136,14 @@ def _levels(side: int, entry: float, atr: float, stop_atr: float, target_atr: fl
 def make_plan(answer: dict[str, Any], view: dict[str, Any], *, symbol: str, timeframe: str, bid: float, ask: float,
               digits: int, now: float, source: str, model: str = "", cost_usd: float = 0.0,
               trail_atr: float | None = None, lock_atr: float | None = None,
-              considerations: dict[str, Any] | None = None) -> dict[str, Any]:
+              considerations: dict[str, Any] | None = None, bar_offset: float = 0.0) -> dict[str, Any]:
     """Turn the model's answer (and the brain's view) into a plan with prices. A wait keeps the brain's best as a shadow.
 
     With ``trail_atr`` (the run's setting, or the model's own ``trail_atr``) the plan has a trailing exit: the
     target arms the trail instead of closing. With ``considerations`` (``playbook.considerations``) the plan
-    also gets its conditions (``tags``) and the checklist's warnings (``checks``).
+    also gets its conditions (``tags``) and the checklist's warnings (``checks``). ``now`` is the wall clock and
+    ``bar_offset`` how far the bars' clock runs ahead of it (``memory.clock_offset``), so the plan is followed on the
+    bars that came after it.
     """
     atr = float(view.get("atr") or 0.0)
     seconds = memory.TIMEFRAMES[timeframe]
@@ -161,6 +166,7 @@ def make_plan(answer: dict[str, Any], view: dict[str, Any], *, symbol: str, time
         "why": answer.get("why", ""), "risks": answer.get("risks", ""), "atr": atr, "bid": bid, "ask": ask,
         "hold_until": now + hold * seconds, "valid_until": now + min(MAX_VALID_BARS, valid) * seconds,
         "model": model, "cost_usd": round(cost_usd, 6), "status": "open" if side else "wait",
+        "bar_offset": float(bar_offset), "clock": CLOCK,
         "brain": ({"plan": chosen.get("name"), "p_target": chosen.get("p_target"), "p_stop": chosen.get("p_stop"),
                    "ev_atr": chosen.get("ev_atr")} if chosen else None),
         "exam_passed": bool((view.get("exam") or {}).get("passed")),
@@ -199,9 +205,10 @@ def make_plan(answer: dict[str, Any], view: dict[str, Any], *, symbol: str, time
 
 
 # ── following plans to their end ────────────────────────────────────────────
-def _follow(side: int, entry: float, stop: float, target: float, created: float, until: float, atr: float,
-            spread: float, bars: list[dict[str, float]]) -> dict[str, Any] | None:
-    """The end of a position on M5 bars after it was opened, or None while it is still running."""
+def follow(side: int, entry: float, stop: float, target: float, created: float, until: float, atr: float,
+           spread: float, bars: list[dict[str, float]]) -> dict[str, Any] | None:
+    """The end of a position on M5 bars after it was opened, or None while it is still running. ``created`` and ``until``
+    are on the bars' clock, and so is the ``closed_at`` it returns."""
     start = created // memory.BASE_SECONDS * memory.BASE_SECONDS + memory.BASE_SECONDS
     last = None
     for b in bars:
@@ -227,33 +234,56 @@ def _follow(side: int, entry: float, stop: float, target: float, created: float,
     return None
 
 
+def _reopen(plan: dict[str, Any], symbol: str) -> None:
+    """A plan from before ``CLOCK`` was followed on the bars of hours before it was made: open it again on the right ones."""
+    plan["bar_offset"] = memory.clock_offset(None, symbol, float(plan["created_at"]))
+    plan["clock"] = CLOCK
+    for part in (plan, plan.get("shadow") or {}):
+        if part.get("status") in CLOSED and part.get("entry") is not None:
+            for key in ("exit", "closed_at", "result_atr", "result_r", "trail"):
+                part.pop(key, None)
+            part["status"] = "open"
+
+
+def _ended(end: dict[str, Any], offset: float) -> dict[str, Any]:
+    """A follow's end with its close time back on the wall clock the plan was made on."""
+    return {**end, "closed_at": end["closed_at"] - offset} if end.get("closed_at") is not None else end
+
+
 def update(symbol: str, bars: list[dict[str, float]], folder: Path | None = None) -> list[dict[str, Any]]:
-    """Close the plans (and the waits' shadows) whose target, stop or hold has come. Returns all plans."""
+    """Close the plans (and the waits' shadows) whose target, stop or hold has come. Returns all plans.
+
+    A plan's times are on the wall clock and the bars on the server's (``bar_offset`` apart), so it is followed from the
+    first bar that opened after it was made."""
     with _lock:
         plans = load(symbol, folder)
         changed = False
         for p in plans:
+            if p.get("clock") != CLOCK:
+                _reopen(p, symbol)
+                changed = True
+            offset = float(p.get("bar_offset") or 0.0)
+            made, until = float(p["created_at"]) + offset, float(p["hold_until"]) + offset
             spread = max(0.0, float(p.get("ask", 0)) - float(p.get("bid", 0)))
             if p.get("status") == "open" and p.get("entry") is not None:
                 side = 1 if p["side"] == "buy" else -1
                 if p.get("exit_style") == "trail":
-                    start = p["created_at"] // memory.BASE_SECONDS * memory.BASE_SECONDS + memory.BASE_SECONDS
-                    end = trail.follow(side, p["entry"], p["stop"], p["target"], p["atr"], bars, start=start, until=p["hold_until"],
+                    start = made // memory.BASE_SECONDS * memory.BASE_SECONDS + memory.BASE_SECONDS
+                    end = trail.follow(side, p["entry"], p["stop"], p["target"], p["atr"], bars, start=start, until=until,
                                        bar_seconds=memory.BASE_SECONDS, spread=spread, trail_atr=p.get("trail_atr", trail.TRAIL_ATR),
                                        lock_atr=p.get("lock_atr", trail.LOCK_ATR))
                 else:
-                    end = _follow(side, p["entry"], p["stop"], p["target"], p["created_at"], p["hold_until"], p["atr"], spread, bars)
+                    end = follow(side, p["entry"], p["stop"], p["target"], made, until, p["atr"], spread, bars)
                 if end:
-                    p.update(end)
+                    p.update(_ended(end, offset))
                     p["result_r"] = round(end["result_atr"] / p["stop_atr"], 3) if end.get("result_atr") is not None else None
                     changed = True
             shadow = p.get("shadow")
             if shadow and shadow.get("status") == "open":
                 side = 1 if shadow["side"] == "buy" else -1
-                end = _follow(side, shadow["entry"], shadow["stop"], shadow["target"], p["created_at"], p["hold_until"],
-                              p["atr"], spread, bars)
+                end = follow(side, shadow["entry"], shadow["stop"], shadow["target"], made, until, p["atr"], spread, bars)
                 if end:
-                    shadow.update(end)
+                    shadow.update(_ended(end, offset))
                     changed = True
         if changed:
             _save(symbol, plans, folder)
@@ -342,24 +372,27 @@ def lessons(plans: list[dict[str, Any]], limit: int = 10) -> list[dict[str, Any]
 
 
 # ── the question ────────────────────────────────────────────────────────────
-def candles(bars: list[dict[str, float]], atr: float, count: int = 12) -> list[dict[str, Any]]:
+def candles(bars: list[dict[str, float]], atr: float, count: int = 12, offset: float = 0.0) -> list[dict[str, Any]]:
+    """The last bars for a prompt, each opening time in UTC (the bars' clock runs ``offset`` ahead), as ``time_utc`` is."""
     out = []
     for b in bars[-count:]:
-        out.append({"time": dt.datetime.fromtimestamp(b["t"], dt.UTC).strftime("%a %H:%M"), "close": b["c"],
+        out.append({"time": dt.datetime.fromtimestamp(b["t"] - offset, dt.UTC).strftime("%a %H:%M"), "close": b["c"],
                     "body_atr": round((b["c"] - b["o"]) / atr, 2) if atr else None,
                     "upper_wick_atr": round((b["h"] - max(b["o"], b["c"])) / atr, 2) if atr else None,
                     "lower_wick_atr": round((min(b["o"], b["c"]) - b["l"]) / atr, 2) if atr else None})
     return out
 
 
-def _daily_block(symbol: str, bars: list[dict[str, float]], now: float, price: float) -> dict[str, Any]:
-    """The D1 brief, or nothing when the symbol has no daily file (or it cannot be read)."""
+def _daily_block(symbol: str, bars: list[dict[str, float]], now: float, price: float, offset: float = 0.0) -> dict[str, Any]:
+    """The D1 brief, or nothing when the symbol has no daily file (or it cannot be read). The daily bars are server days,
+    so today is the server's (``now`` on the wall clock plus ``offset``)."""
     try:
         history = daily.load(symbol)
         if not history:
             return {}
-        today = [b for b in bars if int(b["t"] // 86400) == int(now // 86400)]
-        brief = daily.brief(history, now, price=price, day_hi=max((b["h"] for b in today), default=None),
+        at = now + offset
+        today = [b for b in bars if int(b["t"] // 86400) == int(at // 86400)]
+        brief = daily.brief(history, at, price=price, day_hi=max((b["h"] for b in today), default=None),
                             day_lo=min((b["l"] for b in today), default=None), key=("brief", symbol, len(history), history[-1]["t"]))
     except Exception:  # noqa: BLE001 - the daily picture is extra evidence; the analyst still answers without it
         return {}
@@ -368,7 +401,9 @@ def _daily_block(symbol: str, bars: list[dict[str, float]], now: float, price: f
 
 def build_context(view: dict[str, Any], *, symbol: str, timeframe: str, bid: float, ask: float, now: float,
                   bars: list[dict[str, float]], news: dict[str, Any] | None, plans: list[dict[str, Any]],
-                  trail_atr: float | None = None, considerations: dict[str, Any] | None = None) -> dict[str, Any]:
+                  trail_atr: float | None = None, considerations: dict[str, Any] | None = None,
+                  offset: float = 0.0) -> dict[str, Any]:
+    """The facts the analyst reads. ``now`` is the wall clock (UTC); the bars' clock runs ``offset`` ahead of it."""
     news = news or {}
     calendar = news.get("calendar") or {}
     record = summary(plans)
@@ -383,7 +418,7 @@ def build_context(view: dict[str, Any], *, symbol: str, timeframe: str, bid: flo
         "plan_math": {side: riskmath.plan_math(best.get("p_target"), best.get("p_stop"), best["stop_atr"], best["target_atr"])
                       for side, best in (("buy", view.get("best_buy")), ("sell", view.get("best_sell"))) if best},
         **playbook.compact(considerations),
-        "last_candles": candles(bars, float(view.get("atr") or 0.0)),
+        "last_candles": candles(bars, float(view.get("atr") or 0.0), offset=offset),
         "news_mood": (news.get("mood") or {}).get("label"), "high_impact_soon": calendar.get("near_high"),
         "next_high_impact": calendar.get("next_high"),
         "my_record": {k: v for k, v in record.items() if k not in ("by_session", "calibration", "math", "by_condition")},
@@ -393,7 +428,7 @@ def build_context(view: dict[str, Any], *, symbol: str, timeframe: str, bid: flo
         **({"my_record_like_now": {k: v for k, v in like_now.items() if v}} if any(like_now.values()) else {}),
         "my_last_plans": lessons(plans),
         "news_brief": news.get("brief", ""),
-        **_daily_block(symbol, bars, now, (bid + ask) / 2),
+        **_daily_block(symbol, bars, now, (bid + ask) / 2, offset),
         **_candle_block(symbol, (bid + ask) / 2),
     }
 
@@ -412,43 +447,48 @@ def _candle_block(symbol: str, price: float) -> dict[str, Any]:
 
 
 def consider(symbol: str, timeframe: str, bars: list[dict[str, float]], now: float, *, price: float | None = None,
-             digits: int = 5) -> dict[str, Any] | None:
-    """The checklist's picture for this bar (levels, clocks, seasonality, cycle), or None when it cannot be made."""
+             digits: int = 5, offset: float = 0.0) -> dict[str, Any] | None:
+    """The checklist's picture for this bar (levels, clocks, seasonality, cycle), or None when it cannot be made. ``now`` is
+    the wall clock; the bars' clock runs ``offset`` ahead of it."""
     try:
         return playbook.considerations(bars, memory.TIMEFRAMES[timeframe], now, price=price, digits=digits,
-                                       key=(symbol, timeframe))
+                                       key=(symbol, timeframe), offset=offset)
     except Exception:  # noqa: BLE001 - the checklist is extra evidence; the analyst still answers without it
         return None
 
 
 def run(backend: Any, symbol: str, timeframe: str, trader: Any, *, news: dict[str, Any] | None = None,
         folder: Path | None = None, brain: Any = None, now: float | None = None) -> dict[str, Any]:
-    """Ask the analyst once, now, and keep its plan. Raises ValueError with a reason the panel can show."""
+    """Ask the analyst once, now, and keep its plan. Raises ValueError with a reason the panel can show.
+
+    ``now`` is the wall clock; the brain and the bars are read at the same moment on the server's clock."""
     now = time.time() if now is None else now
     tick = backend.tick(symbol)
     bid, ask = float(tick["bid"]), float(tick["ask"])
     digits = 5
     with contextlib.suppress(Exception):
         digits = int(backend.symbol_spec(symbol).get("digits", 5))
+    offset = memory.clock_offset(backend, symbol, now)
     brain = brain or brain_mod.get_brain(symbol, timeframe)
     base = memory.history_m5(symbol, backend)
-    view = brain.analyse(backend, now=now, base=base, spread=ask - bid)
+    view = brain.analyse(backend, now=now + offset, base=base, spread=ask - bid)
     if not view.get("ok"):
         if brain.needs_training():
             brain.train_in_background(backend)
         raise ValueError(f"Otak {timeframe} belum siap: {view.get('reason')}. Pelatihan dimulai di latar; coba lagi sebentar lagi.")
     plans = update(symbol, base, folder)
-    bars = memory.resample(base, memory.TIMEFRAMES[timeframe], now)
-    picture = consider(symbol, timeframe, bars, now, price=(bid + ask) / 2, digits=digits)
+    bars = memory.resample(base, memory.TIMEFRAMES[timeframe], now + offset)
+    picture = consider(symbol, timeframe, bars, now, price=(bid + ask) / 2, digits=digits, offset=offset)
     context = build_context(view, symbol=symbol, timeframe=timeframe, bid=bid, ask=ask, now=now, bars=bars, news=news,
-                            plans=plans, considerations=picture)
+                            plans=plans, considerations=picture, offset=offset)
     answer = trader.decide(context, system=SYSTEM)
     if answer is None:
         raise ValueError(f"LLM tidak menjawab: {trader.last_error or trader.why_unavailable}")
     plan = make_plan(answer, view, symbol=symbol, timeframe=timeframe, bid=bid, ask=ask, digits=digits, now=now,
-                     source="analyst", model=trader.model, cost_usd=trader.cost_usd, considerations=picture)
+                     source="analyst", model=trader.model, cost_usd=trader.cost_usd, considerations=picture, bar_offset=offset)
     record(plan, folder)
     return {"plan": plan, "view": view}
 
 
-__all__ = ["SYSTEM", "make_plan", "record", "load", "update", "summary", "lessons", "build_context", "run", "candles", "consider"]
+__all__ = ["SYSTEM", "make_plan", "record", "load", "update", "follow", "summary", "lessons", "build_context", "run", "candles",
+           "consider"]

@@ -1,5 +1,22 @@
 # Catatan perubahan
 
+## 2026-12-15: keputusan trading langsung tidak lagi membaca data dua jam yang lalu
+
+**Diperbaiki**
+- MT4 mencap batang dengan jam server (UTC+2), sedangkan otak, analis, auto trade, dan simulasi mengambil "sekarang" dari jam komputer (UTC). Akibatnya dua jam batang terakhir dianggap belum tutup. Pukul 10.47 jam server, otak H1 memutuskan di batang yang tutup pukul 08.00 dengan harga 3697,0, padahal harga saat itu sekitar 3702. Backtest tidak terkena karena di sana semuanya memakai jam server. Keputusan langsung saja yang selalu terlambat dua jam, jadi selisih antara hasil backtest dan forward sebagian bisa datang dari sini.
+- Jurnal LLM Analyst Trade menilai rencana di batang dua jam *sebelum* rencana dibuat. Contohnya rencana sell 19 November: entry 3712,91 ada di batang jam server (3710,41 sampai 3714,09), tetapi penilaiannya dimulai dari batang 3738 sampai 3745. Rencana lama sudah diikuti ulang sekali di batang yang benar. Rencana sell 10 November yang tercatat "timeout +0,18R" ternyata menyentuh target pukul 11.00 jam server (+1,5R). Rencana 19 November memang kena stop pukul 07.05 jam server, jadi hasilnya kebetulan sama. LLM membaca catatan ini sebagai umpan balik, jadi catatan yang salah ikut mengarahkannya.
+- Tabel jam musiman memberi nama jam New York yang bergeser dua jam, dan pita sesi di grafik tergambar dua jam lebih awal dari batangnya.
+- Auto trade H4 sekarang memutuskan saat batang H4 jam server tutup, bukan di tengah batang.
+
+**Cara kerjanya**
+- Selisih jam diukur dari harga terakhir EA: jam server saat harga berubah dikurangi jam komputer saat harga tiba. Hasilnya tepat bahkan saat pasar tutup. Tanpa EA, dipakai aturan jam yang ditemukan saat menyejajarkan riwayat PAXG.
+- Label untuk LLM (waktu lilin, sesi, jam New York) tetap UTC, sama dengan `time_utc`.
+
+**Teruji**
+- Sembilan tes baru: selisih dari harga dan waktu tibanya (juga di akhir pekan), harga tanpa waktu tiba hanya dipakai selagi baru, batang H1 terbaru yang tutup, memori otak sampai sekarang di jam server, rencana yang diikuti di batang sesudahnya, rencana lama yang diikuti ulang sekali, label lilin UTC, jam New York di tabel musiman, dan auto trade H4 yang memutuskan di batang yang baru tutup. Kesembilannya gagal di kode lama.
+- 685 tes trading lulus. Ruff dan mypy bersih.
+- Server trading dijalankan ulang. Pukul 11.02 jam server, otak H1 memutuskan di batang yang tutup pukul 11.00 (close 3699,45, harga saat itu 3700,24).
+
 ## 2026-12-15: kolom makro dolar, VIX, dan S&P 500 sekarang benar-benar harian
 
 **Diperbaiki**

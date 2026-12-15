@@ -77,7 +77,10 @@ class Mt4BridgeBackend:
             t = store.ticks.get(symbol)
         if t is None:
             raise TradingError(f"Belum ada harga {symbol} dari EA. Harga baru dikirim saat berubah; saat pasar tutup, pasang ulang EA sekali.")
-        return {"symbol": symbol, "bid": float(t["bid"]), "ask": float(t["ask"]), "time": int(t["time"])}
+        # "time" is the server clock when the quote changed, "seen" the wall clock when it arrived: their difference is the
+        # server's offset from UTC (memory.clock_offset), which bars must be compared with
+        return {"symbol": symbol, "bid": float(t["bid"]), "ask": float(t["ask"]), "time": int(t["time"]),
+                "seen": float(t.get("seen") or 0.0)}
 
     def rates(self, symbol: str, timeframe: str, count: int) -> list[dict[str, Any]]:
         self._live_or_fail()

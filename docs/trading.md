@@ -208,6 +208,8 @@ Semua panggilan lewat klien yang sama dengan chat, jadi rotasi akun Router berla
 
 ## Otak trading dan LLM Analyst Trade
 
+**Jam server.** MT4 mencap harga dan batang dengan jam server (MetaQuotes-Demo: UTC+2, UTC+3 saat musim panas Eropa), sedangkan jam komputer dalam UTC. Selisihnya diukur dari harga terakhir EA (`memory.clock_offset`): EA mengirim harga hanya saat berubah, dicap jam server saat itu, dan bridge mencatat kapan harga itu tiba, jadi selisihnya tepat bahkan saat pasar tutup. Tanpa EA, aturan jam yang ditemukan saat menyejajarkan riwayat PAXG yang dipakai. Otak, analis, auto trade, dan simulasi membaca batang pada "sekarang" di jam server. Label untuk LLM (`time_utc`, waktu lilin, sesi, jam New York di tabel musiman) tetap UTC. Sebelum 15 Desember 2026, "sekarang" diambil dari jam komputer, sehingga dua jam batang terakhir dianggap belum tutup dan setiap keputusan langsung membaca masa lalu. Rencana lama di jurnal analis juga dinilai di batang dua jam sebelum rencana dibuat, jadi rencana itu diikuti ulang sekali di batang yang benar.
+
 Panel **LLM Analyst Trade** di kolom kanan (tab **AI trade**) memberi rencana trade lengkap dengan entry, **SL**, dan **TP**. Rencana ini **tidak dieksekusi**. **Isi tiket** menyalinnya ke tiket order (lot dihitung dari setelan risiko), lalu Preview dan konfirmasi tetap berlaku seperti biasa. Di chart, rencana yang masih berjalan digambar sebagai garis Analyst entry, SL, dan TP.
 
 Di belakangnya ada tiga lapis:

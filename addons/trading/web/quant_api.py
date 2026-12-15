@@ -735,11 +735,13 @@ def considerations(symbol: str = Query(..., min_length=1, max_length=32, pattern
                    days: int = Query(6, ge=1, le=30)) -> dict[str, Any]:
     """What the LLM is shown before a trade, in full, for the panel to draw: pivot and Fibonacci levels and where they
     meet, the market's clocks and next events, what each New York hour and weekday did before (with its test),
-    the dominant cycle (with its test), and when each session was open over the last ``days`` days."""
+    the dominant cycle (with its test), and when each session was open over the last ``days`` days. The bars and the chart
+    are on the server's clock (``offset`` ahead of UTC), so the session bands are moved onto it as well."""
     backend = _backend_or_none()
     now = time.time()
+    offset = memory.clock_offset(backend, symbol, now)
     seconds = memory.BASE_SECONDS if timeframe == "M5" else memory.TIMEFRAMES[timeframe]
-    bars = memory.resample(memory.history_m5(symbol, backend), seconds, now)
+    bars = memory.resample(memory.history_m5(symbol, backend), seconds, now + offset)
     price, digits = None, 5
     try:
         if backend is not None:
@@ -749,11 +751,12 @@ def considerations(symbol: str = Query(..., min_length=1, max_length=32, pattern
     except Exception:  # noqa: BLE001 - not connected: the last close stands in for the price
         pass
     try:
-        view = playbook.considerations(bars, seconds, now, price=price, digits=digits, key=(symbol, timeframe))
+        view = playbook.considerations(bars, seconds, now, price=price, digits=digits, key=(symbol, timeframe), offset=offset)
     except Exception as exc:  # noqa: BLE001 - said plainly on the panel
         raise HTTPException(502, f"Checklist gagal dihitung: {exc}") from exc
-    view.update(symbol=symbol, timeframe=timeframe, bars=len(bars), digits=digits,
-                session_bands=cycles.session_bands(now - days * 86400, now + 86400))
+    bands = [{**b, "start": b["start"] + offset, "end": b["end"] + offset}
+             for b in cycles.session_bands(now - days * 86400, now + 86400)]
+    view.update(symbol=symbol, timeframe=timeframe, bars=len(bars), digits=digits, session_bands=bands, clock_offset=offset)
     return view
 
 

@@ -269,8 +269,9 @@ class Brain:
                 base: list[dict[str, float]] | None = None, stale_ok: bool = False) -> memory.Dataset:
         """The memory as of now, rebuilt only when a bar of this timeframe closed, news or live context changed, or the
         spread moved a lot. With ``stale_ok`` a rebuild that is due runs in the background and the last memory answers
-        meanwhile (a long history takes seconds to build, and the panel must not wait for it)."""
-        now = time.time() if now is None else now
+        meanwhile (a long history takes seconds to build, and the panel must not wait for it). ``now`` is on the bars' clock
+        (``memory.bar_now``): the wall clock is hours behind the server time the bars are stamped with."""
+        now = memory.bar_now(backend, self.symbol) if now is None else now
         explicit = base is not None
         base = base if base is not None else memory.history_m5(self.symbol, backend)
         if spread is None:

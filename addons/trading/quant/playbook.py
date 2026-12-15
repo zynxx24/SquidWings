@@ -50,19 +50,20 @@ _cache_lock = threading.Lock()
 
 
 def considerations(bars: list[dict[str, float]], seconds: int, now: float, *, price: float | None = None,
-                   digits: int = 5, key: tuple[Any, ...] | None = None) -> dict[str, Any]:
-    """Levels, clocks, seasonality and the cycle as of ``now``, from the closed bars of one timeframe.
+                   digits: int = 5, key: tuple[Any, ...] | None = None, offset: float = 0.0) -> dict[str, Any]:
+    """Levels, clocks, seasonality and the cycle as of ``now`` (UTC), from the closed bars of one timeframe.
 
-    With ``key`` (say the symbol and timeframe) the tables are worked out once per closed bar and only
-    the clock and the price-relative parts are refreshed in between.
+    ``offset`` is how far the bars' clock runs ahead of UTC (MT4 server time, ``memory.clock_offset``). With ``key`` (say the
+    symbol and timeframe) the tables are worked out once per closed bar and only the clock and the price-relative parts are
+    refreshed in between.
     """
-    stamp = (key, len(bars), bars[-1]["t"] if bars else 0) if key is not None else None
+    stamp = (key, len(bars), bars[-1]["t"] if bars else 0, offset) if key is not None else None
     with _cache_lock:
         cached = _cache.get(stamp) if stamp is not None else None
     if cached is not None:
         slow = cached
     else:
-        slow = cycles.snapshot(bars, seconds, now)
+        slow = cycles.snapshot(bars, seconds, now, offset)
         if stamp is not None:
             with _cache_lock:
                 if len(_cache) > 64:

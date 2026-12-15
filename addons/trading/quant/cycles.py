@@ -239,8 +239,10 @@ def fib_count(bars_since: int) -> dict[str, Any]:
 
 
 # ── what each hour has done before ──────────────────────────────────────────
-def _bar_stats(bars: list[dict[str, float]], atr: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Each bar's move and range in the ATR known before it, and the New York hour it opened in."""
+def _bar_stats(bars: list[dict[str, float]], atr: np.ndarray | None = None,
+               offset: float = 0.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each bar's move and range in the ATR known before it, and the New York hour it opened in. ``offset`` is how far the
+    bars' clock runs ahead of UTC (MT4 server time: ``memory.clock_offset``)."""
     c = np.array([b["c"] for b in bars], dtype=float)
     h = np.array([b["h"] for b in bars], dtype=float)
     lo = np.array([b["l"] for b in bars], dtype=float)
@@ -255,7 +257,7 @@ def _bar_stats(bars: list[dict[str, float]], atr: np.ndarray | None = None) -> t
     before = np.concatenate([[np.nan], np.maximum(atr[:-1], 1e-12)])
     move = np.concatenate([[np.nan], np.diff(c)]) / before
     width = (h - lo) / before
-    slot = np.array([int(_second_of_day(float(b["t"]), "newyork") // 3600) for b in bars])
+    slot = np.array([int(_second_of_day(float(b["t"]) - offset, "newyork") // 3600) for b in bars])
     return move, width, slot
 
 
@@ -316,15 +318,18 @@ def _group_table(move: np.ndarray, width: np.ndarray, keys: np.ndarray, labels: 
     return rows
 
 
-def seasonality(bars: list[dict[str, float]], seconds: int, now: float | None = None) -> dict[str, Any]:
-    """Every New York hour and every weekday: the average move, its test, and how wide the bars run."""
+def seasonality(bars: list[dict[str, float]], seconds: int, now: float | None = None, offset: float = 0.0) -> dict[str, Any]:
+    """Every New York hour and every weekday: the average move, its test, and how wide the bars run.
+
+    ``now`` is UTC; ``offset`` is how far the bars' clock runs ahead of it (MT4 server time), so an hour is named for when the
+    bar really opened in New York and the hour coming next is the one New York is in."""
     if len(bars) < 5 * MIN_SLOT_ROWS:
         return {"ok": False, "reason": f"butuh {5 * MIN_SLOT_ROWS} bar, ada {len(bars)}"}
-    move, width, slot = _bar_stats(bars)
+    move, width, slot = _bar_stats(bars, offset=offset)
     hours = _group_table(move, width, slot, {h: f"{h:02d}:00 NY" for h in range(24)})
-    weekday = np.array([(sessions.trading_day(float(b["t"])) + 3) % 7 for b in bars])
+    weekday = np.array([(sessions.trading_day(float(b["t"]) - offset) + 3) % 7 for b in bars])
     days = _group_table(move, width, weekday, dict(enumerate(("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"))))
-    now = float(bars[-1]["t"]) + seconds if now is None else now
+    now = float(bars[-1]["t"]) - offset + seconds if now is None else now
     next_slot = int(_second_of_day(now, "newyork") // 3600)
     today = (sessions.trading_day(now) + 3) % 7
     found = [r for r in hours + days if r.get("significant")]
@@ -431,11 +436,11 @@ def cycle_columns(closes: np.ndarray, window: int = WINDOW) -> dict[str, np.ndar
 
 
 # ── the picture now ─────────────────────────────────────────────────────────
-def snapshot(bars: list[dict[str, float]], seconds: int, now: float) -> dict[str, Any]:
-    """The clocks, the seasonal tables and the cycle, as of ``now``."""
+def snapshot(bars: list[dict[str, float]], seconds: int, now: float, offset: float = 0.0) -> dict[str, Any]:
+    """The clocks, the seasonal tables and the cycle, as of ``now`` (UTC; the bars' clock runs ``offset`` ahead)."""
     out: dict[str, Any] = {"clock": clock(now)}
     try:
-        out["seasonality"] = seasonality(bars, seconds, now)
+        out["seasonality"] = seasonality(bars, seconds, now, offset)
     except Exception as exc:  # noqa: BLE001 - odd data costs this block, not the caller
         out["seasonality"] = {"ok": False, "reason": f"error: {exc}"[:160]}
     try:

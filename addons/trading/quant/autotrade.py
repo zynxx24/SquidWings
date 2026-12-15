@@ -204,21 +204,23 @@ class AutoTrader:
                 out.write(json.dumps(row, ensure_ascii=False, default=float) + "\n")
 
     # ── deciding ────────────────────────────────────────────────────────────
-    def _decide(self, bid: float, ask: float, now: float) -> dict[str, Any] | None:
-        """The side to take on this closed bar, with its stop and target in ATR, or None."""
+    def _decide(self, bid: float, ask: float, now: float, at: float | None = None) -> dict[str, Any] | None:
+        """The side to take on this closed bar, with its stop and target in ATR, or None. ``now`` is the wall clock and ``at``
+        the same moment on the server's clock the bars are stamped with (``memory.bar_now``)."""
         self.decisions += 1
+        at = memory.bar_now(self.backend, self.symbol, now) if at is None else at
         try:
-            self.brain_view = view = self.brain.analyse(self.backend, now=now, spread=ask - bid, fresh=True)
+            self.brain_view = view = self.brain.analyse(self.backend, now=at, spread=ask - bid, fresh=True)
         except Exception as exc:  # noqa: BLE001 - a brain failure skips this bar, the run goes on
             self.brain_view = view = {"ok": False, "reason": f"error: {exc}"[:200]}
         with contextlib.suppress(Exception):
-            memory.record_context(self.symbol, self.timeframe, now, spread=ask - bid, folder=getattr(self.brain, "folder", None))
+            memory.record_context(self.symbol, self.timeframe, at, spread=ask - bid, folder=getattr(self.brain, "folder", None))
         with contextlib.suppress(Exception):
             self.brain.maybe_train(self.backend)
         if self.mode == "rust":
-            return self._rust_decision(bid, ask, now)
+            return self._rust_decision(bid, ask, at)
         if self.mode == "rust_llm":
-            return self._rust_llm_decision(view, bid, ask, now)
+            return self._rust_llm_decision(view, bid, ask, now, at)
         if not view.get("ok"):
             return {"side": 0, "why": f"otak: {view.get('reason', '')}", "source": "brain"}
         best = view["best"]
@@ -230,7 +232,7 @@ class AutoTrader:
             return decision
         if self.mode == "ensemble":
             return self._ensemble_decision(view, decision)
-        answer = self._ask_llm(view, bid, ask, now)
+        answer = self._ask_llm(view, bid, ask, now, at=at)
         if answer is None:
             return {**decision, "side": 0, "why": "LLM tidak menjawab", "source": "llm"}
         llm_side = {"buy": 1, "sell": -1}.get(answer["side"], 0)
@@ -247,12 +249,12 @@ class AutoTrader:
                 decision["why"] = f"otak dan LLM tidak sepakat ({best['side']} vs {answer['side']}): {answer.get('why', '')}"
         return decision
 
-    def _rust_decision(self, bid: float, ask: float, now: float) -> dict[str, Any]:
+    def _rust_decision(self, bid: float, ask: float, at: float) -> dict[str, Any]:
         """The plan the Rust model picks on this bar. It enters only when the model passed its exam and the plan's edge clears the
         model's own bar; an unproven model never sends an order. It reads the memory of the bar that just closed (not the last one the
-        panel had) and brings its own ATR, so it needs no trained numpy brain."""
+        panel had) and brings its own ATR, so it needs no trained numpy brain. ``at`` is now on the bars' clock."""
         try:
-            out = rust_trader.analyse(self.symbol, self.timeframe, self.backend, brain=self.brain, now=now, spread=ask - bid, fresh=True)
+            out = rust_trader.analyse(self.symbol, self.timeframe, self.backend, brain=self.brain, now=at, spread=ask - bid, fresh=True)
         except Exception as exc:  # noqa: BLE001 - no call this bar; the run goes on
             return {"side": 0, "source": "rust", "why": f"model Rust gagal: {exc}"[:200]}
         if not out.get("ok"):
@@ -268,10 +270,10 @@ class AutoTrader:
                 "atr": out.get("atr"), "why": why[:200], "source": "rust", "plan": best["name"], "p_win": best.get("p_win"),
                 "p_low": best.get("p_low")}
 
-    def _rust_llm_decision(self, view: dict[str, Any], bid: float, ask: float, now: float) -> dict[str, Any]:
+    def _rust_llm_decision(self, view: dict[str, Any], bid: float, ask: float, now: float, at: float) -> dict[str, Any]:
         """The Rust model's call, and the analyst LLM's say on it: the LLM is asked only when the model would trade, and the order goes
         out only when it names the same side. Stop and target stay the Rust plan's (the chance it gave belongs to that plan)."""
-        rust = self._rust_decision(bid, ask, now)
+        rust = self._rust_decision(bid, ask, at)
         if not rust.get("side"):
             return {**rust, "source": "rust+llm"}
         if not view.get("ok"):         # the analyst reads the numpy brain's picture of the market; without it there is nothing to show it
@@ -281,7 +283,7 @@ class AutoTrader:
                  "p_win": rust.get("p_win"), "p_win_low": rust.get("p_low"), "why": rust.get("why"),
                  "asked": "Say the same side to take it, 'none' to hold back. The model's chance is calibrated on dates it never trained on."}
         try:
-            answer = self._ask_llm(view, bid, ask, now, extra={"rust_model": given})
+            answer = self._ask_llm(view, bid, ask, now, extra={"rust_model": given}, at=at)
         except Exception as exc:  # noqa: BLE001 - no call this bar; the run goes on
             return {**rust, "side": 0, "source": "rust+llm", "why": f"LLM gagal: {exc}"[:200]}
         if answer is None:
@@ -307,18 +309,21 @@ class AutoTrader:
                 "ensemble_p_up": out.get("p_up")}
 
     def _ask_llm(self, view: dict[str, Any], bid: float, ask: float, now: float,
-                 extra: dict[str, Any] | None = None) -> dict[str, Any] | None:
+                 extra: dict[str, Any] | None = None, at: float | None = None) -> dict[str, Any] | None:
+        """The analyst's answer on this bar, kept in its journal. ``now`` is the wall clock, ``at`` the same moment on the bars'."""
+        at = memory.bar_now(self.backend, self.symbol, now) if at is None else at
+        offset = at - now
         folder = getattr(self.brain, "folder", None)
         base = memory.history_m5(self.symbol, self.backend)
         plans = analyst.update(self.symbol, base, folder)
-        bars = memory.resample(base, memory.TIMEFRAMES[self.timeframe], now)
+        bars = memory.resample(base, memory.TIMEFRAMES[self.timeframe], at)
         news = None
         if self.news is not None:
             with contextlib.suppress(Exception):
                 news = self.news()
-        picture = analyst.consider(self.symbol, self.timeframe, bars, now, price=(bid + ask) / 2, digits=self.digits)
+        picture = analyst.consider(self.symbol, self.timeframe, bars, now, price=(bid + ask) / 2, digits=self.digits, offset=offset)
         context = analyst.build_context(view, symbol=self.symbol, timeframe=self.timeframe, bid=bid, ask=ask, now=now, bars=bars,
-                                        news=news, plans=plans, trail_atr=self.trail_atr, considerations=picture)
+                                        news=news, plans=plans, trail_atr=self.trail_atr, considerations=picture, offset=offset)
         context["note"] = f"Real orders: {self.lots} lot, stop in the terminal, trailing exit. 'none' sends nothing."
         context.update(extra or {})
         answer = self.llm.decide(context, system=analyst.SYSTEM)
@@ -326,7 +331,7 @@ class AutoTrader:
             return None
         plan = analyst.make_plan(answer, view, symbol=self.symbol, timeframe=self.timeframe, bid=bid, ask=ask, digits=self.digits,
                                  now=now, source="auto", model=getattr(self.llm, "model", ""), cost_usd=getattr(self.llm, "cost_usd", 0.0),
-                                 trail_atr=self.trail_atr, lock_atr=self.lock_atr, considerations=picture)
+                                 trail_atr=self.trail_atr, lock_atr=self.lock_atr, considerations=picture, bar_offset=offset)
         analyst.record(plan, folder)
         return {**answer, "_plan": plan}
 
@@ -470,17 +475,18 @@ class AutoTrader:
         bid, ask = float(tick["bid"]), float(tick["ask"])
         self._manage(bid, ask, now)
         seconds = memory.TIMEFRAMES[self.timeframe]
-        bucket = int((now - BAR_GRACE_S) // seconds)
+        at = memory.bar_now(self.backend, self.symbol, now)        # bars close on the server's clock (an H4 bar at 00:00 server time)
+        bucket = int((at - BAR_GRACE_S) // seconds)
         if bucket == self._bucket:
             return
         first, self._bucket = self._bucket < 0, bucket
-        if first and now - bucket * seconds > BAR_GRACE_S + FIRST_LATE_S:
+        if first and at - bucket * seconds > BAR_GRACE_S + FIRST_LATE_S:
             # Started in the middle of a bar: the bar the brain would read closed a while ago and the
             # price has moved on since, so the first decision waits for the next close.
             self._log({"type": "wait", "why": "dimulai di tengah bar: keputusan pertama menunggu bar berikutnya tutup",
-                       "next_decision": (bucket + 1) * seconds + BAR_GRACE_S})
+                       "next_decision": (bucket + 1) * seconds + BAR_GRACE_S - (at - now)})
             return
-        decision = self._decide(bid, ask, now)
+        decision = self._decide(bid, ask, now, at)
         if decision is None:
             return
         self.last_decision = {**{k: v for k, v in decision.items() if k != "_plan"}, "at": now, "bid": bid, "ask": ask,

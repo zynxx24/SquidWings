@@ -20,7 +20,6 @@ import contextlib
 import json
 import os
 import threading
-import time
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -179,7 +178,7 @@ def table(symbol: str, backend: Any = None, *, build: bool = True, now: float | 
     sig = signature(symbol)
     if sig is None:
         raise NotReady("belum ada model candle dengan tebakan out-of-fold")
-    rows = _closed_bars(symbol, backend, time.time() if now is None else now)
+    rows = _closed_bars(symbol, backend, memory.bar_now(backend, symbol) if now is None else now)
     if len(rows) < candle_boost.WARMUP_BARS + 2:
         raise NotReady("bar M5 terlalu sedikit")
     path = candle_boost.model_path(m5store.instrument(symbol))

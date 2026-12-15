@@ -40,11 +40,13 @@ is asked about, and they get their outcome on a later build.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import math
 import os
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -127,9 +129,39 @@ def history_m5(symbol: str, backend: Any = None, folder: Path | None = None) -> 
 
 
 def _clock() -> float:
-    import time
-
     return time.monotonic()
+
+
+# ── the broker's clock ──────────────────────────────────────────────────
+CLOCK_STEP_S = 1800             # server clocks sit a whole half hour away from UTC
+CLOCK_MAX_S = 14 * 3600
+CLOCK_FRESH_S = 300             # a quote without its arrival time tells the server time only while it is this new
+
+
+def clock_offset(backend: Any = None, symbol: str | None = None, now: float | None = None) -> float:
+    """Seconds from the wall clock (UTC) to the clock the broker stamps its quotes and bars with.
+
+    MT4 and MT5 stamp both in server time (MetaQuotes-Demo: UTC+2, UTC+3 in the European summer). Compared with a wall-clock
+    "now", the newest hours of bars looked unfinished, so every live view read the past. The MT4 bridge notes when each quote
+    arrived (``seen``) and the EA sends a quote only when it changes, stamped with the server time of that moment, so
+    ``time - seen`` is the offset even on a weekend. A quote without ``seen`` is measured against ``now`` while it is fresh.
+    Without either: the rule found when the proxy history was aligned (``freedata.clock_rule``)."""
+    now = time.time() if now is None else now
+    if backend is not None and symbol:
+        with contextlib.suppress(Exception):
+            tick = backend.tick(symbol)
+            seen = tick.get("seen")
+            raw = float(tick["time"]) - (float(seen) if seen else now)
+            step = round(raw / CLOCK_STEP_S) * CLOCK_STEP_S
+            if abs(step) <= CLOCK_MAX_S and (seen or abs(raw - step) <= CLOCK_FRESH_S):
+                return float(step)
+    return float(freedata.server_offset(now, freedata.clock_rule()))
+
+
+def bar_now(backend: Any = None, symbol: str | None = None, now: float | None = None) -> float:
+    """``now`` (the wall clock by default) on the broker's clock: the moment to compare bar times with."""
+    now = time.time() if now is None else now
+    return now + clock_offset(backend, symbol, now)
 
 
 def store_enabled() -> bool:

@@ -292,18 +292,20 @@ class PaperSim:
         return [{k: float(b[k]) for k in keys if k in b} for b in self.backend.rates(self.symbol, "M1", 300)]
 
     def _timeframe_bars(self) -> list[dict[str, float]]:
-        """Closed bars of the chosen timeframe: from the backend when it has them, else built from M5."""
-        seconds, now = TIMEFRAMES[self.timeframe], self.clock()
+        """Closed bars of the chosen timeframe: from the backend when it has them, else built from M5. Which bars have closed is
+        read on the server's clock the bars are stamped with (``memory.bar_now``), not the wall clock hours behind it."""
+        seconds = TIMEFRAMES[self.timeframe]
+        at = memory.bar_now(self.backend, self.symbol, self.clock())
         keys = ("t", "o", "h", "l", "c", "v")
         try:
             direct = [{k: float(b[k]) for k in keys if k in b} for b in self.backend.rates(self.symbol, self.timeframe, 600)]
-            direct = [b for b in direct if b["t"] + seconds <= now]
+            direct = [b for b in direct if b["t"] + seconds <= at]
             if len(direct) >= BARS_NEEDED:
                 return direct
         except Exception:  # noqa: BLE001 - the MT4 bridge only streams M1 and M5, so build it
             pass
         base = [{k: float(b[k]) for k in keys if k in b} for b in self.backend.rates(self.symbol, "M5", BASE_BARS)]
-        return resample(base, seconds, now)
+        return resample(base, seconds, at)
 
     def _levels(self, side: int, entry: float, stop_atr: float | None = None, target_atr: float | None = None
                 ) -> tuple[float | None, float | None]:
@@ -352,7 +354,8 @@ class PaperSim:
                 source, seconds = memory.history_m5(self.symbol, self.backend), memory.BASE_SECONDS
             self._picture_at = now
             self.picture = playbook.considerations(source, seconds, now, price=(bid + ask) / 2, digits=self.digits,
-                                                   key=(self.symbol, self.timeframe or "M5"))
+                                                   key=(self.symbol, self.timeframe or "M5"),
+                                                   offset=memory.clock_offset(self.backend, self.symbol, now))
         except Exception as exc:  # noqa: BLE001 - the picture is extra evidence, never a reason to stop
             self.picture = {"ok": False, "reason": f"error: {exc}"[:160]}
 
@@ -501,7 +504,8 @@ class PaperSim:
             plan = analyst.make_plan(answer, self._llm_view, symbol=self.symbol, timeframe=self.timeframe, bid=bid, ask=ask,
                                      digits=self.digits, now=now, source="sim", model=getattr(self.llm, "model", ""),
                                      cost_usd=getattr(self.llm, "cost_usd", 0.0), trail_atr=self.trail_atr or None,
-                                     lock_atr=self.lock_atr, considerations=self.picture)
+                                     lock_atr=self.lock_atr, considerations=self.picture,
+                                     bar_offset=memory.clock_offset(self.backend, self.symbol, now))
             analyst.record(plan, getattr(self.brain, "folder", None))
             self.analyst_last = plan
         if opened:
@@ -595,15 +599,17 @@ class PaperSim:
         return float(memory.HOLD_BARS[self.timeframe] * TIMEFRAMES[self.timeframe])
 
     def _brain_cycle(self, bid: float, ask: float, now: float) -> int:
-        """Ask the brain about the bar that closed, give it this bar's live context, retrain when due. Its side."""
+        """Ask the brain about the bar that closed, give it this bar's live context, retrain when due. Its side. ``now`` is the
+        wall clock; the brain reads the bars at the same moment on the server's clock."""
+        at = memory.bar_now(self.backend, self.symbol, now)
         try:
-            self.brain_view = self.brain.analyse(self.backend, now=now, spread=ask - bid, fresh=True)
+            self.brain_view = self.brain.analyse(self.backend, now=at, spread=ask - bid, fresh=True)
         except Exception as exc:  # noqa: BLE001 - a brain failure costs its vote, not the run
             self.brain_view = {"ok": False, "reason": f"error: {exc}"[:200]}
         fear_greed = (self.news_view.get("fear_greed") or {}).get("value") if isinstance(self.news_view.get("fear_greed"), dict) else None
         mood = (self.news_view.get("mood") or {}).get("score", 0.0) if isinstance(self.news_view.get("mood"), dict) else 0.0
         with contextlib.suppress(Exception):
-            memory.record_context(self.symbol, self.timeframe, now, spread=ask - bid, mood=float(mood or 0.0),
+            memory.record_context(self.symbol, self.timeframe, at, spread=ask - bid, mood=float(mood or 0.0),
                                   fear_greed=float(fear_greed) if fear_greed is not None else None,
                                   folder=getattr(self.brain, "folder", None))
         with contextlib.suppress(Exception):
