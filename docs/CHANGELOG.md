@@ -1,5 +1,200 @@
 # Catatan perubahan
 
+## 2026-12-15: kolom candle kembali ke Pelatih Rust, model yang tidak bisa berdagang tidak dipertahankan lagi
+
+Permintaan: selesaikan, optimalkan supaya skornya tinggi, lalu commit. Skor di papan Pelatih Rust (jumlah transaksi x batas bawah rata-rata R di uji mundur) tidak bisa dinaikkan dengan jujur lewat setelan. Pada data yang sama dengan resep yang sama, hanya seed acaknya yang beda, skor setelan terpilih H1 adalah 17,7, lalu 7,8, lalu 6,0, dan satu setelan M15 64,7 lalu -2,1. Mengejar angka yang lebih tinggi berarti memilih undian yang beruntung. Yang dikerjakan: dua hal yang benar-benar menahan model dibereskan.
+
+**Diperbaiki**
+
+- **Pelatih Rust belajar tanpa kolom candle sejak pukul 07.17.** Prosedur Penuh pukul 07.01 menyimpan model candle besar yang baru, lalu percobaan proxy-nya (165 ribu bar) melewati batas 3600 detik, dan seluruh prosedur berhenti sebelum langkah out-of-fold. Tanpa tebakan out-of-fold untuk model yang tersimpan, kolom candle hilang. Sekarang percobaan proxy yang gagal dicatat dan prosedur lanjut ke `oof`. Latihan otomatis juga membuat tebakan out-of-fold untuk model candle yang belum punya, paling dulu; dulu pekerjaan pohon candle miliknya sendiri pun menyimpan model baru tanpa membuatnya. Tebakan untuk model yang sekarang sudah dibuat: 814 detik di 3 thread saat GPT jalan, rugi out-of-fold 0,98748.
+- **Model H1 dipertahankan padahal tidak bisa berdagang.** Ia belajar dari kolom candle model candle yang lama. Setelah kolom itu hilang, tiap putaran baru yang ujiannya tipis (0 transaksi) membuatnya "dipertahankan" (tercatat pukul 10.31 dan 10.47). Model lama yang tidak bisa dinilai pada memori yang sekarang tidak pernah dipertahankan lagi.
+- Kartu prosedur menulis percobaan proxy yang gagal ("gagal (...), model data nyata tetap dipakai"), dan Latihan otomatis menamai pekerjaan barunya "Tebakan out-of-fold candle".
+
+**Teruji**
+
+- Diukur sekali pada data beku (M15 21.696 baris, H1 5.370, dengan 22 kolom candle). Dengan kolom candle tersedia, setelan terpilih di kedua timeframe tetap setelan yang tidak membacanya. Pada setelan kembar yang hanya beda kolom candle, kolom candle lebih baik di 4 dari 10 (M15) dan 6 dari 10 (H1). Dua setelan M15 tanpa ambang peluang jauh lebih buruk dengan kolom candle (8,8 lawan 64,7; 7,2 lawan 22,6). Jadi belum ada bukti kolom candle membantu; Pelatih Rust tetap memilih lewat uji mundur.
+- Skor tertinggi di papan M15 (64,7, "d3 baru tanpa candle", 177 transaksi, +92,5 R) tidak dipilih karena menangnya 58%, di bawah rasio 70% (10 transaksi, paling banyak 3 rugi) yang diminta. Dengan seed lain setelan yang sama mendapat -2,1.
+- Lebih banyak model per rata-rata (bags 4 dan 8, bukan 2 dan 4) tidak menaikkan skor: M15 23,1 jadi 13,0 dengan juara yang sama, H1 14,7 jadi 2,5.
+- Tes baru untuk keempat perbaikan: tebakan out-of-fold hanya berlaku untuk model yang dibuatkan, percobaan proxy yang gagal tidak menghentikan prosedur, pekerjaan out-of-fold di Latihan otomatis (paling dulu, jeda satu jam setelah gagal, tidak jalan bila kolom candle dimatikan), dan model yang tidak bisa membaca memori tidak dipertahankan. `scripts/check_all.sh` lulus semua 18 pemeriksaan: 3.958 tes Python, tes Rust (158 untuk program, 110 untuk core, dan add-on), Go, clippy, dan ukuran proyek.
+- Perbaikan model yang dipertahankan dan pekerjaan out-of-fold baru berlaku setelah server trading dimulai ulang; tebakan out-of-fold untuk model candle yang sekarang sudah dibuat tanpa menunggu itu.
+
+## 2026-12-15: belajar lebih kencang: mesin pohon baru, memori sekali bangun, giliran dengan GPT
+
+Permintaan: learning dibuat jauh lebih kencang dengan data yang ada (hanya data trading), dibangun sungguhan, bukan sekadar disetel. Yang dipercepat adalah prosesnya. Keunggulan di pasar tidak ikut bertambah karenanya, dan modelnya masih belum lulus sebagai model yang bisa dipercaya. Panduan ada di `docs/trading.md`, bagian "Pelatih Rust" dan "Latihan otomatis".
+
+**Baru**
+
+- **Mesin pohon Pelatih Rust ditulis ulang** (`rust/src/trade/ev.rs`). Gradien ke-24 rencana, bobot, dan hitungan baris dibawa sebagai satu blok angka f32 per baris, lalu dijumlah ke histogram empat kolom sekaligus, dengan instruksi AVX2 bila prosesornya punya (`rust/src/simd.rs`; `SQUIDWINGS_SIMD=off` memakai jalur biasa, angkanya sama persis). Dari tiap belahan hanya anak yang lebih kecil yang dihitung; histogram anak yang lebih besar adalah induknya dikurangi anak kecil. Setelan pada satu tanggal uji mundur memakai bin yang sama (`walk::fold_bins`), jadi bin dibuat sekali per tanggal, bukan sekali per setelan. Diukur sekali di data M15 yang sama (21.683 baris, 21 setelan, 6 tanggal, 3 thread): 79 detik CPU, dulu 310, dan selesai dalam 29 detik, dulu 165. H1: 25 detik CPU, dulu 69.
+- **Mesin pohon model candle** (`rust/src/candle/gbdt.rs`). Gradien kuantil hanya tau atau tau - 1, jadi tiap bin cukup dua hitungan: jumlah baris dan jumlah baris di atas tebakan. Keduanya dibawa dalam satu bilangan bulat, jadi menghitung satu baris cukup satu penjumlahan dan hasilnya tepat. Anak yang besar juga didapat dari induk dikurangi anak kecil. `candle fit --profile cepat` di 65.361 bar M5: 148 detik CPU, dulu 340, dan selesai dalam 62 detik, dulu 151.
+- **Memori trading disusun dengan numpy untuk semua bar sekaligus**: hasil tiap rencana (`memory.outcomes`) dan ukuran regime di `confluence` (Hurst, variance ratio, autokorelasi, entropi tanda, rata-rata dan simpangan bergulir). Memori M15 sekarang 4 detik, H1 2,4 detik.
+- **Latihan otomatis bergiliran dengan GPT.** Putaran Pelatih Rust (Belajar terus) tetap jalan saat model GPT candle dilatih atau prosedur latih berjalan, karena satu putaran sekarang cuma puluhan detik di beberapa thread berprioritas rendah. Pekerjaan berat (otak neural, ensemble, pohon candle) tetap menunggu, dan kartu Latihan otomatis menulis alasannya. "Mesin sibuk" sekarang dihitung dari waktu CPU yang tidak di-nice (pekerjaan Anda sendiri, dibaca dari `/proc/stat`), bukan beban rata-rata yang ikut menghitung latihan berprioritas rendah. Tidak ada pekerjaan yang mulai bila memori bebas di bawah 700 MB.
+
+**Diperbaiki**
+
+- Saat tidak ada harga live, memori trading dibangun dua kali tiap putaran Pelatih Rust: sekali dengan spread 0, lalu sekali lagi dengan spread terakhir. Di M15 itu sekitar 79 detik. Sekarang spread ditentukan dulu (harga live, atau spread terakhir yang terlihat) dan memori dibangun sekali. Pemanggil lain yang tidak membawa spread memakai spread memori yang terakhir, bukan membangun ulang dengan spread 0.
+
+**Teruji**
+
+- Hasilnya sama dengan kode lama. H1: semua angka laporan identik (juara, ronde, ujian, walk-forward, 40 dari 40 baris papan pencarian). M15: juara, ronde, ujian, dan walk-forward sama, sedangkan 2 dari 21 baris papan pencarian beda tipis karena histogram f32 bisa membalik pilihan potongan yang nyaris seri. Model candle: pohonnya identik dengan pembangun lama bila jumlahnya dihitung tepat, dan di tau 0,5 identik dengan kode lama apa adanya. Di tau 0,1 dan 0,9 kode lama membulatkan jumlah f64, jadi jalurnya bisa bercabang setelah ratusan pohon. Di data asli rugi ujiannya 0,98898, dulu 0,98896.
+- `memory.outcomes` sama persis dengan loop lama; ukuran regime dan rata-rata bergulir sama sampai 1e-12. 158 tes program Rust lulus, clippy bersih, dan tes Python yang tersentuh lulus.
+- Semua waktu diukur sekali per versi dengan GPT candle berjalan di latar, jadi angka waktu tunggu ikut dipengaruhi beban saat itu. Profil `besar` model candle belum diukur ulang.
+
+## 2026-12-15: kolom kanan halaman trading dibagi tiga tab
+
+Permintaan: fitur learning dibungkus jadi satu tab, AI trade satu tab, supaya halaman trading enak diklik. Panel-panelnya tidak berubah isi; hanya dikelompokkan. Halaman dibaca dari disk tiap dimuat, jadi tab langsung terlihat setelah halaman dimuat ulang (tanpa memulai ulang server).
+
+**Baru**
+
+- Tab **Manual** (tiket, usulan kuantitatif, Level, waktu & siklus, Berita, Backtest, Akun), **Learning** (Model candle, Pelatih Rust, Ensemble, Latihan otomatis) dan **AI trade** (LLM Analyst dengan Otak neural, Auto trade, Simulasi live, Tinjauan LLM). Pilihan tab diingat di browser; panah kiri dan kanan, Home, dan End berpindah tab; di HP tab-nya selebar layar.
+- Titik di nama tab bila ada yang sedang jalan: **Learning** saat ada model yang dilatih (model candle, Pelatih Rust, otak neural, atau pekerjaan Latihan otomatis); **AI trade** kuning saat simulasi berjalan dan merah saat auto trade berjalan. Auto trade yang sedang mengirim order tidak lagi bisa luput karena panelnya ada di tab lain.
+- **Isi tiket** (dari rencana Analyst atau skenario candle) membawa ke tab Manual tempat tiketnya, dan di HP menggulung halaman ke tab itu.
+- Panel Level, waktu & siklus punya pilihan timeframe sendiri. Isinya sama dengan timeframe LLM Analyst (satu pilihan untuk rencana, otak neural, dan level), jadi mengubahnya di salah satu tab mengubah keduanya.
+- Panel Pelatih Rust, Ensemble, Latihan otomatis, dan Tinjauan LLM yang berada di tab yang tidak terlihat dimuat pelan seperti panel yang dilipat, lalu dimuat seketika saat tabnya dibuka.
+
+**Diperbaiki**
+
+- Kontras teks di panel yang kini tampil di tab: pil merah (SELL, risk-off) hanya 3,9 sampai 4,4:1 dan kini memakai warna teks merah yang lolos 4,5:1; teks abu di kartu rencana Analyst yang berwarna hijau atau merah 4,32:1; abu di baris harga pada tabel level 4,15:1.
+
+**Teruji** (Chromium, data nyata dari server trading, 1440 dan 360 px, tema gelap dan terang)
+
+- Tab berpindah dengan klik dan papan ketik (panah tidak ikut menggeser chart), pilihan bertahan setelah halaman dimuat ulang, titik aktivitas menyala dan padam mengikuti status, Isi tiket pindah ke tab Manual dengan SL dan TP terisi, tidak ada galat konsol, tidak ada luapan horizontal, dan semua teks di kolom kanan (591 teks di tab terpadat) minimal 4,5:1.
+
+## 2026-12-15: pencarian Rust yang tidak berhenti, tanpa mengaku untung karena kebetulan
+
+Panduan ada di `docs/trading.md`, bagian "Pelatih Rust" (paragraf "Belajar terus"). Permintaan: biarkan belajar dengan uji mundur selalu jalan supaya model menemukan model terbaiknya. Pencarian yang tidak berhenti tidak bisa menciptakan keunggulan yang tidak ada di data, jadi bagian yang paling banyak dikerjakan adalah penjaga supaya setelan yang kebetulan bagus tidak dianggap terbukti.
+
+**Baru**
+
+- **Belajar terus.** Selama mesin tenang, tiap 15 menit satu putaran lebar: setelan baku, 12 setelan acak yang baru (undiannya berbeda tiap putaran dan tetap bila putaran yang sama diulang), dan setelan yang sedang dipakai, semuanya pada tanggal uji mundur yang sama. Di program Rust: `squidwings trade fit --explore 12 --explore-seed N --incumbent model.json` (batas 64 setelan acak; model yang tidak terbaca hanya menjadi peringatan).
+- **Model yang berjalan tidak diganti karena selisih kecil.** Juara baru harus unggul lebih dari 15% skor dari setelan yang sedang dipakai pada tingkat juara yang sama (`walk::settle`). Bila setelan itu menang lagi dan modelnya masih segar (kurang dari 2 jam), tidak ada yang ditulis ulang; bila sudah lebih tua, model dilatih ulang dengan baris terbaru.
+- **Ujian tidak ikut memilih dan tidak diundi ulang.** Tiap setelan dilatih dengan benih tetap, jadi ujian satu setelan pada baris yang sama menghasilkan angka yang sama, siapa pun yang bertanya. Putaran tidak bisa mengulang undian sampai ujian kebetulan bagus.
+- Kartu "Belajar terus: pencarian tanpa henti" di panel Pelatih Rust (jumlah putaran dan percobaan, setelan yang paling sering juara, enam putaran terakhir dan hasilnya, batas t yang sedang berlaku) dan tombol **Jeda belajar terus** / **Lanjutkan belajar terus** (`POST /api/quant/rust/always`). Server yang lebih tua dari fitur ini menampilkan "belum memuat belajar terus, mulai ulang servernya", bukan tombol yang tidak berfungsi.
+- Sakelar: `TRADING_RUST_ALWAYS` (`on` bawaan, `off` mematikan), `TRADING_RUST_EXPLORE` (jumlah setelan acak per putaran, 0 sampai 64, bawaan 12), dan berkas jeda `always.json` dari tombol. Bila baris tidak berubah selama 8 putaran (pasar tutup) jaraknya menjadi 4 jam; putaran yang gagal dicoba lagi 1 jam kemudian.
+
+**Penjaga kebetulan**
+
+- Makin banyak setelan berbeda yang pernah menang pada ujian yang hampir sama (tumpang tindih 50% atau lebih), makin tinggi t yang dituntut: t minimum ditambah perkiraan nilai terbesar dari n tarikan acak (rumus Blom). n = 1 menuntut 1,0; n = 2 menuntut 1,59; n = 5 menuntut 2,18; n = 10 menuntut 2,55; n = 20 menuntut 2,87. Setelan yang sama menang lagi dihitung satu. Ini penjaga kasar, bukan bukti: bukti yang jujur tetap "Untung sejak dilatih".
+- Kandidat yang ujiannya terlalu tipis untuk dinilai (kurang dari 20 transaksi) tidak menggantikan model yang ujiannya cukup, selama model lama belum rugi pada data baru.
+- Putaran yang tidak mengubah apa-apa tidak lagi memenuhi catatan perubahan di panel.
+
+**Terukur 2026-12-15** (XAUUSDcheck dari EA, ujian dari 2026-10-26, di laptop ini dengan prioritas terendah, mesin tetap dipakai)
+
+| | Putaran | Setelan dicoba | Juara | Ujian akhir |
+|---|---|---|---|---|
+| M15 | 1: 46,3 detik | 115 | d5 e5 h400 l50 n120 baru c1 v3 p70 | 183 transaksi, menang 71%, +36,4 R, t 2,13 |
+| M15 | 2: 46,9 detik | 120 | d4 e3 h150 l100 n120 c0.5 v3 p70, skor 23,3 melawan 16,5 setelan yang berjalan, jadi diganti | 122 transaksi, menang 73,8%, +26,3 R, t 1,85 |
+| H1 | 1: 12,6 detik | 115 | d3 e5 h150 l50 n120 c0.25 v2 p65 | 0 transaksi di ujian |
+
+Empat putaran M15 berikutnya (enam putaran, 715 percobaan setelan, 46 sampai 54 detik per putaran): juara berganti satu kali, di putaran 2. Di empat putaran sesudahnya setelan yang berjalan menang lagi, jadi tidak ada yang diganti, walaupun 48 setelan acak baru ikut diuji. Satu pencarian biasa tetap 55 setelan (sekitar 22 detik di M15); putaran lebar sekitar dua kali itu. Keduanya belum dipercaya: M15 kalah dari rencana tetap (jual SL2/TP3 +63,5 R dibanding +26,3 R), H1 hanya punya 0 transaksi ujian (perlu 20). Mode Auto trade `rust` tetap menolak jalan selama modelnya belum dipercaya. Putaran kedua juga menunjukkan kebetulan itu nyata: dua setelan berbeda menang pada ujian yang hampir sama dalam dua putaran, sehingga t yang dituntut sudah naik dari 1,0 menjadi 1,59.
+
+**Perlu mulai ulang**
+
+Kode baru (Python dan Rust) baru dipakai setelah server trading dimulai ulang; server yang berjalan sekarang berkode lama dan tidak membuat putaran ini.
+
+## 2026-12-15: kegagalan menilai bar baru tidak lagi diam, hasil akhir GPT xl
+
+**Diperbaiki**
+
+- Penilaian bar baru untuk model Rust ("untung sejak dilatih") yang gagal kini terlihat. Sebelumnya hanya satu baris log, dan panel terus menampilkan angka lama seolah terkini: semalam server yang masih berkode lama tidak bisa membaca model baru ("ukuran memori berubah sejak model ini dilatih") dan angkanya membeku berjam-jam tanpa ada yang tahu. Kini panel menulis "Penilaian bar baru gagal (kapan): alasan", dan peringatan itu hilang begitu satu penilaian berhasil. Model baru mulai tanpa catatan gagal dari model lama.
+- Pandangan terbaru yang gagal dibuat menampilkan alasannya, bukan "menghitung pandangan terbaru..." selamanya, dan dicoba lagi paling cepat 30 detik kemudian, bukan di tiap polling 4 detik (dulu tiap polling memulai kerja yang sama dan hasilnya dibuang). Pandangan yang masih disiapkan (tabel candle) tetap dicoba di polling berikutnya.
+
+**Terukur**
+
+- Pelatihan GPT xl selesai di batas 4 jam (14 Des 23:16 sampai 15 Des 03:16), 386 epoch pada 65.265 bar M5. Epoch terbaik 337 (skor ujian 0,99858 dari tebakan tanpa otak): error ujiannya hanya 0,06% lebih baik dari model Rust yang menjadi titik mulainya, tanpa keunggulan arah; pita 10 sampai 90% 96,6% dari tanpa otak. Setelah itu model terlalu menghafal (selisih cek dan latih 1,8 poin, batas 1). Hasilnya sejalan dengan yang lama: model candle tidak punya keunggulan arah, hanya pitanya yang sedikit lebih baik.
+
+## 2026-12-14: rasio 10 transaksi paling banyak 3 rugi, peluang yang dikalibrasi, candle AI sebagai kolom
+
+Panduan ada di `docs/trading.md`, bagian "Pelatih Rust". Pelatih Rust (uji mundur uang) kini digabung dengan model candle dan diminta belajar mendekati data asli: peluang yang dikatakannya harus sama dengan yang terjadi di baris yang tidak dilihatnya, dan 10 transaksi paling banyak 3 rugi. Belum ada bukti untung di pasar nyata.
+
+**Baru**
+
+- Kepala kedua di pohon Rust belajar apakah sebuah rencana menang, dengan kalibrasi isotonik (`rust/src/trade/calib.rs`) pada baris validasi yang tidak ikut melatih. Model hanya masuk bila peluang menang terkalibrasinya melewati batas (0, 0,65, 0,70, 0,75, 0,80 dicoba per setelan), dan batas edge per tanggal dipilih dengan syarat pangsa menang validasi sedikitnya 70%. `squidwings trade fit --ratio 0.7`; `TRADING_RUST_WIN_RATIO` (0 mematikan syarat). Berkas model desain lama ditolak dengan pesan "latih ulang".
+- Ujian dan uji mundur kini melaporkan menang dan rugi, batas bawah menang (Wilson, 95%), berapa blok 10 transaksi yang paling banyak 3 rugi, 10 berturut-turut yang terburuk, rugi beruntun terpanjang, peluang yang dikatakan lawan yang terjadi, serta tabel dan galat kalibrasi. Model ditolak bila rasio menang ujiannya di bawah yang diminta.
+- `quant/candle_features.py`: 22 kolom dari model candle (peluang naik, tebakan tengah, lebar pita, tertinggi dan terendah, di 15 menit, 30 menit dan 1 jam) dengan tebakan out-of-fold untuk bar yang dipakai melatih model candle. Satu himpunan kolom "tanpa candle" dicoba berdampingan; model yang dilatih dengan model candle lain dinyatakan basi dan dilatih ulang. `TRADING_RUST_CANDLE=off` mematikan kolom ini.
+- Auto trade berhenti sendiri bila lebih dari **rugi maks. dari 10 transaksi** (bawaan 3, 0 mematikan) dari 10 transaksi terakhir run itu rugi; posisi yang terbuka diurus sampai tutup dulu. Isian baru di kartu Auto trade, dan kartu menampilkan 10 transaksi terakhir lawan batasnya.
+- Mode Auto trade **Model Rust & LLM sepakat**: LLM ditanya hanya saat Rust mau masuk, dan order keluar hanya bila LLM menyebut sisi yang sama; stop dan target tetap rencana Rust.
+- Kartu Pelatih Rust: kotak rasio (menang dari berapa transaksi, batas bawah, blok 10, peluang yang dikatakan lawan yang terjadi, tabel kalibrasi, apakah candle AI dibaca), papan setelan dipangkas ke 12 teratas dengan kolom Menang.
+
+**Diperbaiki**
+
+- Pelatih GPT yang mati di detik pertama ("worker Rust: belum tersedia") saat program Rust sedang dibangun ulang: tebakan awal GPT menunggu build selesai, dan `process_alive` kini menganggap proses zombie sudah mati sehingga kunci build yang ditinggalkan pelatih yang gagal tidak menahan build berikutnya. Langkah GPT di prosedur latih kini gagal dengan baris terakhir log bila pelatih berhenti dalam 30 detik, bukan melapor selesai.
+- Auto trade dan simulasi live memutuskan dari memori bar yang baru tutup. Sebelumnya otak menjawab dari memori bar sebelumnya selagi yang baru dibangun di latar (mode Rust sudah benar).
+- Total hasil sejak dilatih menghitung menang dan rugi hanya dari segmen yang mencatatnya.
+- Kolom candle AI tidak lagi dibaca dari tebakan out-of-fold milik model candle yang lebih lama: setelah model candle dilatih ulang, tanda tangan kolom kosong sampai `out_of_fold` membuat tebakan baru untuk model itu, sehingga model Rust tidak pernah belajar dari kolom yang bukan milik model candle yang dipakai.
+- Kontras teks di halaman trading: merah untuk teks (SELL, angka rugi, "10 terakhir") hanya 4,48:1 di kartu, abu-abu di sisi Beli 3,8:1 sampai 4,2:1, dan tema terang punya 28 teks di bawah 4,5:1 (abu-abu, pil kuning, tanda merek). Kini warna teks merah (`--sell-text`) dan token tema terang di `exchange.css` memenuhi 4,5:1; dicek di browser pada 1440 dan 360 piksel, tema gelap dan terang, 0 teks di bawah batas, tanpa error konsol dan tanpa geser mendatar. Tes `test_red_and_muted_text_hold_four_and_a_half_to_one_on_every_panel` menjaganya.
+
+**Terukur 2026-12-14** (XAUUSDcheck dari EA, ujian dari 2026-10-26, uang pada 0,01 lot, satu pencarian 17 sampai 40 detik)
+
+| | Ujian akhir | Peluang yang dikatakan | Blok 10 transaksi | Pembanding |
+|---|---|---|---|---|
+| M15, 21.653 baris | 128 transaksi, menang 93 (72,7%, batas bawah 65,8%), +26,1 R (+231 USD), t 1,83, rugi beruntun 4 | 72,3% | 8 dari 12 blok paling banyak 3 rugi; terburuk 6 rugi | selalu jual +32,5 R, rencana tetap (jual SL2/TP3) +73,5 R, acak -1,8 R |
+| H1, 5.359 baris | 36 transaksi, menang 22 (61,1%), -2,2 R | 73,6% | 2 dari 3 blok; terburuk 7 rugi | selalu jual +34,7 R, rencana tetap +30,9 R |
+
+Kalibrasi di seluruh baris ujian dekat dengan kenyataan (galat rata-rata 1,2 poin di M15 dan 0,7 poin di H1), jadi peluang yang dikatakan model bisa dibaca apa adanya. Namun pada transaksi yang diambil, M15 mencapai rasio (72,7%) sedangkan H1 terlalu yakin 12,5 poin.
+
+Kesimpulan jujur: **keduanya belum lulus ujian** (M15 menang 73% tetapi kalah dari "selalu jual" dan rencana tetap karena 2026 turun; H1 rugi di ujian), jadi Auto trade mode Rust tetap menolak jalan. Itu aturan yang sengaja dipertahankan, bukan kekeliruan.
+
+**Batas yang harus diingat**
+
+- Ujian M15 hanya tujuh minggu dari satu rezim; 128 transaksi dengan batas bawah 66% belum membuktikan 70% sebenarnya. Di uji mundur M15 lima dari enam tanggal tidak berdagang karena tidak ada batas yang memenuhi rasio di validasi; satu-satunya tanggal yang berdagang menyumbang 30 transaksi.
+- 55 percobaan pada tanggal yang sama membuat pemenang terpilih dari banyak undian: di H1 uji mundurnya menang 80% (59 transaksi) lalu ujian 61%. Ujian akhir tidak pernah ikut memilih, itu sebabnya angka ujian yang dipakai.
+- Candle AI dipilih di H1 dan tidak di M15 (di sana setelan tanpa candle menang), jadi manfaatnya belum konsisten. Tebakan out-of-fold memakai lima blok berurutan, sehingga lipatan uji mundur punya kebocoran ringan waktu latih; ujian dan baris live memakai tebakan murni dari masa lalu.
+- Dengan peluang menang sebenarnya 70%, sekitar 35% dari blok 10 transaksi tetap berisi 4 rugi atau lebih (butuh sekitar 79% supaya 90% blok bertahan di 3 rugi). Batas "3 dari 10" di Auto trade karena itu akan sering menghentikan run; menyalakannya lagi mulai menghitung dari nol.
+- Server trading yang sedang hidup harus dijalankan ulang supaya kode baru termuat; EA terputus sekitar 3 detik. Pelatihan GPT xl (4 jam) sedang berjalan sebagai proses sendiri dan tidak terhenti oleh itu; hasilnya belum ada.
+
+## 2026-12-14: pelatih Rust yang dipilih dari untung uji mundur
+
+Panduan ada di `docs/trading.md`, bagian "Pelatih Rust". Ini membuat pembelajaran jalan sendiri dari harga yang dikirim EA, di Rust, dengan setelan yang dipilih dari untung uji mundur. Belum ada bukti untung di pasar nyata; angka yang terukur ada di bawah, lengkap dengan yang tidak menguntungkan.
+
+**Baru**
+
+- Perintah `squidwings trade fit|refit|score|predict` (`rust/src/trade`): pohon yang belajar langsung dari hasil uang 24 rencana (dalam ATR, setelah spread), satu struktur pohon dengan 24 nilai di tiap daun, beberapa pohon dirata-rata, keputusan = nilai rencana dikurangi 0,5 kali selisih antar pohon. Pencarian sembilan setelan di enam tanggal uji mundur (latih sebelum tanggal, dagang sesudahnya, satu posisi sekali), dipilih dari jumlah transaksi dikali batas bawah rata-ratanya; ujian akhir 15% terbaru tidak pernah ikut memilih. 23 tes Rust.
+- `quant/rust_trader.py`: menyiapkan memori untuk Rust, menjalankannya di prioritas terendah, memutuskan model baru menggantikan yang lama atau tidak, dan menyimpan "untung sejak dilatih" (model yang tersimpan didagangkan pada baris baru yang belum pernah dilihatnya; satu-satunya angka di luar sampel yang tumbuh sendiri).
+- Latihan otomatis menjalankannya paling dulu untuk M15 dan H1: pencarian penuh bila belum ada model, seminggu, atau model lama rugi di baris baru; latihan ulang ringan tiap 12 bar baru. Hanya satu pencarian atau latihan ulang yang jalan sekali, juga bila tombol dan pelatih otomatis memintanya bersamaan, supaya laptop tetap enak dipakai.
+- Kartu **Pelatih Rust** di panel (ujian lawan selalu beli, selalu jual, rencana tetap, masuk acak; uji mundur per tanggal; untung sejak dilatih; setelan yang dicoba; ukuran yang dipakai; tabelnya muat di layar 360 px tanpa bergeser ke samping), `GET /api/quant/rust` dan `POST /api/quant/rust/train`.
+- Mode **Model Rust** di Auto trade. Start ditolak sampai modelnya lulus ujian: sedikitnya 20 transaksi, total positif, t sedikitnya 1, masih positif dengan biaya tambahan 0,05 ATR, separuh lipatan yang berdagang untung, lebih baik dari masuk acak, dan lebih dari satu rencana tetap yang dipilih dari data latih.
+- Kolom baru `pay_buy_*` dan `pay_sell_*` (hasil rencana acuan beli dan jual di baris-baris terakhir yang hasilnya sudah selesai); kolom yang hanya menyebut kapan (`tm_month_pos`, bulan, siklus 128 dan 256 hari) dibuang sampai datanya tiga tahun.
+- `TRADING_RUST_PNL`, `TRADING_RUST_SET`, `TRADING_RUST_LOTS` (lihat `addons/trading/env.enterprise.example`).
+
+**Terukur 2026-12-14** (XAUUSDcheck dari EA, spread 0,15, ujian dari 2026-10-26, uang pada 0,01 lot)
+
+| | Uji mundur (6 tanggal) | Ujian akhir | Selalu jual | Rencana tetap | Acak |
+|---|---|---|---|---|---|
+| M15, 21.648 baris | +50,1 R, 283 transaksi, untung di 4 dari 6 lipatan | +36,4 R (+317 USD), 191 transaksi, rata-rata +0,19 R, t 1,29, turun terdalam 22,7 R | +54,5 R | +73,3 R | -4,8 R |
+| H1, 5.358 baris | +47,2 R, 152 transaksi, untung di 6 dari 6 lipatan | +8,6 R (+115 USD), 85 transaksi, t 0,63 | +26,0 R | +18,8 R | +0,6 R |
+
+Kesimpulan jujur: modelnya untung dan mengalahkan masuk acak dan "selalu beli", tetapi **kalah dari "selalu jual"** dan dari satu rencana tetap di ujian, karena 2026 turun dari puncak. Jadi belum lulus ujian dan Auto trade mode Rust belum bisa dijalankan. Sebagian besar untungnya adalah arah pasar, bukan kemampuan memilih.
+
+**Batas yang harus diingat**
+
+- Rancangannya disetel setelah melihat ujian pertama (kolom penanda tanggal dibuang, kolom `pay_*` ditambah, dan syarat "lebih dari rencana tetap" dipasang), jadi angka ujian di atas sedikit terlalu optimis. Ujian yang bersih mulai dari sini adalah "untung sejak dilatih", yang tumbuh sendiri selagi EA mengirim harga.
+- Datanya sebelas bulan dengan satu rezim besar (naik sampai puncak awal tahun, lalu turun), spread dianggap tetap 0,15 untuk seluruh riwayat, dan sembilan setelan dicoba pada tanggal yang sama. Sembilan percobaan membuat satu yang untung kebetulan lebih mudah muncul; ujian dipisah karena itu.
+- Server trading yang sedang hidup harus dijalankan ulang (Ctrl+C lalu `python main.py trading`) supaya kode dan panel baru termuat; EA terputus sekitar 3 detik.
+
+## 2026-12-13: lab latihan trading (data gratis, suara berbobot, uji mundur, latihan otomatis)
+
+Panduan lengkap ada di `docs/trading.md`, bagian "Lab latihan". Belum ada bukti bahwa ini menghasilkan untung di data live; yang sudah terukur dicatat di bawah.
+
+**Baru di panel trading**
+
+- Kartu **Ensemble**: tiap pertimbangan (15 aturan, bobot uji mundur yang untung, otak neural, model candle) memberi suara, dan bobotnya dihitung ulang dari panggilan yang hasilnya sudah matang. Yang tidak terbukti dibisukan, yang terbalik dibaca terbalik, dan ia menahan diri bila suaranya sedikit atau uji mundurnya belum meyakinkan. Kartunya menampilkan perbandingan dengan selalu buy, selalu sell, dan suara rata.
+- Mode **Ensemble suara berbobot** di Auto trade (tanpa LLM; SL 1,5 dan TP 2 ATR).
+- Kartu **Latihan otomatis**: saat web trading hidup, latihan cepat jalan sendiri (otak, bobot ensemble, pohon Rust `cepat`), satu pekerjaan sekali di prioritas terendah. Hasil yang lebih jelek dibuang. `TRADING_AUTO_TRAIN=off` mematikannya. Tombol prosedur latih (data, pohon Rust, out-of-fold, GPT, putusan) dan **Sinkron data gratis** ada di kartu yang sama.
+- Kartu **Tinjauan LLM atas trade saya**: posisi yang dibuka dan ditutup pengguna diukur dari harga M5, lalu LLM menulis kenapa kira-kira dibuka dan bagaimana penutupannya dibanding pembukaannya. Auto trade tidak ikut. Maksimal 20 panggilan model sehari (`TRADING_REVIEW_MAX_PER_DAY`).
+
+**Pelatihan**
+
+- Otak neural dilatih dengan turnamen (banyak kandidat berjalan berdampingan, yang lemah dibuang tiap putaran). Sekali ukur di XAUUSD M15 asli: sekitar 80 detik, lawan 792 detik jalur lama. `TRADING_BRAIN_ENGINE=classic` mengembalikan jalur lama.
+- Uji mundur: jaringan dilatih hanya dengan data sebelum tanggal lampau, berdagang di minggu sesudahnya, dan bobotnya disimpan hanya bila untung.
+- Data gratis tanpa kunci (PAXG, Yahoo harian, CFTC, imbal hasil Treasury) masuk sebagai kolom makro. Riwayat proxy PAXG sudah diadu: ia membuat pohon Rust cepat lebih buruk di ujian yang sama (99,101% lawan 98,612% dari tebakan tanpa otak), jadi mati bawaan dan hanya dicoba bila diminta.
+- Pohon Rust: `--exam-of` membuat dua model diuji di bar ujian yang persis sama, dan model baru menggantikan yang lama hanya bila lebih baik.
+
+**Keandalan dan keamanan**
+
+- API baru di `/api/quant` (`ensemble`, `training`, `pipeline/*`, `free/sync`, `reviews*`): membaca tanpa token, memulai kerja dengan token seperti aksi trading lain. Angka NaN keluar sebagai `null`.
+- Sumber data hanya dari lima host yang tertulis di kode.
+- Belum diuji: langkah GPT di prosedur latih belum pernah dijalankan sungguhan (hanya dengan pelatih tiruan), dan tinjauan trade belum dicoba dengan model dan trade sungguhan.
+
 ## 2026-12-10: pemeriksaan fungsi inti (semua tool dan API web)
 
 **Keamanan**

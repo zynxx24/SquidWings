@@ -125,3 +125,22 @@ async def test_the_terminal_runs_powershell_on_windows(monkeypatch: pytest.Monke
         rc = term._rcfile
         term.close()
     assert not term.alive and not Path(rc).exists()
+
+
+@pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="needs /proc")
+def test_a_process_that_ended_but_was_not_collected_is_not_alive():
+    """A build lock left by a crashed child stayed 'held' while its parent never collected it (kill(pid, 0) still succeeds)."""
+    import time
+
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    try:
+        for _ in range(100):                                # it exits at once; wait until /proc shows it as a zombie
+            if platform_compat._zombie(proc.pid):
+                break
+            time.sleep(0.05)
+        assert platform_compat._zombie(proc.pid)
+        assert platform_compat.process_alive(proc.pid) is False
+    finally:
+        proc.wait()
+    assert platform_compat.process_alive(proc.pid) is False       # collected: gone
+    assert platform_compat.process_alive(__import__("os").getpid()) is True

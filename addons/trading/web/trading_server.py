@@ -31,6 +31,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 
+from addons.trading.web.lab_api import router as lab_router
 from addons.trading.web.mt4_bridge import router as mt4_router
 from addons.trading.web.mt4_bridge import store
 from addons.trading.web.mt5_api import router as mt5_router
@@ -54,6 +55,7 @@ app = FastAPI(title="SquidWings Trading", version="1.0.0")
 app.include_router(mt5_router)
 app.include_router(mt4_router)
 app.include_router(quant_router)
+app.include_router(lab_router)
 
 
 @app.on_event("startup")
@@ -62,6 +64,19 @@ def _start_m5_collector() -> None:
     from addons.trading.quant import m5store
 
     m5store.start_collector(lambda: list(store.ticks) or ["XAUUSD"])
+
+
+@app.on_event("startup")
+def _start_trainers() -> None:
+    """While the trading web runs: the free data is fetched, the models train fast in the background (one job at a time, at
+    the lowest priority), and the user's closed trades are read by the LLM. Each has its own switch and is off in tests."""
+    from addons.trading.quant import autotrain, freedata, tradereview
+    from addons.trading.web import lab_api, quant_api
+
+    symbols = lambda: list(store.ticks) or ["XAUUSD"]   # noqa: E731
+    freedata.start_collector()
+    autotrain.start(symbols=symbols, backend=quant_api._backend_or_none)
+    tradereview.start(backend=quant_api._backend_or_none, make_trader=lab_api.review_trader)
 # The same bridge at the root, so the EA's BridgeUrl can be a bare http://127.0.0.1. MT4 rejects
 # a URL with a port as invalid (error 5200), and this keeps its address as short as possible.
 for _route in mt4_router.routes:

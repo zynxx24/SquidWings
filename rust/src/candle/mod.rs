@@ -312,7 +312,7 @@ fn blend_weight(booster: &Booster, x: &[[f32; N_FEATURES]], y: &[f64], held: &[u
     best.map_or(0.0, |(w, _)| w)
 }
 
-fn when(t: f64) -> String {
+pub(crate) fn when(t: f64) -> String {
     let secs = t as i64;
     let (days, rest) = (secs.div_euclid(86400), secs.rem_euclid(86400));
     let z = days + 719_468;
@@ -347,6 +347,21 @@ pub fn exam_on(model: &Model, bars: &Bars, reference: &Stats) -> Result<Value, S
     Ok(score_with(model, bars, &prepare(bars, model.horizon), val_start, n, reference))
 }
 
+/// The `val_fraction` that gives a file of `n` bars the same number of exam bars as `own` has with the default
+/// fraction: a fit on proxy history plus the real bars then sits the real bars' exam, so the two models are scored
+/// on identical bars. The half bar keeps the cut from rounding down.
+pub fn exam_fraction_like(own: &Bars, n: usize, setup: &Setup) -> Result<f64, String> {
+    let default = Setup::default();
+    let (_, own_start, _) = split(own.len(), setup.ctx, default.val_fraction)
+        .ok_or_else(|| format!("terlalu sedikit bar ({}) untuk ujian pembanding", own.len()))?;
+    let exam = own.len() - own_start;
+    let room = n.saturating_sub(WARMUP);
+    if exam < setup.ctx || room <= exam {
+        return Err(format!("ujian {exam} bar tidak muat di {n} bar"));
+    }
+    Ok((exam as f64 + 0.5) / room as f64)
+}
+
 /// Trains the model that sits the exam, after scoring the same recipe on `setup.folds` earlier periods of
 /// the exam's length (each trained only on the bars before it): the walk-forward.
 pub fn fit(bars: &Bars, setup: &Setup) -> Result<Model, String> {
@@ -374,7 +389,7 @@ pub fn fit(bars: &Bars, setup: &Setup) -> Result<Model, String> {
         "bars": n, "first": when(bars.t[0]), "last": when(bars.t[n - 1]), "train_end": when(bars.t[train_end - 1]),
         "exam_from": when(bars.t[val_start]), "seconds": (started.elapsed().as_secs_f64() * 100.0).round() / 100.0,
         "params": format!("{:?}", setup.params), "features": setup.params.features.min(N_FEATURES),
-        "profile": setup.name, "bags": setup.bags,
+        "profile": setup.name, "bags": setup.bags, "val_fraction": setup.val_fraction,
     });
     Ok(model)
 }
@@ -478,6 +493,7 @@ pub fn save(model: &Model, path: &Path) -> Result<(), String> {
 }
 
 /// `squidwings candle fit <store.csv> <model.json> [--profile cepat|besar] [--folds N] [--threads N] [--seed N]
+/// [--exam-of <real.csv>]
 /// [--depth N] [--rate X] [--rounds N] [--min-leaf N] [--bags N] [--features N] [--colsample X]`,
 /// `squidwings candle score <model.json> <store.csv> <reference.json>`,
 /// `squidwings candle oof <model.json> <store.csv> <out.f32> [--blocks N] [--threads N]` and
@@ -506,8 +522,13 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
             setup.folds = flag_usize("--folds").unwrap_or(setup.folds);
             setup.seed = flag::<u64>(args, "--seed").unwrap_or(0);
             let threads = flag_usize("--threads").unwrap_or(0);
+            let exam_of = flag::<String>(args, "--exam-of");
             std::fs::read_to_string(&args[1]).map_err(|e| format!("{}: {e}", args[1])).and_then(|text| {
                 let bars = Bars::read_csv(&text);
+                if let Some(path) = &exam_of {
+                    let own = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+                    setup.val_fraction = exam_fraction_like(&Bars::read_csv(&own), bars.len(), &setup)?;
+                }
                 let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().map_err(|e| e.to_string())?;
                 let model = pool.install(|| fit(&bars, &setup))?;
                 save(&model, Path::new(&args[2]))?;
@@ -529,6 +550,9 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
                 setup.bags = (bags as usize).max(1);
             }
             setup.horizon = model.horizon;
+            if let Some(fraction) = model.trained["val_fraction"].as_f64() {
+                setup.val_fraction = fraction;
+            }
             let text = std::fs::read_to_string(&args[2]).map_err(|e| format!("{}: {e}", args[2]))?;
             let bars = Bars::read_csv(&text);
             let started = Instant::now();
@@ -583,6 +607,26 @@ mod tests {
         // candle_lm.Dataset with 60_982 bars, ctx 128: train 304..54_787, exam from 54_915
         assert_eq!(split(60_982, 128, 0.10), Some((304, 54_915, 54_787)));
         assert_eq!(split(500, 128, 0.10), None);
+    }
+
+    fn flat_bars(n: usize) -> Bars {
+        let text: String = (0..n).map(|i| format!("{},2000,2001,1999,2000.5,10\n", 1_700_000_000 + 300 * i)).collect();
+        Bars::read_csv(&text)
+    }
+
+    #[test]
+    fn a_longer_file_sits_the_exam_of_a_shorter_one() {
+        let setup = Setup::default();
+        let own = flat_bars(60_982);
+        let (_, own_start, _) = split(own.len(), setup.ctx, setup.val_fraction).expect("split");
+        let exam = own.len() - own_start;
+        for n in [65_000usize, 200_000, 453_000] {
+            let fraction = exam_fraction_like(&own, n, &setup).expect("fraction");
+            let (_, start, _) = split(n, setup.ctx, fraction).expect("split");
+            assert_eq!(n - start, exam, "{n} bars");
+        }
+        assert!(exam_fraction_like(&flat_bars(300), 1000, &setup).is_err(), "no exam to copy");
+        assert!(exam_fraction_like(&own, 5000, &setup).is_err(), "an exam that does not fit");
     }
 
     /// Bars whose range follows the hour of the day and whose direction is a coin toss: the model must learn the

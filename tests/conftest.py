@@ -42,6 +42,19 @@ os.environ["STYLE_HISTORY_FILE"] = os.path.join(_tempfile.mkdtemp(prefix="style-
 os.environ["SQUIDWINGS_DATA_DIR"] = _tempfile.mkdtemp(prefix="sw-data-")   # audit chain, logs, reports
 os.environ["SQUIDWINGS_HOME"] = _tempfile.mkdtemp(prefix="sw-home-")       # uploaded skills, moved data
 os.environ["ROUTER_IMPORT_ENV"] = "0"      # the server's start-up must not copy .env endpoints into it
+# The trading add-on must neither read the developer's real market data nor fetch or train in the background.
+os.environ["TRADING_FREE_DIR"] = _tempfile.mkdtemp(prefix="trading-free-")      # free market data, proxy, macro series
+os.environ["TRADING_M5_DIR"] = _tempfile.mkdtemp(prefix="trading-m5-")          # the M5 store
+os.environ["TRADING_WEIGHTS_DIR"] = _tempfile.mkdtemp(prefix="trading-weights-")  # weights kept after a profitable rollback
+os.environ["TRADING_REVIEW_DIR"] = _tempfile.mkdtemp(prefix="trading-review-")  # reviews of the user's own trades
+os.environ["TRADING_PIPELINE_DIR"] = _tempfile.mkdtemp(prefix="trading-pipeline-")  # state of the training procedure
+os.environ["TRADING_AUTOTRAIN_DIR"] = _tempfile.mkdtemp(prefix="trading-autotrain-")  # state of the background trainer
+os.environ["TRADING_RUST_DIR"] = _tempfile.mkdtemp(prefix="trading-rust-")  # models and state of the Rust learner
+os.environ["TRADING_FREE_DATA"] = "off"      # no collector thread
+os.environ["TRADING_AUTO_TRAIN"] = "off"     # no background trainer
+os.environ["TRADING_RUST_PNL"] = "off"       # the Rust learner starts nothing by itself; its tests switch it on
+os.environ["TRADING_REVIEW_AUTO"] = "off"    # no reviewer thread, no model call
+os.environ["TRADING_ROLLBACK"] = "off"       # no rehearsal after a training; the rollback tests switch it on
 # Add-ons are off by default; the suite covers them, so switch both on (a test may still turn one off).
 os.environ.setdefault("ADDON_TRADING", "1")
 os.environ.setdefault("ADDON_STUDIO", "1")

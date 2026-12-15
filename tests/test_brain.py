@@ -48,6 +48,17 @@ def trained(tmp_path_factory) -> tuple[brain.Brain, list[dict[str, float]]]:
 
 
 # ── outcomes ────────────────────────────────────────────────────────────────
+def test_a_context_that_cannot_be_written_is_logged_not_swallowed(tmp_path, monkeypatch):
+    said: list[str] = []
+    monkeypatch.setattr(memory.logger, "warning", said.append)
+    blocker = tmp_path / "not-a-folder"
+    blocker.write_text("a file where the folder should be", encoding="utf-8")
+    memory.record_context("SYNTH", "H1", 3_600.0, spread=0.2, folder=blocker)
+    assert len(said) == 1 and "SYNTH H1" in said[0], "the failure is told once, with the symbol and timeframe"
+    memory.record_context("SYNTH", "H1", 7_200.0, spread=0.2, folder=tmp_path)
+    assert len(said) == 1 and memory.load_context("SYNTH", "H1", tmp_path), "a writable folder still works and stays quiet"
+
+
 def test_the_target_or_the_stop_whichever_the_m5_bars_touch_first():
     seconds, hold = 900, 2
     flat = [(100, 100.5, 99.5, 100)] * 30
@@ -109,6 +120,27 @@ def test_the_brain_finds_a_real_pattern_and_passes_its_exam(trained):
     morning, evening = take[(hours >= 6) & (hours < 10)].mean(), take[(hours >= 14) & (hours < 22)].mean()
     assert morning > 0.5 > 0.2 > evening, (morning, evening)
     assert all(PLANS[c][0] > 0 for c in choice[take & (hours >= 6) & (hours < 10)])
+
+
+def test_a_caller_without_a_spread_keeps_the_memory_built_with_one(tmp_path, monkeypatch):
+    """With no live price (the market is shut) a caller that brings no spread gets the memory built with the last one.
+    It used to rebuild the whole memory at zero cost, and the next caller with the known spread rebuilt it again."""
+    base = london_drift(days=12)
+    b = brain.Brain("SYNTH", "M15", folder=tmp_path)
+    builds: list[float] = []
+    real = memory.build
+
+    def counted(*args: Any, **kwargs: Any) -> memory.Dataset:
+        builds.append(kwargs["spread"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(memory, "build", counted)
+    now = base[-1]["t"] + 300
+    first = b.dataset(base=base, now=now, spread=0.3)
+    again = b.dataset(base=base, now=now)                       # no backend: no live price
+    assert again is first and again.spread == 0.3 and builds == [0.3]
+    moved = b.dataset(base=base, now=now, spread=0.9)           # a spread that really moved still rebuilds
+    assert moved.spread == 0.9 and builds == [0.3, 0.9]
 
 
 def test_the_brain_is_saved_reloaded_and_answers_with_look_alikes(trained):
@@ -317,3 +349,23 @@ def test_brain_and_analyst_api(trained, tmp_path, monkeypatch):
     assert listed["latest"]["id"] == ran.json()["plan"]["id"] and listed["summary"]["open"] == 1
     assert client.post("/api/quant/brain/train", json={"symbol": "SYNTH", "timeframe": "D1"}).status_code == 422
     assert client.post("/api/quant/analyst/run", json={"symbol": "SYNTH", "timeframe": "M15", "order": True}).status_code == 422
+
+
+def test_an_order_waits_for_the_memory_of_the_bar_that_just_closed_and_the_panel_does_not(trained, monkeypatch):
+    """Auto trade used to decide on the bar before: a rebuild that was due ran in the background and the last memory answered."""
+    b, base = trained
+    fresh_brain = brain.Brain("SYNTH", "M15", folder=b.folder)
+    seen: list[bool] = []
+    real = fresh_brain.dataset
+
+    def watch(backend=None, *, now=None, spread=None, base=None, stale_ok=False):
+        seen.append(stale_ok)
+        return real(backend, now=now, spread=spread, base=base, stale_ok=stale_ok)
+
+    monkeypatch.setattr(fresh_brain, "dataset", watch)
+    monkeypatch.setattr(memory, "history_m5", lambda symbol, backend=None, folder=None: base)
+    now = base[-1]["t"] + 300
+    fresh_brain.analyse(None, now=now, spread=0.2)
+    fresh_brain.analyse(None, now=now, spread=0.2, fresh=True)
+    fresh_brain.analyse(None, now=now, spread=0.2, base=base)
+    assert seen == [True, False, False], "the panel may take the last memory; an order and an explicit history may not"

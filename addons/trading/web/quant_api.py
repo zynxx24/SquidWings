@@ -52,6 +52,7 @@ from addons.trading.quant import (
     papersim,
     playbook,
     riskmath,
+    rust_trader,
 )
 from addons.trading.quant import brain as brain_mod
 from addons.trading.quant import risk as R
@@ -460,16 +461,28 @@ class AutoIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(..., min_length=1, max_length=32, pattern=r"^[A-Za-z0-9._-]+$")
     timeframe: str = Field("H1", pattern=r"^(M15|M30|H1|H4)$")
-    mode: str = Field("brain", pattern=r"^(brain|llm|agree)$")
+    mode: str = Field("brain", pattern=r"^(brain|llm|agree|ensemble|rust|rust_llm)$")
     lots: float = Field(0.01, gt=0, le=autotrade.MAX_LOTS)
     trail_atr: float = Field(1.0, ge=0.2, le=5)
     lock_atr: float = Field(0.3, ge=0, le=2)
     max_daily_loss_pct: float = Field(2.0, gt=0, le=20)
+    max_losses_of_10: int = Field(autotrade.DEFAULT_MAX_LOSSES, ge=0, lt=autotrade.RECENT_TRADES)
     max_hours: float = Field(24, gt=0, le=autotrade.MAX_HOURS)
     allow_live: bool = False
     llm_model: str | None = Field(None, max_length=200)
     llm_max_calls: int | None = Field(None, ge=1, le=2000)
     news: bool = True
+
+
+def _require_rust(symbol: str, timeframe: str, backend: Any) -> None:
+    """The Rust mode starts only with a model that passed its exam: no order comes from a model nobody has proven."""
+    state = rust_trader.read_status(symbol, timeframe)
+    if not state.get("model"):
+        rust_trader.train_in_background(symbol, timeframe, backend)
+        raise HTTPException(409, f"Model Rust {symbol} {timeframe} belum dilatih. Pelatihan dimulai di latar; coba lagi sebentar lagi.")
+    if not state.get("trusted"):
+        raise HTTPException(409, f"Model Rust {symbol} {timeframe} belum lulus ujian ({state.get('why') or 'tanpa alasan'}). "
+                                 "Auto trade tidak jalan dengan model yang belum terbukti.")
 
 
 @router.post("/auto/start", dependencies=[Depends(guard)])
@@ -486,16 +499,18 @@ def auto_start(body: AutoIn) -> dict[str, Any]:
     if backend.name == "mt4" and not (mt4_store.account or {}).get("trade_allowed"):
         raise HTTPException(409, "EA menolak order: AllowTrading di chart masih mati. Tekan F7 di chart, tab Inputs.")
     brain = brain_mod.get_brain(body.symbol, body.timeframe)
-    if not brain.ready:
+    if body.mode in ("rust", "rust_llm"):
+        _require_rust(body.symbol, body.timeframe, backend)
+    if body.mode != "rust" and not brain.ready:
         if brain.needs_training():
             brain.train_in_background(backend)
         raise HTTPException(409, f"Otak {body.symbol} {body.timeframe} belum dilatih. Pelatihan dimulai di latar; coba lagi sebentar lagi.")
-    trader = _trader(body.llm_model, body.llm_max_calls, "trading-auto") if body.mode != "brain" else None
+    trader = _trader(body.llm_model, body.llm_max_calls, "trading-auto") if body.mode in autotrade.LLM_MODES else None
     desk = market_news.get_desk()
     try:
         _auto = autotrade.AutoTrader(backend, body.symbol, body.timeframe, brain=brain, llm=trader, mode=body.mode, lots=body.lots,
                                      trail_atr=body.trail_atr, lock_atr=body.lock_atr, max_daily_loss_pct=body.max_daily_loss_pct,
-                                     max_hours=body.max_hours, allow_live=body.allow_live,
+                                     max_losses_of_10=body.max_losses_of_10, max_hours=body.max_hours, allow_live=body.allow_live,
                                      news=(lambda: desk.snapshot(body.symbol, fetch=False)) if body.news and trader else None)
     except ValueError as exc:
         raise HTTPException(422, f"Setelan auto trade tidak valid: {exc}") from exc

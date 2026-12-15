@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import threading
 import time
 from collections import defaultdict
@@ -45,7 +46,7 @@ from typing import Any
 import numpy as np
 
 from addons.trading import news as market_news
-from addons.trading.quant import cycles, memory, neural, regime, sessions
+from addons.trading.quant import cycles, memory, neural, regime, rollback, sessions, tournament
 from addons.trading.quant.memory import PLANS, SL, TIMEOUT, TP
 from brain.utils.logger import get_logger
 
@@ -59,17 +60,19 @@ COVERAGE_MIN = 0.3        # news and live measurements join the networks once th
 NEWS_COLUMNS = ("news_known", "news_next_h", "news_prev_h", "news_high_4h", "news_high_past2h", "news_medium_4h")
 LIVE_COLUMNS = ("live_context", "mood", "fear_greed")
 SLOW_SPAN_DAYS = 90.0     # the month and moon calendars join once the memory spans this many days (three of each)
-GROUPS = {"level": "lv_", "waktu": "tm_", "siklus": "cy_", "rezim": "rg_", "harian": "dl_"}
+GROUPS = {"level": "lv_", "waktu": "tm_", "siklus": "cy_", "rezim": "rg_", "harian": "dl_", "makro": "mc_"}
 GROUP_LABELS = {"level": "Level harga (pivot, Fibonacci, zona)", "waktu": "Jam pasar & kalender", "siklus": "Musiman & siklus",
                 "rezim": "Rezim & model kuant (ADX, Kalman, HMM, aturan M5)",
-                "harian": "Konteks harian D1 (tren, volatilitas, rezim HMM harian)"}
+                "harian": "Konteks harian D1 (tren, volatilitas, rezim HMM harian)",
+                "makro": "Makro gratis (suku bunga riil, dolar, VIX, S&P, posisi emas CFTC)"}
 # the sets tried, as the groups left out; the first is the plain brain the others must beat, the second the full set
-# ("harian" is dropped from the ones that predate it, so they still mean what they did; a symbol without a daily
-# file has no dl_ columns and ``choose_groups`` folds the variants that then say the same thing into one)
+# ("harian" and "makro" are dropped from the ones that predate them, so they still mean what they did; a symbol without
+# a daily file or macro series has no such columns and ``choose_groups`` folds the variants that then say the same thing)
 GROUP_VARIANTS: tuple[tuple[str, ...], ...] = (
-    ("level", "waktu", "siklus", "rezim", "harian"), (), ("harian",), ("level", "waktu", "siklus", "rezim"),
-    ("level", "waktu", "siklus", "harian"), ("level", "waktu", "siklus"), ("siklus", "harian"),
-    ("waktu", "siklus", "harian"), ("level", "harian"), ("rezim", "harian"),
+    ("level", "waktu", "siklus", "rezim", "harian", "makro"), (), ("makro",), ("harian", "makro"),
+    ("level", "waktu", "siklus", "rezim", "makro"), ("level", "waktu", "siklus", "harian", "makro"),
+    ("level", "waktu", "siklus", "makro"), ("siklus", "harian", "makro"), ("waktu", "siklus", "harian", "makro"),
+    ("level", "harian", "makro"), ("rezim", "harian", "makro"),
 )
 GROUP_MARGIN = 0.002      # validation log loss a richer set must win by
 GROUP_MAX_ROWS = 20_000   # above this only the plain and the full set are compared: each try is a full training
@@ -134,6 +137,39 @@ def choose_groups(x: np.ndarray, y: np.ndarray, res: np.ndarray, train: slice, v
     return chosen[2], chosen[1], report
 
 
+def variant_masks(names: list[str], base_mask: np.ndarray) -> list[tuple[tuple[str, ...], np.ndarray]]:
+    """Every set of optional groups worth trying, as (groups left out, columns masked); the plain set first, and sets that
+    say the same thing for these columns folded into one."""
+    present = [g for g in GROUPS if any(n.startswith(GROUPS[g]) for n in names)]
+    out: list[tuple[tuple[str, ...], np.ndarray]] = []
+    for option in GROUP_VARIANTS:
+        left = tuple(g for g in option if g in present)
+        if all(left != seen for seen, _ in out):
+            out.append((left, base_mask | group_mask(names, left)))
+    return out
+
+
+def default_engine() -> str:
+    """``tournament`` (parallel, successive halving) unless ``TRADING_BRAIN_ENGINE=classic`` asks for the old path."""
+    return "classic" if os.getenv("TRADING_BRAIN_ENGINE", "tournament").strip().lower() == "classic" else "tournament"
+
+
+def tournament_tries(found: dict[str, Any], names: list[str]) -> list[dict[str, Any]]:
+    """The tournament's finalists, grouped by the optional groups they read, in the shape ``choose_groups`` reports."""
+    present = [g for g in GROUPS if any(n.startswith(GROUPS[g]) for n in names)]
+    best: dict[tuple[str, ...], float] = {}
+    for row in found["board"]:
+        last = row["rungs"][-1] if row["rungs"] else {}
+        if "val_loss" in last and row["status"] in ("juara", "lolos sampai akhir"):
+            key = tuple(row["left_out"])
+            best[key] = min(best.get(key, 9.0), float(last["val_loss"]))
+    plain_key = tuple(g for g in GROUP_VARIANTS[0] if g in present)       # every optional group left out: the yardstick
+    plain = best[plain_key] if plain_key in best else max(best.values(), default=0.0)
+    return [{"used": [g for g in present if g not in left], "val_loss": round(loss, 4), "gain": round(plain - loss, 4),
+             "chosen": left == tuple(found["left_out"])}
+            for left, loss in sorted(best.items(), key=lambda item: (item[0] != plain_key, item[1]))]
+
+
 def importance(wave: neural.Brainwave) -> np.ndarray:
     """How much each measurement moves the networks: the first layer's weight norms, averaged over the
     ensemble and scaled to mean 1. Masked measurements get 0."""
@@ -190,6 +226,8 @@ class Brain:
         self._meta: dict[str, Any] = {}
         self._loaded = False
         self._dataset_key: tuple[Any, ...] | None = None
+        self._dataset_spread = 0.0
+        self._rebuild_lock = threading.Lock()
         self._dataset: memory.Dataset | None = None
         self._failed_at = 0.0
         self._failed_rows = -1
@@ -228,30 +266,66 @@ class Brain:
 
     # ── the memory ───────────────────────────────────────────────────────────
     def dataset(self, backend: Any = None, *, now: float | None = None, spread: float | None = None,
-                base: list[dict[str, float]] | None = None) -> memory.Dataset:
-        """The memory as of now, rebuilt only when a new M5 bar, news week or live context arrived."""
+                base: list[dict[str, float]] | None = None, stale_ok: bool = False) -> memory.Dataset:
+        """The memory as of now, rebuilt only when a bar of this timeframe closed, news or live context changed, or the
+        spread moved a lot. With ``stale_ok`` a rebuild that is due runs in the background and the last memory answers
+        meanwhile (a long history takes seconds to build, and the panel must not wait for it)."""
         now = time.time() if now is None else now
+        explicit = base is not None
         base = base if base is not None else memory.history_m5(self.symbol, backend)
         if spread is None:
             spread = 0.0
             with contextlib.suppress(Exception):
                 tick = backend.tick(self.symbol) if backend is not None else None
                 spread = max(0.0, float(tick["ask"]) - float(tick["bid"])) if tick else 0.0
+            if spread <= 0.0 and self._dataset is not None:
+                # no live price (the market is shut): the spread the memory was built with stands in, so a caller without
+                # one does not rebuild the whole memory at zero cost and the next caller back again at the real one
+                spread = self._dataset_spread
         archive = market_news.load_calendar_archive()
         context = memory.load_context(self.symbol, self.timeframe, self.folder)
         seconds = memory.TIMEFRAMES[self.timeframe]
-        key = (len(base), base[-1]["t"] if base else 0, int(now // seconds), len(archive["events"]), len(context),
-               round(spread, 8))
-        if key != self._dataset_key or self._dataset is None:
-            self._dataset = memory.build(self.symbol, self.timeframe, base, now=now, spread=spread, archive=archive,
-                                         currencies=market_news.currencies_of(self.symbol), context=context)
-            self._dataset_key = key
-        return self._dataset
+        horizon = min(now, base[-1]["t"] + memory.BASE_SECONDS) if base else now
+        key = (int(horizon // seconds), len(base) if explicit else 0, len(archive["events"]), len(context))
+        due = (self._dataset is None or key != self._dataset_key
+               or abs(spread - self._dataset_spread) > 0.5 * max(self._dataset_spread, 1e-9))
+        if not due:
+            assert self._dataset is not None
+            return self._dataset
+        if stale_ok and self._dataset is not None:
+            self._rebuild_in_background(base, now, spread, archive, context, key)
+            return self._dataset
+        return self._build_now(base, now, spread, archive, context, key)
+
+    def _build_now(self, base: list[dict[str, float]], now: float, spread: float, archive: dict[str, Any],
+                   context: dict[int, dict[str, float]], key: tuple[Any, ...]) -> memory.Dataset:
+        built = memory.build(self.symbol, self.timeframe, base, now=now, spread=spread, archive=archive,
+                             currencies=market_news.currencies_of(self.symbol), context=context)
+        self._dataset, self._dataset_spread, self._dataset_key = built, spread, key
+        return built
+
+    def _rebuild_in_background(self, base: list[dict[str, float]], now: float, spread: float, archive: dict[str, Any],
+                               context: dict[int, dict[str, float]], key: tuple[Any, ...]) -> None:
+        if not self._rebuild_lock.acquire(blocking=False):
+            return
+
+        def work() -> None:
+            try:
+                self._build_now(base, now, spread, archive, context, key)
+            except Exception as exc:  # noqa: BLE001 - the last memory keeps answering; the next call tries again
+                logger.warning(f"[brain] {self.symbol} {self.timeframe}: memory rebuild failed: {exc}")
+            finally:
+                self._rebuild_lock.release()
+
+        threading.Thread(target=work, name=f"brain-memory-{self.symbol}-{self.timeframe}", daemon=True).start()
 
     # ── training ─────────────────────────────────────────────────────────────
     def train(self, backend: Any = None, *, now: float | None = None, base: list[dict[str, float]] | None = None,
-              spread: float | None = None, members: int = neural.MEMBERS) -> dict[str, Any]:
-        """Build the memory, train, sit the exam, retrain on everything, save. Returns the status."""
+              spread: float | None = None, members: int = neural.MEMBERS, engine: str | None = None) -> dict[str, Any]:
+        """Build the memory, train, sit the exam, retrain on everything, save. Returns the status.
+
+        ``engine`` is ``tournament`` (many candidates side by side, the weak dropped early) or ``classic`` (one net after
+        another); both use the same split and the same exam, so their exams compare."""
         if not self._train_lock.acquire(blocking=False):
             return self.status()
         try:
@@ -273,13 +347,23 @@ class Brain:
             def say(text: str) -> None:
                 self.progress = text
 
-            graded, left_out, group_tries = choose_groups(x, y, res, train, val, ds.names, mask, members=members, progress=say)
+            engine = engine or default_engine()
+            found: dict[str, Any] | None = None
+            if engine == "tournament":
+                found = tournament.run(x, y, res, train, val, names=ds.names, variants=variant_masks(ds.names, mask),
+                                       members=members, progress=say)
+                graded, left_out, group_tries = found["graded"], tuple(found["left_out"]), tournament_tries(found, ds.names)
+            else:
+                graded, left_out, group_tries = choose_groups(x, y, res, train, val, ds.names, mask, members=members, progress=say)
             exam = neural.exam(graded, x[test], y[test], res[test], res[train])
-            epochs = max(10, int(np.median([net.epochs for net in graded.nets])))
+            epochs = found["epochs"] if found else max(10, int(np.median([net.epochs for net in graded.nets])))
             self.progress = "melatih ulang di seluruh memori"
             mask_all, coverage_all = coverage_mask(ds.names, x, times)
             mask_all = mask_all | group_mask(ds.names, left_out)
-            wave = neural.fit(x, y, res, names=ds.names, members=members, epochs=epochs, seed=11, mask=mask_all)
+            if found:
+                wave = tournament.refit(x, y, res, names=ds.names, mask=mask_all, spec=found["spec"], epochs=epochs, members=members)
+            else:
+                wave = neural.fit(x, y, res, names=ds.names, members=members, epochs=epochs, seed=11, mask=mask_all)
             wave.temperature = graded.temperature              # calibrated where it could be checked
             wave.threshold, wave.threshold_profitable = graded.threshold, graded.threshold_profitable
             wave.exam = exam
@@ -300,7 +384,7 @@ class Brain:
                 "seconds": round(time.time() - started, 1), "names": ds.names, "features": len(ds.names),
                 "rows": n, "train_rows": cut1 - gap, "exam_rows": n - cut2, "first": float(ds.times[rows[0]]),
                 "last": float(ds.times[rows[-1]]), "base_bars": ds.base_bars, "hold_bars": ds.hold,
-                "members": members, "hidden": list(neural.hidden_for(n)), "capacity": neural.capacity(),
+                "members": members, "hidden": list(found["spec"].hidden if found else neural.hidden_for(n)), "capacity": neural.capacity(),
                 "parameters": int(sum(w.size + b.size for net in wave.nets for w, b in zip(net.weights, net.biases, strict=True))),
                 "epochs": epochs, "spread": ds.spread,
                 "temperature": graded.temperature,
@@ -308,8 +392,10 @@ class Brain:
                 "coverage": coverage_all, "masked": [ds.names[i] for i in np.flatnonzero(mask_all)],
                 "groups": [{"name": g, "label": GROUP_LABELS[g], "used": g not in left_out,
                             "columns": sum(1 for nm in ds.names if nm.startswith(GROUPS[g]))} for g in GROUPS
-                           if g != "harian" or any(nm.startswith(GROUPS[g]) for nm in ds.names)],
-                "group_tries": group_tries,
+                           if g not in ("harian", "makro") or any(nm.startswith(GROUPS[g]) for nm in ds.names)],
+                "group_tries": group_tries, "engine": engine,
+                "tournament": ({k: found[k] for k in ("candidates", "dropped", "workers", "seconds", "cpu_seconds", "speedup",
+                                                      "champion", "board", "notes")} if found else None),
                 "top_features": [{"name": ds.names[i], "importance": round(float(imp[i]), 3)} for i in np.argsort(-imp)[:12]],
                 "conditions": {"session": _table(keys, y, res), "hour": _table(hours, y, res, min_rows=5),
                                "weekday": _table(days, y, res), "news": _table(news_keys, y, res)},
@@ -319,6 +405,10 @@ class Brain:
             self._save(wave, mem, meta)
             with self._lock:
                 self._wave, self._memory, self._meta, self._loaded = wave, mem, meta, True
+            if found and rollback.enabled():
+                self.progress = "uji mundur: trading di tanggal lampau"
+                meta["rollback"] = self._rollback(ds, found, variants_all=variant_masks(ds.names, mask), until=cut2, spec_mask=mask)
+                self._save(None, {}, meta)
             self.state, self.progress = "ready", ""
             logger.info(f"[brain] {self.symbol} {self.timeframe}: {n} rows, exam {exam['verdict']}")
         except Exception as exc:  # noqa: BLE001 - a failed training is reported on the panel, the old brain stays
@@ -330,8 +420,32 @@ class Brain:
             self._train_lock.release()
         return self.status()
 
+    def _rollback(self, ds: memory.Dataset, found: dict[str, Any], *, variants_all: list[tuple[tuple[str, ...], np.ndarray]],
+                  until: int, spec_mask: np.ndarray) -> dict[str, Any]:
+        """Trade the champion's settings and the classic defaults on the same rolled-back dates (never the exam rows),
+        keep the weights of the dates that paid. A failure is reported on the panel, never hidden."""
+        try:
+            champion, baseline = found["spec"], found["baseline"]
+            specs = {"juara": champion, "dasar": baseline} if baseline != champion else {"juara": champion}
+            report = rollback.evaluate(ds, spec_mask, specs, until_row=until, symbol=self.symbol, timeframe=self.timeframe,
+                                       masks={label: variants_all[sp.variant][1] for label, sp in specs.items()})
+        except Exception as exc:  # noqa: BLE001 - the brain is already saved and usable; say why the rehearsal did not run
+            logger.warning(f"[brain] {self.symbol} {self.timeframe}: rollback failed: {exc}")
+            return {"ok": False, "reason": f"uji mundur gagal: {str(exc)[:200]}"}
+        keep = ("ok", "starts", "window", "chosen", "labels", "saved", "notes", "seconds", "verdict", "reason")
+        slim = {k: report[k] for k in keep if k in report}
+        slim["trials"] = {label: [{k: t[k] for k in ("start", "from", "to", "trades", "sum_r", "avg_r", "win_rate", "profit",
+                                                     "static_sum_r", "error") if k in t} for t in trials]
+                          for label, trials in report.get("trials", {}).items()}
+        return slim
+
+    @property
+    def training(self) -> bool:
+        """True while a training is running (by this brain, from any thread)."""
+        return self._train_lock.locked()
+
     def train_in_background(self, backend: Any = None) -> bool:
-        if self._train_lock.locked():
+        if self.training:
             return False
         self.state, self.progress = "training", "antre"
         threading.Thread(target=self.train, args=(backend,), name=f"brain-{self.symbol}-{self.timeframe}", daemon=True).start()
@@ -367,9 +481,11 @@ class Brain:
             return self._wave is not None
 
     def analyse(self, backend: Any = None, *, now: float | None = None, base: list[dict[str, float]] | None = None,
-                spread: float | None = None, top: int = 6) -> dict[str, Any]:
-        """The brain's view of the bar that just closed. Without a trained brain: what it is waiting for."""
-        ds = self.dataset(backend, now=now, spread=spread, base=base)
+                spread: float | None = None, top: int = 6, fresh: bool = False) -> dict[str, Any]:
+        """The brain's view of the bar that just closed. Without a trained brain: what it is waiting for. The panel takes the last memory
+        while a newer one is built in the background; with ``fresh`` (an order) it waits for the memory of the bar that just closed,
+        so the order is never decided on the bar before."""
+        ds = self.dataset(backend, now=now, spread=spread, base=base, stale_ok=base is None and not fresh)
         with self._lock:
             self._load()
             wave, mem, meta = self._wave, self._memory, dict(self._meta)
@@ -477,7 +593,8 @@ class Brain:
                 "error": self.error, "ready": ready,
                 **{k: meta.get(k) for k in ("trained_at", "seconds", "features", "rows", "train_rows", "exam_rows", "first",
                                             "last", "base_bars", "hold_bars", "members", "hidden", "capacity", "parameters", "epochs", "temperature", "exam", "info",
-                                            "coverage", "masked", "groups", "group_tries", "top_features")},
+                                            "coverage", "masked", "groups", "group_tries", "top_features", "engine", "tournament",
+                                            "rollback")},
                 "history": meta.get("history", [])[-20:], "conditions": meta.get("conditions", {}),
                 "retrain_hours": RETRAIN_S / 3600, "min_rows": neural.MIN_ROWS}
 

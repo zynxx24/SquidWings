@@ -171,6 +171,7 @@
     T.setSide(s.side);
     if (T.updateLines) T.updateLines();
     if (T.scheduleRisk) T.scheduleRisk();
+    T.showTab("manual", { top: true });          // the ticket is in the Manual tab: bring it into view
     T.setBanner(s.order === "limit"
       ? `Tiket terisi (${s.side.toUpperCase()}, SL, TP). Tiket ini order pasar: skenario ini baru berlaku kalau harga sampai ${s.entry}. Belum ada order yang dikirim.`
       : "Tiket terisi dari skenario trend. Periksa lot, SL, dan TP, lalu Preview. Belum ada order yang dikirim.");

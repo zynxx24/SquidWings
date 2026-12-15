@@ -12,10 +12,11 @@
   let timer = 0;
   let report = null;
   const SIDE = { buy: "BUY", sell: "SELL", none: "TUNGGU" };
-  const MODE = { brain: "otak", llm: "LLM", agree: "otak & LLM" };
+  const MODE = { brain: "otak", llm: "LLM", agree: "otak & LLM", ensemble: "ensemble suara berbobot", rust: "model Rust",
+    rust_llm: "model Rust & LLM" };
   const when = (t) => (t ? new Date(t * 1000).toLocaleString("id-ID", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "–");
   const money = (v) => (v === null || v === undefined ? "–" : `${v > 0 ? "+" : ""}${Number(v).toFixed(2)}`);
-  for (const id of ["auto-tf", "auto-mode", "auto-lots", "auto-loss", "auto-trail", "auto-lock", "auto-hours"]) {
+  for (const id of ["auto-tf", "auto-mode", "auto-lots", "auto-loss", "auto-lost10", "auto-trail", "auto-lock", "auto-hours"]) {
     try { const v = localStorage.getItem(`trade:${id}`); if (v !== null) $(id).value = v; } catch { /* defaults */ }
     $(id).addEventListener("change", () => { try { localStorage.setItem(`trade:${id}`, $(id).value); } catch { /* fine */ } });
   }
@@ -29,6 +30,7 @@
       symbol: S.symbol, timeframe: $("auto-tf").value, mode: $("auto-mode").value,
       lots: Math.round(clamp("auto-lots", 0.01, 1, 0.01) * 100) / 100,
       max_daily_loss_pct: clamp("auto-loss", 0.1, 20, 2), trail_atr: clamp("auto-trail", 0.2, 5, 1),
+      max_losses_of_10: Math.round(clamp("auto-lost10", 0, 9, 3)),
       lock_atr: clamp("auto-lock", 0, 2, 0.3), max_hours: clamp("auto-hours", 1, 168, 24),
       allow_live: $("auto-live").checked,
       llm_model: ($("llm-model") && $("llm-model").value.trim()) || null,
@@ -39,7 +41,9 @@
     if (!S.symbol) { T.setBanner("Pilih simbol dulu."); return; }
     const body = settings();
     const what = `${body.symbol} ${body.timeframe}, ${body.lots} lot, keputusan ${MODE[body.mode]}, trailing ${body.trail_atr} ATR, ` +
-      `rugi harian maks ${body.max_daily_loss_pct}%${body.allow_live ? ", AKUN LIVE DIIZINKAN" : " (demo saja)"}`;
+      `rugi harian maks ${body.max_daily_loss_pct}%, ` +
+      (body.max_losses_of_10 ? `berhenti bila lebih dari ${body.max_losses_of_10} dari 10 transaksi terakhir rugi` : "tanpa batas rugi per 10 transaksi") +
+      `${body.allow_live ? ", AKUN LIVE DIIZINKAN" : " (demo saja)"}`;
     if (!window.confirm(`Mulai auto trade dengan order sungguhan?\n${what}`)) return;
     $("auto-start").disabled = true;
     try {
@@ -84,6 +88,9 @@
       stat("P/L hari ini", money(r.day_pnl), r.day_pnl > 0 ? "pos" : r.day_pnl < 0 ? "neg" : ""),
       stat("Batas rugi", `${r.max_daily_loss_pct}% = ${(r.day_start_equity * r.max_daily_loss_pct / 100).toFixed(2)}`),
       stat("Selesai", `${r.closed_count} · ${r.wins} untung`),
+      stat("10 terakhir", r.max_losses_of_10 && r.recent
+        ? `${r.recent.losses} rugi dari ${r.recent.trades} (batas ${r.max_losses_of_10})` : "tanpa batas",
+      r.max_losses_of_10 && r.recent && r.recent.losses > r.max_losses_of_10 ? "neg" : ""),
       stat("Total", money(r.profit), r.profit > 0 ? "pos" : r.profit < 0 ? "neg" : "")));
     const p = r.position;
     if (p) {

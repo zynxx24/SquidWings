@@ -214,6 +214,15 @@
   };
   for (const id of ["rk-win", "rk-rr", "rk-risk", "rk-n"]) $(id).addEventListener("input", scheduleRisk);
   $("ck-risk-box").addEventListener("toggle", () => { if ($("ck-risk-box").open) risk(); });
+  // The timeframe is the Analyst's (one choice for its plans, the brain and these levels, which sits in another tab):
+  // this pane shows that choice and can change it.
+  const own = $("ck-tf");
+  const shared = $("an-tf");
+  if (own && shared) {
+    own.value = shared.value;
+    own.onchange = () => { shared.value = own.value; shared.dispatchEvent(new Event("change")); };
+    shared.addEventListener("change", () => { own.value = shared.value; });
+  }
   $("checklist-pane").addEventListener("toggle", () => { if ($("checklist-pane").open) load(); });
   if ($("an-tf")) $("an-tf").addEventListener("change", load);
 

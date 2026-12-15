@@ -41,6 +41,9 @@ code { background: var(--panel-2); padding: 1px 4px; border-radius: 4px; font-fa
 .pill.off { background: var(--surface-2); color: var(--muted); }
 .pill.sim, .pill.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .pill.demo { background: var(--accent-soft); color: var(--accent); }
+.pill.bad { background: color-mix(in srgb, var(--sell) 16%, transparent); color: var(--sell-text); }
+:root[data-theme="light"] .qlab { --accent: #7A5900; }   /* the lab's accent text on cards needs the darker gold (exchange.css holds the other light tokens) */
+.ancard.buy .hint, .ancard.sell .hint, .ancard.buy .anodds, .ancard.sell .anodds { color: color-mix(in srgb, var(--muted) 65%, var(--text)); }   /* the tinted card (lab panes and the Analyst's plan) is a little lighter than the plain one */
 .pill.live { background: var(--err); color: var(--surface); animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: .55; } }
 
@@ -110,10 +113,10 @@ code { background: var(--panel-2); padding: 1px 4px; border-radius: 4px; font-fa
 /* ticket */
 .quote { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
 .quote-side { display: flex; flex-direction: column; align-items: center; padding: 8px 4px; border-radius: 9px; border: 1px solid transparent; transition: border-color .12s; }
-.quote-side small { color: var(--muted); font-size: 10.5px; }
+.quote-side small { color: color-mix(in srgb, var(--muted) 65%, var(--text)); font-size: 10.5px; }   /* the tinted side is a little lighter than the plain panel */
 .quote-side b { font: 700 14px var(--mono); }
 .quote-side.buy { background: var(--buy-soft); color: var(--buy); }
-.quote-side.sell { background: var(--sell-soft); color: var(--sell); }
+.quote-side.sell { background: var(--sell-soft); color: var(--sell-text); }
 .quote-side:hover { border-color: currentColor; }
 .sides { display: grid; grid-template-columns: 1fr 1fr; background: var(--surface-2); border-radius: 9px; padding: 3px; margin-bottom: 6px; }
 .side { padding: 7px; border-radius: 7px; border: 0; background: none; font-weight: 600; color: var(--muted); transition: background .12s; }
@@ -147,10 +150,18 @@ code { background: var(--panel-2); padding: 1px 4px; border-radius: 4px; font-fa
 
 /* positions */
 .bottom { display: flex; flex-direction: column; }
-.tabs { display: flex; align-items: center; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--line); flex: none; }
-.tabs > button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 7px 8px; color: var(--muted); font-weight: 600; }
-.tabs > button:hover { color: var(--text); }
-.tabs > button.on { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs, .sidetabs { display: flex; align-items: center; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--line); flex: none; }
+.tabs > button, .sidetabs > button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 7px 8px; color: var(--muted); font-weight: 600; }
+.tabs > button:hover, .sidetabs > button:hover { color: var(--text); }
+.tabs > button.on, .sidetabs > button.on { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* the right column's tabs (Manual, Learning, AI trade): equal widths, in view while a long pane scrolls under them */
+.sidetabs { position: sticky; top: 0; z-index: 5; gap: 0; padding: 0; background: var(--panel); }
+.sidetabs > button { flex: 1; min-width: 0; min-height: 40px; padding: 0 6px; white-space: nowrap; }
+.sidetabs > button:focus-visible { outline-offset: -3px; }
+.tabdot { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; animation: simpulse 1.4s ease-in-out infinite; }
+.tabdot.live { background: var(--err); }
+@media (prefers-reduced-motion: reduce) { .tabdot { animation: none; } }
 .inline { display: flex; align-items: center; gap: 6px; margin: 0; }
 .inline input { width: 62px; padding: 3px 6px; margin: 0; }
 .tablewrap { overflow: auto; flex: 1; min-height: 0; }
@@ -162,9 +173,9 @@ tbody tr[data-symbol] { cursor: pointer; }
 tbody tr:hover td { background: var(--panel-2); }
 td.empty { color: var(--muted); text-align: center; padding: 18px; font-family: var(--sans); }
 .buy-t { color: var(--buy); font-weight: 700; }
-.sell-t { color: var(--sell); font-weight: 700; }
+.sell-t { color: var(--sell-text); font-weight: 700; }
 .pos { color: var(--buy); }
-.neg { color: var(--sell); }
+.neg { color: var(--sell-text); }
 td.actions { display: flex; gap: 4px; align-items: center; }
 .vol-in { width: 62px; padding: 2px 5px; font-size: 11px; }
 
@@ -202,6 +213,7 @@ td.actions { display: flex; gap: 4px; align-items: center; }
 .simtable { overflow-x: auto; }
 table.simrank { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: auto; }
 table.simrank td:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 104px; }
+table.simrank.wrap td:first-child { white-space: normal; overflow: visible; max-width: none; overflow-wrap: anywhere; }
 table.simrank th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 3px; }
 table.simrank td { padding: 5px 3px; border-top: 1px solid var(--line); }
 table.simrank th.num, table.simrank td.num { text-align: right; }
@@ -226,7 +238,7 @@ table.simrank tr.coin td { color: var(--muted); font-style: italic; }
 .llmbox legend { padding: 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .llmbox select { width: 100%; min-width: 0; }
 .pill.buyp { background: var(--buy-soft); color: var(--buy); }
-.pill.sellp { background: var(--sell-soft); color: var(--sell); }
+.pill.sellp { background: var(--sell-soft); color: var(--sell-text); }   /* plain red on its own tint held only 3.9 to 4.4:1 */
 .simmath { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-top: 8px; display: grid; gap: 6px; font-size: 12px; }
 .mathhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .probrow { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
@@ -248,7 +260,7 @@ table.simrank tr.coin td { color: var(--muted); font-style: italic; }
 .chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); color: var(--muted); cursor: default; white-space: nowrap; }
 .chip.on { box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); }
 .chip.pos { color: var(--buy); }
-.chip.neg { color: var(--sell); }
+.chip.neg { color: var(--sell-text); }
 .headlines { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
 .headlines li { overflow-wrap: anywhere; line-height: 1.35; }
 .headlines a { color: var(--text); text-decoration: none; }
@@ -281,7 +293,7 @@ table.simrank tr.coin td { color: var(--muted); font-style: italic; }
 .anlevel { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border-radius: 8px; background: var(--surface); min-width: 0; }
 .anlevel small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .anlevel b { font-family: var(--mono); font-size: 13.5px; }
-.anlevel.sell b { color: var(--sell); }
+.anlevel.sell b { color: var(--sell-text); }
 .anlevel.buy b { color: var(--buy); }
 .anodds { font-size: 11.5px; color: var(--muted); }
 .anwhy { margin: 6px 0 2px; font-size: 12.5px; line-height: 1.45; }
@@ -301,7 +313,7 @@ details.sub > summary { cursor: pointer; font-weight: 600; font-size: 12.5px; di
 .anstat small { color: var(--muted); font-size: 11px; }
 .anstat b { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .anstat.pos b { color: var(--buy); }
-.anstat.neg b { color: var(--sell); }
+.anstat.neg b { color: var(--sell-text); }
 .anbrain table.simrank td:first-child { max-width: 120px; }
 .analyst .simtable { margin: 4px 0 8px; }
 
@@ -324,6 +336,7 @@ table.cktable td:first-child { font-family: var(--mono); max-width: none; }
 table.cktable td.cknames { max-width: 0; width: 46%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 table.cktable tr.ckstrong td.cknames { color: var(--text); }
 table.cktable tr.ckprice td { background: var(--accent-soft); font-weight: 600; }
+table.cktable tr.ckprice td.cknames, table.cktable tr.ckprice .ckstrength.s1 { color: var(--text); }   /* grey on the gold tint held 4.15:1 */
 .ckstrength { font-size: 9px; letter-spacing: 1px; color: var(--muted); white-space: nowrap; }
 .ckstrength.s2 { color: var(--accent); }
 .ckstrength.s3, .ckstrength.s4 { color: var(--warn); }
@@ -395,3 +408,33 @@ details.sub[open] > :not(summary) { animation: tr-open 300ms var(--out) both; }
 @keyframes tr-draw { to { stroke-dashoffset: 0; } }
 @keyframes tr-bar { 50% { transform: scaleY(.7); } }
 @media (prefers-reduced-motion: reduce) { .chart-empty-art path { stroke-dashoffset: 0; } }
+
+/* ensemble, training lab and trade reviews */
+.labsteplist { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.labstep { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: start; padding: 6px 8px; border-radius: 8px; background: var(--surface-2); font-size: 12.5px; }
+.labstep > :nth-child(n+3) { grid-column: 1 / -1; }
+.labstep.jalan { outline: 1px solid var(--warn); }
+.labstep.gagal { outline: 1px solid var(--err); }
+.labopen { display: grid; gap: 4px; margin-top: 6px; }
+.labreviews { display: grid; gap: 8px; margin-top: 8px; }
+.labreview { padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); min-width: 0; }
+.labreview.win { border-left: 3px solid var(--buy); }
+.labreview.loss { border-left: 3px solid var(--sell); }
+.labreview header { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; }
+.labreview p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.rustcurve { display: block; width: 100%; height: 72px; margin: 8px 0 2px; }
+.rustcurve .rczero { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 3; }
+.rustcurve polyline { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.rustcurve polyline.rcup { stroke: var(--buy); }
+.rustcurve polyline.rcdown { stroke: var(--sell); }
+.rustcurve + .hint { margin-top: 0; }
+.rusttab { overflow-x: auto; }
+.rusttab table.simrank.wrap td:first-child { min-width: 6.5em; overflow-wrap: break-word; }
+.rusttab table.simrank td:not(:first-child) { white-space: nowrap; }
+.rusttab table.simrank th, .rusttab table.simrank td { padding-left: 2px; padding-right: 2px; }
+.feattrack { display: inline-block; width: 64px; height: 6px; margin-right: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; vertical-align: middle; }
+.featbar { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.labwords p { font-size: 12.5px; line-height: 1.45; }
+#rev-summary { margin-top: 8px; }
+.ratiobox { margin: 8px 0 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+.ratiobox p { margin: 4px 0; }

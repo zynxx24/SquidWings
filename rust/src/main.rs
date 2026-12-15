@@ -6,6 +6,7 @@
 //! or a benchmark.
 //! `squidwings studio video|still|audio|blocks|patch|info ...` is the Studio's render engine (rust/src/studio).
 //! `squidwings candle fit|predict ...` trains and runs the M5 candle quantile model (rust/src/candle).
+//! `squidwings trade fit|refit|score|predict ...` learns which trading plan to take, picked by walk-forward profit (rust/src/trade).
 //! `squidwings ocr-read <onnxruntime library> <model folder> <image>` reads one image (OpenVINO when
 //! `OPENVINO_C_LIB` names its C library), for a quick look or a benchmark.
 
@@ -19,7 +20,9 @@ mod office;
 mod pdfread;
 mod pytext;
 mod reading_order;
+mod simd;
 mod studio;
+mod trade;
 mod webextract;
 mod worker;
 
@@ -84,6 +87,7 @@ fn main() -> ExitCode {
         }
         Some("studio") => studio::main(&args[1..]),
         Some("candle") => candle::main(&args[1..]),
+        Some("trade") => trade::main(&args[1..]),
         Some("pdf") if args.len() == 2 => {
             let started = std::time::Instant::now();
             let read = std::fs::read(&args[1]).map_err(|err| err.to_string()).and_then(|data| pdfread::pages(&data));

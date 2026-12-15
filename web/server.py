@@ -236,6 +236,7 @@ from brain.config.edition import (  # noqa: E402
 from brain.config.edition import pages as addon_pages  # noqa: E402
 
 if trading_enabled():
+    from addons.trading.web.lab_api import router as lab_router
     from addons.trading.web.mt4_bridge import router as mt4_router
     from addons.trading.web.mt5_api import router as mt5_router
     from addons.trading.web.quant_api import router as quant_router
@@ -243,6 +244,7 @@ if trading_enabled():
     app.include_router(mt5_router)
     app.include_router(mt4_router)
     app.include_router(quant_router)
+    app.include_router(lab_router)
     from addons.trading.web.proxy import TradingServerProxy
 
     # Added before WebSecurityMiddleware, so it runs inside it: host, rate limit and access PIN come first.

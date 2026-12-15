@@ -152,6 +152,7 @@
     T.setSide(plan.side);
     if (T.updateLines) T.updateLines();
     if (T.scheduleRisk) T.scheduleRisk();
+    T.showTab("manual", { top: true });          // the ticket is in the Manual tab: bring it into view
     T.setBanner("Tiket terisi dari rencana Analyst. Periksa lot, SL, dan TP, lalu Preview. Belum ada order yang dikirim.");
   }
 

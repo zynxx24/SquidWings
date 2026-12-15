@@ -489,3 +489,181 @@ def test_the_api_starts_stops_and_reports_the_auto_trade(monkeypatch, tmp_path):
     assert client.post("/api/quant/auto/start", json={"symbol": "XAUUSD", "style": "x"}).status_code == 422
     broker.live = True
     assert client.post("/api/quant/auto/start", json={"symbol": "XAUUSD"}).status_code == 403
+
+
+# ── the owner's ratio: 10 trades, at most 3 lost ────────────────────────────────────────────
+def closed_trades(*profits: float) -> list[dict[str, Any]]:
+    return [{"ticket": i, "side": "buy", "profit": p, "why": "trail"} for i, p in enumerate(profits)]
+
+
+def test_the_ratio_counts_only_the_last_ten_closed_trades_and_a_flat_trade_is_neither(tmp_path):
+    auto = AutoTrader(Broker(Clock()), "XAUUSD", "H1", brain=FakeBrain(), folder=tmp_path)
+    assert auto.max_losses_of_10 == autotrade.DEFAULT_MAX_LOSSES == 3
+    assert auto._recent() == {"trades": 0, "wins": 0, "losses": 0} and auto._ratio_broken() == ""
+    auto.closed = closed_trades(*[-1.0] * 5, *[2.0] * 7, -1.0, -1.0, -1.0)         # 5 old losses have left the window
+    assert auto._recent() == {"trades": 10, "wins": 7, "losses": 3} and auto._ratio_broken() == "", "3 of 10 is allowed"
+    auto.closed = closed_trades(*[2.0] * 6, -1.0, -1.0, -1.0, -1.0)
+    assert auto._recent()["losses"] == 4
+    assert "4 dari 10 transaksi terakhir rugi" in auto._ratio_broken() and "batas 3 dalam 10" in auto._ratio_broken()
+    auto.closed = closed_trades(*[2.0] * 6, 0.0, 0.0, -1.0, -1.0)
+    assert auto._recent() == {"trades": 10, "wins": 6, "losses": 2}, "a trade that earned nothing is neither a win nor a loss"
+    auto.closed = closed_trades(-1.0, -1.0, -1.0, -1.0)
+    assert auto._ratio_broken(), "four losses in the first four trades already break it, whatever comes next"
+
+
+def test_the_ratio_can_be_switched_off_and_its_settings_are_checked(tmp_path):
+    off = AutoTrader(Broker(Clock()), "XAUUSD", "H1", brain=FakeBrain(), max_losses_of_10=0, folder=tmp_path)
+    off.closed = closed_trades(*[-1.0] * 10)
+    assert off._ratio_broken() == "" and off.report()["max_losses_of_10"] == 0
+    for bad in (-1, 10, 11):
+        with pytest.raises(ValueError, match="max_losses_of_10"):
+            AutoTrader(Broker(Clock()), "XAUUSD", "H1", brain=FakeBrain(), max_losses_of_10=bad, folder=tmp_path)
+
+
+def test_no_new_order_goes_out_while_the_ratio_is_broken_and_the_run_ends_with_the_reason(tmp_path, monkeypatch):
+    from addons.trading import journal
+
+    monkeypatch.setattr(journal, "path", lambda: tmp_path / "journal.jsonl")
+    clock = Clock()
+    broker = Broker(clock)
+    ok = AutoTrader(broker, "XAUUSD", "H1", brain=FakeBrain("buy"), clock=clock, sleep=clock.sleep, folder=tmp_path)
+    ok.closed = closed_trades(*[2.0] * 7, -1.0, -1.0, -1.0)
+    ok.state, ok.started_at = "running", clock.t
+    ok._cycle()
+    assert len(broker.sent) == 1, "7 wins and 3 losses: still allowed to trade"
+    broker.sent.clear()
+    broken = AutoTrader(broker, "XAUUSD", "H1", brain=FakeBrain("buy"), max_hours=1, clock=clock, sleep=clock.sleep, folder=tmp_path)
+    broken.closed = closed_trades(*[2.0] * 6, -1.0, -1.0, -1.0, -1.0)
+    broken.run()
+    assert broken.state == "finished" and broken.ended.startswith("rasio rusak") and "4 dari 10" in broken.ended
+    assert not broker.sent, "the model's call was not sent"
+    assert any(r["type"] == "skip" and "rasio rusak" in r["why"] for r in broken.log)
+    report = broken.report()
+    assert report["recent"] == {"trades": 10, "wins": 6, "losses": 4} and report["max_losses_of_10"] == 3
+
+
+def test_an_open_position_is_managed_to_its_end_before_a_broken_ratio_ends_the_run(tmp_path, monkeypatch):
+    from addons.trading import journal
+
+    monkeypatch.setattr(journal, "path", lambda: tmp_path / "journal.jsonl")
+    clock = Clock()
+    broker = Broker(clock)
+    auto = AutoTrader(broker, "XAUUSD", "H1", brain=FakeBrain("buy"), max_hours=1, clock=clock, sleep=clock.sleep, folder=tmp_path)
+    auto.state, auto.started_at = "running", clock.t
+    auto._cycle()
+    assert auto.live is not None
+    auto.closed = closed_trades(*[2.0] * 6, -1.0, -1.0, -1.0, -1.0)           # the window breaks while the position is open
+    auto.run()
+    assert auto.ended == "batas waktu", "the position was not abandoned: the run ended by its own clock, then settled"
+
+
+# ── Rust and the LLM on one side ───────────────────────────────────────────────────────────────
+class StubLlm:
+    """The analyst LLM: answers a fixed side and counts the questions."""
+
+    model, cost_usd = "fake/llm", 0.0
+
+    def __init__(self, side: str | None) -> None:
+        self.side, self.calls, self.seen = side, 0, []
+
+    def decide(self, context: dict[str, Any], system: str | None = None) -> dict[str, Any] | None:
+        self.calls += 1
+        self.seen.append(context)
+        if self.side is None:
+            return None
+        return {"side": self.side, "confidence": 0.7, "why": "llm says", "stop_atr": 1.2, "target_atr": 2.5}
+
+    def report(self) -> dict[str, Any]:
+        return {"calls": self.calls}
+
+
+def rust_says(side: str = "sell", **over: Any) -> dict[str, Any]:
+    best = {"plan": 5, "name": f"{side} SL1.5/TP2", "side": side, "stop_atr": 1.5, "target_atr": 2.0, "edge_atr": 0.4,
+            "p_win": 0.74, "p_low": 0.68}
+    return {"ok": True, "best": best, "take": True, "take_if_trusted": True, "trusted": True, "threshold_atr": 0.25, "why": "lulus",
+            "atr": 1.0, **over}
+
+
+@pytest.fixture
+def rust_llm_run(tmp_path, monkeypatch):
+    from addons.trading import journal
+    from addons.trading.quant import memory
+
+    monkeypatch.setattr(journal, "path", lambda: tmp_path / "journal.jsonl")
+    clock = Clock()
+    broker = Broker(clock)
+    monkeypatch.setattr(memory, "history_m5", lambda symbol, backend=None, folder=None: broker.rates(symbol, "M5", 2000))
+    monkeypatch.setattr(memory, "record_context", lambda *a, **k: None)
+
+    def build(llm: StubLlm, said: dict[str, Any], brain: FakeBrain | None = None) -> AutoTrader:
+        monkeypatch.setattr(autotrade.rust_trader, "analyse", lambda *a, **k: said)
+        brain = brain or FakeBrain("buy")
+        brain.folder = tmp_path
+        auto = AutoTrader(broker, "XAUUSD", "H1", brain=brain, llm=llm, mode="rust_llm", clock=clock, sleep=clock.sleep, folder=tmp_path)
+        auto.state, auto.started_at = "running", clock.t
+        return auto
+
+    return build, broker
+
+
+def test_the_rust_llm_mode_needs_a_language_model(tmp_path):
+    assert "rust_llm" in autotrade.MODES and "rust_llm" in autotrade.LLM_MODES
+    with pytest.raises(ValueError, match="needs an LLM"):
+        AutoTrader(Broker(Clock()), "XAUUSD", "H1", brain=FakeBrain(), mode="rust_llm", folder=tmp_path)
+
+
+def test_rust_and_the_llm_on_the_same_side_send_the_rust_plan(rust_llm_run):
+    build, broker = rust_llm_run
+    llm = StubLlm("sell")
+    auto = build(llm, rust_says("sell"))
+    auto._cycle()
+    assert len(broker.sent) == 1 and broker.sent[0]["side"] == "sell"
+    assert broker.sent[0]["sl"] == pytest.approx(1999.9 + 1.5 * 1.0, abs=0.01), "the stop is the Rust plan's, not the LLM's 1.2"
+    given = llm.seen[0]["rust_model"]
+    assert given["side"] == "sell" and given["p_win"] == 0.74 and given["p_win_low"] == 0.68 and "calibrated" in given["asked"]
+    assert auto.last_decision["source"] == "rust+llm" and "sepakat" in auto.last_decision["why"]
+
+
+@pytest.mark.parametrize(("llm_side", "word"), [("buy", "tidak sepakat"), ("none", "tidak sepakat"), (None, "LLM tidak menjawab")])
+def test_without_the_llm_agreeing_nothing_is_sent(rust_llm_run, llm_side, word):
+    build, broker = rust_llm_run
+    auto = build(StubLlm(llm_side), rust_says("sell"))
+    auto._cycle()
+    assert not broker.sent and word in auto.last_decision["why"]
+
+
+def test_the_llm_is_not_asked_when_rust_holds_back_or_the_brain_has_no_picture(rust_llm_run):
+    build, broker = rust_llm_run
+    llm = StubLlm("sell")
+    auto = build(llm, rust_says("sell", take=False, take_if_trusted=False))
+    auto._cycle()
+    assert llm.calls == 0 and not broker.sent and "menahan diri" in auto.last_decision["why"]
+    blind = FakeBrain("buy")
+    blind.view = {"ok": False, "reason": "otak belum dilatih"}
+    auto = build(llm, rust_says("sell"), blind)
+    auto._cycle()
+    assert llm.calls == 0 and not broker.sent and "LLM butuh pandangan otak" in auto.last_decision["why"]
+
+
+def test_the_auto_trade_and_the_sim_ask_the_brain_for_the_bar_that_just_closed(tmp_path, monkeypatch):
+    """Decided on the memory of the bar before (the brain answers from its last memory while a newer one is built) was the old behaviour."""
+    from addons.trading import journal
+
+    monkeypatch.setattr(journal, "path", lambda: tmp_path / "journal.jsonl")
+    asked: list[dict[str, Any]] = []
+
+    class Spy(FakeBrain):
+        def analyse(self, backend: Any, **kw: Any) -> dict[str, Any]:
+            asked.append(kw)
+            return super().analyse(backend, **kw)
+
+    clock = Clock()
+    auto = AutoTrader(Broker(clock), "XAUUSD", "H1", brain=Spy(), clock=clock, sleep=clock.sleep, folder=tmp_path)
+    auto.state, auto.started_at = "running", clock.t
+    auto._cycle()
+    feed_clock = Clock()
+    sim = papersim.PaperSim(Feed(feed_clock), "XAUUSD", timeframe="H1", max_minutes=24 * 60, clock=feed_clock, sleep=feed_clock.sleep, seed=1,
+                            brain=Spy(), trail_atr=1.0, lock_atr=0.3)
+    sim.state = "running"
+    sim.step()
+    assert len(asked) >= 2 and all(kw.get("fresh") is True for kw in asked), asked

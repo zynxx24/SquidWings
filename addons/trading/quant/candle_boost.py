@@ -34,6 +34,7 @@ import contextlib
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,7 +44,7 @@ from typing import Any
 
 import numpy as np
 
-from addons.trading.quant import m5store
+from addons.trading.quant import freedata, m5store
 from brain.utils.platform_compat import low_priority_kwargs
 
 RUNS = Path(__file__).resolve().parents[1] / "data" / "candle_lm"
@@ -78,10 +79,34 @@ def _binary() -> Path:
 
 
 # ── training ──────────────────────────────────────────────────────────────────
+def training_csv(instrument: str, proxy_bars: int, folder: Path) -> tuple[Path, int]:
+    """The file a fit reads: the newest ``proxy_bars`` proxy bars older than the real store's first bar (free PAXG history on
+    the MT4 clock and price level, see freedata), then the real store. Returns (path, proxy bars in front). Without proxy
+    bars, or when there is no proxy history, it is the store itself."""
+    store = m5store.STORE / f"{instrument}.csv"
+    if proxy_bars <= 0:
+        return store, 0
+    real = m5store.load(instrument)
+    if not real:
+        return store, 0
+    extra = [b for b in freedata.load_proxy(instrument) if b[0] < real[0][0]][-proxy_bars:]
+    if not extra:
+        return store, 0
+    out = folder / "train-with-proxy.csv"
+    with open(out, "w", encoding="utf-8") as fh:
+        for t, o, h, low, c, v in extra:
+            fh.write(f"{int(t)},{o:.10g},{h:.10g},{low:.10g},{c:.10g},{v:.10g}\n")
+        fh.write(store.read_text(encoding="utf-8"))
+    return out, len(extra)
+
+
 def train(symbol: str = "XAUUSD", folds: int = FOLDS, threads: int = 0, sync: bool = True,
-          profile: str = PROFILE) -> dict[str, Any]:
+          profile: str = PROFILE, proxy_bars: int = 0) -> dict[str, Any]:
     """Sync the store, train in Rust at low priority, and keep the new model only when it beats the saved one on the
-    same exam. Returns the status (the new model's, or the saved one's with ``last_try``)."""
+    same exam. Returns the status (the new model's, or the saved one's with ``last_try``).
+
+    With ``proxy_bars`` the fit also reads that many bars of free proxy history in front of the real ones, and sits
+    the very exam the real bars alone sit (``--exam-of``), so keeping it or not is decided on identical bars."""
     if profile not in PROFILES:
         raise ValueError(f"profil: {', '.join(PROFILES)}")
     instrument = m5store.instrument(symbol)
@@ -95,8 +120,11 @@ def train(symbol: str = "XAUUSD", folds: int = FOLDS, threads: int = 0, sync: bo
     print(f"[candle_boost] {instrument}: latih model Rust {profile} ({folds} periode walk-forward + ujian)"
           f"{', data ' + str(report.get('first')) + ' .. ' + str(report.get('last')) if report else ''}", flush=True)
     binary, current, candidate = _binary(), folder / "model.json", folder / "model.candidate.json"
-    args = [str(binary), "candle", "fit", str(store), str(candidate), "--profile", profile, "--folds", str(folds),
+    fit_file, used_proxy = training_csv(instrument, proxy_bars, folder)
+    args = [str(binary), "candle", "fit", str(fit_file), str(candidate), "--profile", profile, "--folds", str(folds),
             "--threads", str(threads)]
+    if used_proxy:
+        args += ["--exam-of", str(store)]
     try:
         done = subprocess.run(args, capture_output=True, text=True, timeout=TRAIN_TIMEOUT_S, check=False,
                               **low_priority_kwargs(19))
@@ -107,19 +135,26 @@ def train(symbol: str = "XAUUSD", folds: int = FOLDS, threads: int = 0, sync: bo
         old_loss = _saved_loss(binary, current, store, candidate)
         at, wall = time.strftime("%Y-%m-%d %H:%M:%S"), round(time.time() - started, 2)
         kept_new = new_loss < old_loss
+        ab = {"candidate_loss": new_loss, "saved_loss": None if math.isinf(old_loss) else old_loss, "kept": kept_new,
+              "proxy_bars": used_proxy, "profile": profile}
         if kept_new:
             candidate.replace(current)
             result = {**summary, "size": SIZE, "profile": profile, "instrument": instrument, "running": False, "at": at,
-                      "wall_seconds": wall, "replaced_loss": None if math.isinf(old_loss) else old_loss}
+                      "wall_seconds": wall, "replaced_loss": None if math.isinf(old_loss) else old_loss,
+                      "proxy_bars": used_proxy, "ab": ab}
         else:
             result = {**status(instrument), "last_try": {"at": at, "profile": profile, "loss": new_loss,
-                                                         "saved_loss": old_loss, "wall_seconds": wall}}
+                                                         "saved_loss": old_loss, "wall_seconds": wall,
+                                                         "proxy_bars": used_proxy}, "ab": ab}
     finally:
         candidate.unlink(missing_ok=True)
+        if used_proxy:
+            fit_file.unlink(missing_ok=True)
     _write_json(folder / "status.json", result)
     with open(folder / "log.jsonl", "a", encoding="utf-8") as log:
         exam = summary.get("exam") or {}
         log.write(json.dumps({"at": at, "profile": profile, "kept": "baru" if kept_new else "lama", "saved_loss": old_loss,
+                              "new_loss": new_loss, "proxy_bars": used_proxy, "wall_seconds": wall,
                               "bars": (summary.get("trained") or {}).get("bars"),
                               **{k: exam.get(k) for k in ("score", "band_score", "loss", "edge", "band_edge", "gain_avg_points")},
                               "walk_forward": [{k: w.get(k) for k in ("from", "to", "score", "band_score", "loss")}
@@ -265,6 +300,7 @@ def profile_of(st: dict[str, Any]) -> str:
 def base_guesses(bars: np.ndarray, path: Path, oof: Path | None = None) -> np.ndarray:
     """Every bar's guesses, float32 [N, targets, 3] in ATR: the start the GPT learns its corrections from. With ``oof``
     (made by ``out_of_fold`` for this model), the bars it covers take its out-of-fold guesses."""
+    _binary()           # a trainer started while the program is being rebuilt waits for it; the worker call alone answers "belum tersedia"
     with tempfile.TemporaryDirectory(prefix="candle-base-") as tmp:
         out = Path(tmp) / "base.f32"
         found = guesses(path, bars, out, timeout=600)
@@ -279,23 +315,47 @@ def base_guesses(bars: np.ndarray, path: Path, oof: Path | None = None) -> np.nd
     return base
 
 
+def oof_ready(instrument: str) -> bool:
+    """Whether the saved model's out-of-fold guesses are made for this very model (a newer model needs its own)."""
+    folder = run_dir(instrument)
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        made_for = int(json.loads((folder / "oof.json").read_text(encoding="utf-8"))["model_mtime_ns"])
+        return (folder / "oof.f32").exists() and made_for == model_path(instrument).stat().st_mtime_ns
+    return False
+
+
 def out_of_fold(instrument: str, threads: int = 0) -> Path:
     """The saved model's out-of-fold guesses (oof.f32, with oof.json): each bar it was trained on guessed by the same
     recipe trained without it, five times over (about as long as training the model). Made once per model."""
     folder, model = run_dir(instrument), model_path(instrument)
     out, meta = folder / "oof.f32", folder / "oof.json"
     stamp = model.stat().st_mtime_ns
-    with contextlib.suppress(OSError, ValueError, KeyError):
-        if out.exists() and json.loads(meta.read_text(encoding="utf-8"))["model_mtime_ns"] == stamp:
-            return out
-    store = m5store.STORE / f"{instrument}.csv"
-    done = subprocess.run([str(_binary()), "candle", "oof", str(model), str(store), str(out), "--threads", str(threads)],
-                          capture_output=True, text=True, timeout=TRAIN_TIMEOUT_S, check=False, **low_priority_kwargs(19))
-    if done.returncode != 0:
-        raise RuntimeError(f"tebakan out-of-fold Rust gagal: {(done.stderr or done.stdout).strip()[:500]}")
-    report = json.loads(done.stdout)
+    if oof_ready(instrument):
+        return out
+    proxy = int(status(instrument).get("proxy_bars") or 0)
+    source, in_front = training_csv(instrument, proxy, folder)
+    if in_front != proxy:
+        raise RuntimeError("model Rust ini dilatih dengan riwayat proxy yang kini tidak ada: latih ulang model Rust")
+    raw = out.with_suffix(".all") if in_front else out
+    try:
+        done = subprocess.run([str(_binary()), "candle", "oof", str(model), str(source), str(raw), "--threads", str(threads)],
+                              capture_output=True, text=True, timeout=TRAIN_TIMEOUT_S, check=False, **low_priority_kwargs(19))
+        if done.returncode != 0:
+            raise RuntimeError(f"tebakan out-of-fold Rust gagal: {(done.stderr or done.stdout).strip()[:500]}")
+        report = json.loads(done.stdout)
+        if in_front:                                    # keep the real bars' guesses: the GPT reads the real store only
+            per_bar = int(report["horizon"]) * 3 * 3 * 4
+            with open(raw, "rb") as src, open(out, "wb") as dst:
+                src.seek(in_front * per_bar)
+                shutil.copyfileobj(src, dst, 1 << 22)
+            report["bars"] = int(report["bars"]) - in_front
+    finally:
+        if in_front:
+            raw.unlink(missing_ok=True)
+            source.unlink(missing_ok=True)
     rows = m5store.load(instrument)
-    _write_json(meta, {**report, "model_mtime_ns": stamp, "last_time": float(rows[int(report["bars"]) - 1][0])})
+    _write_json(meta, {**report, "model_mtime_ns": stamp, "last_time": float(rows[int(report["bars"]) - 1][0]),
+                       "proxy_bars": in_front})
     return out
 
 
@@ -314,6 +374,8 @@ def main() -> None:
     t.add_argument("--threads", type=int, default=0, help="0 = semua core (dengan prioritas terendah)")
     t.add_argument("--no-sync", action="store_true", help="jangan sinkronkan gudang M5 dulu")
     t.add_argument("--profile", choices=PROFILES, default=PROFILE, help="besar (bawaan, sekitar 12 menit) atau cepat")
+    t.add_argument("--proxy-bars", type=int, default=0,
+                   help="bar riwayat proxy gratis di depan data nyata (ujian tetap bar nyata yang sama); 0 = tanpa")
     for cmd in ("forecast", "status"):
         p = sub.add_parser(cmd)
         p.add_argument("--symbol", default="XAUUSD")
@@ -321,7 +383,7 @@ def main() -> None:
     a = ap.parse_args()
     if a.cmd == "train":
         try:
-            train(a.symbol, a.folds, a.threads, sync=not a.no_sync, profile=a.profile)
+            train(a.symbol, a.folds, a.threads, sync=not a.no_sync, profile=a.profile, proxy_bars=a.proxy_bars)
         except (RuntimeError, subprocess.TimeoutExpired) as exc:
             print(f"[candle_boost] {exc}", file=sys.stderr, flush=True)
             raise SystemExit(1) from exc

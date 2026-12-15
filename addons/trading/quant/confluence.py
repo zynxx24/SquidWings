@@ -73,9 +73,11 @@ def _rsi(c: np.ndarray, period: int = 14) -> np.ndarray:
 
 
 def _rolling(x: np.ndarray, window: int, fn: Any) -> np.ndarray:
+    """``fn`` (a numpy reduction that takes ``axis``, such as np.mean or np.std) of the ``window`` values ending at every
+    bar, NaN before: all windows in one call instead of one call per bar."""
     out = np.full(len(x), np.nan)
-    for i in range(window, len(x) + 1):
-        out[i - 1] = fn(x[i - window:i])
+    if len(x) >= window:
+        out[window - 1:] = fn(np.lib.stride_tricks.sliding_window_view(x, window), axis=1)
     return out
 
 
@@ -129,6 +131,91 @@ def sign_entropy(returns: np.ndarray) -> float:
     return -(p * math.log2(p) + (1 - p) * math.log2(1 - p))
 
 
+def regime_rows(r: np.ndarray, window: int = REGIME_WINDOW) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """``hurst``, ``variance_ratio``, ``autocorr`` (last 32) and ``sign_entropy`` (last 20) of the ``window`` returns ending at
+    every bar from ``window`` on, NaN before: the same numbers as calling them bar by bar (to about 1e-12, the sums run in
+    another order), for every bar at once. A memory of 20 000 bars takes a tenth of a second instead of half a minute."""
+    n = len(r)
+    hu, vr, ac, ent = (np.full(n, np.nan) for _ in range(4))
+    if n <= window:
+        return hu, vr, ac, ent
+    w = np.lib.stride_tricks.sliding_window_view(np.asarray(r, dtype=float), window)[1:]
+    hu[window:] = _hurst_rows(w)
+    vr[window:] = _variance_ratio_rows(w)
+    ac[window:] = _autocorr_rows(w[:, -32:])
+    ent[window:] = _sign_entropy_rows(w[:, -20:])
+    return hu, vr, ac, ent
+
+
+def _hurst_rows(w: np.ndarray) -> np.ndarray:
+    """``hurst`` of every row of ``w``: the rescaled range of each chunk size, then the slope of log R/S on log size."""
+    m, n = w.shape
+    if n < 16:
+        return np.full(m, 0.5)
+    xs: list[np.ndarray] = []
+    ys: list[np.ndarray] = []
+    used: list[np.ndarray] = []
+    for size in (8, 16, 32, 64):
+        if size > n:
+            break
+        chunks = w[:, n - (n // size) * size:].reshape(m, -1, size)
+        dev = np.cumsum(chunks - chunks.mean(axis=2, keepdims=True), axis=2)
+        spread = dev.max(axis=2) - dev.min(axis=2)
+        std = chunks.std(axis=2)
+        ok = std > 0
+        count = ok.sum(axis=1)
+        ratio = np.where(ok, spread / np.where(ok, std, 1.0), 0.0)
+        has = count > 0
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ys.append(np.where(has, np.log(ratio.sum(axis=1) / np.maximum(count, 1)), 0.0))
+        xs.append(np.full(m, math.log(size)))
+        used.append(has)
+    x, y, k = np.column_stack(xs), np.column_stack(ys), np.column_stack(used).astype(float)
+    count = k.sum(axis=1)
+    mx = (x * k).sum(axis=1) / np.maximum(count, 1)
+    my = (y * k).sum(axis=1) / np.maximum(count, 1)
+    dx, dy = (x - mx[:, None]) * k, (y - my[:, None]) * k
+    with np.errstate(divide="ignore", invalid="ignore"):
+        slope = (dx * dy).sum(axis=1) / (dx * dx).sum(axis=1)
+    out = np.where(count >= 2, np.clip(slope, 0.0, 1.0), 0.5)
+    out[~np.any(w != 0, axis=1)] = 0.5
+    return out
+
+
+def _variance_ratio_rows(w: np.ndarray, q: int = 4) -> np.ndarray:
+    m, n = w.shape
+    if n < q * 4:
+        return np.zeros(m)
+    var1 = w.var(axis=1)
+    summed = w[:, :n - q + 1].copy()                  # the sums of q returns in a row, added in the order sum() adds them
+    for j in range(1, q):
+        summed += w[:, j:n - q + 1 + j]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = summed.var(axis=1) / (q * var1) - 1
+    return np.where(var1 > 0, out, 0.0)
+
+
+def _autocorr_rows(w: np.ndarray) -> np.ndarray:
+    m, n = w.shape
+    if n < 8:
+        return np.zeros(m)
+    a, b = w[:, :-1], w[:, 1:]
+    da, db = a - a.mean(axis=1, keepdims=True), b - b.mean(axis=1, keepdims=True)
+    va, vb = (da * da).sum(axis=1), (db * db).sum(axis=1)
+    flat = (a.std(axis=1) == 0) | (b.std(axis=1) == 0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        corr = np.clip((da * db).sum(axis=1) / np.sqrt(va * vb), -1.0, 1.0)
+    return np.where(flat, 0.0, corr)
+
+
+def _sign_entropy_rows(w: np.ndarray) -> np.ndarray:
+    moves = (w != 0).sum(axis=1)
+    p = (w > 0).sum(axis=1) / np.maximum(moves, 1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ent = -(p * np.log2(p) + (1 - p) * np.log2(1 - p))
+    return np.where(moves == 0, 1.0, np.where((p == 0) | (p == 1), 0.0, ent))
+
+
 def matrix(bars: list[dict[str, float]]) -> np.ndarray:
     """One row of measurements per bar (NaN until there is enough history), columns as NAMES."""
     n = len(bars)
@@ -155,10 +242,7 @@ def matrix(bars: list[dict[str, float]]) -> np.ndarray:
 
     m3, m10, m30 = move(3), move(10), move(30)
     direction = np.sign(np.nan_to_num(m10))
-    hu, vr, ac, ent = (np.full(n, np.nan) for _ in range(4))
-    for i in range(REGIME_WINDOW, n):
-        window = r[i - REGIME_WINDOW + 1:i + 1]
-        hu[i], vr[i], ac[i], ent[i] = hurst(window), variance_ratio(window), autocorr(window[-32:]), sign_entropy(window[-20:])
+    hu, vr, ac, ent = regime_rows(r)
     with np.errstate(divide="ignore", invalid="ignore"):
         cols = [
             m3, m10, m30,

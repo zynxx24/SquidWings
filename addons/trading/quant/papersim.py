@@ -597,7 +597,7 @@ class PaperSim:
     def _brain_cycle(self, bid: float, ask: float, now: float) -> int:
         """Ask the brain about the bar that closed, give it this bar's live context, retrain when due. Its side."""
         try:
-            self.brain_view = self.brain.analyse(self.backend, now=now, spread=ask - bid)
+            self.brain_view = self.brain.analyse(self.backend, now=now, spread=ask - bid, fresh=True)
         except Exception as exc:  # noqa: BLE001 - a brain failure costs its vote, not the run
             self.brain_view = {"ok": False, "reason": f"error: {exc}"[:200]}
         fear_greed = (self.news_view.get("fear_greed") or {}).get("value") if isinstance(self.news_view.get("fear_greed"), dict) else None

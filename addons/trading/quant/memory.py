@@ -51,7 +51,20 @@ from typing import Any
 
 import numpy as np
 
-from addons.trading.quant import confluence, cycles, daily, levels, regime, sessions, ticks
+from addons.trading.quant import (
+    confluence,
+    cycles,
+    daily,
+    freedata,
+    levels,
+    m5store,
+    regime,
+    sessions,
+    ticks,
+)
+from brain.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 BASE_SECONDS = 300
 TIMEFRAMES = {"M15": 900, "M30": 1800, "H1": 3600, "H4": 14400}
@@ -119,8 +132,18 @@ def _clock() -> float:
     return time.monotonic()
 
 
+def store_enabled() -> bool:
+    return os.getenv("TRADING_BRAIN_STORE", "on").strip().lower() not in ("off", "0", "false", "no")
+
+
 def _read_history(symbol: str, backend: Any, folder: Path | None) -> list[dict[str, float]]:
-    merged = {b["t"]: b for b in ticks.load_saved_series(symbol, "M5", folder)}
+    """The M5 store (every bar the terminal kept, ``m5store``), then the recorded bars, then the live backend: the
+    newest source wins a bar. A run with its own ``folder`` (a test, a simulation) reads only that folder."""
+    merged: dict[float, dict[str, float]] = {}
+    if folder is None and store_enabled():
+        for t, o, h, low, c, v in m5store.load(symbol):
+            merged[float(t)] = {"t": float(t), "o": o, "h": h, "l": low, "c": c, "v": float(v)}
+    merged.update({b["t"]: b for b in ticks.load_saved_series(symbol, "M5", folder)})
     if backend is not None:
         try:
             for b in backend.rates(symbol, "M5", 6000):
@@ -228,7 +251,8 @@ def _session_flags(t: float) -> tuple[float, ...]:
 
 def feature_matrix(bars: list[dict[str, float]], seconds: int, *, news: NewsIndex | None = None,
                    context: dict[int, dict[str, float]] | None = None, spread: float = 0.0,
-                   daily_bars: list[dict[str, float]] | None = None) -> tuple[np.ndarray, list[str]]:
+                   daily_bars: list[dict[str, float]] | None = None, macro: dict[str, np.ndarray] | None = None
+                   ) -> tuple[np.ndarray, list[str]]:
     """One row per bar of what was known at its close; columns named by the second value."""
     n = len(bars)
     o = np.array([b["o"] for b in bars], dtype=float)
@@ -343,6 +367,8 @@ def feature_matrix(bars: list[dict[str, float]], seconds: int, *, news: NewsInde
     extra.update(regime.regime_columns(bars, atr, seconds))     # rg_: ADX, DI, Kalman, HMM state, the quant rule
     if daily_bars:                  # dl_: the D1 history, only the days closed by each bar's close
         extra.update(daily.feature_columns(daily_bars, t_close, c, day_hi, day_lo, key=("fm", len(daily_bars), daily_bars[-1]["t"])))
+    if macro:                       # mc_: real yields, dollar, VIX, S&P and gold positioning as they were public then
+        extra.update(macro)
     for name, col in extra.items():        # not known yet (no swing confirmed, no full cycle window) reads as neutral
         cols[name] = np.where(np.isfinite(col), col, 0.0)
 
@@ -373,33 +399,36 @@ def outcomes(bars: list[dict[str, float]], base: list[dict[str, float]], seconds
     atr = wilder_atr(h, lo, c)
     width = hold * max(1, seconds // BASE_SECONDS)
     starts = np.searchsorted(bt, np.array([b["t"] for b in bars]) + seconds, side="left")
-    for i in range(n):
-        j0 = int(starts[i])
-        j1 = j0 + width
-        if j1 > len(bt):
-            continue
-        done[i] = True
-        low_path = np.minimum.accumulate(bl[j0:j1])
-        high_path = np.maximum.accumulate(bh[j0:j1])
-        neg_low = -low_path
-        a = atr[i]
-        for p, (side, sl, tp) in enumerate(PLANS):
-            if side > 0:
-                entry = c[i] + spread                                   # bought at the ask, sold at the bid
-                hit_sl = int(np.searchsorted(neg_low, -(entry - sl * a), side="left"))
-                hit_tp = int(np.searchsorted(high_path, entry + tp * a, side="left"))
-                exit_r = (bc[j1 - 1] - entry) / a
-            else:
-                entry = c[i]                                            # sold at the bid, bought back at the ask
-                hit_sl = int(np.searchsorted(high_path, entry + sl * a - spread, side="left"))
-                hit_tp = int(np.searchsorted(neg_low, -(entry - tp * a - spread), side="left"))
-                exit_r = (entry - bc[j1 - 1] - spread) / a
-            if hit_sl < width and hit_sl <= hit_tp:                    # both in one M5 bar: the stop counts
-                cls[i, p], res[i, p] = SL, -sl
-            elif hit_tp < width:
-                cls[i, p], res[i, p] = TP, tp
-            else:
-                cls[i, p], res[i, p] = TIMEOUT, exit_r
+    done[:] = starts + width <= len(bt)
+    rows = np.flatnonzero(done)
+    if not len(rows):
+        return cls, res, done
+    # every bar's path at once: the lowest low and the highest high reached after each M5 bar of the hold
+    path = starts[rows, None] + np.arange(width)
+    neg_low = -np.minimum.accumulate(bl[path], axis=1)
+    high_path = np.maximum.accumulate(bh[path], axis=1)
+    last = bc[starts[rows] + width - 1]
+    a, close = atr[rows], c[rows]
+
+    def first(reached: np.ndarray) -> np.ndarray:
+        """The first M5 bar of the hold where the level was reached (both paths only grow), or ``width``: never."""
+        return np.where(reached.any(axis=1), reached.argmax(axis=1), width)
+
+    for p, (side, sl, tp) in enumerate(PLANS):
+        if side > 0:
+            entry = close + spread                                         # bought at the ask, sold at the bid
+            hit_sl = first(neg_low >= (-(entry - sl * a))[:, None])
+            hit_tp = first(high_path >= (entry + tp * a)[:, None])
+            exit_r = (last - entry) / a
+        else:
+            entry = close                                                  # sold at the bid, bought back at the ask
+            hit_sl = first(high_path >= (entry + sl * a - spread)[:, None])
+            hit_tp = first(neg_low >= (-(entry - tp * a - spread))[:, None])
+            exit_r = (entry - last - spread) / a
+        stop = (hit_sl < width) & (hit_sl <= hit_tp)                       # both in one M5 bar: the stop counts
+        target = ~stop & (hit_tp < width)
+        cls[rows, p] = np.where(stop, SL, np.where(target, TP, TIMEOUT))
+        res[rows, p] = np.where(stop, -sl, np.where(target, tp, exit_r))
     return cls, res, done
 
 
@@ -424,8 +453,8 @@ def record_context(symbol: str, timeframe: str, decided_at: float, *, spread: fl
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as out:
                 out.write(json.dumps(row) + "\n")
-        except OSError:
-            pass
+        except OSError as exc:      # the bar is still traded; only its spread and mood are missing from later training
+            logger.warning(f"[memory] {symbol} {timeframe}: could not keep the live context of a bar: {exc}")
 
 
 def load_context(symbol: str, timeframe: str, folder: Path | None = None) -> dict[int, dict[str, float]]:
@@ -475,7 +504,9 @@ def build(symbol: str, timeframe: str, base: list[dict[str, float]], *, now: flo
     seconds, hold = TIMEFRAMES[timeframe], HOLD_BARS[timeframe]
     bars = resample(base, seconds, now)
     news = NewsIndex.of(archive, currencies or [])
-    x, names = feature_matrix(bars, seconds, news=news, context=context, spread=spread, daily_bars=daily.load(symbol))
+    macro = (freedata.macro_columns(np.array([b["t"] for b in bars], dtype=float) + seconds, symbol)
+             if bars and freedata.uses_macro(symbol) else None)
+    x, names = feature_matrix(bars, seconds, news=news, context=context, spread=spread, daily_bars=daily.load(symbol), macro=macro)
     cls, res, done = outcomes(bars, base, seconds, hold, spread)
     keep = slice(WARMUP, None)
     h = np.array([b["h"] for b in bars])

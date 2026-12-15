@@ -271,6 +271,28 @@ class LLMTrader:
             self.last = {**answer, "latency_ms": self.last_latency_ms, "at": time.time()}
             return dict(self.last)
 
+    def ask_text(self, prompt: str, system: str) -> str | None:
+        """The model's free-text answer to ``prompt``, or None when it is not available or failed (the reason is kept).
+        Counted and priced like ``decide``; the caller parses what it asked for."""
+        with self._lock:
+            if not self.available:
+                return None
+            self.calls += 1
+            started = time.monotonic()
+            try:
+                content, usage = self._ask(prompt, system)
+                self._count(usage)
+            except Exception as exc:  # noqa: BLE001 - a model failure must not stop the caller
+                self.failures += 1
+                self.failures_in_row += 1
+                self.last_error = f"{type(exc).__name__}: {exc}"[:200]
+                logger.warning(f"[llm-trader] {self.model}: {self.last_error}")
+                return None
+            finally:
+                self.last_latency_ms = round((time.monotonic() - started) * 1000)
+            self.failures_in_row = 0
+            return content
+
     def report(self) -> dict[str, Any]:
         return {"model": self.model, "calls": self.calls, "max_calls": self.max_calls, "failures": self.failures,
                 "input_tokens": self.input_tokens, "output_tokens": self.output_tokens, "cached_tokens": self.cached_tokens,

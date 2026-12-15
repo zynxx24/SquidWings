@@ -9,7 +9,9 @@ in the terminal (``backend.modify``) as the trail tightens, and never widened. T
 position at the latest.
 
 Modes: ``brain`` trades the brain's best plan when the brain would take it; ``llm`` trades what
-the analyst LLM answers (its stop, target and trail); ``agree`` needs both on the same side.
+the analyst LLM answers (its stop, target and trail); ``agree`` needs both on the same side;
+``rust`` trades the plan the Rust model picks (only once it passed its exam, with the chance it gave the call);
+``rust_llm`` asks the analyst LLM only when the Rust model would trade, and trades only when the LLM names the same side.
 
 It sends orders without a confirm dialog, so these limits are built in, not settings:
 
@@ -19,8 +21,9 @@ It sends orders without a confirm dialog, so these limits are built in, not sett
 * Every order passes the same checks as a manual one (``mt5_rules``: volume step and limits, stop
   levels) and its stop may not risk more than ``MT5_MAX_RISK_PCT`` of equity.
 * The run ends on its own at its time limit, when the equity drops ``max_daily_loss_pct`` below
-  the day's starting equity, or after ``MAX_ERRORS`` failed orders in a row. Positions it did
-  not open are never touched.
+  the day's starting equity, when more than ``max_losses_of_10`` of its last 10 closed trades lost (the
+  owner's ratio: 10 trades, at most 3 lost), or after ``MAX_ERRORS`` failed orders in a row. Positions it
+  did not open are never touched.
 
 Every decision and every stop move goes to a JSONL file in ``addons/trading/data/autotrade/`` and to
 the trade journal, and the analyst's journal gets each plan, so the LLM sees how its trailing
@@ -40,12 +43,17 @@ from pathlib import Path
 from typing import Any
 
 from addons.trading import journal, mt5_rules
-from addons.trading.quant import analyst, memory, sessions, trail
+from addons.trading.quant import analyst, ensemble, memory, rust_trader, sessions, trail
 from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-MODES = ("brain", "llm", "agree")
+MODES = ("brain", "llm", "agree", "ensemble", "rust", "rust_llm")   # ensemble: many voters with adaptive weights decide the side (see ensemble.py)
+                                                          # rust: the plan the Rust model picks, only once it passed its exam (rust_trader.py)
+                                                          # rust_llm: the same, and the analyst LLM must name the same side
+LLM_MODES = ("llm", "agree", "rust_llm")
+RECENT_TRADES = 10              # the window of the ratio: this many closed trades ...
+DEFAULT_MAX_LOSSES = 3          # ... of which at most this many may have lost (0 switches the stop off)
 POLL_S = 2.0
 BAR_GRACE_S = 15
 FIRST_LATE_S = 60               # a run started later than this after a bar close waits for the next close
@@ -90,14 +98,17 @@ class AutoTrader:
     def __init__(self, backend: Any, symbol: str, timeframe: str, *, brain: Any, llm: Any = None, mode: str = "brain",
                  lots: float = 0.01, trail_atr: float = trail.TRAIL_ATR, lock_atr: float = trail.LOCK_ATR,
                  max_daily_loss_pct: float = 2.0, max_hours: float = 24.0, allow_live: bool = False,
+                 max_losses_of_10: int = DEFAULT_MAX_LOSSES,
                  news: Callable[[], dict[str, Any]] | None = None, clock: Callable[[], float] = time.time,
                  sleep: Callable[[float], None] = time.sleep, folder: Path | None = None) -> None:
         if timeframe not in memory.TIMEFRAMES:
             raise ValueError(f"timeframe: {', '.join(memory.TIMEFRAMES)}")
         if mode not in MODES:
             raise ValueError(f"mode: {', '.join(MODES)}")
-        if mode != "brain" and llm is None:
-            raise ValueError("mode llm/agree needs an LLM")
+        if mode in LLM_MODES and llm is None:
+            raise ValueError("mode llm/agree/rust_llm needs an LLM")
+        if not 0 <= int(max_losses_of_10) < RECENT_TRADES:
+            raise ValueError(f"max_losses_of_10 must be 0 (off) up to {RECENT_TRADES - 1}")
         if not 0 < lots <= MAX_LOTS:
             raise ValueError(f"lots must be above 0 and at most {MAX_LOTS}")
         env_max = float(mt5_rules.limits()["max_volume"])
@@ -112,6 +123,7 @@ class AutoTrader:
         self.lots, self.allow_live = float(lots), bool(allow_live)
         self.trail_atr, self.lock_atr = trail.clamp(trail_atr, lock_atr)
         self.max_daily_loss_pct, self.max_hours = float(max_daily_loss_pct), float(max_hours)
+        self.max_losses_of_10 = int(max_losses_of_10)
         self.news, self.clock, self.sleep = news, clock, sleep
         self.folder = folder or FOLDER
         self.stop_event = threading.Event()
@@ -164,6 +176,22 @@ class AutoTrader:
         if day != self.day:
             self.day, self.day_start_equity = day, equity
 
+    def _recent(self) -> dict[str, int]:
+        """How the last ``RECENT_TRADES`` closed trades of this run ended (a trade that earned nothing is neither)."""
+        last = self.closed[-RECENT_TRADES:]
+        profits = [float(c.get("profit") or 0.0) for c in last]
+        return {"trades": len(last), "wins": sum(1 for p in profits if p > 0), "losses": sum(1 for p in profits if p < 0)}
+
+    def _ratio_broken(self) -> str:
+        """Why the run may not trade on: more of the last 10 closed trades lost than the owner's ratio allows. Empty when it may."""
+        if not self.max_losses_of_10:
+            return ""
+        recent = self._recent()
+        if recent["losses"] <= self.max_losses_of_10:
+            return ""
+        return (f"{recent['losses']} dari {recent['trades']} transaksi terakhir rugi, lebih dari batas "
+                f"{self.max_losses_of_10} dalam {RECENT_TRADES}")
+
     # ── logging ─────────────────────────────────────────────────────────────
     def _log(self, row: dict[str, Any]) -> None:
         row = {"t": round(self.clock(), 1), **row}
@@ -180,13 +208,17 @@ class AutoTrader:
         """The side to take on this closed bar, with its stop and target in ATR, or None."""
         self.decisions += 1
         try:
-            self.brain_view = view = self.brain.analyse(self.backend, now=now, spread=ask - bid)
+            self.brain_view = view = self.brain.analyse(self.backend, now=now, spread=ask - bid, fresh=True)
         except Exception as exc:  # noqa: BLE001 - a brain failure skips this bar, the run goes on
             self.brain_view = view = {"ok": False, "reason": f"error: {exc}"[:200]}
         with contextlib.suppress(Exception):
             memory.record_context(self.symbol, self.timeframe, now, spread=ask - bid, folder=getattr(self.brain, "folder", None))
         with contextlib.suppress(Exception):
             self.brain.maybe_train(self.backend)
+        if self.mode == "rust":
+            return self._rust_decision(bid, ask, now)
+        if self.mode == "rust_llm":
+            return self._rust_llm_decision(view, bid, ask, now)
         if not view.get("ok"):
             return {"side": 0, "why": f"otak: {view.get('reason', '')}", "source": "brain"}
         best = view["best"]
@@ -196,6 +228,8 @@ class AutoTrader:
                                     "source": "brain", "brain_side": brain_side, "plan": best["name"]}
         if self.mode == "brain":
             return decision
+        if self.mode == "ensemble":
+            return self._ensemble_decision(view, decision)
         answer = self._ask_llm(view, bid, ask, now)
         if answer is None:
             return {**decision, "side": 0, "why": "LLM tidak menjawab", "source": "llm"}
@@ -213,7 +247,67 @@ class AutoTrader:
                 decision["why"] = f"otak dan LLM tidak sepakat ({best['side']} vs {answer['side']}): {answer.get('why', '')}"
         return decision
 
-    def _ask_llm(self, view: dict[str, Any], bid: float, ask: float, now: float) -> dict[str, Any] | None:
+    def _rust_decision(self, bid: float, ask: float, now: float) -> dict[str, Any]:
+        """The plan the Rust model picks on this bar. It enters only when the model passed its exam and the plan's edge clears the
+        model's own bar; an unproven model never sends an order. It reads the memory of the bar that just closed (not the last one the
+        panel had) and brings its own ATR, so it needs no trained numpy brain."""
+        try:
+            out = rust_trader.analyse(self.symbol, self.timeframe, self.backend, brain=self.brain, now=now, spread=ask - bid, fresh=True)
+        except Exception as exc:  # noqa: BLE001 - no call this bar; the run goes on
+            return {"side": 0, "source": "rust", "why": f"model Rust gagal: {exc}"[:200]}
+        if not out.get("ok"):
+            return {"side": 0, "source": "rust", "why": f"model Rust: {out.get('reason', '')}"[:200]}
+        best = out["best"]
+        if not out["trusted"]:
+            side, why = 0, f"model Rust belum lulus ujian ({out.get('why') or 'tanpa alasan'}): tidak masuk"
+        elif out["take"]:
+            side, why = (1 if best["side"] == "buy" else -1), f"Rust {best['name']} edge {best['edge_atr']:+.2f} ATR"
+        else:
+            side, why = 0, f"Rust menahan diri: edge {best['edge_atr']:+.2f} ATR belum melewati {out['threshold_atr']:.2f}"
+        return {"side": side, "stop_atr": best["stop_atr"], "target_atr": best["target_atr"], "trail_atr": self.trail_atr,
+                "atr": out.get("atr"), "why": why[:200], "source": "rust", "plan": best["name"], "p_win": best.get("p_win"),
+                "p_low": best.get("p_low")}
+
+    def _rust_llm_decision(self, view: dict[str, Any], bid: float, ask: float, now: float) -> dict[str, Any]:
+        """The Rust model's call, and the analyst LLM's say on it: the LLM is asked only when the model would trade, and the order goes
+        out only when it names the same side. Stop and target stay the Rust plan's (the chance it gave belongs to that plan)."""
+        rust = self._rust_decision(bid, ask, now)
+        if not rust.get("side"):
+            return {**rust, "source": "rust+llm"}
+        if not view.get("ok"):         # the analyst reads the numpy brain's picture of the market; without it there is nothing to show it
+            return {**rust, "side": 0, "source": "rust+llm", "why": f"LLM butuh pandangan otak: {view.get('reason', '')}"[:200]}
+        side_name = "buy" if rust["side"] > 0 else "sell"
+        given = {"side": side_name, "plan": rust.get("plan"), "stop_atr": rust.get("stop_atr"), "target_atr": rust.get("target_atr"),
+                 "p_win": rust.get("p_win"), "p_win_low": rust.get("p_low"), "why": rust.get("why"),
+                 "asked": "Say the same side to take it, 'none' to hold back. The model's chance is calibrated on dates it never trained on."}
+        try:
+            answer = self._ask_llm(view, bid, ask, now, extra={"rust_model": given})
+        except Exception as exc:  # noqa: BLE001 - no call this bar; the run goes on
+            return {**rust, "side": 0, "source": "rust+llm", "why": f"LLM gagal: {exc}"[:200]}
+        if answer is None:
+            return {**rust, "side": 0, "source": "rust+llm", "why": "LLM tidak menjawab"}
+        llm_side = {"buy": 1, "sell": -1}.get(answer["side"], 0)
+        decision = {**rust, "source": "rust+llm", "llm_side": llm_side, "confidence": answer.get("confidence"),
+                    "plan_id": answer["_plan"]["id"]}
+        if llm_side != rust["side"]:
+            return {**decision, "side": 0, "why": f"Rust ({side_name}) dan LLM ({answer['side']}) tidak sepakat: {answer.get('why', '')}"[:200]}
+        return {**decision, "why": f"Rust dan LLM sepakat ({side_name}): {rust['why']}; LLM: {answer.get('why', '')}"[:200]}
+
+    def _ensemble_decision(self, view: dict[str, Any], brain_decision: dict[str, Any]) -> dict[str, Any]:
+        """The side the voters' weighted vote picks on this bar (none when it abstains), with the reference stop and target."""
+        try:
+            out = ensemble.analyse(self.symbol, self.timeframe, self.backend, brain_view=view)
+        except Exception as exc:  # noqa: BLE001 - no vote this bar; the run goes on
+            return {**brain_decision, "side": 0, "source": "ensemble", "why": f"ensemble gagal: {exc}"[:200]}
+        side = {"buy": 1, "sell": -1}.get(out.get("side") or "", 0)
+        why = (f"ensemble: peluang naik {out['p_up']:.0%} dari {out.get('active', 0)} suara" if side
+               else f"ensemble menahan diri: {out.get('reason') or 'tanpa sisi'}")
+        stop_atr, target_atr = memory.REFERENCE
+        return {**brain_decision, "side": side, "stop_atr": stop_atr, "target_atr": target_atr, "source": "ensemble", "why": why[:200],
+                "ensemble_p_up": out.get("p_up")}
+
+    def _ask_llm(self, view: dict[str, Any], bid: float, ask: float, now: float,
+                 extra: dict[str, Any] | None = None) -> dict[str, Any] | None:
         folder = getattr(self.brain, "folder", None)
         base = memory.history_m5(self.symbol, self.backend)
         plans = analyst.update(self.symbol, base, folder)
@@ -226,6 +320,7 @@ class AutoTrader:
         context = analyst.build_context(view, symbol=self.symbol, timeframe=self.timeframe, bid=bid, ask=ask, now=now, bars=bars,
                                         news=news, plans=plans, trail_atr=self.trail_atr, considerations=picture)
         context["note"] = f"Real orders: {self.lots} lot, stop in the terminal, trailing exit. 'none' sends nothing."
+        context.update(extra or {})
         answer = self.llm.decide(context, system=analyst.SYSTEM)
         if answer is None:
             return None
@@ -238,7 +333,7 @@ class AutoTrader:
     # ── orders ──────────────────────────────────────────────────────────────
     def _open(self, decision: dict[str, Any], bid: float, ask: float, now: float) -> None:
         side = int(decision["side"])
-        atr = float(self.brain_view.get("atr") or 0.0)
+        atr = float(decision.get("atr") or self.brain_view.get("atr") or 0.0)
         if atr <= 0:
             self._log({"type": "skip", "why": "ATR tidak diketahui"})
             return
@@ -392,6 +487,10 @@ class AutoTrader:
                               "side": {1: "buy", -1: "sell"}.get(int(decision.get("side") or 0), "none")}
         self._log({"type": "decision", **self.last_decision})
         if decision.get("side") and self.live is None and self.unconfirmed is None:
+            broken = self._ratio_broken()
+            if broken:
+                self._log({"type": "skip", "why": f"rasio rusak: {broken}"})
+                return
             self._open(decision, bid, ask, now)
 
     def run(self) -> None:
@@ -421,6 +520,10 @@ class AutoTrader:
                     self._log({"type": "error", "error": str(exc)[:200]})
                 if self.errors >= MAX_ERRORS:
                     self.ended = f"{MAX_ERRORS} order ditolak berturut-turut"
+                    break
+                broken = self._ratio_broken()
+                if broken and self.live is None:         # an open position is managed to its end first
+                    self.ended = f"rasio rusak: {broken}"
                     break
                 self.sleep(POLL_S)
             self.ended = self.ended or "dihentikan"
@@ -465,6 +568,7 @@ class AutoTrader:
                 "decisions": self.decisions, "orders": self.orders, "modifies": self.modifies, "errors": self.errors,
                 "position": self.live.to_dict() if self.live else None,
                 "closed": list(self.closed[-50:]), "closed_count": len(self.closed), "wins": wins,
+                "max_losses_of_10": self.max_losses_of_10, "recent": self._recent(),
                 "profit": round(profit, 2), "last_decision": self.last_decision,
                 "brain": {"ok": self.brain_view.get("ok"), "take": self.brain_view.get("take"), "best": self.brain_view.get("best"),
                           "reason": self.brain_view.get("reason")} if self.brain_view else None,

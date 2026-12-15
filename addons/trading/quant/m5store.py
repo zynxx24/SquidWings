@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1] / "data"
-STORE = ROOT / "m5store"
+STORE = Path(os.getenv("TRADING_M5_DIR", "").strip() or ROOT / "m5store")      # tests point it at a temp folder
 RECORDED = ROOT / "bars"
 M5 = 300
 HST_HEADER, HST_RECORD = 148, 60          # MT4 build 600+ history format (version 401)

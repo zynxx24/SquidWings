@@ -22,9 +22,9 @@ body.page-trading {
 :root[data-theme="light"] body.page-trading {
   --bg: #F5F5F5; --surface: #FFFFFF; --surface-2: #F5F5F5; --surface-3: #EAECEF; --line: #EAECEF; --line-strong: #D8DCE1;
   --panel: #FFFFFF; --panel-2: #F5F5F5; --chart-bg: #FFFFFF;
-  --text: #1E2329; --muted: #6A7383; --faint: #6A7383;
-  --accent: #946C00; --accent-hover: #7A5900; --accent-ink: #1E2329; --accent-soft: rgb(240 185 11 / 16%); --accent-line: rgb(201 148 0 / 45%); --focus: #C99400;
-  --ok: #047A52; --err: #CF304A; --warn: #946C00;
+  --text: #1E2329; --muted: #5F6878; --faint: #5F6878;
+  --accent: #946C00; --accent-hover: #7A5900; --accent-ink: #FFFFFF; --accent-soft: rgb(240 185 11 / 16%); --accent-line: rgb(201 148 0 / 45%); --focus: #C99400;
+  --ok: #047A52; --err: #CF304A; --warn: #7A5900;
   --buy: #047A52; --sell: #CF304A; --buy-ink: #FFFFFF; --sell-ink: #FFFFFF;
   --buy-soft: rgb(14 203 129 / 12%); --sell-soft: rgb(246 70 93 / 10%);
   --chart-1: #C99400; --code-bg: #1E2329;
@@ -32,6 +32,9 @@ body.page-trading {
   --soft-line-strong: #EAECEF; --soft-ring: 0 0 0 1px #C99400;
   color-scheme: light;
 }
+
+/* Red text on cards and tinted pills: sell at 70% mixed with the text colour holds 4.5:1 where the plain red reaches only 4.48:1 (cards) */
+body.page-trading { --sell-text: color-mix(in srgb, var(--sell) 70%, var(--text)); }
 
 body.page-trading { font-size: 12.5px; background: var(--bg); }
 .page-trading .btn, .page-trading input, .page-trading select { font-size: 12.5px; }
@@ -90,9 +93,9 @@ body.page-trading { font-size: 12.5px; background: var(--bg); }
 .page-trading .pane h3, .page-trading .pane summary { color: var(--text); font-size: 12px; letter-spacing: .02em; text-transform: none; font-weight: 600; }
 
 /* tabs: gold underline, short and centred under the label */
-.page-trading .tabs > button { position: relative; border-bottom: 0; font-size: 13px; }
-.page-trading .tabs > button.on { color: var(--text); }
-.page-trading .tabs > button.on::after { content: ""; position: absolute; left: 50%; bottom: -1px; width: 16px; height: 3px; margin-left: -8px; border-radius: 2px; background: var(--accent);
+.page-trading .tabs > button, .page-trading .sidetabs > button { position: relative; border-bottom: 0; font-size: 13px; }
+.page-trading .tabs > button.on, .page-trading .sidetabs > button.on { color: var(--text); }
+.page-trading .tabs > button.on::after, .page-trading .sidetabs > button.on::after { content: ""; position: absolute; left: 50%; bottom: -1px; width: 16px; height: 3px; margin-left: -8px; border-radius: 2px; background: var(--accent);
   animation: ex-tab 260ms var(--spring) both; }
 @keyframes ex-tab { from { width: 0; margin-left: 0; } }
 

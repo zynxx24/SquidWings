@@ -74,7 +74,18 @@ def process_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True
-    return True
+    return not _zombie(pid)
+
+
+def _zombie(pid: int) -> bool:
+    """A process that has ended but whose parent has not collected it yet. ``kill(pid, 0)`` still succeeds for it, yet it
+    holds nothing any more: a build lock it left behind is stale. Only Linux shows this (``/proc``); elsewhere False."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as handle:
+            state = handle.read().rsplit(")", 1)[1].split()[0]
+    except (OSError, IndexError):
+        return False
+    return state in ("Z", "X")
 
 
 def kill_tree(pid: int, hangup: bool = False) -> None:

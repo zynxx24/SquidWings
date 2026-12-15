@@ -232,7 +232,8 @@ class Net:
         weights[-1] *= 0.1
         return cls(weights, [np.zeros(b, dtype=np.float32) for b in sizes[1:]])
 
-    def forward(self, x: np.ndarray, rng: np.random.Generator | None = None) -> tuple[np.ndarray, list[Any]]:
+    def forward(self, x: np.ndarray, rng: np.random.Generator | None = None, dropout: float = DROPOUT
+                ) -> tuple[np.ndarray, list[Any]]:
         caches: list[Any] = []
         a = x
         for k, (w, b) in enumerate(zip(self.weights, self.biases, strict=True)):
@@ -242,8 +243,8 @@ class Net:
                 return z, caches
             out, s = _silu(z)
             mask = None
-            if rng is not None and DROPOUT > 0:
-                mask = ((rng.random(out.shape, dtype=np.float32) >= DROPOUT) / (1 - DROPOUT)).astype(np.float32)
+            if rng is not None and dropout > 0:
+                mask = ((rng.random(out.shape, dtype=np.float32) >= dropout) / (1 - dropout)).astype(np.float32)
                 out = out * mask
             caches.append((a, z, s, mask))
             a = out
@@ -263,8 +264,9 @@ def _targets(y: np.ndarray) -> np.ndarray:
 
 
 def _loss_and_grads(net: Net, x: np.ndarray, y: np.ndarray, rng: np.random.Generator | None,
-                    weights: np.ndarray | None = None) -> tuple[float, list[np.ndarray], list[np.ndarray]]:
-    logits, caches = net.forward(x, rng)
+                    weights: np.ndarray | None = None, decay: float = WEIGHT_DECAY, dropout: float = DROPOUT
+                    ) -> tuple[float, list[np.ndarray], list[np.ndarray]]:
+    logits, caches = net.forward(x, rng, dropout)
     p = _softmax3(logits)
     n, plans = y.shape
     w = np.ones(n) if weights is None else weights
@@ -276,7 +278,7 @@ def _loss_and_grads(net: Net, x: np.ndarray, y: np.ndarray, rng: np.random.Gener
     gb: list[np.ndarray] = [np.empty(0)] * len(net.biases)
     for k in range(len(net.weights) - 1, -1, -1):
         a, _, _, _ = caches[k]
-        gw[k] = a.T @ delta + WEIGHT_DECAY * net.weights[k]
+        gw[k] = a.T @ delta + decay * net.weights[k]
         gb[k] = delta.sum(axis=0)
         if k:
             back = delta @ net.weights[k].T
@@ -295,7 +297,8 @@ def _loss(net: Net, x: np.ndarray, y: np.ndarray) -> float:
 
 def train_net(x: np.ndarray, y: np.ndarray, x_val: np.ndarray | None, y_val: np.ndarray | None, *, seed: int,
               epochs: int = EPOCHS, bootstrap: bool = True, hidden: tuple[int, ...] | None = None,
-              weights: np.ndarray | None = None, budget_s: float | None = None) -> Net:
+              weights: np.ndarray | None = None, budget_s: float | None = None, lr: float = LEARNING_RATE,
+              dropout: float = DROPOUT, decay: float = WEIGHT_DECAY, batch: int = BATCH, patience: int = PATIENCE) -> Net:
     """One network. With validation rows it stops when they stop improving and keeps its best weights.
 
     ``weights`` are per-row sample weights (recency). The network returned carries the Polyak
@@ -322,11 +325,11 @@ def train_net(x: np.ndarray, y: np.ndarray, x_val: np.ndarray | None, y_val: np.
     best = (math.inf, [q.copy() for q in avg], 0)
     waited = 0
     for epoch in range(1, epochs + 1):
-        lr = _lr_at(epoch, epochs)
+        step_lr = _lr_at(epoch, epochs, lr)
         order = rng.permutation(len(x))
-        for start in range(0, len(x), BATCH):
-            batch = order[start:start + BATCH]
-            _, gw, gb = _loss_and_grads(net, x[batch], y[batch], rng, w_rows[batch])
+        for start in range(0, len(x), batch):
+            rows = order[start:start + batch]
+            _, gw, gb = _loss_and_grads(net, x[rows], y[rows], rng, w_rows[rows], decay, dropout)
             grads = [*gw, *gb]
             norm = math.sqrt(sum(float((g * g).sum()) for g in grads))
             if norm > CLIP_NORM:
@@ -337,10 +340,10 @@ def train_net(x: np.ndarray, y: np.ndarray, x_val: np.ndarray | None, y_val: np.
                 mq += 0.1 * g
                 vq *= 0.999
                 vq += 0.001 * g * g
-                q -= lr * (mq / (1 - 0.9 ** step)) / (np.sqrt(vq / (1 - 0.999 ** step)) + 1e-8)
-                decay = min(EMA_DECAY, (1 + step) / (10 + step))     # a short average early, a long one later
-                aq *= decay
-                aq += (1 - decay) * q
+                q -= step_lr * (mq / (1 - 0.9 ** step)) / (np.sqrt(vq / (1 - 0.999 ** step)) + 1e-8)
+                ema = min(EMA_DECAY, (1 + step) / (10 + step))       # a short average early, a long one later
+                aq *= ema
+                aq += (1 - ema) * q
         out_of_time = time.perf_counter() - started > budget
         if x_val is None or y_val is None:
             if out_of_time:
@@ -351,7 +354,7 @@ def train_net(x: np.ndarray, y: np.ndarray, x_val: np.ndarray | None, y_val: np.
             best, waited = (val, [q.copy() for q in avg], epoch), 0
         else:
             waited += 1
-            if waited >= PATIENCE:
+            if waited >= patience:
                 break
         if out_of_time:
             break
@@ -409,33 +412,51 @@ def _scaling(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return mean, np.where(scale > 1e-9, scale, 1.0)
 
 
-def fit(x: np.ndarray, y: np.ndarray, result: np.ndarray, *, x_val: np.ndarray | None = None, y_val: np.ndarray | None = None,
-        result_val: np.ndarray | None = None,
-        names: list[str], members: int = MEMBERS, seed: int = 7, epochs: int | None = None,
-        mask: np.ndarray | None = None, weights: np.ndarray | None = None) -> Brainwave:
-    """Rows are in time order, oldest first. ``weights`` default to equal, or to ``recency_weights`` when
-    ``TRADING_BRAIN_RECENCY=on`` (every row then counts, but the newest more)."""
+def row_weights(n: int, weights: np.ndarray | None = None) -> np.ndarray:
+    """Equal, or recency weights when ``TRADING_BRAIN_RECENCY=on`` (every row counts, the newest more)."""
     if weights is not None:
-        w = np.asarray(weights, dtype=float)
-    elif os.getenv("TRADING_BRAIN_RECENCY", "off").strip().lower() in ("on", "1", "true", "ya"):
-        w = recency_weights(len(x))
-    else:
-        w = np.ones(len(x))
+        return np.asarray(weights, dtype=float)
+    if os.getenv("TRADING_BRAIN_RECENCY", "off").strip().lower() in ("on", "1", "true", "ya"):
+        return recency_weights(n)
+    return np.ones(n)
+
+
+def prepare(x: np.ndarray, y: np.ndarray, result: np.ndarray, *, names: list[str], mask: np.ndarray | None = None,
+            weights: np.ndarray | None = None) -> Brainwave:
+    """A Brainwave without networks: how to read a row (mean, scale, mask) and what the training rows looked like."""
+    w = row_weights(len(x), weights)
     mean, scale = _scaling(x)
     timeout_mean = np.array([float(np.average(result[y[:, p] == TIMEOUT, p], weights=w[y[:, p] == TIMEOUT]))
                              if (y[:, p] == TIMEOUT).any() else 0.0 for p in range(len(PLANS))])
     base = np.stack([np.bincount(y[:, p].astype(int), weights=w, minlength=CLASSES) / w.sum() for p in range(len(PLANS))])
-    wave = Brainwave([], mean, scale, list(names), timeout_mean, base, mask=mask)
-    z = wave.standardise(x)
-    zv = wave.standardise(x_val) if x_val is not None else None
-    for k in range(members):
-        wave.nets.append(train_net(z, y, zv, y_val, seed=seed + k * 101, epochs=epochs or EPOCHS, hidden=hidden_for(len(x)),
-                                   weights=w))
+    return Brainwave([], mean, scale, list(names), timeout_mean, base, mask=mask)
+
+
+def finish(wave: Brainwave, x_val: np.ndarray | None, y_val: np.ndarray | None, result_val: np.ndarray | None) -> Brainwave:
+    """Calibrate the chances and pick the entry threshold on the validation rows."""
     if x_val is not None and y_val is not None:
         wave.temperature = calibrate(wave, x_val, y_val)
         if result_val is not None:
             wave.threshold, wave.threshold_profitable = choose_threshold(wave, x_val, result_val)
     return wave
+
+
+def fit(x: np.ndarray, y: np.ndarray, result: np.ndarray, *, x_val: np.ndarray | None = None, y_val: np.ndarray | None = None,
+        result_val: np.ndarray | None = None,
+        names: list[str], members: int = MEMBERS, seed: int = 7, epochs: int | None = None,
+        mask: np.ndarray | None = None, weights: np.ndarray | None = None, hyper: dict[str, Any] | None = None) -> Brainwave:
+    """Rows are in time order, oldest first. ``weights`` default to equal, or to ``recency_weights`` when
+    ``TRADING_BRAIN_RECENCY=on`` (every row then counts, but the newest more). ``hyper`` sets the knobs of
+    ``train_net`` (hidden, lr, dropout, decay, batch) for one run of a tournament."""
+    w = row_weights(len(x), weights)
+    wave = prepare(x, y, result, names=names, mask=mask, weights=w)
+    z = wave.standardise(x)
+    zv = wave.standardise(x_val) if x_val is not None else None
+    knobs = dict(hyper or {})
+    knobs.setdefault("hidden", hidden_for(len(x)))
+    for k in range(members):
+        wave.nets.append(train_net(z, y, zv, y_val, seed=seed + k * 101, epochs=epochs or EPOCHS, weights=w, **knobs))
+    return finish(wave, x_val, y_val, result_val)
 
 
 THRESHOLDS = (0.08, 0.12, 0.15, 0.2, 0.25, 0.32, 0.4, 0.5, 0.6, 0.8, 1.0, 1.3, 1.7, 2.2)
@@ -654,5 +675,5 @@ def from_arrays(data: Any, names: list[str], exam_info: dict[str, Any]) -> Brain
                      threshold_profitable=bool(data["threshold_profitable"]) if "threshold_profitable" in data else True)
 
 
-__all__ = ["Brainwave", "Net", "fit", "exam", "train_net", "plan_name", "to_arrays", "from_arrays", "hidden_for", "capacity", "MIN_EV",
+__all__ = ["Brainwave", "Net", "fit", "prepare", "finish", "row_weights", "exam", "train_net", "plan_name", "to_arrays", "from_arrays", "hidden_for", "capacity", "MIN_EV",
            "MIN_ROWS", "recency_weights", "calibration", "lower_bound", "edges", "choose_threshold", "lowest_paying_threshold", "calibrate"]

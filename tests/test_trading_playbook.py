@@ -423,7 +423,7 @@ def test_slow_calendars_wait_for_enough_history_and_groups_can_be_left_out():
     assert not brain.group_mask(names, ()).any()
 
 
-def test_training_tries_the_groups_and_says_which_it_kept(tmp_path):
+def thirty_days_of_noise() -> list[dict[str, float]]:
     rng = np.random.default_rng(3)
     price, base = 2000.0, []
     for i in range(30 * 288):
@@ -432,8 +432,13 @@ def test_training_tries_the_groups_and_says_which_it_kept(tmp_path):
         base.append({"t": float(t), "o": price, "h": max(price, price + step) + 0.3, "l": min(price, price + step) - 0.3,
                      "c": price + step, "v": 100.0})
         price += step
+    return base
+
+
+def test_training_tries_the_groups_and_says_which_it_kept(tmp_path):
+    base = thirty_days_of_noise()
     b = brain.Brain("SYNTH", "M15", folder=tmp_path)
-    status = b.train(base=base, now=base[-1]["t"] + 300, spread=0.2, members=2)
+    status = b.train(base=base, now=base[-1]["t"] + 300, spread=0.2, members=2, engine="classic")
     assert status["ready"], status["error"]
     assert [g["name"] for g in status["groups"]] == ["level", "waktu", "siklus", "rezim"]
     tries = status["group_tries"]
@@ -453,6 +458,50 @@ def test_training_tries_the_groups_and_says_which_it_kept(tmp_path):
     assert "regime_now" in brain.compact(view), "the LLM analyst reads the regime too"
     b._wave.names = b._wave.names[:-1]                                    # a brain trained before a measurement was added
     assert b.needs_training(), "it cannot answer for the new memory, so it trains again"
+
+
+def test_the_tournament_reports_its_group_tries_against_the_plain_brain(tmp_path):
+    base = thirty_days_of_noise()
+    b = brain.Brain("SYNTH", "M15", folder=tmp_path)
+    status = b.train(base=base, now=base[-1]["t"] + 300, spread=0.2, members=2, engine="tournament")
+    assert status["ready"], status["error"]
+    assert status["engine"] == "tournament"
+    tries = status["group_tries"]
+    assert sum(t["chosen"] for t in tries) == 1
+    assert tries[0]["used"] == [] and tries[0]["gain"] == 0, "the plain brain is the yardstick and is listed first"
+    chosen = next(t for t in tries if t["chosen"])
+    assert chosen["used"] == [g["name"] for g in status["groups"] if g["used"]]
+    assert chosen["used"] == [] or chosen["gain"] > brain.GROUP_MARGIN, "a richer set must earn its place over the plain one"
+
+
+def finalist(left_out: tuple[str, ...], loss: float, status: str = "lolos sampai akhir") -> dict[str, Any]:
+    return {"left_out": left_out, "status": status, "rungs": [{"val_loss": loss + 0.3}, {"val_loss": loss}]}
+
+
+def test_tournament_tries_measure_every_finalist_against_the_plain_one_and_list_it_first():
+    names = [prefix + "x" for prefix in brain.GROUPS.values()]
+    plain = tuple(g for g in brain.GROUP_VARIANTS[0] if g in brain.GROUPS)       # every optional group left out
+    only_makro = tuple(g for g in plain if g != "makro")                        # ... except one, so that set reads makro alone
+    board = [finalist(only_makro, 0.80, "juara"), finalist(plain, 0.90), finalist(("harian", "makro"), 0.85),
+             finalist(("makro",), 0.70, "gugur"), finalist(("makro",), 0.88), finalist(("makro",), 0.86)]
+    tries = brain.tournament_tries({"board": board, "left_out": list(only_makro)}, names)
+    assert tries[0]["used"] == [] and tries[0]["gain"] == 0
+    assert len(tries) == 4, "a candidate that dropped out is not a finalist, and one set is listed once with its best loss"
+    by_used = {tuple(t["used"]): t for t in tries}
+    assert by_used[("level", "waktu", "siklus", "rezim", "harian")]["val_loss"] == 0.86
+    assert by_used[("level", "waktu", "siklus", "rezim", "harian")]["gain"] == pytest.approx(0.04)
+    assert by_used[("level", "waktu", "siklus", "rezim")]["gain"] == pytest.approx(0.05)
+    champion = next(t for t in tries if t["chosen"])
+    assert champion["used"] == ["makro"] and champion["gain"] == pytest.approx(0.10) and sum(t["chosen"] for t in tries) == 1
+    assert [t["val_loss"] for t in tries[1:]] == sorted(t["val_loss"] for t in tries[1:]), "after the plain brain, best first"
+
+
+def test_tournament_tries_fall_back_to_the_worst_finalist_when_the_plain_brain_is_missing():
+    names = [prefix + "x" for prefix in brain.GROUPS.values()]
+    tries = brain.tournament_tries({"board": [finalist(("makro",), 0.80, "juara"), finalist(("harian", "makro"), 0.90)],
+                                    "left_out": ["makro"]}, names)
+    assert [t["gain"] for t in tries] == [pytest.approx(0.10), 0.0] and tries[0]["chosen"]
+    assert brain.tournament_tries({"board": [], "left_out": []}, names) == []
 
 
 # ── the live simulation reads the same picture ──────────────────────────────

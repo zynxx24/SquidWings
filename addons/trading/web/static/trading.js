@@ -163,6 +163,7 @@
     if (T.analystSymbolChanged) T.analystSymbolChanged();
     if (T.levelsSymbolChanged) T.levelsSymbolChanged();
     if (T.candleSymbolChanged) T.candleSymbolChanged();
+    if (T.labSymbolChanged) T.labSymbolChanged();
   };
 
   // ---------------------------------------------------------------- market data
