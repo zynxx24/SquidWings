@@ -65,7 +65,12 @@ PAXG_RECENT = "https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&int
 ARCHIVE_LAG_S = 5 * 86400       # a finished month may take days to reach the archive: its newest days come from the API
 RETRY_MISSING_S = 7 * 86400     # a month with no archive is asked for again after this
 
-YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&range={span}&includePrePost=false"
+# Dates, never range=max: for that range Yahoo sends quarter (VIX: month) bars whatever the interval says.
+YAHOO_URL = ("https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&period1={start}&period2={end}"
+             "&includePrePost=false")
+YAHOO_FIRST_DAY = 946_684_800   # 2000-01-01: the whole history a series starts with
+YAHOO_OVERLAP_S = 10 * 86400    # a sync asks again for the days before the last one it has (late corrections)
+YAHOO_DAILY_GAP_S = 4 * 86400   # a file whose rows lie further apart than this (median) does not hold daily bars
 YAHOO_SERIES = {"dxy": "DX-Y.NYB", "us10y": "^TNX", "vix": "^VIX", "gold_fut": "GC=F", "silver": "SI=F", "oil": "CL=F",
                 "spx": "^GSPC"}
 COT_URL = "https://publicreporting.cftc.gov/resource/72hh-3qpy.json"
@@ -304,13 +309,16 @@ def load_paxg(since: float = 0.0) -> list[Bar]:
 
 # ── Yahoo, daily ──────────────────────────────────────────────────────────────
 def parse_yahoo(raw: bytes) -> list[Bar]:
-    """Daily candles from a Yahoo chart answer; days without a close are skipped."""
+    """Daily candles from a Yahoo chart answer; days without a close are skipped. Bars of another size are refused."""
     try:
         result = json.loads(raw)["chart"]["result"][0]
         times = result["timestamp"]
         quote_ = result["indicators"]["quote"][0]
     except (ValueError, KeyError, IndexError, TypeError) as exc:
         raise FreeDataError("jawaban Yahoo tidak bisa dibaca") from exc
+    granularity = (result.get("meta") or {}).get("dataGranularity", "1d")
+    if granularity != "1d":
+        raise FreeDataError(f"Yahoo mengirim batang {granularity}, bukan harian")
     found: dict[int, Bar] = {}
     for k, t in enumerate(times):
         try:
@@ -332,6 +340,13 @@ def yahoo_path(name: str) -> Path:
     return ROOT / "yahoo" / f"{name}-1d.csv"
 
 
+def daily_rows(bars: Sequence[Bar]) -> bool:
+    """Whether stored rows are daily bars. Files written before the dates fix hold quarter or month bars."""
+    if len(bars) < 3:
+        return True
+    return float(np.median(np.diff([b[0] for b in bars]))) <= YAHOO_DAILY_GAP_S
+
+
 def sync_yahoo(getter: Getter, now: float, deadline: float) -> dict[str, Any]:
     fetched, errors = [], []
     for name, symbol in YAHOO_SERIES.items():
@@ -340,9 +355,11 @@ def sync_yahoo(getter: Getter, now: float, deadline: float) -> dict[str, Any]:
             break
         path = yahoo_path(name)
         have = read_bars(path)
-        span = "max" if len(have) < 200 else "3mo"
+        if not daily_rows(have):
+            have = []                   # coarse rows would be read as days: the series starts over, day by day
+        start = int(have[-1][0] - YAHOO_OVERLAP_S) if have else YAHOO_FIRST_DAY
         try:
-            raw = getter(YAHOO_URL.format(symbol=quote(symbol, safe=""), span=span))
+            raw = getter(YAHOO_URL.format(symbol=quote(symbol, safe=""), start=start, end=int(now) + 86400))
             if raw is None:
                 errors.append(f"{name}: tidak ditemukan")
                 continue

@@ -1,5 +1,16 @@
 # Catatan perubahan
 
+## 2026-12-15: kolom makro dolar, VIX, dan S&P 500 sekarang benar-benar harian
+
+**Diperbaiki**
+- File Yahoo (dolar, imbal hasil 10 tahun, VIX, S&P 500, emas berjangka, perak, minyak) berisi batang per kuartal dari 2021 sampai Oktober 2026 (VIX per bulan), lalu baru harian mulai 11 Desember. Penyebabnya, sinkron meminta `range=max` selama file di bawah 200 baris, dan untuk rentang itu Yahoo mengirim batang kasar walau yang diminta harian. File tidak pernah mencapai 200 baris, jadi kesalahannya terulang di setiap sinkron. Akibatnya kolom makro di memori otak salah: "perubahan dolar 5 hari" terbaca +6% (batas atas kolom), padahal sebenarnya +0,58%.
+- Sekarang Yahoo diminta dengan tanggal mulai dan akhir. Jawaban yang bukan harian ditolak, dan file yang isinya batang kasar diambil ulang dari 2000. Ketujuh seri sekarang harian, sekitar 6.800 baris masing-masing.
+- Model dilatih ulang sendiri dengan kolom makro yang benar pada putaran berikutnya. Kolom dibaca ulang begitu filenya berubah, jadi server trading tidak perlu direstart untuk itu.
+
+**Teruji**
+- Tiga tes baru: jawaban per kuartal ditolak, file per kuartal diganti batang harian (bukan dicampur), dan file harian hanya meminta hari-hari sejak ujungnya.
+- Satu permintaan ke Yahoo untuk dolar: `range=max` memberi batang `3mo` (169 baris), sedangkan tanggal mulai dan akhir memberi batang `1d` (8.260 baris sejak 2000).
+
 ## 2026-12-15: latihan dari HP tanpa token, dan server trading bisa diminta tumpukannya
 
 Diminta: tanpa token, karena memantau dan memulai latihan dari jauh jadi ribet.

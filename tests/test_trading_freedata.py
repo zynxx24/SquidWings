@@ -150,6 +150,53 @@ def test_yahoo_days_without_a_close_are_skipped_and_a_bad_answer_is_an_error():
         fd.parse_yahoo(b'{"chart": {"result": null}}')
 
 
+def yahoo_answer(days: list[int], granularity: str = "1d") -> bytes:
+    closes = [100.0 + i for i in range(len(days))]
+    return json.dumps({"chart": {"result": [{"meta": {"dataGranularity": granularity}, "timestamp": days,
+                                             "indicators": {"quote": [{"open": closes, "high": closes, "low": closes,
+                                                                       "close": closes, "volume": [0] * len(days)}]}}]}}).encode()
+
+
+def test_yahoo_bars_that_are_not_daily_are_refused():
+    # Yahoo answers range=max with quarter (or month) bars; stored as days they made "the dollar's 5-day change" +6 %
+    with pytest.raises(fd.FreeDataError, match="3mo"):
+        fd.parse_yahoo(yahoo_answer([T0, T0 + 91 * 86400], granularity="3mo"))
+    assert len(fd.parse_yahoo(yahoo_answer([T0, T0 + 86400]))) == 2
+
+
+def test_a_yahoo_file_of_quarter_bars_is_fetched_again_day_by_day():
+    quarters = [(T0 - 91 * 86400 * k, 90.0, 91.0, 89.0, 90.0, 0.0) for k in range(20, 0, -1)]
+    fd.write_bars(fd.yahoo_path("dxy"), quarters)
+    days = [T0 + 86400 * i for i in range(30)]
+    asked: list[str] = []
+
+    def getter(url: str) -> bytes:
+        asked.append(url)
+        return yahoo_answer(days)
+
+    fd.sync_yahoo(getter, now=T0 + 30 * 86400, deadline=float("inf"))
+    stored = fd.read_bars(fd.yahoo_path("dxy"))
+    assert [b[0] for b in stored] == days                    # the quarter rows are gone, not merged with the days
+    assert all("range=max" not in u and "period1=" in u and "interval=1d" in u for u in asked)
+    first = int(asked[0].split("period1=")[1].split("&")[0])
+    assert first <= dt.datetime(2000, 1, 3, tzinfo=dt.UTC).timestamp()
+
+
+def test_a_daily_yahoo_file_asks_only_for_the_days_since_its_end():
+    days = [T0 + 86400 * i for i in range(40)]
+    fd.write_bars(fd.yahoo_path("dxy"), [(t, 1.0, 1.0, 1.0, 1.0, 0.0) for t in days])
+    asked: list[str] = []
+
+    def getter(url: str) -> bytes:
+        asked.append(url)
+        return yahoo_answer([days[-1], days[-1] + 86400])
+
+    fd.sync_yahoo(getter, now=days[-1] + 2 * 86400, deadline=float("inf"))
+    first = int(asked[0].split("period1=")[1].split("&")[0])
+    assert days[-1] - 15 * 86400 <= first < days[-1]          # a short overlap, never the whole history again
+    assert len(fd.read_bars(fd.yahoo_path("dxy"))) == 41
+
+
 def test_a_cot_report_is_used_only_from_the_friday_it_came_out():
     raw = json.dumps([
         {"report_date_as_yyyy_mm_dd": "2026-12-08T00:00:00.000", "open_interest_all": "352525",
