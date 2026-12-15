@@ -1,5 +1,25 @@
 # Catatan perubahan
 
+## 2026-12-16: Dewan dengan Claude sebagai guru, dan 24 buku learning rate
+
+**Baru**
+- Claude ikut menganalisa sebagai **guru** dewan, lewat Claude Code yang dijalankan tanpa layar di laptop ini (tanpa tool, tanpa MCP, tanpa sesi tersimpan). Claude membaca grafik dan berita gratis yang sama dengan kursi-kursi, memberi putusannya sendiri (peluang beli dan jual, nilai harapan terhadap titik impas, aturan yang ia ubah sendiri bila rugi), dan kunci jawaban untuk tiap kursi.
+- Suara Claude tidak dihitung. Tiap ronde dibandingkan dengan Claude: putusan dewan dengan putusan Claude, dan tiap kursi dengan kuncinya, kursi grafik dan kursi berita dan makro terpisah. Kartu menampilkan kemiripan 24 ronde terakhir; "mirip 100%" berarti 24 dari 24 putusan sama.
+- Kursi yang berbeda dari kunci dilatih ulang setiap bar: Claude menulis atau memperbaiki aturan umum untuk kursi itu (paling banyak 3 per kursi, 6 perubahan per ronde, semua dicatat). Perulangan ini jalan terus setiap bar sampai mirip, berapa hari pun.
+- Learning rate tidak lagi satu angka tetap. Ada 24 buku bobot (empat learning rate, rugi dihitung sekali atau dua kali, tiga sumber: kunci Claude, putusan Claude, hasil pasar), diputar ulang sesuai urutan waktu dan dicampur menurut skornya. Selama Claude menjadi guru, skornya adalah kemiripan dengan Claude; tanpa Claude, R pasar. Bila lebih dari 3 dari 10 ronde terakhir meleset, campurannya bergerak dua kali lebih cepat.
+- Centang **Claude jadi guru** di kartu dewan. Di versi final Claude dimatikan dan dewan bekerja sendiri dengan aturan yang sudah diajarkan.
+
+**Diperbaiki**
+- Hasil pasar baru dipelajari setelah kedua transaksi virtualnya selesai. Sebelumnya pemutaran ulang memakai hasil itu di bar berikutnya, padahal saat itu hasilnya belum ada, sehingga learning rate yang cepat terlihat lebih bagus dari kenyataannya.
+- Ronde yang sudah meninjau ronde lain tetap ditinjau gilirannya (dua arti untuk satu kunci `reviewed` dipisah).
+- Judul kursi yang panjang tidak lagi meluber di kolom kanan desktop.
+- Claude langsung jalan di awal ronde, di thread sendiri, tidak menunggu kursi LLM selesai. Sebelumnya ia antre di urutan terakhir, jadi satu ronde bisa lebih lama satu panggilan Claude. Kursi LLM tetap enam sekaligus.
+
+**Dicek**
+- 40 tes dewan lulus, 17 di antaranya baru: guru, kemiripan, buku learning rate, urutan waktu, thread Claude, dan pemanggilan Claude Code (argumen, variabel sesi yang dibuang, batas waktu, jawaban bersarang). 19 aturan sengaja dirusak satu per satu dan semuanya tertangkap tes; dua baru tertangkap setelah tesnya ditambah. Satu kerusakan yang lolos di putaran sebelumnya justru menunjukkan bug `reviewed` di atas. Semua tes trading (38 file, 816 tes) lulus.
+- Pemutaran ulang 24 buku pada 500 ronde (simpanan penuh) butuh 0,17 detik per ronde.
+- Kartu dicek di layar 360 px dan desktop, tema gelap dan terang: tanpa error, tanpa geser ke samping, tabel muat, dan 24 pasangan warna teks baru paling rendah 4,77:1.
+
 ## 2026-12-15: Dewan 12 analis LLM
 
 **Baru**

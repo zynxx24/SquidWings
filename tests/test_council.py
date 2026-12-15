@@ -6,14 +6,19 @@ orders wait for the 10/3 gate. No network: the seats are fake traders.
 
 from __future__ import annotations
 
+import json
 import math
+import random
+import sys
 import threading
+import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 
-from addons.trading.quant import analyst, autotrade, council, memory
+from addons.trading.quant import analyst, autotrade, claude_bridge, council, memory
 
 WALL = 1_797_300_000.0          # Tuesday 2026-12-15 02:00 UTC
 SERVER = 7200.0                 # MetaQuotes-Demo in winter: UTC+2
@@ -137,7 +142,7 @@ def votes(sides: list[tuple[str, str | None, float]]) -> list[dict[str, Any]]:
 
 def test_the_vote_needs_a_quorum_and_a_clear_net():
     ones = {k: 1.0 for k in council.SEAT_KEYS}
-    keys = council.SEAT_KEYS
+    keys = [s["key"] for s in council.LENS_SEATS]           # the twelve lens seats; Claude sits this one out
     seven = votes([(k, "buy", 0.9) for k in keys[:7]] + [(k, None, 0.0) for k in keys[7:]])
     assert council.tally(seven, ones)["decision"] == "none", "seven answers are no quorum"
     assert "kuorum" in council.tally(seven, ones)["why"]
@@ -160,7 +165,7 @@ def test_a_seat_that_has_earned_weight_outvotes_one_that_has_lost():
 
 # ── the weights ────────────────────────────────────────────────────────────────
 def test_the_weights_follow_the_results_and_stay_around_one():
-    keys = council.SEAT_KEYS
+    keys = council.LENS_KEYS
     start = {k: 1.0 for k in keys}
     after = council.hedge(start, {keys[0]: 1.333, keys[1]: -1.0, keys[2]: 0.0})     # keys[3:] did not answer
     assert after[keys[0]] > after[keys[2]] > after[keys[1]], "a win lifts, a loss lowers, a wait sits between"
@@ -268,6 +273,7 @@ def test_a_round_is_followed_both_ways_and_every_seat_learns_its_result(market):
     assert w["candle"] == pytest.approx(w["berita"]), "a seat that did not answer is left alone, like a wait that earned 0"
     again = council.update("XAUUSD", "H1", rally(WALL + SERVER), market["folder"])
     assert again["weights"] == w, "a round is learned from once"
+    assert state["learning"]["rounds"] == 1 and len(state["learning"]["learners"]) == len(council.TARGETS) * len(council.LEARNERS)
     assert council.load("XAUUSD", "H1", market["folder"])["rounds"][-1]["virtual"]["buy"]["closed_at"] < WALL + H1, \
         "the close time is on the wall clock the round was asked on"
 
@@ -545,3 +551,376 @@ def test_a_council_that_has_not_answered_ten_minutes_after_the_close_loses_the_b
     desk.wall += 2
     run._cycle()
     assert len(asked) == 2, "given up on this bar: not asked again until the next close"
+
+
+# ── the learning rates ─────────────────────────────────────────────────────────
+LENS = [s["key"] for s in council.LENS_SEATS]
+
+
+def history(n: int, good_until: int, seed: int = 11) -> list[dict[str, Any]]:
+    """Scored rounds where 'tren' calls the side that paid until ``good_until`` and the other side after; the other lens
+    seats vote at random and Claude is silent."""
+    rng = random.Random(seed)
+    out = []
+    for t in range(n):
+        winner = rng.choice(["buy", "sell"])
+        loser = "sell" if winner == "buy" else "buy"
+        paid = {winner: 1.333, loser: -1.0}
+        votes: list[dict[str, Any]] = [{"seat": "tren", "side": winner if t < good_until else loser, "confidence": 0.9}]
+        votes += [{"seat": k, "side": rng.choice(["buy", "sell", "none"]), "confidence": 0.6} for k in LENS if k != "tren"]
+        votes.append({"seat": "claude", "side": None})
+        for v in votes:
+            if v["side"] in paid:
+                v["r"] = paid[v["side"]]
+            elif v["side"] == "none":
+                v["r"] = 0.0
+        out.append({"scored": True, "votes": votes, "virtual": {side: {"r": r} for side, r in paid.items()},
+                    "decision": "none", "council_r": None})
+    return out
+
+
+def test_every_learning_rate_is_replayed_and_the_one_that_earns_leads():
+    out = council.learn(history(40, good_until=40))
+    by = {(x["target"], x["eta"], x["loss"]): x for x in out["learners"]}
+    assert len(by) == 3 * len(council.LEARNERS) == 24 and out["rounds"] == 40 and out["judged_by"] == "market"
+    assert out["leader"] is not None and out["leader"]["target"] == "market" and out["leader"]["eta"] >= 0.4, \
+        "a seat that is always right is found fastest by a quick rate"
+    assert by[("market", 0.4, 1.0)]["sum_r"] > 2 * by[("market", 0.05, 1.0)]["sum_r"], "the slowest rate listened to the noise longer"
+    assert max(out["weights"], key=lambda k: out["weights"][k]) == "tren"
+    assert sum(x["share"] for x in out["learners"]) == pytest.approx(1.0, abs=1e-3)
+    assert sum(out["weights"].values()) == pytest.approx(len(council.SEAT_KEYS), rel=1e-4), "the mixed weights still average 1"
+
+
+def test_when_a_seat_turns_bad_its_weight_falls_faster_than_with_one_fixed_rate():
+    rounds = history(50, good_until=30)
+    before, after5, after20 = (council.learn(rounds[:n])["weights"]["tren"] for n in (30, 35, 50))
+    fixed = {k: 1.0 for k in council.SEAT_KEYS}
+    for held in rounds[:35]:                                      # the single rate of 0.1 the council used before
+        fixed = council.hedge(fixed, {v["seat"]: v["r"] for v in held["votes"] if v.get("r") is not None})
+    assert before > 10 and after5 < before / 5, "five wrong calls undo thirty right ones"
+    assert after5 < fixed["tren"] / 2, "faster than one fixed rate"
+    assert after20 < 0.2
+
+
+def test_a_round_is_never_decided_with_what_was_learned_from_it():
+    votes = [{"seat": "tren", "side": "buy", "confidence": 0.8, "r": 1.333}, {"seat": "balik", "side": "sell", "confidence": 0.8, "r": -1.0}]
+    votes += [{"seat": k, "side": "none", "confidence": 0.5, "r": 0.0} for k in LENS[2:8]]
+    out = council.learn([{"scored": True, "votes": votes, "virtual": {"buy": {"r": 1.333}, "sell": {"r": -1.0}}, "decision": "none"}])
+    assert all(x["sum_r"] == 0.0 for x in out["learners"]) and out["leader"] is None, "even weights split the vote: no rate earned"
+    assert out["weights"]["tren"] > out["weights"]["balik"], "the next round's weights did learn from it"
+
+
+def test_a_loss_counts_double_in_the_rates_that_are_hard_on_losses(monkeypatch):
+    monkeypatch.setattr(council, "SHARE", 0.0)
+    start = {k: 1.0 for k in council.SEAT_KEYS}
+
+    def gap(w: dict[str, float]) -> float:
+        return math.log(w["tren"] / w["balik"])
+
+    assert gap(council.hedge(start, {"tren": -1.0}, eta=0.4, loss=2.0)) == pytest.approx(-0.8)
+    assert gap(council.hedge(start, {"tren": -1.0}, eta=0.4, loss=1.0)) == pytest.approx(-0.4)
+    assert gap(council.hedge(start, {"tren": 1.0}, eta=0.4, loss=2.0)) == pytest.approx(0.4), "a win counts once"
+
+
+def test_while_the_council_loses_the_mix_moves_faster():
+    four = [scored("buy", 1.333, -1.0)] * 6 + [scored("buy", -1.0, 1.333)] * 4
+    three = [scored("buy", 1.333, -1.0)] * 7 + [scored("buy", -1.0, 1.333)] * 3
+    assert council.learn(four)["meta_eta"] == council.META_ETA_BAD and council.learn(four)["bad"]
+    assert council.learn(three)["meta_eta"] == council.META_ETA and not council.learn(three)["bad"]
+
+
+# ── Claude's seat and its coaching ─────────────────────────────────────────────
+class Claude:
+    """A fake headless Claude: it votes, and its raw answer carries its chances and its rule changes."""
+
+    def __init__(self, log: list, box: dict[str, Any]) -> None:
+        self.log, self.box = log, dict(box)
+        self.calls, self.cost_usd, self.model, self.last_error, self.why_unavailable = 0, 0.0, "claude-cli", "", ""
+        self.timeout_s, self.raw = council.CLAUDE_TIMEOUT_S, ""
+
+    def decide(self, facts: dict[str, Any], system: str | None = None) -> dict[str, Any] | None:
+        self.calls += 1
+        self.log.append((facts, system))
+        if self.box.get("fail"):
+            self.last_error = self.box["fail"]
+            return None
+        answer = self.box.get("answer") or {"side": "buy", "confidence": 0.62, "why": "peluang beli lebih tinggi"}
+        self.raw = json.dumps({**answer, **(self.box.get("extras") or {})})
+        return dict(answer)
+
+    def close(self) -> None:
+        return None
+
+
+@pytest.fixture()
+def with_claude(market, monkeypatch):
+    monkeypatch.setenv("TRADING_COUNCIL_CLAUDE", "on")
+    log: list = []
+    box: dict[str, Any] = {}
+    monkeypatch.setattr(council, "make_claude", lambda: Claude(log, box))
+    return {**market, "log": log, "box": box}
+
+
+def test_claude_starts_at_once_beside_the_busy_seats(monkeypatch):
+    monkeypatch.setattr(council, "WORKERS", 1)                  # the seats' only worker is busy with the first seat
+    claude_started = threading.Event()
+    waited: list[bool] = []
+
+    class Slow:
+        calls, cost_usd, model, raw = 1, 0.0, "fake", ""
+
+        def __init__(self, teacher: bool) -> None:
+            self.teacher = teacher
+
+        def decide(self, facts: dict[str, Any], system: str | None = None) -> dict[str, Any]:
+            if self.teacher:
+                claude_started.set()
+                return {"side": "none", "confidence": 0.5, "why": "tunggu"}
+            if not waited:
+                waited.append(claude_started.wait(2.0))
+            return {"side": "buy", "confidence": 0.7, "why": "naik"}
+
+        def close(self) -> None:
+            return None
+
+    asked = [(seat, {"close": 1.0}, "") for seat in council.SEATS]
+    out = council.ask_seats(asked, lambda calls: Slow(False), claude=lambda: Slow(True))
+    assert waited == [True], "Claude's call starts at once, not after a seat's model call ends"
+    assert [v["seat"] for v in out] == list(council.SEAT_KEYS) and out[-1]["side"] == "none", "the votes keep the seat order"
+
+
+RULE = "Jangan beli bila RSI di atas 70 dan harga di resisten harian."
+NOTE = "Tunggu sumbu penolakan yang jelas sebelum melawan tren."
+
+
+def test_claude_reads_all_the_evidence_and_decides_by_its_own_method(with_claude):
+    with_claude["box"]["extras"] = {"p_buy": 0.62, "p_sell": 0.31, "my_rules": [{"op": "add", "text": RULE}],
+                                    "coach": [{"seat": "balik", "op": "add", "text": NOTE}]}
+    held, _ = hold(with_claude)
+    facts, system = with_claude["log"][0]
+    assert system == council.CLAUDE_SYSTEM and "p_buy" in system and "Your lens" not in system
+    assert {"last_candles", "momentum", "levels", "brain", "similar_past", "my_rules", "review", "seat_lenses"} <= set(facts)
+    assert len(facts["last_candles"]) == 24 and set(facts["seat_lenses"]) == set(LENS)
+    vote = next(v for v in held["votes"] if v["seat"] == "claude")
+    assert vote["side"] == "buy" and (vote["p_buy"], vote["p_sell"]) == (0.62, 0.31) and "changes" not in vote
+    state = council.load("XAUUSD", "H1", with_claude["folder"])
+    assert [x["text"] for x in state["rules"]["claude"]] == [RULE] and [x["text"] for x in state["rules"]["balik"]] == [NOTE]
+    assert [(x["seat"], x["op"]) for x in held["rule_changes"]] == [("claude", "add"), ("balik", "add")]
+    later = Feed(WALL + H1)
+    make, log = seats()
+    council.round_for_bar(later, "XAUUSD", "H1", make, news=lambda: NEWS, now=later.wall, brain=Mind(), folder=with_claude["folder"])
+    assert dict(log)["balik"]["coach_notes"] == [NOTE] and "coach_notes" not in dict(log)["tren"], "the coached seat reads its note"
+    assert with_claude["log"][1][0]["my_rules"] == [{"id": "r1", "text": RULE}], "Claude reads the rule it wrote"
+
+
+def test_the_rule_books_stay_small_and_every_change_is_logged():
+    state = {"weights": {}, "rounds": [], "rules": {k: [] for k in council.SEAT_KEYS}, "rule_log": []}
+    made = council.apply_rules(state, [("balik", {"op": "add", "text": f"aturan {i}"}) for i in range(4)], at=1.0, round_id="a")
+    assert [x["text"] for x in state["rules"]["balik"]] == ["aturan 1", "aturan 2", "aturan 3"], "three at most: the oldest gives way"
+    assert [x["id"] for x in made] == ["r1", "r2", "r3", "r4"] and made[-1]["replaced"] == "r1"
+    council.apply_rules(state, [("balik", {"op": "edit", "id": "r3", "text": "aturan tiga"}), ("balik", {"op": "drop", "id": "r2"}),
+                                ("balik", {"op": "drop", "id": "r99"})], at=2.0, round_id="b")
+    assert [(x["id"], x["text"]) for x in state["rules"]["balik"]] == [("r3", "aturan tiga"), ("r4", "aturan 3")]
+    assert [x["op"] for x in state["rule_log"]] == ["add"] * 4 + ["edit", "drop"], "an unknown id changes nothing"
+    coach = [{"seat": "claude", "op": "add", "text": "x"}, {"seat": "nobody", "op": "add", "text": "x"},
+             {"seat": "tren", "op": "edit", "text": "tanpa id"}, {"seat": "tren", "op": "add", "text": "Ikuti tren \u2014 " + "a" * 300}]
+    coach += [{"seat": "level", "op": "add", "text": f"level {i}"} for i in range(9)]
+    ops = council.claude_extras(json.dumps({"side": "none", "coach": coach}))["changes"]["coach"]
+    assert len(ops) == council.COACH_MAX and ops[0]["seat"] == "tren", "only seats it may coach, at most COACH_MAX a round"
+    assert "\u2014" not in ops[0]["text"] and len(ops[0]["text"]) == council.RULE_CHARS
+    assert council.claude_extras("tidak ada json") == {} and council.claude_extras('{"p_buy": 3}') == {}
+
+
+KEY_BUY = {k: {"side": "buy", "confidence": 0.7, "why": "naik"} for k in LENS}
+
+
+def round_at(env: dict[str, Any], hours: int, answers: dict[str, dict[str, Any] | None] | None = None) -> dict[str, Any]:
+    feed = Feed(WALL + hours * H1)
+    make, _ = seats(answers)
+    return council.round_for_bar(feed, "XAUUSD", "H1", make, news=lambda: NEWS, now=feed.wall, brain=Mind(), folder=env["folder"])
+
+
+def test_claude_does_not_vote_its_analysis_is_what_the_council_must_reach(with_claude):
+    with_claude["box"]["answer"] = {"side": "sell", "confidence": 0.61, "why": "jual"}
+    with_claude["box"]["extras"] = {"lenses": {**KEY_BUY, "balik": {"side": "sell", "confidence": 0.6, "why": "jenuh di resisten"},
+                                               "nobody": {"side": "buy"}, "level": {"side": "maybe"}}}
+    held, _ = hold(with_claude)
+    assert held["counts"] == {"buy": 10, "sell": 0, "none": 0} and held["decision"] == "buy", "Claude's sell is not counted"
+    found = held["compare"]
+    assert (found["claude"], found["council"], found["same"]) == ("sell", "buy", False)
+    assert found["seats"]["balik"] is False and found["seats"]["tren"] is True and "level" not in found["seats"], \
+        "a key with no valid side is no key"
+    assert not {"candle", "makro", "claude"} & set(found["seats"]), "no model, no macro series offline, and Claude itself"
+    teacher = next(v for v in held["votes"] if v["seat"] == "claude")
+    assert set(teacher["lenses"]) == set(LENS) - {"level"}, "a key only for a real lens, with a real side"
+    facts, _ = with_claude["log"][0]
+    assert "next_high_impact" in facts and "my_weight" not in facts, "Claude reads the news calendar the risk seat reads"
+    alike = council.record(council.load("XAUUSD", "H1", with_claude["folder"]))["likeness"]
+    assert (alike["rounds"], alike["same"], alike["seats"]) == (1, 0, {"same": 8, "of": 9}), "level had no valid key"
+    assert alike["parts"] == {"grafik": {"same": 7, "of": 8}, "berita": {"same": 1, "of": 1}}
+    learning = council.load("XAUUSD", "H1", with_claude["folder"])["learning"]
+    assert learning["judged_by"] == "claude" and learning["compared"] == 1, "the weights learn from the round at once"
+    quiet = Feed(WALL + H1)
+    make, _ = seats()
+    council.round_for_bar(quiet, "XAUUSD", "H1", make, news=lambda: {"calendar": NEWS["calendar"]}, now=quiet.wall, brain=Mind(),
+                          folder=with_claude["folder"])
+    facts, _ = with_claude["log"][-1]
+    assert "next_high_impact" in facts and "news_mood" not in facts, "no headlines today: Claude still sees the release ahead"
+
+
+def test_the_likeness_counts_the_calls_the_seats_and_the_chart_and_news_apart():
+    def one(same: bool, seats: dict[str, bool]) -> dict[str, Any]:
+        return {"compare": {"claude": "buy", "council": "buy" if same else "none", "same": same, "seats": seats}}
+
+    rounds = [one(False, {"tren": False, "berita": False})] + [one(True, {"tren": True, "berita": i % 2 == 0}) for i in range(24)]
+    alike = council.likeness(rounds + [{"decision": "buy"}])
+    assert (alike["rounds"], alike["same"], alike["streak"], alike["reached"], alike["bad"]) == (24, 24, 24, True, False)
+    assert alike["parts"]["grafik"] == {"same": 24, "of": 24} and alike["parts"]["berita"] == {"same": 12, "of": 24}
+    assert alike["by_seat"]["berita"] == {"same": 12, "of": 24} and alike["by_seat"]["makro"] == {"same": 0, "of": 0}
+    short = council.likeness(rounds[-5:])
+    assert short["same"] == 5 and not short["reached"], "a full window of matching calls is the goal, not a lucky few"
+    missed = council.likeness(rounds[:-10] + [one(i >= 4, {}) for i in range(10)])
+    assert missed["bad"] and missed["misses_last"] == 4 and missed["streak"] == 6
+    assert not council.likeness(rounds[:-10] + [one(i >= 3, {}) for i in range(10)])["bad"], "three of ten is not bad yet"
+
+
+def taught(n: int, seed: int = 5) -> list[dict[str, Any]]:
+    """Rounds Claude answered: its call is the side 'tren' votes, its key agrees with each other seat half of the time, and
+    the other seats vote at random."""
+    rng = random.Random(seed)
+    out = []
+    for t in range(n):
+        call = rng.choice(["buy", "sell", "none"])
+        votes: list[dict[str, Any]] = [{"seat": "tren", "side": call, "confidence": 0.9}]
+        votes += [{"seat": k, "side": rng.choice(["buy", "sell", "none"]), "confidence": 0.6} for k in LENS if k != "tren"]
+        keys = {v["seat"]: {"side": v["side"] if rng.random() < 0.5 else call, "confidence": 0.6, "why": "x"} for v in votes}
+        votes.append({"seat": "claude", "side": call, "confidence": 0.7, "lenses": keys})
+        decision = council.tally(votes, {k: 1.0 for k in council.SEAT_KEYS})["decision"]
+        out.append({"asked_at": t * H1, "votes": votes, "decision": decision, "compare": council.compare(votes, decision)})
+    return out
+
+
+def test_while_claude_teaches_the_weights_learn_to_reach_its_call():
+    rounds = taught(60)
+    out = council.learn(rounds[:40], teacher=True)
+    assert out["judged_by"] == "claude" and out["compared"] == 40 and out["leader"]["target"] in ("call", "lens")
+    assert max(out["weights"], key=lambda k: out["weights"][k]) == "tren", "the seat that reads like Claude gets the weight"
+    later = [r for r in rounds[40:] if council.tally(r["votes"], out["weights"])["decision"] == r["compare"]["claude"]]
+    even = [r for r in rounds[40:] if r["decision"] == r["compare"]["claude"]]
+    assert len(later) >= 19 and len(even) <= 12, "on rounds it never saw, the learned council reaches Claude's call"
+    assert council.learn(rounds[:40])["judged_by"] == "market", "without the teacher the books are judged on the market"
+
+
+def test_a_book_learning_from_claude_decides_a_round_before_it_learns_from_it():
+    votes = [{"seat": "tren", "side": "buy", "confidence": 0.9}, {"seat": "balik", "side": "sell", "confidence": 0.9}]
+    votes += [{"seat": k, "side": "none", "confidence": 0.5} for k in LENS[2:8]]
+    votes.append({"seat": "claude", "side": "buy", "confidence": 0.7, "lenses": {"tren": {"side": "buy"}, "balik": {"side": "buy"}}})
+    held = {"asked_at": 0.0, "votes": votes, "decision": "none", "compare": council.compare(votes, "none")}
+    out = council.learn([held], teacher=True)
+    assert all(x["hits"] == 0 for x in out["learners"]) and out["leader"] is None, \
+        "even weights split the vote, so no book reached Claude's buy on the round it then learned from"
+    assert out["weights"]["tren"] > out["weights"]["balik"], "the next round's weights did learn from it"
+
+
+def test_misses_against_claude_make_the_mix_move_faster():
+    def rounds(misses: int) -> list[dict[str, Any]]:
+        return [{"asked_at": i * H1, "votes": [], "compare": {"claude": "none", "council": "none", "same": i >= misses, "seats": {}}}
+                for i in range(10)]
+
+    assert council.learn(rounds(4), teacher=True)["meta_eta"] == council.META_ETA_BAD
+    assert council.learn(rounds(3), teacher=True)["meta_eta"] == council.META_ETA
+
+
+def test_a_market_result_is_learned_only_once_its_trades_ended():
+    def scored_at(hour: float) -> dict[str, Any]:
+        votes = [{"seat": "tren", "side": "buy", "confidence": 0.9, "r": 1.333}, {"seat": "balik", "side": "sell", "confidence": 0.9, "r": -1.0}]
+        votes += [{"seat": k, "side": "none", "confidence": 0.5, "r": 0.0} for k in LENS[2:8]]
+        ended = (hour + 8) * H1
+        return {"asked_at": hour * H1, "scored": True, "votes": votes, "decision": "none", "council_r": None,
+                "virtual": {"buy": {"r": 1.333, "closed_at": ended}, "sell": {"r": -1.0, "closed_at": ended}}}
+
+    blind = council.learn([scored_at(0), scored_at(1)])
+    assert all(x["sum_r"] == 0.0 for x in blind["learners"]), "the next bar was decided before the first trades had ended"
+    seen = council.learn([scored_at(0), scored_at(9)])
+    assert max(x["sum_r"] for x in seen["learners"]) == pytest.approx(1.333, abs=1e-3), "once they had, the fast books used it"
+
+
+def test_claude_reviews_each_round_that_differed_once(with_claude):
+    with_claude["box"]["extras"] = {"lenses": KEY_BUY}
+    jenuh = {"balik": {"side": "sell", "confidence": 0.7, "why": "jenuh"}}
+    first = hold(with_claude, answers=jenuh)[0]["id"]
+    assert with_claude["log"][0][0]["review"] == []
+    with_claude["box"]["fail"] = "TimeoutError: Claude Code tidak menjawab dalam 180 detik"
+    round_at(with_claude, 1, jenuh)
+    assert [r["round"] for r in with_claude["log"][-1][0]["review"]] == [first]
+    assert not council.load("XAUUSD", "H1", with_claude["folder"])["rounds"][0].get("reviewed"), "no answer: it waits"
+    with_claude["box"]["fail"] = None
+    third = round_at(with_claude, 2, jenuh)
+    review = with_claude["log"][-1][0]["review"]
+    assert [r["round"] for r in review] == [first], "a round Claude did not answer has nothing to review"
+    assert review[0]["differed"] == [{"seat": "balik", "side": "sell", "confidence": 0.7, "why": "jenuh",
+                                      "key": KEY_BUY["balik"], "rules": []}]
+    assert (review[0]["council"], review[0]["claude"]) == ("buy", "buy")
+    assert with_claude["log"][-1][0]["match_by_seat"]["balik"] == "0/1" and with_claude["log"][-1][0]["likeness"]["of"] == 1
+    assert council.load("XAUUSD", "H1", with_claude["folder"])["rounds"][0]["reviewed"] is True
+    round_at(with_claude, 3)
+    assert [r["round"] for r in with_claude["log"][-1][0]["review"]] == [third["id"]], \
+        "the round that reviewed others is reviewed in its turn"
+    round_at(with_claude, 4)
+    assert with_claude["log"][-1][0]["review"] == [], "a round where every seat matched the key needs no review"
+
+
+def test_the_council_sits_without_claude(with_claude, monkeypatch):
+    council.save_config({"claude": False}, with_claude["folder"])
+    held, _ = hold(with_claude)
+    silent = next(v for v in held["votes"] if v["seat"] == "claude")
+    assert silent == {"seat": "claude", "side": None, "error": "Claude dimatikan di kartu dewan", "calls": 0}
+    assert not with_claude["log"] and held["decision"] == "buy", "the twelve decide alone"
+    council.save_config({"claude": True}, with_claude["folder"])
+    monkeypatch.setattr(council, "make_claude", lambda: claude_bridge.ClaudeCliTrader(binary=""))
+    later = Feed(WALL + H1)
+    make, _ = seats()
+    held = council.round_for_bar(later, "XAUUSD", "H1", make, now=later.wall, brain=Mind(), folder=with_claude["folder"])
+    missing = next(v for v in held["votes"] if v["seat"] == "claude")
+    assert missing["error"] == "Claude Code tidak terpasang di mesin ini" and held["answered"] >= council.QUORUM
+
+
+def fake_cli(folder: Path, body: str) -> str:
+    folder.mkdir(parents=True, exist_ok=True)
+    script = folder / "claude"
+    script.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
+    script.chmod(0o755)
+    return str(script)
+
+
+def test_claude_runs_headless_without_tools_mcp_or_the_parent_session(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "the-session-that-started-the-server")
+    seen = tmp_path / "seen.json"
+    answer = json.dumps({"side": "sell", "confidence": 0.58, "why": "jual", "p_sell": 0.58,
+                         "lenses": {"tren": {"side": "sell", "confidence": 0.6, "why": "turun"}},
+                         "coach": [{"seat": "balik", "op": "add", "text": "Tunggu sumbu penolakan."}]})
+    binary = fake_cli(tmp_path / "ok", (
+        "import json, os, sys\n"
+        f"json.dump({{'argv': sys.argv[1:], 'env': sorted(k for k in os.environ if k.upper().startswith('CLAUDE')),"
+        f" 'prompt': sys.stdin.read(), 'cwd': os.getcwd()}}, open({str(seen)!r}, 'w'))\n"
+        f"print(json.dumps({{'result': {answer!r}, 'total_cost_usd': 0.0123, 'is_error': False}}))\n"))
+    trader = claude_bridge.ClaudeCliTrader(binary=binary, cwd=tmp_path, timeout_s=20)
+    out = trader.decide({"symbol": "XAUUSD"}, system="SYS")
+    got = json.loads(seen.read_text(encoding="utf-8"))
+    argv = got["argv"]
+    assert out is not None and out["side"] == "sell" and trader.cost_usd == pytest.approx(0.0123) and '"p_sell": 0.58' in trader.raw
+    extras = council.claude_extras(trader.raw)
+    assert extras["lenses"]["tren"]["side"] == "sell" and extras["changes"]["coach"][0]["seat"] == "balik", "a nested answer reads whole"
+    assert argv[0] == "-p" and argv[argv.index("--tools") + 1] == "" and argv[argv.index("--system-prompt") + 1] == "SYS"
+    assert {"--strict-mcp-config", "--no-session-persistence"} <= set(argv) and argv[argv.index("--output-format") + 1] == "json"
+    assert got["env"] == [], "the server's Claude Code session variables stay behind"
+    assert '"symbol":"XAUUSD"' in got["prompt"] and Path(got["cwd"]) == tmp_path
+
+    slow = claude_bridge.ClaudeCliTrader(binary=fake_cli(tmp_path / "slow", "import time\ntime.sleep(30)\n"), timeout_s=1)
+    started = time.monotonic()
+    assert slow.decide({"symbol": "X"}, system="S") is None and time.monotonic() - started < 10, "killed at its limit"
+    assert slow.last_error == "TimeoutError: Claude Code tidak menjawab dalam 1 detik"
+    broken = claude_bridge.ClaudeCliTrader(binary=fake_cli(tmp_path / "bad", "import sys\nsys.stderr.write('not logged in')\nsys.exit(1)\n"))
+    assert broken.decide({"symbol": "X"}, system="S") is None
+    assert "kode 1" in broken.last_error and "not logged in" in broken.last_error

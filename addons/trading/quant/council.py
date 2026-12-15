@@ -1,19 +1,42 @@
-"""Dewan 12 analis: twelve LLM seats vote on every closed bar, each from its own part of the evidence.
+"""Dewan 12 analis, guru Claude: twelve LLM seats vote on every closed bar, each from its own part of the evidence, and
+Claude teaches them until the council's analysis is Claude's.
 
 Every seat is the trading LLM (``llm_trader``) with a lens: the trend, a reversal, the price levels, the clock, the news, the
 macro picture, the quant brain, the candle model, momentum, similar past moments, risk, and a skeptic. A seat reads the facts
 of its lens only (``SEATS``), so twelve calls give twelve views rather than one view twelve times. A seat whose own facts are
 missing (no candle model, no macro series, a brain that is not trained) is not asked.
 
-The vote: ``net = sum(w * s * c) / sum(w)`` over the seats that answered, with s = +1 buy, -1 sell, 0 wait, c the seat's
-confidence and w its weight. The council buys at ``net >= THRESHOLD``, sells at ``net <= -THRESHOLD`` and waits otherwise,
-or when fewer than ``QUORUM`` seats answered.
+Claude is the teacher, run headless on this machine (``claude_bridge.ClaudeCliTrader``) in the same round. It reads all the
+evidence the seats read, the chart data and the free news alike, and answers by a method of its own: a chance on the buy
+and on the sell, a side only when its expected R clears the break-even, under rules it keeps and changes itself when its
+calls lose (``my_rules``). With its call comes an answer key: the side each lens should give from its own evidence. Claude's
+call does not count in the vote, so the council has to reach it by itself, and every round is compared with it
+(``compare``): the council's call against Claude's, and every seat against the key for its lens, the chart seats and the
+news seats apart (``PARTS``). What differs is changed, every bar, for as long as it takes: Claude rewrites the rules of the
+seats that read their evidence differently from its key (``coach_notes`` in their next prompts, bounded by ``RULES_MAX``,
+``RULE_CHARS`` and ``COACH_MAX``, every change logged), and the weights learn to agree with Claude. The council is alike
+("mirip") when its call matched Claude's in each of the last ``MATCH_WINDOW`` rounds (``likeness``). Switched off (``claude``
+in the settings), as in the final version, the council works alone: the rules it was taught stay, and the weights are
+judged on the market.
+
+The vote: ``net = sum(w * s * c) / sum(w)`` over the lens seats that answered, with s = +1 buy, -1 sell, 0 wait, c the
+seat's confidence and w its weight. The council buys at ``net >= THRESHOLD``, sells at ``net <= -THRESHOLD`` and waits
+otherwise, or when fewer than ``QUORUM`` seats answered.
 
 Every round is followed on the M5 bars both ways: a virtual buy at the ask and a virtual sell at the bid, each with the
 reference stop and target (``memory.REFERENCE``: 1.5 and 2 ATR) and the timeframe's hold (``memory.HOLD_BARS``). A seat earns
-the result of the side it voted (a wait earns 0 R) and so does the council. The weights learn from that (Hedge): a seat's
-weight is multiplied by ``exp(ETA * R)`` with R clipped to ``CLIP_R``, the weights are scaled back to a mean of 1, and a fixed
-``SHARE`` is pulled to the mean so a seat that lost for a while can come back. A seat that did not answer is left alone.
+the result of the side it voted (a wait earns 0 R) and so does the council.
+
+The weights (Hedge): a seat's weight is multiplied by ``exp(eta * x)``, x what the seat earned in a round clipped to
+``CLIP_R`` with a loss counted ``loss`` times, scaled back to a mean of 1, and a fixed ``SHARE`` is pulled to the mean so a
+seat can come back. What a seat earns depends on the target (``TARGETS``): +1 or -1 for matching Claude's key for its lens,
++1 or -1 for matching Claude's call, or the R of its side. No single learning rate or target is trusted: every pair of
+``TARGETS`` and ``LEARNERS`` keeps its own weights, replayed over the stored rounds in time order, each round decided with
+the weights that book had before it (a market result counts from the time its trades ended). While Claude sits the books
+are judged on how often their call matched Claude's over the last ``META_WINDOW`` rounds, otherwise on the R their calls
+earned. The live weights mix the books by ``exp(meta * score)``, meta ``META_ETA``, or ``META_ETA_BAD`` while more than
+``GATE_MAX_LOSSES`` of the last ``GATE_TRADES`` rounds missed (Claude's call, or the market), so bad results move the
+weights more.
 
 The record is honest about chance: beside the council stand a coin (the mean of the buy and the sell), always buy and always
 sell, on the same rounds. Real orders (auto trade mode "dewan") need the gate: ``GATE_TRADES`` closed council trades, and at
@@ -21,8 +44,8 @@ most ``GATE_MAX_LOSSES`` losses among the last ``GATE_TRADES``. There is no back
 prices, so only rounds asked live count.
 
 One round per bar, shared by the loop and the auto trade (``round_for_bar``), and the model calls per day are capped. The
-rounds and the weights live in ``FOLDER/rounds-<symbol>-<timeframe>.json`` (the newest ``KEEP``), the settings in
-``FOLDER/config.json``. ``TRADING_COUNCIL=off`` keeps the loop from starting.
+rounds, the weights and the rules live in ``FOLDER/rounds-<symbol>-<timeframe>.json`` (the newest ``KEEP`` rounds), the
+settings in ``FOLDER/config.json``. ``TRADING_COUNCIL=off`` keeps the loop from starting.
 """
 
 from __future__ import annotations
@@ -30,6 +53,7 @@ from __future__ import annotations
 import bisect
 import contextlib
 import datetime as dt
+import heapq
 import json
 import math
 import os
@@ -44,7 +68,7 @@ from typing import Any
 
 import numpy as np
 
-from addons.trading.quant import analyst, freedata, memory, riskmath, sessions
+from addons.trading.quant import analyst, claude_bridge, freedata, memory, riskmath, sessions
 from addons.trading.quant import brain as brain_mod
 from brain.utils.logger import get_logger
 
@@ -52,9 +76,23 @@ logger = get_logger(__name__)
 
 FOLDER = Path(os.getenv("TRADING_COUNCIL_DIR", "").strip() or Path(__file__).resolve().parents[1] / "data" / "council")
 KEEP = 500
-ETA = 0.1                 # how fast a weight follows its seat's results
+ETA = 0.1                 # hedge()'s default rate; the live weights come from LEARNERS
 SHARE = 0.02              # the share of every weight pulled back to the mean after each scored round
 CLIP_R = 2.0
+# (learning rate, how many times a loss counts): from slow and even to fast and hard on losses.
+LEARNERS: tuple[tuple[float, float], ...] = tuple((eta, loss) for eta in (0.05, 0.15, 0.4, 1.0) for loss in (1.0, 2.0))
+# What a book of weights learns from: Claude's key for each lens, Claude's call, or the market's R.
+TARGETS = ("lens", "call", "market")
+META_ETA, META_ETA_BAD = 0.5, 1.0     # how fast the mix moves to the book that scores; faster while the results are bad
+META_WINDOW = 60                      # the rounds a book is judged on
+MATCH_WINDOW = 24                     # the rounds the likeness to Claude is read over (a day of H1 bars)
+CLAUDE_KEY = "claude"
+CLAUDE_TIMEOUT_S = 180.0
+RULES_MAX = {"claude": 6, "seat": 3}  # the rules Claude keeps for itself, and for each other seat
+RULE_CHARS = 160
+COACH_MAX = 6                         # rule changes Claude may make to the seats in one round
+REVIEW_ROUNDS = 2                     # rounds whose differences Claude reviews in one round
+RULE_LOG_KEEP = 200
 THRESHOLD = 0.2           # the net vote a side needs
 QUORUM = 8                # the seats that must answer for the council to take a side
 WORKERS = 6               # model calls at once: four at once answered no slower than one alone (measured 2026-12-15)
@@ -69,7 +107,7 @@ LATE_S = 600.0            # a bar that closed longer ago than this is passed (th
 QUIET_S = 600.0           # no new quote for this long: the market is closed or the EA is not sending
 RETRY_S = 60.0
 CALLS_MIN, CALLS_MAX = 12, 2000
-DEFAULTS: dict[str, Any] = {"enabled": False, "symbol": "", "timeframe": "H1", "max_calls_day": 360}
+DEFAULTS: dict[str, Any] = {"enabled": False, "symbol": "", "timeframe": "H1", "max_calls_day": 360, "claude": True}
 SYMBOL_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
 SIDES = {"buy": 1, "sell": -1, "none": 0}
 SIDE_WORDS = {"buy": "beli", "sell": "jual", "none": "tunggu"}
@@ -111,18 +149,56 @@ SEATS: tuple[dict[str, Any], ...] = (
     {"key": "skeptis", "label": "Pembantah", "facts": ("candles_short", "brain_best", "news_mood", "daily"),
      "lens": "Skeptic: find the strongest case against the obvious trade. Take the side that survives your own "
              "objections; wait when neither does."},
+    {"key": CLAUDE_KEY, "label": "Claude", "by": "claude",
+     "facts": ("candles_long", "daily", "momentum", "levels", "time", "news", "risk_news", "macro", "brain", "plan_math",
+               "history", "candle_model"),
+     "lens": "The teacher: all the evidence read as chances (p_buy, p_sell, the expected R of each side against the "
+             "break-even) under rules of its own, and the answer key for every lens."},
 )
 SEAT_KEYS = tuple(s["key"] for s in SEATS)
+LENS_SEATS = tuple(s for s in SEATS if s["key"] != CLAUDE_KEY)
+LENS_KEYS = tuple(s["key"] for s in LENS_SEATS)
+NEWS_LENSES = ("berita", "makro")     # the seats that read the free news and macro data; the others read the chart
+PARTS: dict[str, tuple[str, ...]] = {"grafik": tuple(k for k in LENS_KEYS if k not in NEWS_LENSES), "berita": NEWS_LENSES}
 
 SYSTEM = (
-    "You are one of twelve analysts on a trading council for one symbol on intraday bars. Each analyst reads only the "
+    "You are one of the analysts on a trading council for one symbol on intraday bars. Each analyst reads only the "
     "evidence of its own lens, so judge from your facts alone and answer none when they show no edge. Every vote is "
     "followed the same way: a position opened now at the ask (buy) or the bid (sell) with the stop and target in 'exits' "
     "(in ATR), closed at whichever is touched first or at the end of the hold. It only pays when it is right more often "
     "than exits.break_even_win_rate. A none neither wins nor loses. 'my_record' is how your own votes ended, and your "
-    "weight on the council follows it: keep what won, change what lost. Confidence is your chance that the target comes "
-    "before the stop. Answer with JSON only: "
+    "weight on the council follows it: keep what won, change what lost. 'coach_notes' are rules your teacher wrote after "
+    "your reading of your evidence differed from the teacher's: apply them unless your facts clearly say otherwise. Confidence is "
+    "your chance that the target comes before the stop. Answer with JSON only: "
     '{"side": "buy" | "sell" | "none", "confidence": 0.0-1.0, "why": "at most 20 words in plain Indonesian, no dashes"}'
+)
+
+CLAUDE_SYSTEM = (
+    "You are Claude, the teacher of a trading council for one symbol on intraday bars. Twelve seats each read one lens of "
+    "the evidence ('seat_lenses'); you read all of it, the chart data and the free news alike. Your call does not count in "
+    "the council's vote: the council has to reach your analysis by itself, and every round its call is compared with yours "
+    "and every seat with your key for its lens. Never move your call or your key toward the seats to look alike: they move "
+    "to you. Your answer has four parts. "
+    "1) Your call. Put a number on p_buy, the chance a buy opened now at the ask reaches its target before its stop within "
+    "the hold ('exits', in ATR), and on p_sell for a sell at the bid. The expected R of a side is p * target_atr / stop_atr "
+    "- (1 - p) - spread_vs_atr / stop_atr. Take the side with the higher expected R only when it is above 0.05 R and its p "
+    "is above exits.break_even_win_rate; otherwise answer none. A none neither wins nor loses. Apply 'my_rules', your own "
+    "rules. 'my_recent' is how your last calls ended and what each side paid: when a call lost or a clear move was missed, "
+    "change the rule that led there (my_rules ops: add a rule, drop one by id, or edit one by id); when your calls pay, "
+    "change nothing. Keep at most 6 rules, each one plain sentence. "
+    "2) The key: for every lens in 'seat_lenses', the side and confidence that lens should give from its own evidence alone, "
+    "as you read that evidence, with a short reason. "
+    "3) Teaching: 'review' holds recent rounds where seats differed from your key, each seat's side, confidence and reason "
+    "beside your key, and the rules it has now. For each seat that differed, write or fix one rule that would make it read "
+    "its kind of evidence the way you do: a general rule for its lens, never one about that single moment. Seats that "
+    "match least come first ('match_by_seat'); when 'likeness.bad' is true, change more, up to 6 seats. Drop a rule that "
+    "did not help. Each seat keeps at most 3 rules. "
+    "Write rules, keys and why in plain Indonesian without dashes. Answer with JSON only: "
+    '{"side": "buy" | "sell" | "none", "confidence": 0.0-1.0 (your p of the side you take, or of the better side), '
+    '"p_buy": 0.0-1.0, "p_sell": 0.0-1.0, "why": "at most 25 words", '
+    '"lenses": {"<seat key>": {"side": "buy" | "sell" | "none", "confidence": 0.0-1.0, "why": "at most 12 words"}}, '
+    '"my_rules": [{"op": "add" | "drop" | "edit", "id": "rule id for drop and edit", "text": "the rule"}], '
+    '"coach": [{"seat": "seat key", "op": "add" | "drop" | "edit", "id": "rule id for drop and edit", "text": "the rule"}]}'
 )
 
 MACRO_NAMES = {"mc_ry10_d5": "real_yield_10y_change_5d_pts", "mc_ry10_d20": "real_yield_10y_change_20d_pts",
@@ -136,7 +212,22 @@ class CouncilError(ValueError):
 
 
 def system_for(seat: dict[str, Any]) -> str:
+    if seat["key"] == CLAUDE_KEY:
+        return CLAUDE_SYSTEM
     return f"{SYSTEM} Your seat: {seat['key']}. Your lens: {seat['lens']}"
+
+
+def claude_on(cfg: dict[str, Any]) -> bool:
+    """Whether the Claude seat sits: the card's switch, and ``TRADING_COUNCIL_CLAUDE`` (off in the tests)."""
+    return bool(cfg.get("claude", True)) and os.getenv("TRADING_COUNCIL_CLAUDE", "on").strip().lower() not in (
+        "off", "0", "false", "no")
+
+
+def make_claude() -> Any:
+    """The Claude seat's model: Claude Code headless on this machine, run from the council's folder so no project
+    instructions load. Swapped for a fake in the tests."""
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    return claude_bridge.ClaudeCliTrader(timeout_s=CLAUDE_TIMEOUT_S, cwd=FOLDER.resolve())
 
 
 # ── settings ─────────────────────────────────────────────────────────────────
@@ -182,6 +273,8 @@ def save_config(body: dict[str, Any], folder: Path | None = None) -> dict[str, A
         current["max_calls_day"] = calls
     if "enabled" in body:
         current["enabled"] = bool(body["enabled"])
+    if "claude" in body:
+        current["claude"] = bool(body["claude"])
     if current["enabled"] and not current["symbol"]:
         raise CouncilError("Pilih simbol dulu sebelum menyalakan dewan.")
     try:
@@ -220,18 +313,26 @@ def _num(value: Any, default: float) -> float:
 
 
 def load(symbol: str, timeframe: str, folder: Path | None = None) -> dict[str, Any]:
-    """The weights and the rounds of one symbol and timeframe (a fresh council when there is no file yet)."""
+    """The weights, the rounds, the rules Claude keeps and their log, and the learning rates' standing, of one symbol and
+    timeframe (a fresh council when there is no file yet)."""
     raw: Any = {}
     with contextlib.suppress(OSError, ValueError):
         raw = json.loads(_rounds_path(symbol, timeframe, folder).read_text(encoding="utf-8"))
     raw = raw if isinstance(raw, dict) else {}
     weights = raw.get("weights") if isinstance(raw.get("weights"), dict) else {}
     rounds = raw.get("rounds") if isinstance(raw.get("rounds"), list) else []
-    return {"weights": {k: _num(weights.get(k), 1.0) for k in SEAT_KEYS}, "rounds": [r for r in rounds if isinstance(r, dict)]}
+    rules = raw.get("rules") if isinstance(raw.get("rules"), dict) else {}
+    log = raw.get("rule_log") if isinstance(raw.get("rule_log"), list) else []
+    return {"weights": {k: _num(weights.get(k), 1.0) for k in SEAT_KEYS}, "rounds": [r for r in rounds if isinstance(r, dict)],
+            "rules": {k: [x for x in (rules.get(k) or []) if isinstance(x, dict)] for k in SEAT_KEYS},
+            "rule_log": [x for x in log if isinstance(x, dict)],
+            "learning": raw.get("learning") if isinstance(raw.get("learning"), dict) else None}
 
 
 def _save(symbol: str, timeframe: str, state: dict[str, Any], folder: Path | None) -> None:
-    _write(_rounds_path(symbol, timeframe, folder), {"weights": state["weights"], "rounds": state["rounds"][-KEEP:]})
+    _write(_rounds_path(symbol, timeframe, folder), {
+        "weights": state["weights"], "rounds": state["rounds"][-KEEP:], "rules": state.get("rules") or {},
+        "rule_log": (state.get("rule_log") or [])[-RULE_LOG_KEEP:], "learning": state.get("learning")})
 
 
 def find(symbol: str, timeframe: str, bar: float, folder: Path | None = None) -> dict[str, Any] | None:
@@ -379,25 +480,38 @@ def _failure(text: str, trader: Any) -> str:
     if text.startswith("TimeoutError"):
         waited = _num(getattr(trader, "timeout_s", 0.0), 0.0)
         return f"tidak menjawab dalam {waited:.0f} detik" if waited > 0 else "tidak menjawab tepat waktu"
-    return text[:200] or "jawaban tidak terbaca"
+    return re.sub(r"^[A-Za-z]*(Error|Exception): ", "", text)[:200] or "jawaban tidak terbaca"
 
 
-def ask_seats(asked: list[tuple[dict[str, Any], dict[str, Any] | None]], make_trader: Callable[[int], Any]) -> list[dict[str, Any]]:
-    """Each seat's vote, ``WORKERS`` calls at a time, one model client per seat. A seat that fails gives no vote; when no
-    model can be had at all, CouncilError says why before any call is made."""
+def ask_seats(asked: list[tuple[dict[str, Any], dict[str, Any] | None, str]], make_trader: Callable[[int], Any],
+              claude: Callable[[], Any] | None = None) -> list[dict[str, Any]]:
+    """Each seat's vote in seat order, ``WORKERS`` model calls at a time, one model client per seat. Claude's call (its client
+    from ``claude``) runs on a thread of its own from the start: it is the slowest answer and goes to another service, so it
+    never waits for a free seat. A seat that sits out says why, a seat that fails gives no vote; when no model can be had at
+    all, CouncilError says why before any call."""
     traders: list[Any] = []
+    reasons = [why for _, _, why in asked]
     try:
-        for _, facts in asked:
-            traders.append(make_trader(1) if facts is not None else None)
+        for i, (seat, facts, _) in enumerate(asked):
+            if facts is None:
+                traders.append(None)
+            elif seat["key"] == CLAUDE_KEY:
+                try:
+                    traders.append(claude() if claude is not None else None)
+                except Exception as exc:  # noqa: BLE001 - only Claude's seat sits out
+                    traders.append(None)
+                    reasons[i] = f"Claude tidak bisa disiapkan: {exc}"[:200]
+            else:
+                traders.append(make_trader(1))
     except Exception as exc:
         for trader in traders:
             _close(trader)
         raise CouncilError(f"Model LLM tidak tersedia: {getattr(exc, 'detail', None) or exc}") from exc
 
-    def one(item: tuple[tuple[dict[str, Any], dict[str, Any] | None], Any]) -> dict[str, Any]:
-        (seat, facts), trader = item
-        if facts is None:
-            return {"seat": seat["key"], "side": None, "error": "tidak ada data untuk sudut pandang ini", "calls": 0}
+    def one(i: int) -> dict[str, Any]:
+        (seat, facts, _), trader = asked[i], traders[i]
+        if facts is None or trader is None:
+            return {"seat": seat["key"], "side": None, "error": reasons[i] or "tidak ada data untuk sudut pandang ini", "calls": 0}
         try:
             answer = trader.decide(facts, system=system_for(seat))
             failed = "" if answer is not None else (getattr(trader, "last_error", "") or getattr(trader, "why_unavailable", "")
@@ -408,20 +522,220 @@ def ask_seats(asked: list[tuple[dict[str, Any], dict[str, Any] | None]], make_tr
                  "model": str(getattr(trader, "model", "") or "")}
         if answer is None or answer.get("side") not in SIDES:
             return {"seat": seat["key"], "side": None, "error": _failure(str(failed or ""), trader), **spent}
-        return {"seat": seat["key"], "side": answer["side"], "confidence": round(_num(answer.get("confidence"), 0.5), 3),
+        vote = {"seat": seat["key"], "side": answer["side"], "confidence": round(_num(answer.get("confidence"), 0.5), 3),
                 "why": str(answer.get("why", ""))[:200], "latency_ms": answer.get("latency_ms"), **spent}
+        if seat["key"] == CLAUDE_KEY:
+            vote.update(claude_extras(str(getattr(trader, "raw", "") or "")))
+        return vote
 
     try:
-        with ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="council-seat") as pool:
-            return list(pool.map(one, zip(asked, traders, strict=True)))
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="council-claude") as alone, \
+                ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="council-seat") as pool:
+            futures = [(alone if seat["key"] == CLAUDE_KEY else pool).submit(one, i) for i, (seat, _, _) in enumerate(asked)]
+            return [future.result() for future in futures]
     finally:
         for trader in traders:
             _close(trader)
 
 
+# ── Claude's rules and its coaching ──────────────────────────────────────────
+def _rule_text(value: Any) -> str:
+    """A rule as one plain line: no dashes, no line breaks, at most ``RULE_CHARS``."""
+    text = str(value or "").replace("\u2014", ", ").replace("\u2013", ", ")
+    return " ".join(text.split())[:RULE_CHARS]
+
+
+def _rule_ops(raw: Any, *, coach: bool, limit: int) -> list[dict[str, str]]:
+    """The rule changes in Claude's answer that can be applied: a known op, a seat Claude may coach, an id where one is
+    needed and a text where one is needed, at most ``limit``."""
+    out: list[dict[str, str]] = []
+    for item in raw if isinstance(raw, list) else []:
+        if len(out) >= limit:
+            break
+        if not isinstance(item, dict) or str(item.get("op", "")).strip().lower() not in ("add", "drop", "edit"):
+            continue
+        entry = {"op": str(item["op"]).strip().lower()}
+        if coach:
+            seat = str(item.get("seat", "")).strip().lower()
+            if seat not in SEAT_KEYS or seat == CLAUDE_KEY:
+                continue
+            entry["seat"] = seat
+        if entry["op"] != "add":
+            entry["id"] = str(item.get("id", "")).strip()[:12]
+        if entry["op"] != "drop":
+            entry["text"] = _rule_text(item.get("text"))
+        if entry.get("id") == "" or entry.get("text") == "":
+            continue
+        out.append(entry)
+    return out
+
+
+def claude_extras(raw: str) -> dict[str, Any]:
+    """What Claude's answer holds beyond the vote: its two chances, its key (the side each lens should give), and the rule
+    changes for itself and for the seats it teaches. Empty when the answer has no readable JSON."""
+    try:
+        start, end = raw.find("{"), raw.rfind("}")
+        data = json.loads(raw[start:end + 1]) if 0 <= start < end else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for key in ("p_buy", "p_sell"):
+        value = _num(data.get(key), -1.0)
+        if 0.0 <= value <= 1.0:
+            out[key] = round(value, 3)
+    lenses: dict[str, Any] = data["lenses"] if isinstance(data.get("lenses"), dict) else {}
+    keys = {seat: {"side": str(item["side"]).strip().lower(),
+                   "confidence": round(min(1.0, max(0.0, _num(item.get("confidence"), 0.5))), 3),
+                   "why": _rule_text(item.get("why"))[:120]}
+            for seat, item in ((k, lenses.get(k)) for k in LENS_KEYS)
+            if isinstance(item, dict) and str(item.get("side", "")).strip().lower() in SIDES}
+    if keys:
+        out["lenses"] = keys
+    changes = {"my_rules": _rule_ops(data.get("my_rules"), coach=False, limit=RULES_MAX["claude"]),
+               "coach": _rule_ops(data.get("coach"), coach=True, limit=COACH_MAX)}
+    if changes["my_rules"] or changes["coach"]:
+        out["changes"] = changes
+    return out
+
+
+def _next_rule_id(state: dict[str, Any]) -> str:
+    used = [x.get("id") for book in state["rules"].values() for x in book] + [x.get("id") for x in state["rule_log"]]
+    numbers = [int(str(i)[1:]) for i in used if re.fullmatch(r"r\d{1,9}", str(i or ""))]
+    return f"r{max(numbers, default=0) + 1}"
+
+
+def apply_rules(state: dict[str, Any], ops: list[tuple[str, dict[str, str]]], *, at: float, round_id: str) -> list[dict[str, Any]]:
+    """Apply rule changes to the seats' rule books within ``RULES_MAX`` (a full book gives up its oldest rule to a new one)
+    and log each change made. Returns the log rows."""
+    made: list[dict[str, Any]] = []
+    for seat, op in ops:
+        book = state["rules"].setdefault(seat, [])
+        cap = RULES_MAX["claude" if seat == CLAUDE_KEY else "seat"]
+        row: dict[str, Any] = {"at": at, "round": round_id, "seat": seat, "op": op["op"]}
+        if op["op"] == "add":
+            if len(book) >= cap:
+                row["replaced"] = book.pop(0)["id"]
+            row["id"] = _next_rule_id(state)
+            book.append({"id": row["id"], "text": op["text"], "at": at, "round": round_id})
+        else:
+            found = next((x for x in book if x.get("id") == op["id"]), None)
+            if found is None:
+                continue
+            row["id"] = op["id"]
+            if op["op"] == "drop":
+                book.remove(found)
+            else:
+                found.update(text=op["text"], at=at, round=round_id)
+        if op.get("text"):
+            row["text"] = op["text"]
+        made.append(row)
+        state["rule_log"].append(row)
+    return made
+
+
+def _iso(at: Any) -> str:
+    return dt.datetime.fromtimestamp(_num(at, 0.0), dt.UTC).isoformat(timespec="minutes")
+
+
+def compare(votes: list[dict[str, Any]], decision: str) -> dict[str, Any] | None:
+    """A round against Claude's analysis: the council's call against Claude's, and every seat that answered against
+    Claude's key for its lens. None when Claude gave no call."""
+    claude = next((v for v in votes if v.get("seat") == CLAUDE_KEY and v.get("side") in SIDES), None)
+    if claude is None:
+        return None
+    keys = claude.get("lenses") or {}
+    seats = {v["seat"]: v["side"] == keys[v["seat"]]["side"] for v in votes
+             if v.get("seat") in keys and v.get("side") in SIDES}
+    return {"claude": claude["side"], "council": decision, "same": decision == claude["side"], "seats": seats}
+
+
+def likeness(rounds: list[dict[str, Any]], window: int = MATCH_WINDOW) -> dict[str, Any]:
+    """How alike the council and Claude were over the last ``window`` rounds Claude answered: the calls, every seat against
+    the key, the chart seats and the news seats apart, each seat, and the matching calls in a row. ``reached`` is the goal,
+    every call of a full window the same; ``bad`` means more than ``GATE_MAX_LOSSES`` of the last ``GATE_TRADES`` differed."""
+    compared = [r["compare"] for r in rounds if isinstance(r.get("compare"), dict)]
+    recent = compared[-window:]
+
+    def pairs(keys: tuple[str, ...]) -> dict[str, int]:
+        found = [c["seats"][k] for c in recent for k in keys if k in (c.get("seats") or {})]
+        return {"same": sum(1 for x in found if x), "of": len(found)}
+
+    streak = 0
+    for c in reversed(compared):
+        if not c.get("same"):
+            break
+        streak += 1
+    misses = sum(1 for c in compared[-GATE_TRADES:] if not c.get("same"))
+    same = sum(1 for c in recent if c.get("same"))
+    return {"window": window, "rounds": len(recent), "same": same, "streak": streak,
+            "reached": len(recent) >= window and same == len(recent), "bad": misses > GATE_MAX_LOSSES, "misses_last": misses,
+            "seats": pairs(LENS_KEYS), "parts": {name: pairs(keys) for name, keys in PARTS.items()},
+            "by_seat": {k: pairs((k,)) for k in LENS_KEYS}}
+
+
+def _differences(held: dict[str, Any]) -> list[dict[str, Any]]:
+    """The seats of a round that read their evidence differently from Claude's key, beside the key."""
+    seats = (held.get("compare") or {}).get("seats") or {}
+    keys = next((v.get("lenses") or {} for v in held.get("votes", []) if v.get("seat") == CLAUDE_KEY), {})
+    return [{"seat": v["seat"], "side": v["side"], "confidence": v.get("confidence"), "why": v.get("why"), "key": keys.get(v["seat"])}
+            for v in held.get("votes", []) if seats.get(v.get("seat")) is False]
+
+
+def claude_facts(state: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """What Claude reads beyond the evidence: its rules and how its last calls ended, and for teaching the rounds not yet
+    reviewed where seats differed from its key, with each seat's reason and rules, and how alike each seat has been.
+    Returns the facts and the ids of the rounds it reviews."""
+    rounds = state["rounds"]
+    review = [r for r in rounds if isinstance(r.get("compare"), dict) and not r.get("reviewed")
+              and (_differences(r) or not r["compare"].get("same"))][-REVIEW_ROUNDS:]
+
+    def paid(held: dict[str, Any]) -> dict[str, Any]:
+        v = held.get("virtual") or {}
+        return {"buy_paid": (v.get("buy") or {}).get("r"), "sell_paid": (v.get("sell") or {}).get("r")}
+
+    def rules(seat: str) -> list[dict[str, str]]:
+        return [{"id": x["id"], "text": x["text"]} for x in state["rules"].get(seat, [])]
+
+    mine = [(r, v) for r in rounds if r.get("scored") for v in r.get("votes", [])
+            if v.get("seat") == CLAUDE_KEY and v.get("side") in SIDES][-5:]
+    alike = likeness(rounds)
+    facts = {
+        "my_rules": rules(CLAUDE_KEY),
+        "my_recent": [{"time_utc": _iso(r.get("asked_at")), "side": v["side"], "p_buy": v.get("p_buy"), "p_sell": v.get("p_sell"),
+                       "r": v.get("r"), **paid(r)} for r, v in mine],
+        "review": [{"round": r.get("id"), "time_utc": _iso(r.get("asked_at")), "council": r.get("decision"),
+                    "claude": r["compare"].get("claude"),
+                    "differed": [{**d, "rules": rules(d["seat"])} for d in _differences(r)]} for r in review],
+        "likeness": {"same_calls": alike["same"], "of": alike["rounds"], "bad": alike["bad"]},
+        "match_by_seat": {k: f"{x['same']}/{x['of']}" for k, x in alike["by_seat"].items() if x["of"]},
+        "seat_lenses": {s["key"]: s["lens"] for s in LENS_SEATS},
+    }
+    return facts, [str(r.get("id")) for r in review]
+
+
+def _apply_claude(state: dict[str, Any], held: dict[str, Any]) -> None:
+    """After a round: the rule changes in Claude's answer go into the books, and the rounds it reviewed are marked so the
+    next round reviews newer ones. Nothing changes when Claude did not answer."""
+    vote = next((v for v in held.get("votes", []) if v.get("seat") == CLAUDE_KEY), None)
+    changes = vote.pop("changes", None) if vote is not None else None
+    if vote is None or vote.get("side") not in SIDES:
+        held["reviews"] = []
+        return
+    ops = [(CLAUDE_KEY, op) for op in (changes or {}).get("my_rules", [])]
+    ops += [(op["seat"], {k: v for k, v in op.items() if k != "seat"}) for op in (changes or {}).get("coach", [])]
+    held["rule_changes"] = apply_rules(state, ops, at=_num(held.get("decided_at"), time.time()), round_id=str(held.get("id")))
+    reviews = set(held.get("reviews") or [])
+    for r in state["rounds"]:
+        if r.get("id") in reviews:
+            r["reviewed"] = True
+
+
 def tally(votes: list[dict[str, Any]], weights: dict[str, float]) -> dict[str, Any]:
-    """The council's call from the votes: the weighted net, and buy or sell only past the threshold with a quorum."""
-    answered = [v for v in votes if v.get("side") in SIDES]
+    """The council's call from the lens seats' votes (Claude teaches, it does not vote): the weighted net, and buy or sell
+    only past the threshold with a quorum."""
+    answered = [v for v in votes if v.get("side") in SIDES and v.get("seat") != CLAUDE_KEY]
     counts = {side: sum(1 for v in answered if v["side"] == side) for side in SIDES}
     total = sum(weights.get(v["seat"], 1.0) for v in answered)
     net = (sum(weights.get(v["seat"], 1.0) * SIDES[v["side"]] * _num(v.get("confidence"), 0.0) for v in answered) / total
@@ -429,7 +743,7 @@ def tally(votes: list[dict[str, Any]], weights: dict[str, float]) -> dict[str, A
     split = f"{counts['buy']} beli, {counts['sell']} jual, {counts['none']} tunggu"
     if len(answered) < QUORUM:
         return {"decision": "none", "net": round(net, 4), "answered": len(answered), "counts": counts,
-                "why": f"kuorum tidak tercapai: {len(answered)} dari {len(SEATS)} kursi menjawab, perlu {QUORUM}"}
+                "why": f"kuorum tidak tercapai: {len(answered)} dari {len(LENS_SEATS)} kursi menjawab, perlu {QUORUM}"}
     decision = "buy" if net >= THRESHOLD else "sell" if net <= -THRESHOLD else "none"
     why = f"suara bersih {net:+.2f} ({split})" + ("" if decision != "none" else f", di bawah ambang {THRESHOLD:.2f}")
     return {"decision": decision, "net": round(net, 4), "answered": len(answered), "counts": counts, "why": why}
@@ -456,9 +770,11 @@ def _stats(rs: list[float]) -> dict[str, Any]:
 
 
 def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], Any], *, now: float, offset: float, bar: float,
-        news: Callable[[], dict[str, Any] | None] | None = None, brain: Any = None, folder: Path | None = None) -> dict[str, Any]:
-    """Hold one round now: read the market once, ask the twelve seats, count the votes. The virtual buy and sell enter at
-    the quote read once the votes are in, as an order would after a round of slow answers. Not stored here."""
+        news: Callable[[], dict[str, Any] | None] | None = None, brain: Any = None, folder: Path | None = None,
+        claude: Callable[[], Any] | None = None) -> dict[str, Any]:
+    """Hold one round now: read the market once, ask the seats and Claude, count the seats' votes and compare them with
+    Claude's analysis. The virtual buy and sell enter at the quote read once the votes are in, as an order would after a
+    round of slow answers. Not stored here."""
     started = time.time()
     seconds = memory.TIMEFRAMES[timeframe]
     tick = backend.tick(symbol)
@@ -489,12 +805,27 @@ def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], 
     state = load(symbol, timeframe, folder)
     weights, records = state["weights"], seat_records(state["rounds"])
     pool, common = facts_pool(context, bars, atr, offset, symbol, now), common_facts(symbol, timeframe, bid, ask, atr, now)
-    asked: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
+    with_claude = claude_on(load_config(folder))
+    asked: list[tuple[dict[str, Any], dict[str, Any] | None, str]] = []
+    reviews: list[str] = []
     for seat in SEATS:
-        own = seat_facts(seat, pool)
-        asked.append((seat, None if own is None else {**common, **own, "my_record": records[seat["key"]],
-                                                     "my_weight": round(weights[seat["key"]], 3)}))
-    votes = ask_seats(asked, make_trader)
+        key, own = seat["key"], seat_facts(seat, pool)
+        if key == CLAUDE_KEY and not with_claude:
+            asked.append((seat, None, "Claude dimatikan di kartu dewan"))
+            continue
+        if own is None:
+            asked.append((seat, None, "tidak ada data untuk sudut pandang ini"))
+            continue
+        facts = {**common, **own, "my_record": records[key]}
+        if key == CLAUDE_KEY:
+            extra, reviews = claude_facts(state)
+            facts.update(extra)
+        else:
+            facts["my_weight"] = round(weights[key], 3)
+            if state["rules"].get(key):
+                facts["coach_notes"] = [x["text"] for x in state["rules"][key]]
+        asked.append((seat, facts, ""))
+    votes = ask_seats(asked, make_trader, claude=claude or make_claude)
     decided_at = now + (time.time() - started)          # ``now`` may be a test's clock: the round's own time is added
     with contextlib.suppress(Exception):
         tick = backend.tick(symbol)
@@ -502,15 +833,16 @@ def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], 
     virtual = {name: {"entry": entry, "stop": round(entry - side * STOP_ATR * atr, digits),
                       "target": round(entry + side * TARGET_ATR * atr, digits), "status": "open"}
                for name, side, entry in (("buy", 1, ask), ("sell", -1, bid))}
+    counted = tally(votes, weights)
     return {"id": uuid.uuid4().hex[:12], "symbol": symbol, "timeframe": timeframe, "bar": bar, "asked_at": now,
             "decided_at": round(decided_at, 3), "bar_offset": offset,
             "hold_until": decided_at + memory.HOLD_BARS[timeframe] * seconds, "bid": bid, "ask": ask,
             "atr": round(atr, 6), "digits": digits, "stop_atr": STOP_ATR, "target_atr": TARGET_ATR,
             "brain_ok": bool(view.get("ok")), "votes": votes, "weights": {k: round(w, 4) for k, w in weights.items()},
-            **tally(votes, weights), "calls": sum(int(v.get("calls", 0)) for v in votes),
+            **counted, "compare": compare(votes, counted["decision"]), "calls": sum(int(v.get("calls", 0)) for v in votes),
             "cost_usd": round(sum(_num(v.get("cost_usd"), 0.0) for v in votes), 6),
-            "model": next((v["model"] for v in votes if v.get("model")), ""), "took_s": round(time.time() - started, 1),
-            "virtual": virtual, "scored": False}
+            "model": next((v["model"] for v in votes if v.get("model") and v.get("seat") != CLAUDE_KEY), ""),
+            "took_s": round(time.time() - started, 1), "virtual": virtual, "scored": False, "reviews": reviews}
 
 
 def round_for_bar(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], Any], *,
@@ -535,22 +867,115 @@ def round_for_bar(backend: Any, symbol: str, timeframe: str, make_trader: Callab
         held = sit(backend, symbol, timeframe, make_trader, now=now, offset=offset, bar=bar, news=news, brain=brain, folder=folder)
         with _file_lock:
             state = load(symbol, timeframe, folder)
+            _apply_claude(state, held)
             state["rounds"].append(held)
+            if held.get("compare"):
+                _relearn(state, folder)
             _save(symbol, timeframe, state, folder)
         return held
 
 
 # ── scoring and learning ─────────────────────────────────────────────────────
-def hedge(weights: dict[str, float], earned: dict[str, float]) -> dict[str, float]:
-    """The weights after one round: ``exp(ETA * R)`` for each seat that answered, back to a mean of 1, then ``SHARE`` of
-    every weight pulled to the mean."""
-    out = {k: _num(weights.get(k), 1.0) for k in SEAT_KEYS}
+def hedge(weights: dict[str, float], earned: dict[str, float], eta: float = ETA, loss: float = 1.0) -> dict[str, float]:
+    """The lens seats' weights after one round: ``exp(eta * x)`` for each seat that earned x, x clipped to ``CLIP_R`` and a
+    loss counted ``loss`` times, back to a mean of 1, then ``SHARE`` of every weight pulled to the mean."""
+    out = {k: _num(weights.get(k), 1.0) for k in LENS_KEYS}
     for key, r in earned.items():
         if key in out:
-            out[key] *= math.exp(ETA * max(-CLIP_R, min(CLIP_R, r)))
+            step = max(-CLIP_R, min(CLIP_R, r))
+            out[key] *= math.exp(eta * (step * loss if step < 0 else step))
     total = sum(out.values())
     scale = len(out) / total if total > 0 else 1.0
     return {k: round((1 - SHARE) * v * scale + SHARE, 6) for k, v in out.items()}
+
+
+def _earned(held: dict[str, Any], target: str) -> dict[str, float]:
+    """What each lens seat earned in a round for one target: ``market`` the R of its side (once the round is scored),
+    ``call`` +1 when its side was Claude's call and -1 when not, ``lens`` +1 when its side was Claude's key for its lens and
+    -1 when not. Empty when the round has nothing for the target."""
+    found = held.get("compare") if isinstance(held.get("compare"), dict) else None
+    if target == "lens":
+        return {seat: 1.0 if same else -1.0 for seat, same in ((found or {}).get("seats") or {}).items() if seat in LENS_KEYS}
+    votes = [v for v in held.get("votes", []) if v.get("seat") in LENS_KEYS and v.get("side") in SIDES]
+    if target == "call":
+        return {v["seat"]: 1.0 if v["side"] == found["claude"] else -1.0 for v in votes} if found else {}
+    return {v["seat"]: float(v["r"]) for v in votes if v.get("r") is not None} if held.get("scored") else {}
+
+
+def _known_at(held: dict[str, Any]) -> float:
+    """When a scored round's market result was known: once both its virtual trades had ended."""
+    v = held.get("virtual") or {}
+    ends = [_num((v.get(side) or {}).get("closed_at"), 0.0) for side in ("buy", "sell")]
+    return max(ends) if all(ends) else _num(held.get("hold_until"), _num(held.get("asked_at"), 0.0))
+
+
+def learn(rounds: list[dict[str, Any]], *, teacher: bool = False) -> dict[str, Any]:
+    """Every book of weights (a target of ``TARGETS`` with a rate of ``LEARNERS``) replayed over the rounds in time order.
+    Each round is decided with the weights a book had before it, and a market result is learned only once its trades had
+    ended, so no book is judged on what it could not have known. With ``teacher`` (Claude sits) the books are judged on
+    how many of their calls matched Claude's over the last ``META_WINDOW`` rounds it answered, else on the R their calls
+    earned over the last ``META_WINDOW`` scored rounds. The live weights mix the books by ``exp(meta * score)``, meta
+    ``META_ETA_BAD`` while the last ``GATE_TRADES`` rounds broke the gate (missed Claude's call, or lost), so bad results
+    move the weights more."""
+    names = [(target, eta, loss) for target in TARGETS for eta, loss in LEARNERS]
+    books = {n: {k: 1.0 for k in LENS_KEYS} for n in names}
+    hits: dict[tuple[str, float, float], list[float]] = {n: [] for n in names}
+    paid_r: dict[tuple[str, float, float], list[float]] = {n: [] for n in names}
+    waiting: list[tuple[float, int, dict[str, float]]] = []          # market results not known yet
+
+    def settle(until: float) -> None:
+        while waiting and waiting[0][0] <= until:
+            earned = heapq.heappop(waiting)[2]
+            for n in names:
+                if n[0] == "market":
+                    books[n] = hedge(books[n], earned, eta=n[1], loss=n[2])
+
+    for i, held in enumerate(rounds):
+        settle(_num(held.get("asked_at"), 0.0))
+        votes = held.get("votes", [])
+        found = held.get("compare") if isinstance(held.get("compare"), dict) else None
+        virtual = held.get("virtual") or {}
+        paid = {side: _num((virtual.get(side) or {}).get("r"), 0.0) for side in ("buy", "sell")}
+        now_known = {"lens": _earned(held, "lens"), "call": _earned(held, "call")}
+        for n in names:
+            decision = tally(votes, books[n])["decision"]
+            if found:
+                hits[n].append(1.0 if decision == found["claude"] else 0.0)
+            if held.get("scored"):
+                paid_r[n].append(paid.get(decision, 0.0))
+            if n[0] != "market" and now_known[n[0]]:
+                books[n] = hedge(books[n], now_known[n[0]], eta=n[1], loss=n[2])
+        if held.get("scored"):
+            heapq.heappush(waiting, (_known_at(held), i, _earned(held, "market")))
+    settle(math.inf)
+
+    compared = [r["compare"] for r in rounds if isinstance(r.get("compare"), dict)]
+    by_claude = teacher and bool(compared)
+    if by_claude:
+        score = {n: sum(hits[n][-META_WINDOW:]) for n in names}
+        bad = sum(1 for c in compared[-GATE_TRADES:] if not c.get("same")) > GATE_MAX_LOSSES
+    else:
+        score = {n: sum(paid_r[n][-META_WINDOW:]) for n in names}
+        actual = [float(r["council_r"]) for r in rounds if r.get("scored") and r.get("council_r") is not None]
+        bad = sum(1 for x in actual[-GATE_TRADES:] if x < 0) > GATE_MAX_LOSSES
+    meta = META_ETA_BAD if bad else META_ETA
+    top = max(score.values())
+    raw = {n: math.exp(meta * (score[n] - top)) for n in names}
+    shares = {n: x / sum(raw.values()) for n, x in raw.items()}
+    weights = {k: round(sum(shares[n] * books[n][k] for n in names), 6) for k in LENS_KEYS} | {CLAUDE_KEY: 1.0}
+    lead = None if top == min(score.values()) else max(names, key=lambda n: score[n])
+    return {"weights": weights, "judged_by": "claude" if by_claude else "market", "meta_eta": meta, "bad": bad,
+            "rounds": sum(1 for r in rounds if r.get("scored")), "compared": len(compared),
+            "leader": None if lead is None else {"target": lead[0], "eta": lead[1], "loss": lead[2]},
+            "learners": [{"target": n[0], "eta": n[1], "loss": n[2], "score": round(score[n], 3), "hits": int(sum(hits[n])),
+                          "sum_r": round(sum(paid_r[n]), 3), "share": round(shares[n], 4)} for n in names]}
+
+
+def _relearn(state: dict[str, Any], folder: Path | None) -> None:
+    """Learn the weights again from every round, judged on Claude while it sits and on the market when it does not."""
+    learned = learn(state["rounds"], teacher=claude_on(load_config(folder)))
+    state["weights"] = learned.pop("weights")
+    state["learning"] = learned
 
 
 def _entered(held: dict[str, Any]) -> float:
@@ -577,25 +1002,21 @@ def _follow(held: dict[str, Any], bars: list[dict[str, float]]) -> bool:
     return ended
 
 
-def score(held: dict[str, Any], weights: dict[str, float]) -> dict[str, float]:
-    """Give every vote of a round whose buy and sell both ended its result, and return the weights that learned from them."""
+def score(held: dict[str, Any]) -> None:
+    """Give every vote of a round whose buy and sell both ended its result (a wait 0 R, a silent seat none)."""
     result = {k: _num(held["virtual"][k].get("r"), 0.0) for k in ("buy", "sell")}
-    earned: dict[str, float] = {}
     for v in held.get("votes", []):
         if v.get("side") in ("buy", "sell"):
             v["r"] = result[v["side"]]
         elif v.get("side") == "none":
             v["r"] = 0.0
-        else:
-            continue
-        earned[v["seat"]] = v["r"]
     held["council_r"] = result[held["decision"]] if held.get("decision") in ("buy", "sell") else None
     held["scored"] = True
-    return hedge(weights, earned)
 
 
 def update(symbol: str, timeframe: str, bars: list[dict[str, float]], folder: Path | None = None) -> dict[str, Any]:
-    """Follow the open rounds on the M5 bars, score the ones that ended, and keep the weights. Returns the state."""
+    """Follow the open rounds on the M5 bars, score the ones that ended, and learn the weights again from every learning
+    rate (``learn``). Returns the state."""
     with _file_lock:
         state = load(symbol, timeframe, folder)
         waiting = [r for r in state["rounds"] if not r.get("scored")]
@@ -604,12 +1025,14 @@ def update(symbol: str, timeframe: str, bars: list[dict[str, float]], folder: Pa
         first = min(_entered(r) + _num(r.get("bar_offset"), 0.0) for r in waiting)
         times = [b["t"] for b in bars]
         tail = bars[max(0, bisect.bisect_left(times, first - memory.BASE_SECONDS)):]
-        changed = False
+        changed = scored = False
         for held in waiting:
             changed = _follow(held, tail) or changed
             if all(held["virtual"][k].get("status") != "open" for k in ("buy", "sell")):
-                state["weights"] = score(held, state["weights"])
-                changed = True
+                score(held)
+                changed = scored = True
+        if scored:
+            _relearn(state, folder)
         if changed:
             _save(symbol, timeframe, state, folder)
         return state
@@ -645,7 +1068,8 @@ def record(state: dict[str, Any]) -> dict[str, Any]:
     return {"council": _stats(rs), "gate": {"passed": passed, "trades": len(rs), "needed": GATE_TRADES, "losses_last": losses,
                                             "max_losses": GATE_MAX_LOSSES, "why": why},
             "baseline_all": baseline(scored), "baseline_same": baseline(trades), "seats": seats,
-            "rounds": len(state["rounds"]), "scored": len(scored)}
+            "rounds": len(state["rounds"]), "scored": len(scored), "learning": state.get("learning"),
+            "likeness": likeness(state["rounds"])}
 
 
 def gate(symbol: str, timeframe: str, folder: Path | None = None) -> dict[str, Any]:
@@ -662,7 +1086,9 @@ def _brief(held: dict[str, Any]) -> dict[str, Any]:
     v = held.get("virtual") or {}
     return {k: held.get(k) for k in ("id", "bar", "asked_at", "decided_at", "took_s", "decision", "net", "answered",
                                      "council_r", "scored", "calls", "cost_usd", "why", "bar_offset")} | {
-        "buy_r": (v.get("buy") or {}).get("r"), "sell_r": (v.get("sell") or {}).get("r")}
+        "buy_r": (v.get("buy") or {}).get("r"), "sell_r": (v.get("sell") or {}).get("r"),
+        "rule_changes": len(held.get("rule_changes") or []), "claude": (held.get("compare") or {}).get("claude"),
+        "same": (held.get("compare") or {}).get("same")}
 
 
 def status(symbol: str, timeframe: str, *, limit: int = 12, folder: Path | None = None, now: float | None = None) -> dict[str, Any]:
@@ -678,7 +1104,9 @@ def status(symbol: str, timeframe: str, *, limit: int = 12, folder: Path | None 
             "last": rounds[-1] if rounds else None, "rounds": [_brief(r) for r in reversed(rounds[-limit:])],
             "record": record(state), "calls_today": calls_today(now, folder), "max_calls_day": cfg["max_calls_day"],
             "sitting": bool(lock is not None and lock.locked()), "loop": dict(_loop_state), "threshold": THRESHOLD,
-            "quorum": QUORUM, "exits": {"stop_atr": STOP_ATR, "target_atr": TARGET_ATR, "hold_bars": memory.HOLD_BARS[timeframe]}}
+            "quorum": QUORUM, "exits": {"stop_atr": STOP_ATR, "target_atr": TARGET_ATR, "hold_bars": memory.HOLD_BARS[timeframe]},
+            "rules": state["rules"], "rule_log": state["rule_log"][-12:],
+            "claude": {"on": claude_on(cfg), "installed": claude_bridge.cli_binary() is not None}}
 
 
 def ask_now(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], Any], *,
@@ -817,4 +1245,4 @@ def stop() -> None:
 
 
 __all__ = ["SEATS", "CouncilError", "round_for_bar", "round_when_ready", "update", "record", "gate", "status", "ask_now", "step",
-           "start", "stop", "load_config", "save_config", "tally", "hedge"]
+           "start", "stop", "load_config", "save_config", "tally", "hedge", "learn", "apply_rules", "claude_extras"]

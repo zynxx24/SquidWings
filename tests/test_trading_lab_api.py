@@ -623,7 +623,8 @@ def test_the_council_card_reads_freely_and_every_action_needs_the_token(client, 
 
     monkeypatch.setattr(council, "FOLDER", tmp_path / "council")
     body = client.get("/api/quant/council", params={"symbol": "XAUUSD", "timeframe": "H1"}).json()
-    assert [s["key"] for s in body["seats"]] == list(council.SEAT_KEYS) and len(body["seats"]) == 12
+    assert [s["key"] for s in body["seats"]] == list(council.SEAT_KEYS) and len(body["seats"]) == 13
+    assert body["seats"][-1] == {"key": "claude", "label": "Claude"}, "twelve lens seats and Claude"
     assert body["last"] is None and body["record"]["gate"]["passed"] is False and body["calls_today"] == 0
     assert TestClient(LAB, client=OUTSIDE).get("/api/quant/council", params={"symbol": "XAUUSD"}).status_code == 200
     outside = TestClient(LAB, client=OUTSIDE)
@@ -634,7 +635,10 @@ def test_the_council_card_reads_freely_and_every_action_needs_the_token(client, 
         assert client.post("/api/quant/council/config", json=bad).status_code == 422, bad
     assert client.post("/api/quant/council/config", json={"enabled": True}).status_code == 422, "no symbol yet"
     on = client.post("/api/quant/council/config", json={"enabled": True, "symbol": "XAUUSD", "timeframe": "M30"}).json()
-    assert on == {"enabled": True, "symbol": "XAUUSD", "timeframe": "M30", "max_calls_day": 360}
+    assert on == {"enabled": True, "symbol": "XAUUSD", "timeframe": "M30", "max_calls_day": 360, "claude": True}
+    assert client.post("/api/quant/council/config", json={"claude": False}).json()["claude"] is False, "Claude's seat can be emptied"
+    assert client.post("/api/quant/council/config", json={"claude": "kadang"}).status_code == 422
+    assert client.get("/api/quant/council").json()["claude"]["on"] is False
     assert client.get("/api/quant/council").json()["timeframe"] == "M30", "the card opens on the watched timeframe"
     monkeypatch.setattr(lab_api, "_backend", lambda: object())
     monkeypatch.setattr(council, "ask_now", lambda *a, **k: (_ for _ in ()).throw(council.CouncilError("Bar ini sudah diputuskan dewan.")))

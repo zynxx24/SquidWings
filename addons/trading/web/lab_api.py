@@ -263,11 +263,12 @@ class CouncilConfigIn(BaseModel):
     symbol: str | None = Field(None, min_length=1, max_length=32, pattern=SYMBOL_PATTERN)
     timeframe: str | None = Field(None, pattern=TF_PATTERN)
     max_calls_day: int | None = Field(None, ge=council.CALLS_MIN, le=council.CALLS_MAX)
+    claude: bool | None = None
 
 
 @router.post("/council/config", dependencies=[Depends(guard)])
 def council_config(body: CouncilConfigIn) -> dict[str, Any]:
-    """Switch the council on or off for one symbol and timeframe, and set the day's call budget."""
+    """Switch the council on or off for one symbol and timeframe, set the day's call budget, and seat Claude or not."""
     try:
         return council.save_config(body.model_dump(exclude_none=True))
     except council.CouncilError as exc:

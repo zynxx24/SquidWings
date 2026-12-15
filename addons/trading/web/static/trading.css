@@ -327,7 +327,7 @@ details.sub > summary { cursor: pointer; font-weight: 600; font-size: 12.5px; di
 .seat { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 7px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); }
 .seat.buy { border-color: var(--buy); }
 .seat.sell { border-color: var(--sell); }
-.seat header { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.seat header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 6px; }
 .seat header b { font-size: 12.5px; }
 .seat .vote { font-family: var(--mono); font-size: 11.5px; font-weight: 700; color: var(--muted); white-space: nowrap; }
 .seat.buy .vote { color: var(--buy); }
@@ -338,6 +338,32 @@ details.sub > summary { cursor: pointer; font-weight: 600; font-size: 12.5px; di
 .seat .wbar { height: 4px; border-radius: 999px; background: var(--surface); overflow: hidden; }
 .seat .wbar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
 .councilrecord { margin-top: 8px; }
+.counciltools .check + .check { margin-top: -2px; }
+.councillike { margin-top: 8px; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); }
+.councillike[hidden] { display: none; }
+.councillike.reached { border-color: var(--buy); }
+.councillike header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.councillike header b { font-size: 12.5px; }
+.likefig { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-top: 6px; }
+.likefig b { font-family: var(--mono); font-size: 20px; line-height: 1.1; }
+.likefig small { color: var(--muted); font-size: 11.5px; }
+.likebar { height: 6px; margin: 7px 0 8px; border-radius: 999px; background: var(--surface); overflow: hidden; }
+.likebar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+.councillike.reached .likebar i { background: var(--buy); }
+.councillike .hint { margin: 7px 0 0; }
+.councillike .anstat > small + b + small { margin-top: 1px; }
+.ancard.teacher { border-style: dashed; }
+.seat .key { font-family: var(--mono); }
+.seat .key.same { color: var(--buy); }
+.seat .key.differ { color: var(--sell-text); }
+.seat .taught { color: var(--accent); }
+:root[data-theme="light"] .seat .taught { color: var(--accent-hover); }   /* gold text on a light card needs the darker gold */
+.councilrules { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; margin: 4px 0 8px; }
+.councilrules section { min-width: 0; padding: 7px 9px; border-radius: 8px; background: var(--surface-2); }
+.councilrules h4 { margin: 0 0 4px; font-size: 12px; }
+.councilrules ol, .rulelog { margin: 0; padding-left: 18px; font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.councilrules li small, .rulelog li small { margin-right: 4px; color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+.rulelog { margin: 4px 0 8px; list-style: none; padding: 0; display: grid; gap: 3px; }
 .council .simtable { margin: 4px 0 8px; }
 
 /* ── Level, waktu & siklus (the trader's checklist) ───────────────────────── */
