@@ -940,6 +940,7 @@ def test_claude_is_told_what_each_seat_reads_and_keys_it_by_the_seats_own_rule(w
 def test_the_rule_books_are_shared_by_every_timeframe_of_a_symbol(tmp_path):
     state = council.load("XAUUSD", "H1", tmp_path)
     council.apply_rules(state, [("tren", {"op": "add", "text": NOTE})], at=1.0, round_id="a")
+    council._save_rules("XAUUSD", state, tmp_path)
     council._save("XAUUSD", "H1", state, tmp_path)
     m15 = council.load("XAUUSD", "M15", tmp_path)
     assert [x["text"] for x in m15["rules"]["tren"]] == [NOTE] and m15["rule_log"], "a rule taught on H1 holds on M15"
@@ -961,7 +962,7 @@ def test_each_round_keeps_what_its_seats_read_and_they_can_be_asked_again(with_c
     assert "_facts" not in held and "_facts" not in council.load("XAUUSD", "H1", folder)["rounds"][-1]
     state = council.load("XAUUSD", "H1", folder)
     council.apply_rules(state, [("tren", {"op": "add", "text": NOTE})], at=2.0, round_id="b")
-    council._save("XAUUSD", "H1", state, folder)
+    council._save_rules("XAUUSD", state, folder)
     make, log = seats({"tren": {"side": "sell", "confidence": 0.7, "why": "turun"}})
     out = council.replay("XAUUSD", "H1", make, folder=folder)
     assert (out["of"], out["then"], out["now"]) == (2, 1, 2), "tren read buy then, sell now, as the key says"
@@ -979,3 +980,33 @@ def test_the_kept_facts_stay_few(tmp_path, monkeypatch):
         os.utime(where / f"{name}.json", (1000.0 + i, 1000.0 + i))
     council._keep_facts("XAUUSD", "H1", "c", {"tren": {}}, tmp_path)
     assert sorted(p.stem for p in where.glob("*.json")) == ["b", "c"], "the oldest round's facts go first"
+
+
+def test_only_one_process_writes_the_rule_book_at_a_time(tmp_path):
+    held = threading.Event()
+    release = threading.Event()
+
+    def other_process() -> None:
+        with council.rules_held("XAUUSD", tmp_path):
+            held.set()
+            release.wait(5)
+
+    worker = threading.Thread(target=other_process)
+    worker.start()
+    held.wait(5)
+    with pytest.raises(council.CouncilError, match="Buku aturan"), council.rules_held("XAUUSD", tmp_path, wait_s=0.2):
+        pass
+    release.set()
+    worker.join(5)
+    with council.rules_held("XAUUSD", tmp_path, wait_s=1.0):
+        pass
+
+
+def test_scoring_a_round_never_rewrites_the_rule_book(with_claude):
+    hold(with_claude)
+    folder = with_claude["folder"]
+    book = council._rules_path("XAUUSD", folder)
+    before = book.stat().st_mtime_ns if book.exists() else None
+    state = council.load("XAUUSD", "H1", folder)
+    council._save("XAUUSD", "H1", state, folder)
+    assert (book.stat().st_mtime_ns if book.exists() else None) == before, "only a round's teaching writes the book"

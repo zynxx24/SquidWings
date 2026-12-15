@@ -61,7 +61,7 @@ import re
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -71,6 +71,7 @@ import numpy as np
 from addons.trading.quant import analyst, claude_bridge, freedata, memory, riskmath, sessions
 from addons.trading.quant import brain as brain_mod
 from brain.utils.logger import get_logger
+from brain.utils.platform_compat import ProcessLock
 
 logger = get_logger(__name__)
 
@@ -360,10 +361,30 @@ def load(symbol: str, timeframe: str, folder: Path | None = None) -> dict[str, A
 
 
 def _save(symbol: str, timeframe: str, state: dict[str, Any], folder: Path | None) -> None:
-    _write(_rules_path(symbol, folder), {"rules": state.get("rules") or {},
-                                         "rule_log": (state.get("rule_log") or [])[-RULE_LOG_KEEP:]})
     _write(_rounds_path(symbol, timeframe, folder), {
         "weights": state["weights"], "rounds": state["rounds"][-KEEP:], "learning": state.get("learning")})
+
+
+def _save_rules(symbol: str, state: dict[str, Any], folder: Path | None) -> None:
+    """Write the symbol's rule book. Only under ``rules_held``: a drill run in another process teaches the same book."""
+    _write(_rules_path(symbol, folder), {"rules": state.get("rules") or {},
+                                         "rule_log": (state.get("rule_log") or [])[-RULE_LOG_KEEP:]})
+
+
+@contextlib.contextmanager
+def rules_held(symbol: str, folder: Path | None = None, wait_s: float = 30.0) -> Iterator[None]:
+    """Hold the symbol's rule book against every other process (the server's rounds and a drill run both teach it), so
+    one never writes over rules the other wrote between its read and its write."""
+    lock = ProcessLock(_rules_path(symbol, folder).with_suffix(".lock"))
+    deadline = time.monotonic() + wait_s
+    while not lock.acquire():
+        if time.monotonic() > deadline:
+            raise CouncilError("Buku aturan dewan sedang ditulis proses lain terlalu lama. Coba lagi sebentar lagi.")
+        time.sleep(0.05)
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 def _keep_facts(symbol: str, timeframe: str, round_id: str, facts: dict[str, Any], folder: Path | None) -> None:
@@ -907,13 +928,14 @@ def round_for_bar(backend: Any, symbol: str, timeframe: str, make_trader: Callab
             raise CouncilError(problem)
         held = sit(backend, symbol, timeframe, make_trader, now=now, offset=offset, bar=bar, news=news, brain=brain, folder=folder)
         facts = held.pop("_facts", None) or {}
-        with _file_lock:
+        with _file_lock, rules_held(symbol, folder):
             state = load(symbol, timeframe, folder)
             _apply_claude(state, held)
             state["rounds"].append(held)
             if held.get("compare"):
                 _relearn(state, folder)
             _save(symbol, timeframe, state, folder)
+            _save_rules(symbol, state, folder)
         with contextlib.suppress(OSError):           # a round stands without its kept facts; only replays need them
             _keep_facts(symbol, timeframe, str(held["id"]), facts, folder)
         return held

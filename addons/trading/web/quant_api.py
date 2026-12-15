@@ -374,8 +374,10 @@ def council_trader(calls: int) -> llm_trader.LLMTrader:
 
 
 def council_news(symbol: str) -> dict[str, Any]:
-    """What the council's news seat reads: the news desk's current view of the symbol, without a new fetch."""
+    """What the council's news seat reads: the news desk's current view of the symbol, without a new fetch, with the
+    headlines written out (``brief``) as the analyst reads them. Without the brief the seat saw only the mood label."""
     found: dict[str, Any] = market_news.get_desk().snapshot(symbol, fetch=False)
+    found["brief"] = market_news.brief(found)
     return found
 
 
