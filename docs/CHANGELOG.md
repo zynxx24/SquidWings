@@ -10,6 +10,7 @@
 - Centang **Claude jadi guru** di kartu dewan. Di versi final Claude dimatikan dan dewan bekerja sendiri dengan aturan yang sudah diajarkan.
 - Kunci Claude kini memakai aturan yang sama dengan kursi (sisi hanya bila peluangnya di atas titik impas), dan Claude diberi tahu fakta apa saja yang dibaca tiap kursi. Sebelumnya kunci bisa memakai bukti yang tidak pernah dilihat kursi itu.
 - Buku aturan dari guru berlaku untuk satu simbol di semua timeframe (`rules-<simbol>.json`).
+- Kursi risiko kini tahu apakah ujian otak lulus (`brain_exam_passed`), dan hanya memakai peluang `plan_math` bila lulus; sisi hanya diambil bila ruang ke level berikutnya minimal sebesar target. Kursi berita tidak lagi mengambil sisi dari label suasana saja. Di ronde M15 23:15 UTC keduanya berbeda dari kunci Claude; ditanya ulang dengan prompt baru pada fakta yang sama, keduanya sama (4 dari 4, sebelumnya 2 dari 4).
 - Fakta yang dibaca tiap kursi disimpan untuk 200 ronde terakhir, dan `council.replay()` menanyai ulang kursi pada fakta itu dengan prompt sekarang, untuk menguji perubahan prompt sebelum dipasang.
 
 **Diperbaiki**

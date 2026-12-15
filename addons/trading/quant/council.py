@@ -127,7 +127,9 @@ SEATS: tuple[dict[str, Any], ...] = (
              "the day and the next market events. Wait when the clock says nothing."},
     {"key": "berita", "label": "Berita", "facts": ("news",),
      "lens": "News and the calendar: the mood of the news for this symbol and the high-impact releases ahead. Never take "
-             "a side right before a high-impact release."},
+             "a side right before a high-impact release. A mood label alone (risk-off, risk-on), without a news brief "
+             "about this symbol, is weak evidence: it moves the chance a few points at most, so by itself it does not "
+             "clear the break-even."},
     {"key": "makro", "label": "Makro", "facts": ("macro", "daily"),
      "lens": "Macro: real yields, breakevens, the dollar, VIX, stocks and futures positioning. For gold, rising real yields "
              "and a rising dollar weigh on it, fear (VIX up, stocks down) supports it."},
@@ -144,8 +146,11 @@ SEATS: tuple[dict[str, Any], ...] = (
      "lens": "History: what happened after the most similar past moments, and how the reference plan went in this "
              "session, hour, weekday and regime. Take the side the past clearly favoured; wait when it is mixed."},
     {"key": "risiko", "label": "Manajer risiko", "facts": ("levels", "plan_math", "risk_news"),
-     "lens": "Risk manager: is the stop worth the target now, with the room to the next levels, the spread and news risk? "
-             "Take a side only when the risk is clearly acceptable and the facts favour that side."},
+     "lens": "Risk manager: is the stop worth the target now? A side needs room to the next level in its direction "
+             "(levels.room_up_atr for a buy, levels.room_down_atr for a sell) of at least exits.target_atr, a spread small "
+             "against the stop, and no high-impact release soon. plan_math holds the brain's chances for its own plans: "
+             "count them only when brain_exam_passed is true. Take a side only when all of that holds and the facts "
+             "favour that side."},
     {"key": "skeptis", "label": "Pembantah", "facts": ("candles_short", "brain_best", "news_mood", "daily"),
      "lens": "Skeptic: find the strongest case against the obvious trade. Take the side that survives your own "
              "objections; wait when neither does."},
@@ -164,7 +169,7 @@ PARTS: dict[str, tuple[str, ...]] = {"grafik": tuple(k for k in LENS_KEYS if k n
 # one fact of its own name), so Claude can key each seat on what that seat saw.
 READS = {"candles_long": "last_candles (24)", "candles": "last_candles (the last 12)", "candles_short": "last_candles (the last 6)",
          "news": "news_mood, news_brief, high_impact_soon, next_high_impact", "risk_news": "high_impact_soon, next_high_impact",
-         "brain_best": "brain.best_buy, brain.best_sell, brain.exam.passed",
+         "brain_best": "brain.best_buy, brain.best_sell, brain.exam.passed", "plan_math": "plan_math, brain_exam_passed",
          "history": "similar_past, similar_count, conditions_now, regime_now, unusual_now"}
 FACTS_KEEP = 200                      # rounds whose seat facts are kept, so the seats can be asked again on them (``replay``)
 
@@ -474,7 +479,7 @@ def facts_pool(context: dict[str, Any], bars: list[dict[str, float]], atr: float
                                                        "best_buy", "best_sell", "p_target_calibration")}) if ok else {},
         "brain_best": _only(brain={"best_buy": brain.get("best_buy"), "best_sell": brain.get("best_sell"),
                                    "exam_passed": exam.get("passed")}) if ok else {},
-        "plan_math": _only(plan_math=context.get("plan_math")),
+        "plan_math": _only(plan_math=context.get("plan_math"), brain_exam_passed=bool(exam.get("passed")) if ok else None),
         "history": _only(**{k: brain.get(k) for k in ("similar_past", "similar_count", "conditions_now", "regime_now",
                                                       "unusual_now")}) if ok else {},
         "candle_model": _only(candle_model=context.get("candle_model")),
