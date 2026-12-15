@@ -116,6 +116,18 @@ def preexec_or_none(fn: Callable[[], None] | None) -> Callable[[], None] | None:
     return None if IS_WINDOWS else fn
 
 
+def dump_stacks_on_signal() -> bool:
+    """Let ``kill -USR1 <pid>`` write every thread's stack to stderr (the process's log), so a process that hangs can be
+    looked into without a debugger: on Ubuntu ptrace and perf need root. False where there is no such signal (Windows)."""
+    import faulthandler
+
+    sig = getattr(signal, "SIGUSR1", None)
+    if IS_WINDOWS or sig is None:
+        return False
+    faulthandler.register(sig, file=sys.stderr, all_threads=True)
+    return True
+
+
 def widen_pipe(stream: Any, size: int) -> bool:
     """Ask Linux to hold ``size`` bytes in a pipe (64 KB by default): big frames then cross it in a few
     steps instead of dozens. False when the system has no such setting or refuses it."""

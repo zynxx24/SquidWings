@@ -1,5 +1,18 @@
 # Catatan perubahan
 
+## 2026-12-15: latihan dari HP tanpa token, dan server trading bisa diminta tumpukannya
+
+Diminta: tanpa token, karena memantau dan memulai latihan dari jauh jadi ribet.
+
+**Diubah**
+- Server trading dijalankan ulang pukul 13.39 dengan `TRADING_REMOTE_NO_TOKEN=1`. Akunnya MetaQuotes-Demo. Dari HP, memulai latihan dan mengirim order tidak butuh token lagi, dan panel menampilkan peringatannya. Setelan ini ada di environment proses, bukan di `.env`, jadi ikut hilang kalau server trading dijalankan dengan cara lain.
+- `kill -USR1 <pid server trading>` menulis tumpukan semua thread ke `trading-server.log` tanpa menghentikan server. Pekerjaan ensemble M15 di Latihan otomatis berputar 25 menit dengan CPU penuh sejak 13.12, dan selama itu tidak ada latihan lain yang jalan. Pekerjaan yang sama selesai dalam 2,4 detik di proses terpisah. Di Ubuntu, ptrace dan perf butuh root, jadi tidak ada cara melihat di mana server itu berputar. Pekerjaan yang macet ikut berhenti saat restart.
+
+**Teruji**
+- Tes baru menjalankan proses yang menunggu, mengirim SIGUSR1, dan memeriksa tumpukan kedua thread-nya tertulis tanpa prosesnya berhenti.
+- Lewat link Cloudflare, server trading menjawab `token_required` false dan `remote_no_token` true, dan EA tersambung lagi (mt4) dalam 3 detik.
+- Sesudah restart, pekerjaan ensemble M15 selesai dalam 2,4 detik (13.43) dan 3,5 detik (14.45), dan putaran Pelatih Rust jalan lagi tiap sekitar 15 menit. Macetnya belum muncul lagi, jadi penyebab pastinya belum diketahui. Kalau terulang, tumpukan dari SIGUSR1 akan menunjukkannya.
+
 ## 2026-12-15: link Cloudflare di Telegram tidak lagi mati saat web dimulai ulang
 
 Diminta: restart layanan web supaya perbaikan sesi di bawah aktif. Sesudah restart, link di Telegram menjawab 530: Cloudflare tidak lagi menemukan tunnel-nya.

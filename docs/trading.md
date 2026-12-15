@@ -388,6 +388,8 @@ API (membaca tanpa token, memulai kerja dengan aturan token yang sama seperti ak
 
 Data tersimpan di `addons/trading/data/`: `free/` (sumber gratis dan proxy), `m5store/`, `weights/`, `brain/ensemble/` (bobot dan catatan panggilan), `pipeline/`, `autotrain/`, dan `reviews/`, dan `rust_trader/` (model, laporan pencarian, dan status per simbol dan timeframe). Pengaturan ada di `addons/trading/env.enterprise.example`.
 
+**Kalau satu pekerjaan macet.** Latihan otomatis menjalankan satu pekerjaan sekali, jadi pekerjaan yang macet menahan semuanya. `kill -USR1 <pid server trading>` menulis tumpukan semua thread ke `trading-server.log` tanpa menghentikan server (Linux dan macOS). Di Ubuntu ptrace dan perf butuh root, jadi tanpa ini tidak ada cara melihat di mana prosesnya berputar.
+
 ## Data yang tersimpan
 
 Semua ada di `addons/trading/data/` dan tidak ikut Git: `journal.jsonl` (order dan close, termasuk SL, TP, dan tutup manual di MT4 lewat EA terbaru), `bars/`, `ticks/`, `forward/`, `sim/` (perhitungan per siklus simulasi live), `news/` (cache dan arsip kalender berita), `brain/` (otak neural dan jurnal Analyst), dan `llm.json` (setelan LLM trading). Folder ini hanya ada di mesin ini, jadi cadangkan sendiri.

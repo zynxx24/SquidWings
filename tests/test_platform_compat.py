@@ -43,6 +43,29 @@ def test_kill_tree_uses_taskkill_on_windows(monkeypatch: pytest.MonkeyPatch):
     assert len(calls) == 1
 
 
+@pytest.mark.skipif(platform_compat.IS_WINDOWS, reason="Windows has no SIGUSR1")
+def test_a_hung_process_writes_every_stack_when_asked():
+    """The trading server's background trainer spun at full CPU for 25 minutes, and with ptrace and perf locked to root
+    nothing could show where. ``kill -USR1 <pid>`` now writes every thread's stack to the process's log."""
+    import signal
+    import time
+
+    root = str(Path(__file__).resolve().parents[1])
+    code = (f"import sys, threading, time; sys.path.insert(0, {root!r}); from brain.utils import platform_compat; "
+            "threading.Thread(target=time.sleep, args=(30,), name='busy-job', daemon=True).start(); "
+            "print(platform_compat.dump_stacks_on_signal(), flush=True); time.sleep(30)")
+    proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert proc.stdout is not None and proc.stdout.readline().strip() == "True"
+        proc.send_signal(signal.SIGUSR1)
+        time.sleep(0.5)
+        assert proc.poll() is None, "the signal must not stop the process"
+    finally:
+        proc.kill()
+        _, err = proc.communicate(timeout=10)
+    assert err.count("most recent call first") >= 2, err      # the main thread and the job's thread
+
+
 def test_kill_tree_stops_a_real_process_group_here():
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], **platform_compat.new_group_kwargs())
     platform_compat.kill_tree(proc.pid)

@@ -40,7 +40,13 @@ from brain.config.paths import log_file
 from brain.config.settings import get_settings
 from brain.security.headers import LOOPBACK_FRAMES, SecurityHeadersMiddleware, embeddable_headers
 from brain.security.web_access import WebSecurityMiddleware, is_loopback_host, set_public_mode
-from brain.utils.platform_compat import IS_LINUX, IS_WINDOWS, find_port_hint, stop_hint
+from brain.utils.platform_compat import (
+    IS_LINUX,
+    IS_WINDOWS,
+    dump_stacks_on_signal,
+    find_port_hint,
+    stop_hint,
+)
 
 DEFAULT_PORT = 80
 RATE_LIMIT_RPM = 6000
@@ -243,6 +249,7 @@ def run(host: str = "127.0.0.1", port: int = DEFAULT_PORT, tunnel: bool = False)
         else:
             print("Lihat dari luar: tanpa token. Kirim order dari luar: mati (set MT5_TRADE_TOKEN atau TRADING_REMOTE_NO_TOKEN=1).")
     store.restore()
+    dump_stacks_on_signal()        # kill -USR1 <pid>: every thread's stack into the log, for a job that hangs
     try:
         # No access log: the EA makes several requests a second, and each line would cost time.
         uvicorn.run(app, host=host, port=port, log_level="warning")
