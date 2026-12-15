@@ -160,6 +160,13 @@ LENS_SEATS = tuple(s for s in SEATS if s["key"] != CLAUDE_KEY)
 LENS_KEYS = tuple(s["key"] for s in LENS_SEATS)
 NEWS_LENSES = ("berita", "makro")     # the seats that read the free news and macro data; the others read the chart
 PARTS: dict[str, tuple[str, ...]] = {"grafik": tuple(k for k in LENS_KEYS if k not in NEWS_LENSES), "berita": NEWS_LENSES}
+# The facts a group of ``facts_pool`` gives a seat, by the names Claude reads them under (a group not named here gives
+# one fact of its own name), so Claude can key each seat on what that seat saw.
+READS = {"candles_long": "last_candles (24)", "candles": "last_candles (the last 12)", "candles_short": "last_candles (the last 6)",
+         "news": "news_mood, news_brief, high_impact_soon, next_high_impact", "risk_news": "high_impact_soon, next_high_impact",
+         "brain_best": "brain.best_buy, brain.best_sell, brain.exam.passed",
+         "history": "similar_past, similar_count, conditions_now, regime_now, unusual_now"}
+FACTS_KEEP = 200                      # rounds whose seat facts are kept, so the seats can be asked again on them (``replay``)
 
 SYSTEM = (
     "You are one of the analysts on a trading council for one symbol on intraday bars. Each analyst reads only the "
@@ -169,7 +176,8 @@ SYSTEM = (
     "than exits.break_even_win_rate. A none neither wins nor loses. 'my_record' is how your own votes ended, and your "
     "weight on the council follows it: keep what won, change what lost. 'coach_notes' are rules your teacher wrote after "
     "your reading of your evidence differed from the teacher's: apply them unless your facts clearly say otherwise. Confidence is "
-    "your chance that the target comes before the stop. Answer with JSON only: "
+    "your chance that the target comes before the stop; take a side only when that chance is above "
+    "exits.break_even_win_rate, otherwise answer none. Answer with JSON only: "
     '{"side": "buy" | "sell" | "none", "confidence": 0.0-1.0, "why": "at most 20 words in plain Indonesian, no dashes"}'
 )
 
@@ -186,8 +194,9 @@ CLAUDE_SYSTEM = (
     "rules. 'my_recent' is how your last calls ended and what each side paid: when a call lost or a clear move was missed, "
     "change the rule that led there (my_rules ops: add a rule, drop one by id, or edit one by id); when your calls pay, "
     "change nothing. Keep at most 6 rules, each one plain sentence. "
-    "2) The key: for every lens in 'seat_lenses', the side and confidence that lens should give from its own evidence alone, "
-    "as you read that evidence, with a short reason. "
+    "2) The key: for every seat in 'seat_lenses', the answer that seat should give from the facts it reads ('reads') alone, "
+    "read the way you read them, under the rule every seat follows: confidence is the chance its target comes before its "
+    "stop, and a side only when that chance is above exits.break_even_win_rate, otherwise none. Add a short reason. "
     "3) Teaching: 'review' holds recent rounds where seats differed from your key, each seat's side, confidence and reason "
     "beside your key, and the rules it has now. For each seat that differed, write or fix one rule that would make it read "
     "its kind of evidence the way you do: a general rule for its lens, never one about that single moment. Seats that "
@@ -299,9 +308,21 @@ def _round_lock(symbol: str, timeframe: str) -> threading.Lock:
         return _round_locks.setdefault((symbol, timeframe), threading.Lock())
 
 
+def _safe(symbol: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in symbol)[:32]
+
+
 def _rounds_path(symbol: str, timeframe: str, folder: Path | None) -> Path:
-    safe = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in symbol)[:32]
-    return (folder or FOLDER) / f"rounds-{safe}-{timeframe}.json"
+    return (folder or FOLDER) / f"rounds-{_safe(symbol)}-{timeframe}.json"
+
+
+def _rules_path(symbol: str, folder: Path | None) -> Path:
+    """Claude's rules and their log, one book per symbol: a rule for reading a lens holds on every timeframe."""
+    return (folder or FOLDER) / f"rules-{_safe(symbol)}.json"
+
+
+def _facts_dir(symbol: str, timeframe: str, folder: Path | None) -> Path:
+    return (folder or FOLDER) / "facts" / f"{_safe(symbol)}-{timeframe}"
 
 
 def _num(value: Any, default: float) -> float:
@@ -321,8 +342,12 @@ def load(symbol: str, timeframe: str, folder: Path | None = None) -> dict[str, A
     raw = raw if isinstance(raw, dict) else {}
     weights = raw.get("weights") if isinstance(raw.get("weights"), dict) else {}
     rounds = raw.get("rounds") if isinstance(raw.get("rounds"), list) else []
-    rules = raw.get("rules") if isinstance(raw.get("rules"), dict) else {}
-    log = raw.get("rule_log") if isinstance(raw.get("rule_log"), list) else []
+    book: Any = None
+    with contextlib.suppress(OSError, ValueError):
+        book = json.loads(_rules_path(symbol, folder).read_text(encoding="utf-8"))
+    book = book if isinstance(book, dict) else raw          # before the book was shared, each timeframe kept its own
+    rules = book.get("rules") if isinstance(book.get("rules"), dict) else {}
+    log = book.get("rule_log") if isinstance(book.get("rule_log"), list) else []
     return {"weights": {k: _num(weights.get(k), 1.0) for k in SEAT_KEYS}, "rounds": [r for r in rounds if isinstance(r, dict)],
             "rules": {k: [x for x in (rules.get(k) or []) if isinstance(x, dict)] for k in SEAT_KEYS},
             "rule_log": [x for x in log if isinstance(x, dict)],
@@ -330,9 +355,19 @@ def load(symbol: str, timeframe: str, folder: Path | None = None) -> dict[str, A
 
 
 def _save(symbol: str, timeframe: str, state: dict[str, Any], folder: Path | None) -> None:
+    _write(_rules_path(symbol, folder), {"rules": state.get("rules") or {},
+                                         "rule_log": (state.get("rule_log") or [])[-RULE_LOG_KEEP:]})
     _write(_rounds_path(symbol, timeframe, folder), {
-        "weights": state["weights"], "rounds": state["rounds"][-KEEP:], "rules": state.get("rules") or {},
-        "rule_log": (state.get("rule_log") or [])[-RULE_LOG_KEEP:], "learning": state.get("learning")})
+        "weights": state["weights"], "rounds": state["rounds"][-KEEP:], "learning": state.get("learning")})
+
+
+def _keep_facts(symbol: str, timeframe: str, round_id: str, facts: dict[str, Any], folder: Path | None) -> None:
+    """The facts each seat of a round read, for ``replay``; the newest ``FACTS_KEEP`` rounds are kept."""
+    where = _facts_dir(symbol, timeframe, folder)
+    _write(where / f"{round_id}.json", facts)
+    kept = sorted(where.glob("*.json"), key=lambda path: path.stat().st_mtime)
+    for old in kept[:-FACTS_KEEP]:
+        old.unlink(missing_ok=True)
 
 
 def find(symbol: str, timeframe: str, bar: float, folder: Path | None = None) -> dict[str, Any] | None:
@@ -710,7 +745,7 @@ def claude_facts(state: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
                     "differed": [{**d, "rules": rules(d["seat"])} for d in _differences(r)]} for r in review],
         "likeness": {"same_calls": alike["same"], "of": alike["rounds"], "bad": alike["bad"]},
         "match_by_seat": {k: f"{x['same']}/{x['of']}" for k, x in alike["by_seat"].items() if x["of"]},
-        "seat_lenses": {s["key"]: s["lens"] for s in LENS_SEATS},
+        "seat_lenses": {s["key"]: {"lens": s["lens"], "reads": [READS.get(g, g) for g in s["facts"]]} for s in LENS_SEATS},
     }
     return facts, [str(r.get("id")) for r in review]
 
@@ -842,7 +877,8 @@ def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], 
             **counted, "compare": compare(votes, counted["decision"]), "calls": sum(int(v.get("calls", 0)) for v in votes),
             "cost_usd": round(sum(_num(v.get("cost_usd"), 0.0) for v in votes), 6),
             "model": next((v["model"] for v in votes if v.get("model") and v.get("seat") != CLAUDE_KEY), ""),
-            "took_s": round(time.time() - started, 1), "virtual": virtual, "scored": False, "reviews": reviews}
+            "took_s": round(time.time() - started, 1), "virtual": virtual, "scored": False, "reviews": reviews,
+            "_facts": {seat["key"]: facts for seat, facts, _ in asked if facts is not None and seat["key"] != CLAUDE_KEY}}
 
 
 def round_for_bar(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], Any], *,
@@ -865,6 +901,7 @@ def round_for_bar(backend: Any, symbol: str, timeframe: str, make_trader: Callab
         if problem:
             raise CouncilError(problem)
         held = sit(backend, symbol, timeframe, make_trader, now=now, offset=offset, bar=bar, news=news, brain=brain, folder=folder)
+        facts = held.pop("_facts", None) or {}
         with _file_lock:
             state = load(symbol, timeframe, folder)
             _apply_claude(state, held)
@@ -872,7 +909,45 @@ def round_for_bar(backend: Any, symbol: str, timeframe: str, make_trader: Callab
             if held.get("compare"):
                 _relearn(state, folder)
             _save(symbol, timeframe, state, folder)
+        with contextlib.suppress(OSError):           # a round stands without its kept facts; only replays need them
+            _keep_facts(symbol, timeframe, str(held["id"]), facts, folder)
         return held
+
+
+def replay(symbol: str, timeframe: str, make_trader: Callable[[int], Any], *, seats: list[str] | None = None,
+           last: int = MATCH_WINDOW, folder: Path | None = None) -> dict[str, Any]:
+    """Ask the lens seats again, with today's prompts and rules, on the facts they read in the last ``last`` rounds Claude
+    keyed, and count how often they matched Claude's key then and now. A tool for tuning the seats: nothing is stored."""
+    state = load(symbol, timeframe, folder)
+    rows: list[dict[str, Any]] = []
+    asked: list[tuple[dict[str, Any], dict[str, Any] | None, str]] = []
+    for held in [r for r in state["rounds"] if isinstance(r.get("compare"), dict)][-last:]:
+        try:
+            kept = json.loads((_facts_dir(symbol, timeframe, folder) / f"{held.get('id')}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        keys = next((v.get("lenses") or {} for v in held.get("votes", []) if v.get("seat") == CLAUDE_KEY), {})
+        then = {v.get("seat"): v.get("side") for v in held.get("votes", [])}
+        for seat in LENS_SEATS:
+            key = seat["key"]
+            if (seats and key not in seats) or not isinstance(kept.get(key), dict) or not isinstance(keys.get(key), dict):
+                continue
+            facts = {k: v for k, v in kept[key].items() if k != "coach_notes"}
+            if state["rules"].get(key):
+                facts["coach_notes"] = [x["text"] for x in state["rules"][key]]
+            asked.append((seat, facts, ""))
+            rows.append({"round": held.get("id"), "time_utc": _iso(held.get("asked_at")), "seat": key,
+                         "key": keys[key].get("side"), "key_why": keys[key].get("why"), "then": then.get(key)})
+    for row, vote in zip(rows, ask_seats(asked, make_trader) if asked else [], strict=True):
+        row.update(now=vote.get("side"), confidence=vote.get("confidence"), why=vote.get("why") or vote.get("error"))
+    by_seat: dict[str, dict[str, int]] = {}
+    for row in rows:
+        mark = by_seat.setdefault(row["seat"], {"then": 0, "now": 0, "of": 0})
+        mark["of"] += 1
+        mark["then"] += row["then"] == row["key"]
+        mark["now"] += row["now"] == row["key"]
+    return {"rows": rows, "of": len(rows), "then": sum(r["then"] == r["key"] for r in rows),
+            "now": sum(r["now"] == r["key"] for r in rows), "by_seat": by_seat}
 
 
 # ── scoring and learning ─────────────────────────────────────────────────────

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import random
 import sys
 import threading
@@ -924,3 +925,57 @@ def test_claude_runs_headless_without_tools_mcp_or_the_parent_session(tmp_path, 
     broken = claude_bridge.ClaudeCliTrader(binary=fake_cli(tmp_path / "bad", "import sys\nsys.stderr.write('not logged in')\nsys.exit(1)\n"))
     assert broken.decide({"symbol": "X"}, system="S") is None
     assert "kode 1" in broken.last_error and "not logged in" in broken.last_error
+
+
+def test_claude_is_told_what_each_seat_reads_and_keys_it_by_the_seats_own_rule(with_claude):
+    hold(with_claude)
+    facts, system = with_claude["log"][0]
+    tren = next(s for s in council.SEATS if s["key"] == "tren")
+    assert facts["seat_lenses"]["tren"] == {"lens": tren["lens"], "reads": ["last_candles (24)", "daily", "momentum"]}
+    assert facts["seat_lenses"]["level"]["reads"] == ["levels", "last_candles (the last 6)"]
+    assert "'reads'" in system and "break_even_win_rate, otherwise none" in system
+    assert "take a side only when that chance is above exits.break_even_win_rate" in council.SYSTEM
+
+
+def test_the_rule_books_are_shared_by_every_timeframe_of_a_symbol(tmp_path):
+    state = council.load("XAUUSD", "H1", tmp_path)
+    council.apply_rules(state, [("tren", {"op": "add", "text": NOTE})], at=1.0, round_id="a")
+    council._save("XAUUSD", "H1", state, tmp_path)
+    m15 = council.load("XAUUSD", "M15", tmp_path)
+    assert [x["text"] for x in m15["rules"]["tren"]] == [NOTE] and m15["rule_log"], "a rule taught on H1 holds on M15"
+    assert council.load("EURUSD", "H1", tmp_path)["rules"]["tren"] == [], "another symbol keeps its own book"
+    assert "rules" not in json.loads((tmp_path / "rounds-XAUUSD-H1.json").read_text()), "one book, not a copy per timeframe"
+    older = tmp_path / "older"
+    older.mkdir()
+    (older / "rounds-XAUUSD-H1.json").write_text(json.dumps({"rounds": [], "rules": {"balik": [{"id": "r1", "text": RULE}]}}))
+    assert [x["text"] for x in council.load("XAUUSD", "H1", older)["rules"]["balik"]] == [RULE], "a book from before is read"
+
+
+def test_each_round_keeps_what_its_seats_read_and_they_can_be_asked_again(with_claude):
+    with_claude["box"]["extras"] = {"lenses": {"tren": {"side": "sell", "confidence": 0.6, "why": "turun"},
+                                               "balik": {"side": "buy", "confidence": 0.6, "why": "pantul"}}}
+    held, _ = hold(with_claude)
+    folder = with_claude["folder"]
+    kept = json.loads((council._facts_dir("XAUUSD", "H1", folder) / f"{held['id']}.json").read_text())
+    assert "claude" not in kept and {"last_candles", "daily", "momentum", "exits"} <= set(kept["tren"])
+    assert "_facts" not in held and "_facts" not in council.load("XAUUSD", "H1", folder)["rounds"][-1]
+    state = council.load("XAUUSD", "H1", folder)
+    council.apply_rules(state, [("tren", {"op": "add", "text": NOTE})], at=2.0, round_id="b")
+    council._save("XAUUSD", "H1", state, folder)
+    make, log = seats({"tren": {"side": "sell", "confidence": 0.7, "why": "turun"}})
+    out = council.replay("XAUUSD", "H1", make, folder=folder)
+    assert (out["of"], out["then"], out["now"]) == (2, 1, 2), "tren read buy then, sell now, as the key says"
+    assert out["by_seat"]["tren"] == {"then": 0, "now": 1, "of": 1}
+    asked = dict(log)
+    assert asked["tren"]["last_candles"] == kept["tren"]["last_candles"] and asked["tren"]["coach_notes"] == [NOTE]
+    assert council.replay("XAUUSD", "H1", make, seats=["balik"], folder=folder)["of"] == 1
+
+
+def test_the_kept_facts_stay_few(tmp_path, monkeypatch):
+    monkeypatch.setattr(council, "FACTS_KEEP", 2)
+    where = council._facts_dir("XAUUSD", "H1", tmp_path)
+    for i, name in enumerate(("a", "b")):
+        council._keep_facts("XAUUSD", "H1", name, {"tren": {}}, tmp_path)
+        os.utime(where / f"{name}.json", (1000.0 + i, 1000.0 + i))
+    council._keep_facts("XAUUSD", "H1", "c", {"tren": {}}, tmp_path)
+    assert sorted(p.stem for p in where.glob("*.json")) == ["b", "c"], "the oldest round's facts go first"

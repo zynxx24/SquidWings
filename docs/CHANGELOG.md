@@ -8,6 +8,9 @@
 - Kursi yang berbeda dari kunci dilatih ulang setiap bar: Claude menulis atau memperbaiki aturan umum untuk kursi itu (paling banyak 3 per kursi, 6 perubahan per ronde, semua dicatat). Perulangan ini jalan terus setiap bar sampai mirip, berapa hari pun.
 - Learning rate tidak lagi satu angka tetap. Ada 24 buku bobot (empat learning rate, rugi dihitung sekali atau dua kali, tiga sumber: kunci Claude, putusan Claude, hasil pasar), diputar ulang sesuai urutan waktu dan dicampur menurut skornya. Selama Claude menjadi guru, skornya adalah kemiripan dengan Claude; tanpa Claude, R pasar. Bila lebih dari 3 dari 10 ronde terakhir meleset, campurannya bergerak dua kali lebih cepat.
 - Centang **Claude jadi guru** di kartu dewan. Di versi final Claude dimatikan dan dewan bekerja sendiri dengan aturan yang sudah diajarkan.
+- Kunci Claude kini memakai aturan yang sama dengan kursi (sisi hanya bila peluangnya di atas titik impas), dan Claude diberi tahu fakta apa saja yang dibaca tiap kursi. Sebelumnya kunci bisa memakai bukti yang tidak pernah dilihat kursi itu.
+- Buku aturan dari guru berlaku untuk satu simbol di semua timeframe (`rules-<simbol>.json`).
+- Fakta yang dibaca tiap kursi disimpan untuk 200 ronde terakhir, dan `council.replay()` menanyai ulang kursi pada fakta itu dengan prompt sekarang, untuk menguji perubahan prompt sebelum dipasang.
 
 **Diperbaiki**
 - Hasil pasar baru dipelajari setelah kedua transaksi virtualnya selesai. Sebelumnya pemutaran ulang memakai hasil itu di bar berikutnya, padahal saat itu hasilnya belum ada, sehingga learning rate yang cepat terlihat lebih bagus dari kenyataannya.
