@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from addons.trading.quant import analyst, autotrade, claude_bridge, council, memory
+from addons.trading.quant import analyst, autotrade, claude_bridge, council, council_drill, memory
 
 WALL = 1_797_300_000.0          # Tuesday 2026-12-15 02:00 UTC
 SERVER = 7200.0                 # MetaQuotes-Demo in winter: UTC+2
@@ -1010,3 +1010,34 @@ def test_scoring_a_round_never_rewrites_the_rule_book(with_claude):
     state = council.load("XAUUSD", "H1", folder)
     council._save("XAUUSD", "H1", state, folder)
     assert (book.stat().st_mtime_ns if book.exists() else None) == before, "only a round's teaching writes the book"
+
+
+def test_a_drill_reads_only_the_past_and_is_scored_on_what_came_next(with_claude, monkeypatch):
+    monkeypatch.setattr(council_drill.daily, "load", lambda symbol, folder=None: [])
+    with_claude["box"]["extras"] = {"lenses": {"tren": {"side": "sell", "confidence": 0.6, "why": "turun"}},
+                                    "coach": [{"seat": "tren", "op": "add", "text": NOTE}]}
+    m5, folder = with_claude["history"], with_claude["folder"]
+    at = float(m5[-400]["t"] // 900 * 900)                    # a past moment with more than a day of bars after it
+    make, log = seats({"tren": {"side": "buy", "confidence": 0.7, "why": "naik"}})
+    held = council_drill.run_drill({"symbol": "XAUUSD", "timeframe": "M15", "at": at, "offset": SERVER, "spread": 0.3,
+                                    "news": NEWS, "name": "uji pembalikan", "kind": "balik"}, m5, make, folder=folder)
+    assert held["bid"] == [b for b in m5 if b["t"] + 300 <= at][-1]["c"], "the price is the last close before the moment"
+    assert held["asked_at"] == at - SERVER and held["drill"] == "uji pembalikan" and held["kind"] == "balik"
+    assert held["scored"] and {held["virtual"]["buy"]["r"], held["virtual"]["sell"]["r"]} != {None}, "scored on what came next"
+    silent = {v["seat"]: v.get("error") for v in held["votes"] if v.get("side") is None}
+    assert {"kuant", "sejarah", "candle"} <= set(silent), "the brain and the candle model knew these days, so they sit out"
+    assert held["compare"]["seats"]["tren"] is False and held["compare"]["claude"] == "buy"
+    assert council.calls_today(at - SERVER, folder) == 0, "drills stay out of the live call budget"
+    assert (folder / "drills-XAUUSD.json").exists() and not list(folder.glob("rounds-*.json"))
+    assert [x["text"] for x in council.load("XAUUSD", "H1", folder)["rules"]["tren"]] == [NOTE], "the teaching reaches live"
+    again, _ = seats({"tren": {"side": "sell", "confidence": 0.6, "why": "turun"}})
+    out = council.replay("XAUUSD", council.DRILL, again, seats=["tren"], folder=folder)
+    assert (out["of"], out["then"], out["now"]) == (1, 0, 1), "a drill's seats can be asked again on what they read"
+
+
+def test_a_drill_before_its_past_is_long_enough_says_so(with_claude):
+    m5 = with_claude["history"]
+    make, _ = seats()
+    with pytest.raises(council.CouncilError, match="sebelum momen ini"):
+        council_drill.run_drill({"symbol": "XAUUSD", "timeframe": "M15", "at": m5[30]["t"], "offset": SERVER}, m5, make,
+                                folder=with_claude["folder"])

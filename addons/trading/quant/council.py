@@ -173,6 +173,7 @@ READS = {"candles_long": "last_candles (24)", "candles": "last_candles (the last
          "brain_best": "brain.best_buy, brain.best_sell, brain.exam.passed", "plan_math": "plan_math, brain_exam_passed",
          "history": "similar_past, similar_count, conditions_now, regime_now, unusual_now"}
 FACTS_KEEP = 200                      # rounds whose seat facts are kept, so the seats can be asked again on them (``replay``)
+DRILL = "latihan"                     # the "timeframe" the drills on past moments are stored under (``council_drill``)
 
 SYSTEM = (
     "You are one of the analysts on a trading council for one symbol on intraday bars. Each analyst reads only the "
@@ -319,6 +320,8 @@ def _safe(symbol: str) -> str:
 
 
 def _rounds_path(symbol: str, timeframe: str, folder: Path | None) -> Path:
+    if timeframe == DRILL:      # the drills (council_drill.py) are kept apart from the live record and its call budget
+        return (folder or FOLDER) / f"drills-{_safe(symbol)}.json"
     return (folder or FOLDER) / f"rounds-{_safe(symbol)}-{timeframe}.json"
 
 
