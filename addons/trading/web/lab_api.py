@@ -1,4 +1,5 @@
-"""The training lab's API: the ensemble, the training procedure, the background trainer, free data and the reviews of the user's trades.
+"""The training lab's API: the ensemble, the training procedure, the background trainer, free data, the reviews of the user's trades
+and the council of twelve LLM analysts.
 
 Everything that reads is open to the panel; everything that starts work (training, a data sync, a model call) needs the same
 token as the other trading actions. Numbers that are not finite leave as null, because a browser cannot read NaN.
@@ -15,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from addons.trading.quant import (
     autotrain,
+    council,
     ensemble,
     freedata,
     pipeline,
@@ -30,6 +32,8 @@ from addons.trading.web.quant_api import (
     BrainIn,
     _backend_or_none,
     _trader,
+    council_news,
+    council_trader,
 )
 from brain.utils.logger import get_logger
 
@@ -226,3 +230,45 @@ def reviews_open(body: OpenIn) -> dict[str, Any]:
     if position is None:
         raise HTTPException(404, "Posisi itu tidak terbuka.")
     return clean(tradereview.review_open(position, review_trader(1)))
+
+
+# ── the council of twelve analysts ───────────────────────────────────────────
+@router.get("/council")
+def council_view(symbol: str | None = Query(None, min_length=1, max_length=32, pattern=SYMBOL_PATTERN),
+                 timeframe: str | None = Query(None, pattern=TF_PATTERN), limit: int = Query(12, ge=1, le=100)) -> dict[str, Any]:
+    """The council's card: its settings, the last round with every seat's vote, the record beside chance, and the gate."""
+    cfg = council.load_config()
+    return clean(council.status(symbol or cfg["symbol"] or "XAUUSD", timeframe or cfg["timeframe"], limit=limit))
+
+
+class CouncilRunIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(..., min_length=1, max_length=32, pattern=SYMBOL_PATTERN)
+    timeframe: str = Field("H1", pattern=TF_PATTERN)
+
+
+@router.post("/council/run", dependencies=[Depends(guard)])
+def council_run(body: CouncilRunIn) -> dict[str, Any]:
+    """Twelve model calls on the bar that closed last, in the background: the card shows the round when it is done."""
+    backend = _backend()
+    try:
+        return council.ask_now(backend, body.symbol, body.timeframe, council_trader, news=lambda: council_news(body.symbol))
+    except council.CouncilError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+class CouncilConfigIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool | None = None
+    symbol: str | None = Field(None, min_length=1, max_length=32, pattern=SYMBOL_PATTERN)
+    timeframe: str | None = Field(None, pattern=TF_PATTERN)
+    max_calls_day: int | None = Field(None, ge=council.CALLS_MIN, le=council.CALLS_MAX)
+
+
+@router.post("/council/config", dependencies=[Depends(guard)])
+def council_config(body: CouncilConfigIn) -> dict[str, Any]:
+    """Switch the council on or off for one symbol and timeframe, and set the day's call budget."""
+    try:
+        return council.save_config(body.model_dump(exclude_none=True))
+    except council.CouncilError as exc:
+        raise HTTPException(422, str(exc)) from exc

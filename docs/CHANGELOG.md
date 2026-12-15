@@ -1,5 +1,24 @@
 # Catatan perubahan
 
+## 2026-12-15: Dewan 12 analis LLM
+
+**Baru**
+- Kartu **Dewan 12 analis** di tab AI trade. Dua belas kursi LLM memberi suara di setiap bar tutup: tren, pembalikan, level harga, waktu dan sesi, berita, makro, kuant (otak neural), model candle, momentum, sejarah mirip, manajer risiko, dan pembantah. Tiap kursi hanya membaca bagian buktinya sendiri, jadi jawabannya tidak seragam. Kursi yang bagiannya kosong tidak ditanya.
+- Suara digabung dengan bobot. Dewan membeli atau menjual hanya bila suara bersih paling sedikit 0,20 dan minimal 8 kursi menjawab. Bobot tiap kursi naik bila sarannya untung dan turun bila rugi, dan tiap kursi membaca rekornya sendiri di ronde berikutnya.
+- Tiap ronde diikuti sebagai simulasi, beli dan jual sekaligus, dengan SL 1,5 ATR dan TP 2 ATR. Rekor dewan selalu tampil di samping arah acak, selalu beli, dan selalu jual di ronde yang sama.
+- Auto trade punya mode **Dewan 12 analis**. Mode ini ditolak sampai dewan punya 10 transaksi simulasi dengan paling banyak 3 rugi di 10 terakhir, dan gerbang itu dicek lagi sebelum setiap order.
+- Sidang berjalan di latar setelah **Sidang tiap bar tutup** dicentang. Satu bar hanya disidangkan sekali (auto trade memakai ronde yang sama), dengan batas panggilan per hari (bawaan 360). Tombol **Tanya dewan sekarang** menjalankan satu ronde saat itu juga.
+- Tiap kursi diberi waktu 150 detik untuk menjawab, 6 kursi ditanya sekaligus. Ronde nyata pertama memakai batas 25 detik milik simulasi dan hanya 1 dari 12 kursi yang menjawab, karena model `gemini-4-hydrogen` butuh 21 sampai 101 detik per jawaban. Kursi yang kehabisan waktu kini tertulis "tidak menjawab dalam 150 detik".
+- Beli dan jual virtual masuk di harga saat semua suara terkumpul, bukan di harga saat ronde dimulai, karena ronde bisa makan beberapa menit.
+- Auto trade mode dewan tidak menunggu ronde selesai. Selama dewan bersidang, posisi tetap diurus (trailing stop tetap digeser) dan putusan dibaca lagi tiap siklus. Order masuk di harga saat putusan ada. Bila 10 menit setelah bar tutup belum ada putusan, bar itu dilewati.
+
+**Teruji**
+- 23 tes baru untuk dewan: harga masuk saat suara terkumpul, auto trade yang tetap berputar selama dewan bersidang (dan menyerah setelah 10 menit), ronde latar yang gagal menyebut alasannya sekali saja, kuorum dan ambang, bobot yang mengalahkan kursi yang sering rugi, Hedge (rata-rata tetap 1, satu ronde dihitung paling banyak ±2 R, kursi yang kalah tidak hilang), bagian bukti tiap kursi, kursi tanpa data tidak ditanya, satu ronde per bar dipakai bersama, kursi yang gagal, anggaran harian, model yang tidak tersedia, penilaian dua arah dan bobot yang belajar sekali, rekor yang dibaca kursi, gerbang 10/3, pembanding, loop (menunggu bar tutup, melewati bar yang terlambat dan pasar tutup), tombol, setelan, dan auto trade mode dewan. Delapan aturan (empat inti, empat untuk kursi yang lambat) sengaja dirusak satu per satu, dan tiap kerusakan tertangkap tesnya sendiri.
+- 3 tes API (membaca tanpa token, aksi butuh token, start mode dewan hanya setelah lolos gerbang, kursi dewan mendapat batas waktunya sendiri sementara simulasi tetap 25 detik). 742 tes trading lulus. Ruff dan mypy bersih.
+
+**Belum**
+- Dewan belum punya rekor. Gerbang 10/3 butuh minimal 10 transaksi simulasi, jadi di H1 paling cepat setengah hari sampai beberapa hari (dewan sering menunggu). Sampai saat itu belum ada bukti dewan lebih baik dari arah acak.
+
 ## 2026-12-15: keputusan trading langsung tidak lagi membaca data dua jam yang lalu
 
 **Diperbaiki**

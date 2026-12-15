@@ -50,6 +50,8 @@ os.environ["TRADING_REVIEW_DIR"] = _tempfile.mkdtemp(prefix="trading-review-")  
 os.environ["TRADING_PIPELINE_DIR"] = _tempfile.mkdtemp(prefix="trading-pipeline-")  # state of the training procedure
 os.environ["TRADING_AUTOTRAIN_DIR"] = _tempfile.mkdtemp(prefix="trading-autotrain-")  # state of the background trainer
 os.environ["TRADING_RUST_DIR"] = _tempfile.mkdtemp(prefix="trading-rust-")  # models and state of the Rust learner
+os.environ["TRADING_COUNCIL_DIR"] = _tempfile.mkdtemp(prefix="trading-council-")  # the council's rounds, weights and settings
+os.environ["TRADING_COUNCIL"] = "off"        # no council loop, no model call
 os.environ["TRADING_FREE_DATA"] = "off"      # no collector thread
 os.environ["TRADING_AUTO_TRAIN"] = "off"     # no background trainer
 os.environ["TRADING_RUST_PNL"] = "off"       # the Rust learner starts nothing by itself; its tests switch it on

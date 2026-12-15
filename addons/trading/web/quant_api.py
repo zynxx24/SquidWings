@@ -44,6 +44,7 @@ from addons.trading import strategy
 from addons.trading.quant import (
     analyst,
     autotrade,
+    council,
     cycles,
     engine,
     forward,
@@ -345,8 +346,10 @@ class ForwardIn(BaseModel):
     llm_mode: str | None = Field(None, pattern=r"^(off|confirm|decide)$")   # None: the saved setting
 
 
-def _trader(model: str | None = None, max_calls: int | None = None, session_tag: str = "trading-llm") -> llm_trader.LLMTrader:
-    """The trading LLM, only with a model a Router provider really serves: a wrong id fails here, not mid-run."""
+def _trader(model: str | None = None, max_calls: int | None = None, session_tag: str = "trading-llm",
+            min_timeout_s: float = 0.0) -> llm_trader.LLMTrader:
+    """The trading LLM, only with a model a Router provider really serves: a wrong id fails here, not mid-run. It waits
+    the saved limit for an answer, or ``min_timeout_s`` when that is longer."""
     cfg = llm_trader.load_config()
     if (model or "").strip() == "claude-code":      # a Claude Code session answers from a folder queue, no Router model
         from addons.trading.quant.claude_bridge import ClaudeCodeTrader
@@ -360,7 +363,20 @@ def _trader(model: str | None = None, max_calls: int | None = None, session_tag:
     if problem:
         raise HTTPException(422, problem)
     return llm_trader.LLMTrader(chosen, max_calls=max_calls or int(cfg["max_calls"]),
-                                timeout_s=float(cfg["timeout_s"]), session_tag=session_tag)
+                                timeout_s=max(float(cfg["timeout_s"]), min_timeout_s), session_tag=session_tag)
+
+
+def council_trader(calls: int) -> llm_trader.LLMTrader:
+    """One seat of the council: the model saved for trading LLM, for ``calls`` calls. The loop and the auto trade share
+    a round, so both ask the same model. A round sits in the background, so a seat may think longer than the simulation's
+    per-bar limit allows."""
+    return _trader(None, max(1, calls), "trading-council", min_timeout_s=council.SEAT_TIMEOUT_S)
+
+
+def council_news(symbol: str) -> dict[str, Any]:
+    """What the council's news seat reads: the news desk's current view of the symbol, without a new fetch."""
+    found: dict[str, Any] = market_news.get_desk().snapshot(symbol, fetch=False)
+    return found
 
 
 @router.post("/forward/start", dependencies=[Depends(guard)])
@@ -461,7 +477,7 @@ class AutoIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(..., min_length=1, max_length=32, pattern=r"^[A-Za-z0-9._-]+$")
     timeframe: str = Field("H1", pattern=r"^(M15|M30|H1|H4)$")
-    mode: str = Field("brain", pattern=r"^(brain|llm|agree|ensemble|rust|rust_llm)$")
+    mode: str = Field("brain", pattern=r"^(brain|llm|agree|ensemble|rust|rust_llm|dewan)$")
     lots: float = Field(0.01, gt=0, le=autotrade.MAX_LOTS)
     trail_atr: float = Field(1.0, ge=0.2, le=5)
     lock_atr: float = Field(0.3, ge=0, le=2)
@@ -501,17 +517,24 @@ def auto_start(body: AutoIn) -> dict[str, Any]:
     brain = brain_mod.get_brain(body.symbol, body.timeframe)
     if body.mode in ("rust", "rust_llm"):
         _require_rust(body.symbol, body.timeframe, backend)
-    if body.mode != "rust" and not brain.ready:
+    if body.mode == "dewan":
+        gate = council.gate(body.symbol, body.timeframe)
+        if not gate["passed"]:
+            raise HTTPException(409, f"Dewan {body.symbol} {body.timeframe} belum lolos 10/3: {gate['why']}. Nyalakan dewan "
+                                     "di kartunya dan tunggu sampai rekor simulasinya lolos.")
+    if body.mode not in ("rust", "dewan") and not brain.ready:
         if brain.needs_training():
             brain.train_in_background(backend)
         raise HTTPException(409, f"Otak {body.symbol} {body.timeframe} belum dilatih. Pelatihan dimulai di latar; coba lagi sebentar lagi.")
     trader = _trader(body.llm_model, body.llm_max_calls, "trading-auto") if body.mode in autotrade.LLM_MODES else None
     desk = market_news.get_desk()
+    reads_news = body.news and (trader is not None or body.mode == "dewan")
     try:
         _auto = autotrade.AutoTrader(backend, body.symbol, body.timeframe, brain=brain, llm=trader, mode=body.mode, lots=body.lots,
                                      trail_atr=body.trail_atr, lock_atr=body.lock_atr, max_daily_loss_pct=body.max_daily_loss_pct,
                                      max_losses_of_10=body.max_losses_of_10, max_hours=body.max_hours, allow_live=body.allow_live,
-                                     news=(lambda: desk.snapshot(body.symbol, fetch=False)) if body.news and trader else None)
+                                     news=(lambda: desk.snapshot(body.symbol, fetch=False)) if reads_news else None,
+                                     council_trader=council_trader if body.mode == "dewan" else None)
     except ValueError as exc:
         raise HTTPException(422, f"Setelan auto trade tidak valid: {exc}") from exc
     threading.Thread(target=_auto.run, name="auto-trade", daemon=True).start()

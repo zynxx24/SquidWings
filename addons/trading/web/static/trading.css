@@ -317,6 +317,29 @@ details.sub > summary { cursor: pointer; font-weight: 600; font-size: 12.5px; di
 .anbrain table.simrank td:first-child { max-width: 120px; }
 .analyst .simtable { margin: 4px 0 8px; }
 
+/* ── Dewan 12 analis ──────────────────────────────────────────────────────── */
+.counciltools { align-items: flex-end; gap: 4px 12px; }
+.counciltools label:not(.check) { flex: 1 1 110px; margin: 0; }
+.counciltools .check { flex: 1 1 100%; }
+.councilnet { margin: 10px 0 4px; background: var(--surface); }
+.councilnet b.tick { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--muted); }
+.councilseats { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 6px; margin-top: 8px; }
+.seat { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 7px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); }
+.seat.buy { border-color: var(--buy); }
+.seat.sell { border-color: var(--sell); }
+.seat header { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.seat header b { font-size: 12.5px; }
+.seat .vote { font-family: var(--mono); font-size: 11.5px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.seat.buy .vote { color: var(--buy); }
+.seat.sell .vote { color: var(--sell-text); }
+.seat small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.seat p { margin: 0; font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.seat.silent p { color: var(--muted); }
+.seat .wbar { height: 4px; border-radius: 999px; background: var(--surface); overflow: hidden; }
+.seat .wbar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+.councilrecord { margin-top: 8px; }
+.council .simtable { margin: 4px 0 8px; }
+
 /* ── Level, waktu & siklus (the trader's checklist) ───────────────────────── */
 .checklist { font-size: 12px; }
 .ckclock { display: grid; gap: 4px; margin-top: 6px; }

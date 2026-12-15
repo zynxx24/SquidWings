@@ -12,7 +12,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "addons" / "trading" / "web" / "static"
-SCRIPTS = ["chart.js", "panel-core.js", "panel-tabs.js", "panel-tables.js", "panel-ticket.js", "panel-sim.js", "panel-news.js", "panel-brain.js", "panel-candle.js", "panel-lab.js", "lab.js", "panel-levels.js", "panel-auto.js", "panel-share.js", "panel-recap.js", "trading.js"]
+SCRIPTS = ["chart.js", "panel-core.js", "panel-tabs.js", "panel-tables.js", "panel-ticket.js", "panel-sim.js", "panel-news.js", "panel-brain.js", "panel-candle.js", "panel-lab.js", "lab.js", "panel-levels.js", "panel-auto.js", "panel-council.js", "panel-share.js", "panel-recap.js", "trading.js"]
 
 
 def _source(name: str) -> str:
@@ -77,7 +77,7 @@ def test_the_right_column_has_three_tabs_and_each_pane_sits_in_one_of_them():
     assert panes == {
         "spane-manual": ["ticket-pane", "quant-pane", "checklist-pane", "news-pane", "backtest-pane", "account-pane"],
         "spane-learn": ["candle-pane", "rust-pane", "ens-pane", "train-pane"],
-        "spane-ai": ["analyst-pane", "auto-pane", "sim-pane", "rev-pane"],
+        "spane-ai": ["analyst-pane", "council-pane", "auto-pane", "sim-pane", "rev-pane"],
     }, "everything that learns is in Learning, everything an AI trades or plans with is in AI trade, the rest is Manual"
 
 

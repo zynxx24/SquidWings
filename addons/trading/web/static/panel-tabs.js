@@ -60,9 +60,9 @@
   const SIGNS = {
     learn: [() => has("cl-pill", "demo"), () => has("train-pill", "demo"), () => has("an-brain-pill", "warn"),
       () => $("rust-pill").textContent.startsWith("melatih")],
-    ai: [() => has("sim-pill", "demo")],
+    ai: [() => has("sim-pill", "demo"), () => has("council-pill", "demo")],
   };
-  const WHY = { learn: { on: "ada model yang sedang dilatih" }, ai: { on: "simulasi sedang jalan", live: "auto trade sedang jalan" } };
+  const WHY = { learn: { on: "ada model yang sedang dilatih" }, ai: { on: "simulasi atau dewan sedang jalan", live: "auto trade sedang jalan" } };
   const stateOf = (name) => {
     if (name === "ai" && has("auto-pill", "live")) return "live";
     return (SIGNS[name] || []).some((sign) => sign()) ? "on" : "";
@@ -86,7 +86,7 @@
   }
 
   const watcher = new MutationObserver(refreshDots);
-  for (const id of ["cl-pill", "train-pill", "an-brain-pill", "rust-pill", "sim-pill", "auto-pill"]) {
+  for (const id of ["cl-pill", "train-pill", "an-brain-pill", "rust-pill", "sim-pill", "auto-pill", "council-pill"]) {
     watcher.observe($(id), { attributes: true, attributeFilter: ["class"], childList: true, characterData: true, subtree: true });
   }
 

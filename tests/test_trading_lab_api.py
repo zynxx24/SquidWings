@@ -615,3 +615,71 @@ def test_the_plain_rust_mode_needs_no_trained_brain(client, auto_api):
     auto_api["brain"].ready = False
     r = client.post("/api/quant/auto/start", json={"symbol": "XAUUSD", "timeframe": "M15", "mode": "rust"})
     assert r.status_code == 200 and r.json()["mode"] == "rust" and not auto_api["traders"]
+
+
+# ── the council of twelve analysts ───────────────────────────────────────────────────────────────────
+def test_the_council_card_reads_freely_and_every_action_needs_the_token(client, monkeypatch, tmp_path):
+    from addons.trading.quant import council
+
+    monkeypatch.setattr(council, "FOLDER", tmp_path / "council")
+    body = client.get("/api/quant/council", params={"symbol": "XAUUSD", "timeframe": "H1"}).json()
+    assert [s["key"] for s in body["seats"]] == list(council.SEAT_KEYS) and len(body["seats"]) == 12
+    assert body["last"] is None and body["record"]["gate"]["passed"] is False and body["calls_today"] == 0
+    assert TestClient(LAB, client=OUTSIDE).get("/api/quant/council", params={"symbol": "XAUUSD"}).status_code == 200
+    outside = TestClient(LAB, client=OUTSIDE)
+    for path, payload in (("/api/quant/council/run", {"symbol": "XAUUSD", "timeframe": "H1"}),
+                          ("/api/quant/council/config", {"enabled": False})):
+        assert outside.post(path, json=payload).status_code in (401, 403), path
+    for bad in ({"timeframe": "D1"}, {"max_calls_day": 5}, {"symbol": "../x"}, {"nama": 1}):
+        assert client.post("/api/quant/council/config", json=bad).status_code == 422, bad
+    assert client.post("/api/quant/council/config", json={"enabled": True}).status_code == 422, "no symbol yet"
+    on = client.post("/api/quant/council/config", json={"enabled": True, "symbol": "XAUUSD", "timeframe": "M30"}).json()
+    assert on == {"enabled": True, "symbol": "XAUUSD", "timeframe": "M30", "max_calls_day": 360}
+    assert client.get("/api/quant/council").json()["timeframe"] == "M30", "the card opens on the watched timeframe"
+    monkeypatch.setattr(lab_api, "_backend", lambda: object())
+    monkeypatch.setattr(council, "ask_now", lambda *a, **k: (_ for _ in ()).throw(council.CouncilError("Bar ini sudah diputuskan dewan.")))
+    r = client.post("/api/quant/council/run", json={"symbol": "XAUUSD", "timeframe": "H1"})
+    assert r.status_code == 409 and r.json()["detail"] == "Bar ini sudah diputuskan dewan."
+
+
+def test_the_auto_trade_starts_in_council_mode_only_past_the_gate(client, monkeypatch):
+    from addons.trading.quant import council
+    from tests.test_autotrade import Broker, Clock
+    from tests.test_autotrade import FakeBrain as BrainStub
+
+    broker = Broker(Clock())
+    monkeypatch.setattr(quant_api, "_backend", lambda: broker)
+    monkeypatch.setattr(quant_api, "_view_backend", lambda: broker)
+    untrained = BrainStub()
+    untrained.ready = False
+    monkeypatch.setattr(quant_api.brain_mod, "get_brain", lambda symbol, timeframe, folder=None: untrained)
+
+    class Thread:
+        def __init__(self, target: Any, **kw: Any) -> None:
+            pass
+
+        def start(self) -> None:
+            pass
+
+    monkeypatch.setattr(quant_api.threading, "Thread", Thread)
+    monkeypatch.setattr(quant_api, "_auto", None)
+    body = {"symbol": "XAUUSD", "timeframe": "H1", "mode": "dewan", "lots": 0.01}
+    monkeypatch.setattr(council, "gate", lambda symbol, timeframe, folder=None: {"passed": False, "why": "baru 3 dari 10 transaksi simulasi selesai"})
+    r = client.post("/api/quant/auto/start", json=body)
+    assert r.status_code == 409 and "belum lolos 10/3: baru 3 dari 10" in r.json()["detail"]
+    monkeypatch.setattr(council, "gate", lambda symbol, timeframe, folder=None: {"passed": True, "why": "lolos"})
+    r = client.post("/api/quant/auto/start", json=body)
+    assert r.status_code == 200 and r.json()["mode"] == "dewan", "the council does not need the numpy brain trained"
+    assert quant_api._auto is not None and quant_api._auto.council_trader is quant_api.council_trader
+    assert client.post("/api/quant/auto/stop").status_code == 200
+
+
+def test_a_council_seat_may_think_longer_than_the_simulation_allows(monkeypatch):
+    from addons.trading.quant import council, llm_trader
+
+    monkeypatch.setattr(llm_trader, "served_models_sync", lambda force=False: {"models": ["vky/thinker"], "groups": []})
+    monkeypatch.setattr(llm_trader, "load_config", lambda path=None: {**llm_trader.DEFAULTS, "model": "vky/thinker", "timeout_s": 25.0})
+    seat = quant_api.council_trader(1)
+    assert seat.model == "vky/thinker" and seat.max_calls == 1
+    assert seat.timeout_s == council.SEAT_TIMEOUT_S, "a thinking model took 21 to 101 s; 25 s left eleven of twelve seats silent"
+    assert quant_api._trader(None, 1).timeout_s == 25.0, "the per-bar simulation keeps its own limit"

@@ -11,7 +11,9 @@ position at the latest.
 Modes: ``brain`` trades the brain's best plan when the brain would take it; ``llm`` trades what
 the analyst LLM answers (its stop, target and trail); ``agree`` needs both on the same side;
 ``rust`` trades the plan the Rust model picks (only once it passed its exam, with the chance it gave the call);
-``rust_llm`` asks the analyst LLM only when the Rust model would trade, and trades only when the LLM names the same side.
+``rust_llm`` asks the analyst LLM only when the Rust model would trade, and trades only when the LLM names the same side;
+``dewan`` trades the side the twelve-seat council (``council``) votes on the bar, with the reference stop and target, and
+only while the council's own simulated record passes the 10/3 gate (``council.gate``).
 
 It sends orders without a confirm dialog, so these limits are built in, not settings:
 
@@ -43,20 +45,23 @@ from pathlib import Path
 from typing import Any
 
 from addons.trading import journal, mt5_rules
-from addons.trading.quant import analyst, ensemble, memory, rust_trader, sessions, trail
+from addons.trading.quant import analyst, council, ensemble, memory, rust_trader, sessions, trail
 from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-MODES = ("brain", "llm", "agree", "ensemble", "rust", "rust_llm")   # ensemble: many voters with adaptive weights decide the side (see ensemble.py)
+MODES = ("brain", "llm", "agree", "ensemble", "rust", "rust_llm", "dewan")   # ensemble: many voters with adaptive weights decide the side (see ensemble.py)
                                                           # rust: the plan the Rust model picks, only once it passed its exam (rust_trader.py)
                                                           # rust_llm: the same, and the analyst LLM must name the same side
+                                                          # dewan: the twelve-seat LLM council, only past its 10/3 gate (council.py)
 LLM_MODES = ("llm", "agree", "rust_llm")
 RECENT_TRADES = 10              # the window of the ratio: this many closed trades ...
 DEFAULT_MAX_LOSSES = 3          # ... of which at most this many may have lost (0 switches the stop off)
 POLL_S = 2.0
 BAR_GRACE_S = 15
 FIRST_LATE_S = 60               # a run started later than this after a bar close waits for the next close
+# The council's round on this bar is still sitting: no decision yet, and the bar is asked again on the next cycle.
+PENDING: dict[str, Any] = {"side": 0, "source": "dewan", "why": "dewan masih bersidang"}
 MODIFY_RETRY_MAX_S = 60         # a refused stop move is tried again, waiting longer each time up to this
 MAX_LOTS = 1.0
 MAX_HOURS = 24 * 7
@@ -100,13 +105,16 @@ class AutoTrader:
                  max_daily_loss_pct: float = 2.0, max_hours: float = 24.0, allow_live: bool = False,
                  max_losses_of_10: int = DEFAULT_MAX_LOSSES,
                  news: Callable[[], dict[str, Any]] | None = None, clock: Callable[[], float] = time.time,
-                 sleep: Callable[[float], None] = time.sleep, folder: Path | None = None) -> None:
+                 sleep: Callable[[float], None] = time.sleep, folder: Path | None = None,
+                 council_trader: Callable[[int], Any] | None = None) -> None:
         if timeframe not in memory.TIMEFRAMES:
             raise ValueError(f"timeframe: {', '.join(memory.TIMEFRAMES)}")
         if mode not in MODES:
             raise ValueError(f"mode: {', '.join(MODES)}")
         if mode in LLM_MODES and llm is None:
             raise ValueError("mode llm/agree/rust_llm needs an LLM")
+        if mode == "dewan" and council_trader is None:
+            raise ValueError("mode dewan needs a model for the council's seats")
         if not 0 <= int(max_losses_of_10) < RECENT_TRADES:
             raise ValueError(f"max_losses_of_10 must be 0 (off) up to {RECENT_TRADES - 1}")
         if not 0 < lots <= MAX_LOTS:
@@ -120,6 +128,7 @@ class AutoTrader:
             raise ValueError("max_daily_loss_pct must be above 0 and at most 20")
         self.backend, self.symbol, self.timeframe = backend, symbol, timeframe
         self.brain, self.llm, self.mode = brain, llm, mode
+        self.council_trader = council_trader
         self.lots, self.allow_live = float(lots), bool(allow_live)
         self.trail_atr, self.lock_atr = trail.clamp(trail_atr, lock_atr)
         self.max_daily_loss_pct, self.max_hours = float(max_daily_loss_pct), float(max_hours)
@@ -143,6 +152,7 @@ class AutoTrader:
         self.last_decision: dict[str, Any] = {}
         self.brain_view: dict[str, Any] = {}
         self._bucket = -1
+        self._waiting: int | None = None     # the bar (bucket) whose council round is still sitting
         self._lock = threading.Lock()
         self.digits = 5
         with contextlib.suppress(Exception):
@@ -219,6 +229,8 @@ class AutoTrader:
             self.brain.maybe_train(self.backend)
         if self.mode == "rust":
             return self._rust_decision(bid, ask, at)
+        if self.mode == "dewan":
+            return self._council_decision(now, at)
         if self.mode == "rust_llm":
             return self._rust_llm_decision(view, bid, ask, now, at)
         if not view.get("ok"):
@@ -294,6 +306,35 @@ class AutoTrader:
         if llm_side != rust["side"]:
             return {**decision, "side": 0, "why": f"Rust ({side_name}) dan LLM ({answer['side']}) tidak sepakat: {answer.get('why', '')}"[:200]}
         return {**decision, "why": f"Rust dan LLM sepakat ({side_name}): {rust['why']}; LLM: {answer.get('why', '')}"[:200]}
+
+    def _council_decision(self, now: float, at: float) -> dict[str, Any]:
+        """The side the council votes on this bar, sent only while the council's simulated record passes the gate: at least
+        10 closed trades, at most 3 of the last 10 lost. PENDING while the seats still answer (a thinking model takes
+        minutes), so the run keeps managing its position and asks again on the next cycle, at that cycle's price."""
+        stop_atr, target_atr = memory.REFERENCE
+        out: dict[str, Any] = {"side": 0, "stop_atr": stop_atr, "target_atr": target_atr, "trail_atr": self.trail_atr,
+                               "source": "dewan"}
+        try:
+            held = council.round_when_ready(self.backend, self.symbol, self.timeframe, self.council_trader or (lambda calls: None),
+                                            news=self.news, now=now)
+        except Exception as exc:  # noqa: BLE001 - no vote this bar; the run goes on
+            return {**out, "why": f"dewan: {exc}"[:200]}
+        if held.get("error"):
+            return {**out, "why": f"dewan: {held['error']}"[:200]}
+        if held.get("sitting"):
+            if at % memory.TIMEFRAMES[self.timeframe] <= council.LATE_S:
+                return PENDING
+            return {**out, "why": f"dewan belum selesai {council.LATE_S / 60:.0f} menit setelah bar tutup: tidak masuk di bar ini"}
+        side = {"buy": 1, "sell": -1}.get(str(held.get("decision")), 0)
+        out.update(council_round=held.get("id"), net=held.get("net"), atr=held.get("atr"), why=f"dewan: {held.get('why', '')}"[:200])
+        if not side:
+            return out
+        with contextlib.suppress(Exception):     # score the rounds that ended, so the gate reads the newest record
+            council.update(self.symbol, self.timeframe, memory.history_m5(self.symbol, self.backend))
+        gate = council.gate(self.symbol, self.timeframe)
+        if not gate.get("passed"):
+            return {**out, "why": f"dewan belum lolos 10/3 ({gate.get('why', '')}): tidak masuk"[:200]}
+        return {**out, "side": side}
 
     def _ensemble_decision(self, view: dict[str, Any], brain_decision: dict[str, Any]) -> dict[str, Any]:
         """The side the voters' weighted vote picks on this bar (none when it abstains), with the reference stop and target."""
@@ -477,17 +518,22 @@ class AutoTrader:
         seconds = memory.TIMEFRAMES[self.timeframe]
         at = memory.bar_now(self.backend, self.symbol, now)        # bars close on the server's clock (an H4 bar at 00:00 server time)
         bucket = int((at - BAR_GRACE_S) // seconds)
-        if bucket == self._bucket:
+        retry = bucket == self._bucket and bucket == self._waiting     # the council was still sitting on this bar
+        if bucket == self._bucket and not retry:
             return
-        first, self._bucket = self._bucket < 0, bucket
-        if first and at - bucket * seconds > BAR_GRACE_S + FIRST_LATE_S:
-            # Started in the middle of a bar: the bar the brain would read closed a while ago and the
-            # price has moved on since, so the first decision waits for the next close.
-            self._log({"type": "wait", "why": "dimulai di tengah bar: keputusan pertama menunggu bar berikutnya tutup",
-                       "next_decision": (bucket + 1) * seconds + BAR_GRACE_S - (at - now)})
-            return
-        decision = self._decide(bid, ask, now, at)
-        if decision is None:
+        if not retry:
+            first, self._bucket = self._bucket < 0, bucket
+            if first and at - bucket * seconds > BAR_GRACE_S + FIRST_LATE_S:
+                # Started in the middle of a bar: the bar the brain would read closed a while ago and the
+                # price has moved on since, so the first decision waits for the next close.
+                self._log({"type": "wait", "why": "dimulai di tengah bar: keputusan pertama menunggu bar berikutnya tutup",
+                           "next_decision": (bucket + 1) * seconds + BAR_GRACE_S - (at - now)})
+                return
+        decision = self._council_decision(now, at) if retry else self._decide(bid, ask, now, at)
+        if decision is PENDING and not retry:
+            self._log({"type": "wait", "why": PENDING["why"]})
+        self._waiting = bucket if decision is PENDING else None
+        if decision is None or decision is PENDING:
             return
         self.last_decision = {**{k: v for k, v in decision.items() if k != "_plan"}, "at": now, "bid": bid, "ask": ask,
                               "side": {1: "buy", -1: "sell"}.get(int(decision.get("side") or 0), "none")}

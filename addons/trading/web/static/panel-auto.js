@@ -13,7 +13,7 @@
   let report = null;
   const SIDE = { buy: "BUY", sell: "SELL", none: "TUNGGU" };
   const MODE = { brain: "otak", llm: "LLM", agree: "otak & LLM", ensemble: "ensemble suara berbobot", rust: "model Rust",
-    rust_llm: "model Rust & LLM" };
+    rust_llm: "model Rust & LLM", dewan: "dewan 12 analis" };
   const when = (t) => (t ? new Date(t * 1000).toLocaleString("id-ID", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "–");
   const money = (v) => (v === null || v === undefined ? "–" : `${v > 0 ? "+" : ""}${Number(v).toFixed(2)}`);
   for (const id of ["auto-tf", "auto-mode", "auto-lots", "auto-loss", "auto-lost10", "auto-trail", "auto-lock", "auto-hours"]) {
@@ -96,7 +96,7 @@
     if (p) {
       const d = r.digits || T.digits();
       parts.push(h("div", { class: "anhead" }, h("span", { class: `anside ${p.side}` }, SIDE[p.side]),
-        h("b", null, `#${p.ticket} · ${p.lots} lot · ${p.source === "llm" ? "LLM" : "otak"}`),
+        h("b", null, `#${p.ticket} · ${p.lots} lot · ${p.source === "llm" ? "LLM" : p.source === "dewan" ? "dewan" : "otak"}`),
         h("span", { class: "hint" }, `buka ${when(p.opened)} · tutup paling lambat ${when(p.closes)}`)));
       parts.push(h("div", { class: "anlevels" },
         level("Entry", T.fmtPx(p.entry, d), ""),

@@ -272,12 +272,30 @@
           <div id="an-plans" class="simtable"></div>
         </details>
       </details>
+      <details class="pane council" id="council-pane" open>
+        <summary>Dewan 12 analis <span id="council-pill" class="pill off">mati</span></summary>
+        <p class="hint">Dua belas LLM memberi suara tiap bar tutup. Masing-masing hanya membaca satu sisi pasar: tren, pembalikan, level, waktu, berita, makro, otak kuant, model candle, momentum, sejarah mirip, risiko, dan pembantah. Bobot kursi naik kalau sarannya untung dan turun kalau rugi. Tiap ronde diikuti sebagai simulasi dengan SL 1,5 ATR dan TP 2 ATR. Auto trade mode Dewan baru bisa jalan setelah 10 transaksi simulasi dengan paling banyak 3 rugi di 10 terakhir. Satu ronde memakai 12 panggilan model LLM trading.</p>
+        <div class="row counciltools">
+          <label class="check"><input id="council-on" type="checkbox"> Sidang tiap bar tutup</label>
+          <label>Timeframe <select id="council-tf"><option value="M15">M15</option><option value="M30">M30</option><option value="H1" selected>H1</option><option value="H4">H4</option></select></label>
+          <label>Panggilan per hari <input id="council-max" type="number" min="12" max="2000" step="12" value="360"></label>
+        </div>
+        <div class="row">
+          <button id="council-run" class="btn primary" type="button" disabled>Tanya dewan sekarang</button>
+          <span id="council-note" class="hint" role="status"></span>
+        </div>
+        <div id="council-card" class="ancard" hidden></div>
+        <div id="council-seats" class="councilseats"></div>
+        <div id="council-record" class="anstats councilrecord" hidden></div>
+        <p id="council-baseline" class="hint" hidden></p>
+        <details class="sub"><summary>Riwayat ronde</summary><div id="council-rounds" class="simtable"></div></details>
+      </details>
       <details class="pane auto" id="auto-pane">
         <summary>Auto trade <span id="auto-pill" class="pill off">mati</span></summary>
         <p class="hint">Otak neural (dan LLM) membuka order sungguhan di akun yang terhubung: SL asli di terminal, tanpa TP. Saat harga menyentuh level target, SL dikunci sedikit di bawahnya lalu mengikuti harga (trailing), jadi posisi ditutup oleh SL saat harga berbalik. Satu posisi sekaligus. Berhenti sendiri saat rugi harian menyentuh batas.</p>
         <div class="two">
           <label>Timeframe <select id="auto-tf"><option value="M15">M15</option><option value="H1" selected>H1</option><option value="H4">H4</option></select></label>
-          <label>Yang memutuskan <select id="auto-mode"><option value="brain">Otak neural</option><option value="llm">LLM Analyst</option><option value="agree">Otak &amp; LLM sepakat</option><option value="ensemble">Ensemble suara berbobot</option><option value="rust">Model Rust (untung uji mundur)</option><option value="rust_llm">Model Rust &amp; LLM sepakat</option></select></label>
+          <label>Yang memutuskan <select id="auto-mode"><option value="brain">Otak neural</option><option value="llm">LLM Analyst</option><option value="agree">Otak &amp; LLM sepakat</option><option value="ensemble">Ensemble suara berbobot</option><option value="rust">Model Rust (untung uji mundur)</option><option value="rust_llm">Model Rust &amp; LLM sepakat</option><option value="dewan">Dewan 12 analis (setelah lolos 10/3)</option></select></label>
         </div>
         <div class="two">
           <label>Lot <input id="auto-lots" type="number" min="0.01" max="1" step="0.01" value="0.01"></label>
@@ -553,6 +571,7 @@
 <script src="/static/trading/lab.js"></script>
 <script src="/static/trading/panel-levels.js"></script>
 <script src="/static/trading/panel-auto.js"></script>
+<script src="/static/trading/panel-council.js"></script>
 <script src="/static/trading/panel-share.js"></script>
 <script src="/static/trading/panel-recap.js"></script>
 <script src="/static/trading/trading.js"></script>
