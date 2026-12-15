@@ -25,7 +25,7 @@
           "scope": "contextual"
         }
       ],
-      "commit": "a32f24407364c74c812b43c15926d638bee1e072"
+      "commit": "a7d8ee075f06e624024beac0d4485b179a5e16ab"
     },
     {
       "repo": "obra/superpowers",
@@ -142,7 +142,7 @@
         "subagent-driven-development": "Butuh subagen; chat ini satu agent, dan Tim agent punya alurnya sendiri. Gantinya executing-plans.",
         "using-superpowers": "Mengatur ulang cara memilih skill; di sini itu tugas harness."
       },
-      "commit": "22f0b463e7a5e579904dd6211a520321035526f7"
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195"
     },
     {
       "repo": "anthropics/skills",
@@ -450,7 +450,7 @@
       "off": {
         "remotion-license": "Soal pembelian lisensi; itu keputusan pengguna di situs Remotion."
       },
-      "commit": "95b307d6c8b2de01548b5c8f8a1e396c18c83bbd"
+      "commit": "5aa7ec5dea3e3f8dcb97345393b05a4f43648e1a"
     },
     {
       "repo": "greensock/gsap-skills",
@@ -608,7 +608,7 @@
           "claude_code": false
         }
       ],
-      "commit": "ad81b313fe9708039bde40a286605540bab736e9"
+      "commit": "8b1c52645dde6310ec1e2635b26ee59cd54a28c1"
     },
     {
       "repo": "pbakaus/impeccable",
@@ -627,7 +627,7 @@
           "pool": "design"
         }
       ],
-      "commit": "9a3b10596d595ec7e97064f0d439b7bc4576c366"
+      "commit": "7efd9bf86511882e37af0789bace20ea5177b1b1"
     },
     {
       "repo": "addyosmani/web-quality-skills",
@@ -797,7 +797,7 @@
         "weekly-digests": "Butuh worker claude-mem, yang tidak dipakai di sini; ingatan harness ada di brain/memory.",
         "wowerpoint": "Butuh akun NotebookLM."
       },
-      "commit": "8b956e036d86bb39b2febfb4bfe8d7381f10376b"
+      "commit": "baca2622d99069060182e47609b74efc4796ef89"
     },
     {
       "repo": "DietrichGebert/ponytail",
@@ -846,7 +846,7 @@
         "ponytail-gain": "Hanya menampilkan papan angka Ponytail.",
         "ponytail-help": "Hanya menampilkan daftar perintah Ponytail."
       },
-      "commit": "ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10"
+      "commit": "c01848810e995f356b91dfcf5d1d24fa8c5dda67"
     },
     {
       "repo": "kepano/obsidian-skills",
@@ -925,7 +925,7 @@
           "claude_code": false
         }
       ],
-      "commit": "9c9560a870fd490b0e1a847f2c8401a50e2d931d"
+      "commit": "43d0e1faa2c671b07264cfd5e2406d6f5745eba5"
     },
     {
       "repo": "safishamsi/graphify",
@@ -946,7 +946,7 @@
           "claude_code": false
         }
       ],
-      "commit": "b2d70c5cfb1c125f26d323da933844a23802487d"
+      "commit": "27692ddcecec0e183315329e8f418a7c1ff62244"
     },
     {
       "repo": "googlemaps/agent-skills",
@@ -987,7 +987,7 @@
           "claude_code": false
         }
       ],
-      "commit": "c2d1aa94b5be42c4445678d0114efd30eaaed51a"
+      "commit": "bdf85539a2b458ba50e2acd92ec8a15d3bbc048b"
     }
   ]
 }
