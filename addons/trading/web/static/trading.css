@@ -146,7 +146,7 @@ code { background: var(--panel-2); padding: 1px 4px; border-radius: 4px; font-fa
 .scalpgrid b { font-family: var(--mono); text-align: right; }
 .check { display: flex; align-items: center; gap: 5px; margin: 0; }
 .check input { width: auto; margin: 0; }
-.note-warn { color: var(--warn); font-size: 11.5px; margin-top: 6px; }
+.note-warn { color: var(--warn); font-size: 11.5px; margin-top: 6px; overflow-wrap: anywhere; }   /* a path or command in an error must not push past the card */
 
 /* positions */
 .bottom { display: flex; flex-direction: column; }

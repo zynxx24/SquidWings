@@ -292,7 +292,15 @@ def test_a_proxy_fit_that_fails_leaves_the_real_model_and_the_run_goes_on(lab, m
     monkeypatch.setattr(candle_boost, "train", train)
     out = pipeline.step_boost(pipeline.Context(NAME, pipeline.options_for("penuh", proxy_bars=30, folds=1)))
     assert out["real"]["ab"]["kept"] is True and out["kept"]["proxy_bars"] == 0
-    assert out["proxy"]["failed"].startswith("TimeoutExpired") and "3600" in out["proxy"]["failed"]
+    assert out["proxy"]["failed"] == "squidwings candle fit melewati batas waktu 3600 detik"
+
+
+def test_a_time_limit_is_told_in_words_and_not_as_a_command_line():
+    """The page showed the whole command, paths and all, after 'TimeoutExpired: Command'."""
+    long = ["/home/x/agent/rust/bin/squidwings", "candle", "fit", "/home/x/agent/data/train-with-proxy.csv", "--profile", "besar"]
+    assert pipeline.describe(subprocess.TimeoutExpired(long, 3600)) == "squidwings candle fit melewati batas waktu 3600 detik"
+    assert pipeline.describe(subprocess.TimeoutExpired("squidwings candle oof", 90.4)) == "squidwings candle oof melewati batas waktu 90 detik"
+    assert pipeline.describe(RuntimeError("boom")) == "RuntimeError: boom"
 
 
 def test_the_gpt_step_says_when_it_cannot_start(lab, monkeypatch):

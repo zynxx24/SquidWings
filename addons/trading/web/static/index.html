@@ -235,7 +235,7 @@
       </details>
       <details class="pane training qlab" id="train-pane">
         <summary>Latihan otomatis <span id="train-pill" class="pill off">-</span></summary>
-        <p class="hint">Selama web trading hidup, latihan cepat jalan sendiri di prioritas terendah, satu pekerjaan sekali: otak neural (turnamen kandidat, lalu uji mundur yang menyimpan bobot yang untung), bobot ensemble, dan model Rust cepat. Hasil yang lebih jelek dibuang.</p>
+        <p class="hint">Selama web trading hidup, latihan cepat jalan sendiri di prioritas terendah, satu pekerjaan sekali: putaran Pelatih Rust, otak neural (turnamen kandidat, lalu uji mundur yang menyimpan bobot yang untung), bobot ensemble, model Rust cepat, dan tebakan out-of-fold untuk model candle yang baru. Hasil yang lebih jelek dibuang.</p>
         <div id="train-auto" class="ancard"></div>
         <div class="row cltools">
           <label>Prosedur <select id="train-preset"><option value="cepat" selected>Cepat: data, pohon Rust, putusan</option><option value="penuh">Penuh: pohon besar, out-of-fold, GPT</option></select></label>

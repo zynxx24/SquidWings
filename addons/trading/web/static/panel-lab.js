@@ -353,7 +353,7 @@
 
   // ------------------------------------------------------------------ training
   const JOB = (name) => name.replace(/^brain /, "Otak ").replace(/^ensemble /, "Bobot ensemble ").replace(/^boost /, "Pohon Rust ")
-    .replace(/^oof /, "Tebakan out-of-fold candle ");
+    .replace(/^oof /, "Tebakan out-of-fold candle ").replace(/^rust /, "Pelatih Rust ");
 
   async function loadTraining() {
     clearTimeout(timers.train);

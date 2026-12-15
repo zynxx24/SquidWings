@@ -83,6 +83,15 @@ def _slim(result: dict[str, Any]) -> dict[str, Any]:
             "loss": exam.get("loss"), "score": exam.get("score"), "wall_seconds": result.get("wall_seconds")}
 
 
+def describe(exc: BaseException) -> str:
+    """An error in words: a program that ran out of time says which one and how long it had, not its whole command line."""
+    if isinstance(exc, subprocess.TimeoutExpired):
+        cmd = [str(c) for c in exc.cmd] if isinstance(exc.cmd, (list, tuple)) else str(exc.cmd).split()
+        what = " ".join([Path(cmd[0]).name, *cmd[1:3]]) if cmd else "program"
+        return f"{what} melewati batas waktu {exc.timeout:.0f} detik"
+    return f"{type(exc).__name__}: {exc}"
+
+
 def step_boost(ctx: Context) -> dict[str, Any]:
     """Real bars first, then (when asked) the same recipe with proxy history in front, both against the saved model."""
     o = ctx.options
@@ -99,7 +108,7 @@ def step_boost(ctx: Context) -> dict[str, Any]:
                 out["proxy"] = _slim(tried)
             except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
                 # only a comparison: the real bars' model is saved, and it still needs its out-of-fold guesses (the next step)
-                out["proxy"] = {"failed": f"{type(exc).__name__}: {exc}"[:300]}
+                out["proxy"] = {"failed": describe(exc)[:300]}
     final = candle_boost.status(ctx.instrument)
     out["kept"] = {"proxy_bars": int(final.get("proxy_bars") or 0), "profile": candle_boost.profile_of(final)}
     return out
@@ -248,7 +257,7 @@ def run(preset: str = "cepat", symbol: str = "XAUUSD", *, runners: dict[str, Run
             try:
                 result = table[row["name"]](ctx)
             except Exception as exc:  # noqa: BLE001 - a failing step is reported as failed and stops the run
-                row.update(status="gagal", error=f"{type(exc).__name__}: {exc}"[:500])
+                row.update(status="gagal", error=describe(exc)[:500])
                 state["error"] = f"langkah {row['name']} gagal: {row['error']}"
                 break
             finally:
