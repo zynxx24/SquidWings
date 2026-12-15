@@ -9,8 +9,11 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
 
 from addons.trading.web.proxy import TradingServerProxy
+from brain.security import access_gate
+from brain.security.web_access import USER_COOKIE, WebSecurityMiddleware
 
 PAGE = '<script src="/static/trading/trading.js"></script>'
 
@@ -65,6 +68,39 @@ def test_a_request_from_another_machine_stays_one_at_the_trading_server():
     assert seen[-1].headers["x-forwarded-for"] == "203.0.113.9"
     call(app, "GET", "/api/mt5/status", headers={"Cf-Connecting-Ip": "198.51.100.7"})   # the tunnel, from loopback
     assert seen[-1].headers["cf-connecting-ip"] == "198.51.100.7"
+
+
+def test_a_phone_on_the_trading_page_keeps_one_web_session(monkeypatch):
+    """The trading server gives a call it sees without a cookie a new session cookie, and the proxy handed it to the
+    browser: every call then came back as another browser and took one of the web app's sessions. A phone on the
+    trading page filled all ten in seconds, then every page answered 503 and the chart said no account was connected."""
+    monkeypatch.setattr(access_gate, "required", lambda: False)     # the owner's REMOTE_PIN=off; the PIN is not tested here
+    trading = FastAPI()
+
+    @trading.get("/trading")
+    async def page() -> HTMLResponse:
+        return HTMLResponse(PAGE)
+
+    @trading.get("/api/quant/server")
+    async def server() -> dict[str, bool]:
+        return {"stale": False}
+
+    port80 = WebSecurityMiddleware(trading, requests_per_minute=1000)        # the real check on both servers
+    proxy = TradingServerProxy(FastAPI(), base="http://127.0.0.1", transport=httpx.ASGITransport(app=port80))
+    web = WebSecurityMiddleware(proxy, max_users=3, allowed_hosts=("testserver",), requests_per_minute=1000)
+
+    async def poll() -> tuple[list[int], set[str]]:
+        transport = httpx.ASGITransport(app=web, client=("203.0.113.9", 5000))     # through the tunnel: another machine
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as phone:
+            codes, sessions = [], set()
+            for _ in range(12):
+                codes.append((await phone.get("/api/quant/server")).status_code)
+                sessions.add(phone.cookies.get(USER_COOKIE) or "")
+            return codes, sessions
+
+    codes, sessions = asyncio.run(poll())
+    assert codes == [200] * 12, "a full session table refused the phone"
+    assert len(sessions) == 1, "the phone kept being handed new session cookies"
 
 
 def test_without_the_trading_server_and_outside_the_trading_api_the_web_app_answers():

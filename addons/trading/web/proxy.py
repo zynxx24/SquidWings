@@ -9,6 +9,9 @@ This middleware sits inside the web app's own checks (host, rate limit, access P
 they still run first. The headers that tell where a request came from go along, and a request from another machine
 always carries one, so the trading server's own rule applies unchanged: orders and training controls from outside
 this machine need the trading token. Without the trading server the web app answers itself, as before.
+Cookies stay on their own side both ways: the browser's are not sent to the trading server, and the trading server's
+are not sent back. It gives a call that came without a cookie a new session cookie; passed on, that replaced the
+browser's session on every call, and each new one took one of the web app's ten sessions until a phone was refused.
 ``TRADING_PROXY=off`` keeps every call in the web app (the test suite sets it).
 """
 
@@ -28,7 +31,8 @@ PASSED = {b"content-type", b"accept", b"x-mt5-token", b"x-forwarded-for", b"x-fo
 FORWARDED = {b"x-forwarded-for", b"forwarded", b"x-real-ip", b"cf-connecting-ip"}
 MARK = b"x-squidwings-proxied"                 # never forwarded twice (a web app that listens on port 80 itself)
 DROPPED = {"content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive",
-           "server", "date"}                       # this server sends its own; a second copy is noise
+           "server", "date",                       # this server sends its own; a second copy is noise
+           "set-cookie"}                           # the trading server's cookies are for itself (see the module note)
 PROBE_TTL_S = 5.0
 TIMEOUT = httpx.Timeout(180.0, connect=1.0)    # an analysis or a training start can take a while; a dead port cannot
 

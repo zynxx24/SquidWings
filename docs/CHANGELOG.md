@@ -1,5 +1,17 @@
 # Catatan perubahan
 
+## 2026-12-15: halaman trading di HP tidak lagi menghabiskan sesi web
+
+Diminta: setelah link Cloudflare dikirim ke Telegram, HP mendapat "10 sesi web terisi semua", dan halaman trading menulis "Belum ada grafik" padahal EA tersambung.
+
+**Diperbaiki**
+- Server trading memberi cookie sesi baru untuk setiap panggilan yang datang tanpa cookie, dan web app meneruskan cookie itu ke browser. Di HP, tiap panggilan halaman trading (harga, status, latihan) jadi mengganti sesi browser, dan tiap sesi baru memakai satu dari 10 tempat sesi web selama 15 menit. Dalam beberapa detik semuanya penuh. Semua halaman lalu menjawab 503, dan halaman trading tidak bisa membaca status EA sehingga mengira belum ada akun. Log web mencatat 264 panggilan dari HP yang ditolak sejak pukul 11.20.
+- Sekarang cookie dari server trading tidak diteruskan ke browser, sama seperti cookie browser yang memang tidak dikirim ke server trading. Akses dari komputer ini sendiri tidak pernah terkena, karena tidak dihitung sebagai sesi.
+
+**Teruji**
+- Tes baru menjalankan HP lewat pemeriksaan keamanan yang asli di web app dan server trading, dengan 3 tempat sesi. Sebelum perbaikan, panggilan kelima ditolak 503. Sesudahnya, 12 panggilan lolos dengan satu sesi.
+- Perbaikan ini ada di web app, jadi berlaku setelah layanan web dimulai ulang.
+
 ## 2026-12-15: kolom candle kembali ke Pelatih Rust, model yang tidak bisa berdagang tidak dipertahankan lagi
 
 Permintaan: selesaikan, optimalkan supaya skornya tinggi, lalu commit. Skor di papan Pelatih Rust (jumlah transaksi x batas bawah rata-rata R di uji mundur) tidak bisa dinaikkan dengan jujur lewat setelan. Pada data yang sama dengan resep yang sama, hanya seed acaknya yang beda, skor setelan terpilih H1 adalah 17,7, lalu 7,8, lalu 6,0, dan satu setelan M15 64,7 lalu -2,1. Mengejar angka yang lebih tinggi berarti memilih undian yang beruntung. Yang dikerjakan: dua hal yang benar-benar menahan model dibereskan.
