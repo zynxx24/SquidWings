@@ -45,6 +45,7 @@ DEFAULTS: dict[str, Any] = {"model": "", "sim_enabled": False, "max_calls": 120,
 MAX_FAILURES = 2
 MAX_TOKENS = 2400       # reasoning models think before the JSON: DeepSeek flash spent 612, 1028 and over 1200 tokens on
                         # one council prompt (2026-12-16), and at 1200 a third of the skeptic seat's answers came back empty
+EMPTY_RETRIES = 1       # even at 2400 about one answer in a dozen came back empty; the next try answered every time
 ATR_MULT_MIN, ATR_MULT_MAX = 0.5, 5.0     # the stop and target the model may set, in ATR
 
 SYSTEM = (
@@ -170,6 +171,17 @@ def build_prompt(context: dict[str, Any]) -> str:
     return text + "\n\nDecide now. JSON only."
 
 
+def _why_empty(raw: Any, usage: dict[str, Any]) -> str:
+    """Why a reply came back without text, in words: how the model stopped ("length" is the token cap) and how many
+    tokens it wrote."""
+    from brain.model.router.usage import normalize
+
+    choices = raw.get("choices") if isinstance(raw, dict) else None
+    first = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+    written = (normalize(usage) or {}).get("output")
+    return f"berhenti: {first.get('finish_reason') or 'tidak disebut'}, {written if written is not None else '?'} token ditulis"
+
+
 class LLMTrader:
     """Asks the model, counts the calls, tokens and dollars. Never raises out of ``decide``."""
 
@@ -220,14 +232,18 @@ class LLMTrader:
                                                             {"role": "user", "content": prompt}])
             return await result if inspect.isawaitable(result) else result
 
-        raw = self._loop.run_until_complete(asyncio.wait_for(call(), self.timeout_s))
-        parsed = ResponseHandler.handle(raw)
-        content = parsed.content
-        if "{" not in content and parsed.thinking and "{" in parsed.thinking:   # answer cut off or left in the thinking
-            content = parsed.thinking
-        if not content.strip():
-            raise ValueError("balasan kosong (token habis untuk berpikir?)")
-        return content, dict(parsed.usage or {})
+        for attempt in range(EMPTY_RETRIES + 1):
+            if attempt:
+                self.calls += 1     # the second request is a call of its own, so budgets count it
+            raw = self._loop.run_until_complete(asyncio.wait_for(call(), self.timeout_s))
+            parsed = ResponseHandler.handle(raw)
+            content = parsed.content
+            if "{" not in content and parsed.thinking and "{" in parsed.thinking:   # answer cut off or left in the thinking
+                content = parsed.thinking
+            if content.strip():
+                return content, dict(parsed.usage or {})
+            self._count(dict(parsed.usage or {}))      # the empty try still spent tokens
+        raise ValueError(f"balasan kosong {EMPTY_RETRIES + 1} kali ({_why_empty(raw, dict(parsed.usage or {}))})")
 
     def _count(self, usage: dict[str, Any]) -> None:
         from brain.model.router import pricing

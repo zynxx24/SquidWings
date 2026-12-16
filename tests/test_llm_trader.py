@@ -30,6 +30,37 @@ class FakeClient:
                 "usage": {"prompt_tokens": 1000, "completion_tokens": 50, "total_tokens": 1050}}
 
 
+class EmptyFirst(FakeClient):
+    """A thinking model that sometimes spends its whole answer on thinking: empty text, cut at the token cap."""
+
+    def __init__(self, replies: list[Any], empties: int) -> None:
+        super().__init__(replies)
+        self.empties = empties
+
+    async def chat_completion(self, model: str, messages: list[dict[str, Any]], **kw: Any) -> dict[str, Any]:
+        if self.empties:
+            self.empties -= 1
+            self.prompts.append(messages[-1]["content"])
+            return {"choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+                    "usage": {"prompt_tokens": 1000, "completion_tokens": 2400, "total_tokens": 3400}}
+        return await super().chat_completion(model, messages, **kw)
+
+
+def test_an_empty_answer_is_asked_once_more_and_counted():
+    client = EmptyFirst(['{"side": "sell", "confidence": 0.6, "why": "turun"}'], empties=1)
+    trader = LLMTrader("unknown/model", client=client)
+    answer = trader.decide({"price": 1})
+    assert answer is not None and answer["side"] == "sell"
+    assert trader.calls == 2 and len(client.prompts) == 2, "the second request is a call of its own"
+    assert trader.output_tokens == 2450, "the empty try's tokens are counted too"
+
+
+def test_two_empty_answers_say_why():
+    trader = LLMTrader("unknown/model", client=EmptyFirst([], empties=2))
+    assert trader.decide({"price": 1}) is None
+    assert "balasan kosong 2 kali (berhenti: length, 2400 token ditulis)" in trader.last_error and trader.calls == 2
+
+
 @pytest.fixture(autouse=True)
 def private_prices(tmp_path, monkeypatch):
     monkeypatch.setattr(pricing, "_book", pricing.PriceBook(tmp_path / "prices.json"))
