@@ -1068,3 +1068,14 @@ def test_while_the_seats_model_is_down_one_seat_is_tried_and_claude_is_not_asked
     third, log = hold(with_claude)
     assert third["answered"] >= council.QUORUM and len(with_claude["log"]) == 2, "back up: everyone is asked again"
 
+
+def test_a_council_that_could_not_sit_is_not_counted_as_matching_claude():
+    keys = {k: {"side": "none", "confidence": 0.4, "why": "x"} for k in LENS}
+    teacher = {"seat": "claude", "side": "none", "confidence": 0.4, "lenses": keys}
+    dead = [{"seat": k, "side": None, "error": "HTTP 403", "calls": 1} for k in LENS] + [teacher]
+    assert council.compare(dead, "none") is None, "no seat answered: there is no call to compare"
+    few = [{"seat": k, "side": "none", "confidence": 0.4} for k in LENS[:council.QUORUM - 1]] + [teacher]
+    assert council.compare(few, "none") is None
+    enough = [{"seat": k, "side": "none", "confidence": 0.4} for k in LENS[:council.QUORUM]] + [teacher]
+    assert council.compare(enough, "none")["same"] is True
+

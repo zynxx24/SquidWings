@@ -735,9 +735,10 @@ def _iso(at: Any) -> str:
 
 def compare(votes: list[dict[str, Any]], decision: str) -> dict[str, Any] | None:
     """A round against Claude's analysis: the council's call against Claude's, and every seat that answered against
-    Claude's key for its lens. None when Claude gave no call."""
+    Claude's key for its lens. None when Claude gave no call, or when fewer than ``QUORUM`` lens seats answered: a council
+    that could not sit (its model down) made no call, and counting its "none" as matching Claude's would be a false match."""
     claude = next((v for v in votes if v.get("seat") == CLAUDE_KEY and v.get("side") in SIDES), None)
-    if claude is None:
+    if claude is None or sum(1 for v in votes if v.get("seat") in LENS_KEYS and v.get("side") in SIDES) < QUORUM:
         return None
     keys = claude.get("lenses") or {}
     seats = {v["seat"]: v["side"] == keys[v["seat"]]["side"] for v in votes
