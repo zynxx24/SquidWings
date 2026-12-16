@@ -8,10 +8,6 @@
   const PAD = { top: 10, right: 76, bottom: 24 };
   const MIN_BAR = 1.5, MAX_BAR = 48, DEFAULT_BAR = 8, RIGHT_GAP = 8, VOLUME_SHARE = 0.16;
   const EMA_PERIODS = [20, 50];
-  /* Session strips along the top of the plot, one row each, in the order the day reaches them. */
-  const SESSION_ROWS = { sydney: 0, tokyo: 1, london: 2, newyork: 3 };
-  const SESSION_COLORS = { sydney: "text", tokyo: "warn", london: "accent", newyork: "strong" };
-  const STRIP = 3, STRIP_GAP = 1;
 
   /* Builds higher timeframes from lower ones, so a feed with only M5 still has M15 to D1. */
   function aggregate(bars, step) {
@@ -70,11 +66,8 @@
       this.bars = [];
       this.lines = [];
       this.markers = [];
-      this.zones = [];
-      this.sessions = [];
-      this.forecast = null;
-      this.showLevels = true;
       this.digits = 5;
+      this.clockOffset = 0;
       this.price = null;
       this.hover = null;
       this.showEma = true;
@@ -102,11 +95,12 @@
     }
 
     readTheme() {
-      const css = getComputedStyle(document.body || document.documentElement);   // the page's colours live on body (exchange.css)
+      const css = getComputedStyle(document.body || document.documentElement);   // the page's colours live on body (trading.css)
       const get = (name) => css.getPropertyValue(name).trim();
       this.colors = {
         bg: get("--chart-bg"), grid: get("--line"), text: get("--muted"), buy: get("--buy"), sell: get("--sell"),
-        accent: get("--accent"), warn: get("--warn"), strong: get("--text"), onAccent: get("--surface"),
+        accent: get("--accent"), strong: get("--text"), onAccent: get("--surface"),
+        buyInk: get("--buy-ink"), sellInk: get("--sell-ink"),
       };
       this.schedule();
     }
@@ -124,39 +118,18 @@
       this.schedule();
     }
 
+    /* Seconds the bars' clock (the broker's) runs ahead of UTC, so the labels read in the viewer's own time. */
+    setClockOffset(seconds) {
+      this.clockOffset = seconds || 0;
+      this.schedule();
+    }
+
     setLines(lines) {
       this.lines = lines;
       this.schedule();
     }
 
-    /* Price zones from the checklist: { low, high, price, strength (1-4), label }. A zone where two or
-       more kinds of level meet is drawn as a band with its name; a lone level as a faint line. */
-    setZones(zones) {
-      this.zones = zones || [];
-      this.schedule();
-    }
-
-    /* When each session was open: { key, start, end } in seconds. Drawn as thin strips along the top. */
-    setSessions(bands) {
-      this.sessions = bands || [];
-      this.schedule();
-    }
-
-    /* The candle model's next candles: { step: 300, candles: [{ t, o, h, l, c, c10, c90 }], levels: [{ price, label, color }] }.
-       Drawn to the right of the last bar as hollow candles inside the 10-90% band of the close, merged into the chart's
-       timeframe when it is longer than the forecast's (M5), spread over several bars when it is shorter. null clears. */
-    setForecast(fc) {
-      this.forecast = fc && fc.candles && fc.candles.length ? fc : null;
-      this.schedule();
-    }
-
-    toggleLevels(on) {
-      this.showLevels = on === undefined ? !this.showLevels : !!on;
-      this.schedule();
-      return this.showLevels;
-    }
-
-    /* Simulated trades: { side, entry, opened, exit?, closed?, win?, label? }, times in seconds.
+    /* Test trades: { side, entry, opened, exit?, closed?, win?, label? }, times in seconds.
        Drawn the way trading apps do: a BUY badge under the candle (pointing up) or a SELL badge over
        it (pointing down), joined to the exact entry price, a dashed path to the exit, and a dot
        coloured by the result. An open position also gets its entry level across the chart and a tag. */
@@ -285,12 +258,9 @@
       if (!this.bars.length) return;
       this.layout(w, h);
       this.drawGrid();
-      if (this.showLevels) this.drawZones();
       this.drawVolume();
       this.drawCandles();
-      if (this.showLevels) this.drawSessions();
       if (this.showEma) this.drawEmas();
-      this.drawForecast();
       this.drawLines();
       this.drawMarkers();
       this.drawPriceTag();
@@ -385,7 +355,7 @@
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, v.plotW, v.h); ctx.clip();
       this.emas.forEach((series, n) => {
-        ctx.strokeStyle = n === 0 ? c.accent : c.warn;
+        ctx.strokeStyle = n === 0 ? c.accent : c.text;
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         for (let i = v.first; i <= Math.min(v.last, series.length - 1); i++) {
@@ -393,138 +363,6 @@
         }
         ctx.stroke();
       });
-      ctx.restore();
-    }
-
-    drawZones() {
-      const { ctx, view: v, colors: c } = this;
-      if (!this.zones.length) return;
-      ctx.save();
-      ctx.beginPath(); ctx.rect(0, 0, v.plotW, v.h); ctx.clip();
-      let lastLabelY = -100;
-      for (const z of [...this.zones].sort((a, b) => b.price - a.price)) {
-        const top = this.y(z.high), bottom = this.y(z.low);
-        if (bottom < 0 || top > v.h) continue;
-        const strong = z.strength >= 2;
-        const color = z.strength >= 3 ? c.warn : c.accent;
-        if (strong) {
-          ctx.globalAlpha = z.strength >= 3 ? 0.2 : 0.13;
-          ctx.fillStyle = color;
-          ctx.fillRect(0, Math.min(top, bottom) - 1, v.plotW, Math.max(3, bottom - top + 2));
-        }
-        const y = Math.round(this.y(z.price)) + 0.5;
-        ctx.globalAlpha = strong ? 0.75 : 0.3;
-        ctx.strokeStyle = strong ? color : c.text;
-        ctx.setLineDash(strong ? [] : [1, 5]);
-        ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(v.plotW, y); ctx.stroke();
-        ctx.setLineDash([]);
-        // names only where they fit: every confluence zone, and lone levels that are not crowded
-        if (z.label && (strong || this.barWidth >= 4) && Math.abs(y - lastLabelY) > 13) {
-          ctx.globalAlpha = strong ? 0.95 : 0.6;
-          ctx.fillStyle = strong ? color : c.text;
-          const text = strong ? `${"●".repeat(z.strength)} ${z.label}` : z.label;
-          ctx.fillText(text, Math.max(4, v.plotW - ctx.measureText(text).width - 6), y - 3);
-          lastLabelY = y;
-        }
-      }
-      ctx.restore();
-    }
-
-    drawSessions() {
-      const { ctx, view: v, colors: c } = this;
-      if (!this.sessions.length || !this.bars.length) return;
-      const firstT = this.bars[v.first].t, step = this.barStep();
-      const lastT = this.bars[v.last].t + step;
-      ctx.save();
-      ctx.beginPath(); ctx.rect(0, 0, v.plotW, v.h); ctx.clip();
-      for (const band of this.sessions) {
-        if (band.end <= firstT || band.start >= lastT) continue;
-        const row = SESSION_ROWS[band.key];
-        if (row === undefined) continue;
-        const x0 = this.xAtTime(Math.max(band.start, firstT)) ?? 0;
-        const x1 = band.end >= lastT ? this.x(v.last) + this.barWidth / 2 : (this.xAtTime(band.end) ?? v.plotW);
-        ctx.globalAlpha = 0.7;
-        ctx.fillStyle = c[SESSION_COLORS[band.key]];
-        ctx.fillRect(x0, 1 + row * (STRIP + STRIP_GAP), Math.max(1, x1 - x0), STRIP);
-      }
-      ctx.restore();
-    }
-
-    barStep() {
-      const bars = this.bars;
-      return bars.length > 1 ? bars[bars.length - 1].t - bars[bars.length - 2].t || 60 : 60;
-    }
-
-    /* The forecast candles in the chart's own bars: where each falls (an index past the last bar, by time) and how wide. */
-    forecastBars() {
-      const fc = this.forecast, bars = this.bars;
-      if (!fc || bars.length < 2) return [];
-      const last = bars.length - 1;
-      const step = bars[last].t - bars[last - 1].t || 60;
-      const fstep = fc.step || 300;
-      if (step <= fstep) {
-        const span = fstep / step;
-        return fc.candles.map((k) => ({ ...k, index: last + (k.t - bars[last].t) / step + (span - 1) / 2, span }));
-      }
-      const groups = new Map();
-      for (const k of fc.candles) {
-        const slot = Math.floor(k.t / step) * step;
-        const g = groups.get(slot);
-        if (!g) groups.set(slot, { ...k, t: slot });
-        else Object.assign(g, { h: Math.max(g.h, k.h), l: Math.min(g.l, k.l), c: k.c, c10: k.c10, c90: k.c90 });
-      }
-      return [...groups.values()].map((g) => ({ ...g, index: last + (g.t - bars[last].t) / step, span: 1 }));
-    }
-
-    drawForecast() {
-      const { ctx, view: v, colors: c } = this;
-      const fb = this.forecastBars();
-      if (!fb.length) return;
-      ctx.save();
-      ctx.beginPath(); ctx.rect(0, 0, v.plotW, v.h); ctx.clip();
-      // the 10-90% band of the close, as a fan from the first forecast candle
-      ctx.globalAlpha = 0.13;
-      ctx.fillStyle = c.accent;
-      ctx.beginPath();
-      fb.forEach((k, i) => { const x = this.x(k.index); if (i === 0) ctx.moveTo(x, this.y(k.c90)); else ctx.lineTo(x, this.y(k.c90)); });
-      [...fb].reverse().forEach((k) => ctx.lineTo(this.x(k.index), this.y(k.c10)));
-      ctx.closePath();
-      ctx.fill();
-      // the middle path
-      ctx.globalAlpha = 0.8;
-      ctx.strokeStyle = c.accent;
-      ctx.setLineDash([3, 3]);
-      ctx.beginPath();
-      fb.forEach((k, i) => { const x = this.x(k.index); if (i === 0) ctx.moveTo(x, this.y(k.c)); else ctx.lineTo(x, this.y(k.c)); });
-      ctx.stroke();
-      ctx.setLineDash([]);
-      // hollow candles
-      for (const k of fb) {
-        const x = Math.round(this.x(k.index)) + 0.5;
-        const body = Math.max(2, this.barWidth * 0.72 * k.span);
-        const color = k.c >= k.o ? c.buy : c.sell;
-        ctx.globalAlpha = 0.75;
-        ctx.strokeStyle = color;
-        ctx.beginPath(); ctx.moveTo(x, this.y(k.h)); ctx.lineTo(x, this.y(Math.max(k.o, k.c))); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(x, this.y(Math.min(k.o, k.c))); ctx.lineTo(x, this.y(k.l)); ctx.stroke();
-        const top = this.y(Math.max(k.o, k.c)), bottom = this.y(Math.min(k.o, k.c));
-        ctx.strokeRect(x - body / 2, top, body, Math.max(1, bottom - top));
-      }
-      // the scenario levels across the forecast's stretch
-      const x0 = this.x(fb[0].index - fb[0].span / 2 - 0.5), x1 = this.x(fb[fb.length - 1].index + fb[fb.length - 1].span / 2);
-      for (const lv of this.forecast.levels || []) {
-        const y = Math.round(this.y(lv.price)) + 0.5;
-        if (y < 0 || y > v.h) continue;
-        const color = c[lv.color] || c.accent;
-        ctx.globalAlpha = 0.9;
-        ctx.strokeStyle = color;
-        ctx.setLineDash([5, 3]);
-        ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = color;
-        ctx.fillText(lv.label, Math.min(x1 + 4, v.plotW - ctx.measureText(lv.label).width - 4), y + 4);
-      }
       ctx.restore();
     }
 
@@ -552,7 +390,8 @@
       if (!this.markers.length) return;
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, v.plotW, v.h); ctx.clip();
-      const now = Date.now() / 1000;
+      const bars = this.bars;
+      const now = bars[bars.length - 1].t;      // the bars run on the broker's clock, hours off this machine's
       const ring = c.bg || "#000";
       const round = (x, y, w, h, r) => {
         ctx.beginPath();
@@ -568,6 +407,7 @@
         const y0 = this.y(m.entry);
         const buy = m.side === "buy";
         const sideColor = buy ? c.buy : c.sell;
+        const ink = buy ? c.buyInk : c.sellInk;
         const isDone = m.exit !== undefined && m.exit !== null;
         const x1 = Math.max(this.xAtTime(isDone ? m.closed : now) ?? x0, x0 + 6);
         const y1 = isDone ? this.y(m.exit) : this.y(this.price ?? m.entry);
@@ -595,7 +435,7 @@
           round(lx, y0 - 9, w, 18, 9);
           ctx.fillStyle = sideColor; ctx.fill();
           ctx.lineWidth = 2; ctx.strokeStyle = ring; ctx.stroke();
-          ctx.fillStyle = "#fff";
+          ctx.fillStyle = ink;
           ctx.fillText(text, lx + 7, y0 + 4);
         }
         ctx.globalAlpha = 1;
@@ -617,7 +457,7 @@
         round(x0 - bw / 2, top, bw, bh, 4);
         ctx.fillStyle = sideColor; ctx.fill();
         ctx.lineWidth = 2; ctx.strokeStyle = ring; ctx.stroke();
-        ctx.fillStyle = "#fff";
+        ctx.fillStyle = ink;
         ctx.beginPath();          // the arrow inside the badge
         const cy = top + bh / 2;
         if (buy) { ctx.moveTo(x0, cy - 5); ctx.lineTo(x0 - 5, cy + 3); ctx.lineTo(x0 + 5, cy + 3); }
@@ -667,7 +507,7 @@
       for (let i = v.first - v.first % every; i <= v.last; i += every) {
         if (i < v.first) continue;
         const x = this.x(i);
-        if (x > 30 && x < v.plotW - 30) ctx.fillText(TradeChart.timeLabel(this.bars[i].t), x - 30, v.h - 8);
+        if (x > 30 && x < v.plotW - 30) ctx.fillText(TradeChart.timeLabel(this.bars[i].t - this.clockOffset), x - 30, v.h - 8);
       }
     }
 
@@ -688,7 +528,7 @@
       ctx.stroke();
       ctx.restore();
       this.tag(hover.y, this.priceAt(hover.y).toFixed(this.digits), c.strong, c.bg);
-      const label = TradeChart.timeLabel(this.bars[i].t);
+      const label = TradeChart.timeLabel(this.bars[i].t - this.clockOffset);
       ctx.fillStyle = c.strong;
       ctx.fillRect(x - 46, v.h - PAD.bottom + 3, 92, 18);
       ctx.fillStyle = c.bg;

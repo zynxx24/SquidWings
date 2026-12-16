@@ -1,7 +1,6 @@
 """Dewan 12 analis: twelve LLM seats, each reading its own part of the evidence, vote on every closed bar.
 
-The votes are weighted by how each seat's earlier votes ended, every round is followed as a virtual buy and sell, and real
-orders wait for the 10/3 gate. No network: the seats are fake traders.
+The votes are weighted by how each seat's earlier votes ended, every round is followed as a virtual buy and sell. No network: the seats are fake traders.
 """
 
 from __future__ import annotations
@@ -19,7 +18,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from addons.trading.quant import analyst, autotrade, claude_bridge, council, council_drill, memory
+from addons.trading.quant import claude_bridge, council, council_drill, memory
 
 WALL = 1_797_300_000.0          # Tuesday 2026-12-15 02:00 UTC
 SERVER = 7200.0                 # MetaQuotes-Demo in winter: UTC+2
@@ -63,25 +62,19 @@ def plan(side: str, stop: float = 1.5, target: float = 2.0) -> dict[str, Any]:
 
 
 class Mind:
-    """A trained brain that sees a market and its past."""
-
-    folder = None
-    ready = True
+    """A market view with a trained Rust model, or (``ok=False``) one that only knows the market's past."""
 
     def __init__(self, ok: bool = True) -> None:
         self.ok = ok
 
     def analyse(self, backend: Any, *, now: float, **kw: Any) -> dict[str, Any]:
-        if not self.ok:
-            return {"ok": False, "reason": "belum dilatih"}
-        buy, sell = plan("buy"), plan("sell")
-        return {"ok": True, "atr": 2.0, "hold_bars": 8, "best": buy, "plans": [buy, sell], "best_buy": buy, "best_sell": sell,
-                "exam": {"passed": True, "verdict": "lulus"}, "take": True, "threshold_atr": 0.1,
-                "similar": {"plans": [{"name": "buy SL1.5/TP2", "avg_r": 0.3}], "count": 40},
+        past = {"similar": {"plans": [{"name": "buy SL1.5/TP2", "avg_r": 0.3}], "count": 40},
                 "conditions_now": {"session": {"avg_r": 0.2}}, "regime_now": {"name": "trend"}, "drivers": ["atr naik"]}
-
-    def maybe_train(self, backend: Any) -> bool:
-        return False
+        if not self.ok:
+            return {"ok": True, "atr": 2.0, "hold_bars": 8, "model_ok": False, "model_reason": "belum dilatih", **past}
+        buy, sell = plan("buy"), plan("sell")
+        return {"ok": True, "model_ok": True, "atr": 2.0, "hold_bars": 8, "best": buy, "plans": [buy, sell], "best_buy": buy, "best_sell": sell,
+                "exam": {"passed": True, "verdict": "lulus"}, "take": True, "threshold_atr": 0.1, **past}
 
 
 class Seat:
@@ -129,10 +122,10 @@ def market(monkeypatch, tmp_path):
     return {"feed": Feed(), "folder": tmp_path, "history": history}
 
 
-def hold(market: dict[str, Any], answers: dict[str, dict[str, Any] | None] | None = None, **kw: Any) -> tuple[dict[str, Any], list]:
+def hold(env: dict[str, Any], answers: dict[str, dict[str, Any] | None] | None = None, **kw: Any) -> tuple[dict[str, Any], list]:
     make, log = seats(answers)
-    held = council.round_for_bar(market["feed"], "XAUUSD", "H1", make, news=lambda: NEWS, now=market["feed"].wall,
-                                 brain=kw.pop("brain", Mind()), folder=market["folder"], **kw)
+    held = council.round_for_bar(env["feed"], "XAUUSD", "H1", make, news=lambda: NEWS, now=env["feed"].wall,
+                                 market=kw.pop("market", Mind()), folder=env["folder"], **kw)
     return held, log
 
 
@@ -185,8 +178,8 @@ def test_each_seat_reads_its_own_lens(market):
     held, log = hold(market)
     read = {key: set(facts) for key, facts in log}
     assert "news_brief" in read["berita"] and "last_candles" not in read["berita"]
-    assert "brain" in read["kuant"] and "news_mood" not in read["kuant"] and "last_candles" not in read["kuant"]
-    assert "similar_past" in read["sejarah"] and "brain" not in read["sejarah"]
+    assert "model" in read["kuant"] and "news_mood" not in read["kuant"] and "last_candles" not in read["kuant"]
+    assert "similar_past" in read["sejarah"] and "model" not in read["sejarah"]
     assert "momentum" in read["momentum"] and "levels" not in read["momentum"]
     assert len(dict(log)["tren"]["last_candles"]) == 24 and len(dict(log)["skeptis"]["last_candles"]) == 6
     for key, facts in log:
@@ -206,7 +199,7 @@ def test_every_fact_claude_is_told_a_seat_reads_is_named_in_that_seats_prompt(ma
         prompt = llm_trader.build_prompt(facts)
         for group in seats[key]["facts"]:
             for name in council.READS.get(group, group).split(", "):
-                bare = name.split(" ")[0].split(".")[0]          # "last_candles (24)", "brain.best_buy"
+                bare = name.split(" ")[0].split(".")[0]          # "last_candles (24)", "model.best_buy"
                 if bare in facts:
                     assert f'"{bare}":' in prompt or f"({bare}):" in prompt, (key, bare)
         assert facts["exits"]["break_even_win_rate"] == round((1 + 0.2 / 3.0) / (1 + 2.0 / 1.5), 3), \
@@ -233,9 +226,10 @@ def test_a_seat_without_its_own_facts_is_not_asked(market):
     for v in held["votes"]:
         if v["seat"] in ("candle", "makro"):
             assert v["error"] == "tidak ada data untuk sudut pandang ini" and v["calls"] == 0
-    untrained, log2 = hold({**market, "folder": market["folder"] / "b"}, brain=Mind(ok=False))
-    assert not {key for key, _ in log2} & {"kuant", "sejarah"}, "an untrained brain: its seats sit the round out"
-    assert untrained["atr"] == pytest.approx(council.atr_of(memory.resample(market["history"], H1, WALL + SERVER)))
+    untrained, log2 = hold({**market, "folder": market["folder"] / "b"}, market=Mind(ok=False))
+    asked2 = {key for key, _ in log2}
+    assert "kuant" not in asked2 and "sejarah" in asked2, "without a Rust model only its own seat sits out: the past is still read"
+    assert not untrained["model_ok"] and held["model_ok"]
 
 
 # ── a round ────────────────────────────────────────────────────────────────────
@@ -246,7 +240,7 @@ def test_a_round_on_a_bar_is_held_once_and_shared(market):
     assert held["virtual"]["buy"] == {"entry": 2000.2, "stop": 1997.2, "target": 2004.2, "status": "open"}
     assert held["virtual"]["sell"] == {"entry": 2000.0, "stop": 2003.0, "target": 1996.0, "status": "open"}
     again, log2 = hold(market)
-    assert again["id"] == held["id"] and not log2, "the auto trade gets the loop's round: no second twelve calls"
+    assert again["id"] == held["id"] and not log2, "AI trading gets the loop's round: no second twelve calls"
     stored = council.load("XAUUSD", "H1", market["folder"])["rounds"]
     assert [r["id"] for r in stored] == [held["id"]]
 
@@ -263,7 +257,7 @@ def test_the_day_has_a_budget_of_calls(market):
     later = Feed(WALL + H1)
     make, log = seats()
     with pytest.raises(council.CouncilError, match="Anggaran panggilan hari ini habis"):
-        council.round_for_bar(later, "XAUUSD", "H1", make, now=later.wall, brain=Mind(), folder=market["folder"],
+        council.round_for_bar(later, "XAUUSD", "H1", make, now=later.wall, market=Mind(), folder=market["folder"],
                               max_calls_day=first["calls"] + 5)
     assert not log, "refused before any call"
 
@@ -273,7 +267,7 @@ def test_no_model_says_why_before_any_call(market):
         raise RuntimeError("model 'x' is not served")
 
     with pytest.raises(council.CouncilError, match="Model LLM tidak tersedia: model 'x' is not served"):
-        council.round_for_bar(market["feed"], "XAUUSD", "H1", broken, now=WALL, brain=Mind(), folder=market["folder"])
+        council.round_for_bar(market["feed"], "XAUUSD", "H1", broken, now=WALL, market=Mind(), folder=market["folder"])
 
 
 # ── following and learning ─────────────────────────────────────────────────────
@@ -310,14 +304,14 @@ def test_the_next_round_shows_each_seat_its_own_record(market):
     council.update("XAUUSD", "H1", rally(WALL + SERVER), market["folder"])
     later = Feed(WALL + 9 * H1)
     make, log = seats()
-    council.round_for_bar(later, "XAUUSD", "H1", make, now=later.wall, brain=Mind(), folder=market["folder"])
+    council.round_for_bar(later, "XAUUSD", "H1", make, now=later.wall, market=Mind(), folder=market["folder"])
     record = dict(log)
     assert record["tren"]["my_record"]["wins"] == 1 and record["tren"]["my_record"]["last"] == [{"side": "buy", "r": 1.333}]
     assert record["balik"]["my_record"]["losses"] == 1
     assert record["tren"]["my_weight"] > 1 > record["balik"]["my_weight"]
 
 
-# ── the record and the gate ────────────────────────────────────────────────────
+# ── the record ─────────────────────────────────────────────────────────────────
 def scored(decision: str, buy_r: float, sell_r: float) -> dict[str, Any]:
     council_r = {"buy": buy_r, "sell": sell_r}.get(decision)
     return {"decision": decision, "scored": True, "council_r": council_r, "votes": [],
@@ -326,19 +320,6 @@ def scored(decision: str, buy_r: float, sell_r: float) -> dict[str, Any]:
 
 def state_of(rounds: list[dict[str, Any]]) -> dict[str, Any]:
     return {"weights": {k: 1.0 for k in council.SEAT_KEYS}, "rounds": rounds}
-
-
-def test_real_orders_wait_for_ten_trades_with_at_most_three_lost():
-    win, loss = scored("buy", 1.333, -1.0), scored("sell", 1.333, -1.0)
-    nine = state_of([win] * 6 + [loss] * 3)
-    assert not council.record(nine)["gate"]["passed"] and "baru 9 dari 10" in council.record(nine)["gate"]["why"]
-    ten = state_of([loss] * 5 + [win] * 7 + [loss] * 3)       # the last ten: 7 won, 3 lost
-    gate = council.record(ten)["gate"]
-    assert gate["passed"] and gate["trades"] == 15 and gate["losses_last"] == 3
-    four = state_of([win] * 6 + [loss] * 4)
-    assert not council.record(four)["gate"]["passed"] and "4 rugi" in council.record(four)["gate"]["why"]
-    waits = state_of([win] * 6 + [loss] * 3 + [scored("none", 1.333, -1.0)] * 5)
-    assert council.record(waits)["gate"]["trades"] == 9, "a wait is no trade"
 
 
 def test_the_record_stands_beside_a_coin_and_always_buy_or_sell_on_the_same_rounds():
@@ -363,7 +344,7 @@ def test_the_loop_asks_once_a_bar_has_closed_and_only_then(market):
     memory_history = lambda symbol, backend=None, folder=None: history     # noqa: E731
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(memory, "history_m5", memory_history)
-        mp.setattr(council.brain_mod, "get_brain", lambda symbol, timeframe: Mind())
+        mp.setattr(council.market_view, "get_market", lambda symbol, timeframe: Mind())
         assert council.step(feed, make, lambda s: NEWS, now=feed.wall, folder=folder) == "menunggu bar tutup"
         assert not log
         feed.wall = close - SERVER + 15
@@ -379,13 +360,6 @@ def test_the_loop_asks_once_a_bar_has_closed_and_only_then(market):
     assert len(log) == asked
 
 
-def test_the_button_refuses_a_second_round_on_the_same_bar(market):
-    hold(market)
-    make, log = seats()
-    with pytest.raises(council.CouncilError, match="sudah diputuskan"):
-        council.ask_now(market["feed"], "XAUUSD", "H1", make, now=WALL, folder=market["folder"])
-
-
 def test_the_settings_say_what_is_wrong(tmp_path):
     with pytest.raises(council.CouncilError, match="Pilih simbol"):
         council.save_config({"enabled": True}, tmp_path)
@@ -395,30 +369,6 @@ def test_the_settings_say_what_is_wrong(tmp_path):
         council.save_config({"timeframe": "D1"}, tmp_path)
     assert council.save_config({"symbol": "XAUUSD", "enabled": True, "max_calls_day": 120}, tmp_path)["max_calls_day"] == 120
     assert council.load_config(tmp_path)["enabled"] is True
-
-
-# ── the auto trade ─────────────────────────────────────────────────────────────
-def test_the_auto_trade_in_council_mode_sends_only_past_the_gate(monkeypatch, tmp_path):
-    feed = Feed()
-    with pytest.raises(ValueError, match="dewan"):
-        autotrade.AutoTrader(feed, "XAUUSD", "H1", brain=Mind(), mode="dewan", folder=tmp_path)
-    make, _ = seats()
-    run = autotrade.AutoTrader(feed, "XAUUSD", "H1", brain=Mind(), mode="dewan", council_trader=make, folder=tmp_path)
-    held = {"id": "r1", "decision": "buy", "net": 0.55, "atr": 2.0, "why": "suara bersih +0.55 (9 beli, 1 jual, 2 tunggu)"}
-    monkeypatch.setattr(council, "round_when_ready", lambda *a, **kw: held)
-    monkeypatch.setattr(council, "update", lambda *a, **kw: {})
-    monkeypatch.setattr(memory, "history_m5", lambda symbol, backend=None, folder=None: [])
-    monkeypatch.setattr(council, "gate", lambda symbol, timeframe, folder=None: {"passed": False, "why": "baru 4 dari 10 transaksi simulasi selesai"})
-    shut = run._decide(2000.0, 2000.2, WALL)
-    assert shut["side"] == 0 and "10/3" in shut["why"] and "baru 4 dari 10" in shut["why"]
-    monkeypatch.setattr(council, "gate", lambda symbol, timeframe, folder=None: {"passed": True, "why": "lolos"})
-    go = run._decide(2000.0, 2000.2, WALL)
-    assert go["side"] == 1 and (go["stop_atr"], go["target_atr"]) == memory.REFERENCE and go["source"] == "dewan"
-    assert go["council_round"] == "r1" and math.isclose(go["net"], 0.55) and go["atr"] == 2.0
-
-
-def test_the_analyst_follow_is_the_one_the_council_uses():
-    assert council.analyst.follow is analyst.follow
 
 
 # ── slow seats ─────────────────────────────────────────────────────────────────
@@ -449,16 +399,16 @@ def test_the_virtual_trades_enter_at_the_price_once_the_votes_are_in(market):
         seat.decide = decide  # type: ignore[method-assign]
         return seat
 
-    held = council.round_for_bar(feed, "XAUUSD", "H1", thinking, news=lambda: NEWS, now=feed.wall, brain=Mind(),
+    held = council.round_for_bar(feed, "XAUUSD", "H1", thinking, news=lambda: NEWS, now=feed.wall, market=Mind(),
                                  folder=market["folder"])
     assert held["virtual"]["buy"] == {"entry": 2003.2, "stop": 2000.2, "target": 2007.2, "status": "open"}
     assert held["virtual"]["sell"] == {"entry": 2003.0, "stop": 2006.0, "target": 1999.0, "status": "open"}
     assert held["asked_at"] <= held["decided_at"] and held["hold_until"] == pytest.approx(held["decided_at"] + 8 * H1)
 
 
-def test_the_auto_trade_reads_the_round_without_waiting_for_slow_seats(market, monkeypatch):
+def test_ai_trading_reads_the_round_without_waiting_for_slow_seats(market, monkeypatch):
     monkeypatch.setattr(council, "_background", {})
-    monkeypatch.setattr(council.brain_mod, "get_brain", lambda symbol, timeframe: Mind())
+    monkeypatch.setattr(council.market_view, "get_market", lambda symbol, timeframe: Mind())
     feed, folder = market["feed"], market["folder"]
     make, log = seats()
     with council._round_lock("XAUUSD", "H1"):                      # the loop is sitting on this bar
@@ -474,9 +424,9 @@ def test_the_auto_trade_reads_the_round_without_waiting_for_slow_seats(market, m
     assert len(log) == asked >= council.QUORUM, "read again, not asked again"
 
 
-def test_a_round_started_for_the_auto_trade_that_failed_says_why(market, monkeypatch):
+def test_a_round_started_for_ai_trading_that_failed_says_why(market, monkeypatch):
     monkeypatch.setattr(council, "_background", {})
-    monkeypatch.setattr(council.brain_mod, "get_brain", lambda symbol, timeframe: Mind())
+    monkeypatch.setattr(council.market_view, "get_market", lambda symbol, timeframe: Mind())
     feed, folder = market["feed"], market["folder"]
 
     def broken(calls: int) -> Any:
@@ -486,98 +436,6 @@ def test_a_round_started_for_the_auto_trade_that_failed_says_why(market, monkeyp
     council._background[("XAUUSD", "H1")]["thread"].join(10)
     again = council.round_when_ready(feed, "XAUUSD", "H1", broken, now=feed.wall, folder=folder)
     assert again == {"error": "Model LLM tidak tersedia: model 'x' is not served"}, "said once, not started over and over"
-
-
-class Desk(Feed):
-    """A demo account for the auto trade: quotes on the server clock, fills at once, records the orders."""
-
-    def __init__(self, wall: float) -> None:
-        super().__init__(wall)
-        self.mid, self.sent = 2000.1, []
-
-    def tick(self, symbol: str) -> dict[str, Any]:
-        return {**super().tick(symbol), "bid": round(self.mid - 0.1, 2), "ask": round(self.mid + 0.1, 2)}
-
-    def account(self) -> dict[str, Any]:
-        return {"equity": 10_000.0, "balance": 10_000.0, "live": False}
-
-    def send(self, order: dict[str, Any]) -> dict[str, Any]:
-        self.sent.append(order)
-        return {"ok": True, "order": 500 + len(self.sent)}
-
-    def positions(self) -> list[dict[str, Any]]:
-        return [{"ticket": 500 + i, "symbol": o["symbol"], "side": o["side"], "volume": o["volume"], "open_price": self.mid,
-                 "price": self.mid, "sl": o["sl"], "tp": None, "profit": 0.0, "swap": 0.0} for i, o in enumerate(self.sent, 1)]
-
-    def modify(self, ticket: int, sl: float | None, tp: float | None) -> dict[str, Any]:
-        return {"ok": True}
-
-    def close(self, ticket: int, volume: float) -> dict[str, Any]:
-        return {"ok": True}
-
-
-class Counting(Mind):
-    def __init__(self) -> None:
-        super().__init__()
-        self.reads = 0
-
-    def analyse(self, backend: Any, *, now: float, **kw: Any) -> dict[str, Any]:
-        self.reads += 1
-        return super().analyse(backend, now=now, **kw)
-
-
-def desk_run(monkeypatch, tmp_path, answers: list[dict[str, Any]]) -> tuple[Any, Desk, Counting, list[int]]:
-    """An auto trade in council mode twenty seconds after an H1 close; the council answers ``answers`` in turn."""
-    from addons.trading import journal
-
-    monkeypatch.setattr(journal, "path", lambda: tmp_path / "journal.jsonl")
-    close = (WALL + SERVER) // H1 * H1 + H1
-    desk, mind, asked = Desk(close - SERVER + 20), Counting(), []
-
-    def ready(*a: Any, **kw: Any) -> dict[str, Any]:
-        asked.append(1)
-        return answers[min(len(asked), len(answers)) - 1]
-
-    monkeypatch.setattr(council, "round_when_ready", ready)
-    monkeypatch.setattr(council, "update", lambda *a, **kw: {})
-    monkeypatch.setattr(council, "gate", lambda symbol, timeframe, folder=None: {"passed": True, "why": "lolos"})
-    monkeypatch.setattr(memory, "history_m5", lambda symbol, backend=None, folder=None: [])
-    make, _ = seats()
-    run = autotrade.AutoTrader(desk, "XAUUSD", "H1", brain=mind, mode="dewan", council_trader=make, clock=lambda: desk.wall,
-                               sleep=lambda s: None, folder=tmp_path)
-    run.state, run.started_at = "running", desk.wall
-    run._check_day(10_000.0, desk.wall)
-    return run, desk, mind, asked
-
-
-def test_while_the_council_sits_the_auto_trade_keeps_cycling_and_enters_at_the_price_of_the_answer(monkeypatch, tmp_path):
-    held = {"id": "r1", "decision": "buy", "net": 0.6, "atr": 2.0, "why": "suara bersih +0.60 (9 beli, 1 jual, 2 tunggu)"}
-    run, desk, mind, asked = desk_run(monkeypatch, tmp_path, [{"sitting": True}, {"sitting": True}, held])
-    run._cycle()
-    assert not desk.sent and run.last_decision == {}, "no decision yet, and the cycle came back at once"
-    desk.wall += 2
-    run._cycle()
-    assert not desk.sent and mind.reads == 1, "the bar is asked again, the brain is not read again"
-    desk.mid, desk.wall = 2003.1, desk.wall + 2                     # the price moved while the seats thought
-    run._cycle()
-    assert len(desk.sent) == 1 and desk.sent[0]["side"] == "buy"
-    assert desk.sent[0]["sl"] == pytest.approx(2003.2 - 1.5 * 2.0), "the entry is the price when the answer came, the ATR the round's"
-    desk.wall += 2
-    run._cycle()
-    assert len(asked) == 3 and len(desk.sent) == 1, "one decision per bar"
-    assert [e["why"] for e in run.log if e["type"] == "wait"] == ["dewan masih bersidang"], "one wait line per bar, not per cycle"
-    assert run.decisions == 1
-
-
-def test_a_council_that_has_not_answered_ten_minutes_after_the_close_loses_the_bar(monkeypatch, tmp_path):
-    run, desk, _, asked = desk_run(monkeypatch, tmp_path, [{"sitting": True}])
-    run._cycle()
-    desk.wall += council.LATE_S
-    run._cycle()
-    assert not desk.sent and "belum selesai 10 menit" in run.last_decision["why"]
-    desk.wall += 2
-    run._cycle()
-    assert len(asked) == 2, "given up on this bar: not asked again until the next close"
 
 
 # ── the learning rates ─────────────────────────────────────────────────────────
@@ -726,7 +584,7 @@ def test_claude_reads_all_the_evidence_and_decides_by_its_own_method(with_claude
     held, _ = hold(with_claude)
     facts, system = with_claude["log"][0]
     assert system == council.CLAUDE_SYSTEM and "p_buy" in system and "Your lens" not in system
-    assert {"last_candles", "momentum", "levels", "brain", "similar_past", "my_rules", "review", "seat_lenses"} <= set(facts)
+    assert {"last_candles", "momentum", "levels", "model", "similar_past", "my_rules", "review", "seat_lenses"} <= set(facts)
     assert len(facts["last_candles"]) == 24 and set(facts["seat_lenses"]) == set(LENS)
     vote = next(v for v in held["votes"] if v["seat"] == "claude")
     assert vote["side"] == "buy" and (vote["p_buy"], vote["p_sell"]) == (0.62, 0.31) and "changes" not in vote
@@ -735,7 +593,7 @@ def test_claude_reads_all_the_evidence_and_decides_by_its_own_method(with_claude
     assert [(x["seat"], x["op"]) for x in held["rule_changes"]] == [("claude", "add"), ("balik", "add")]
     later = Feed(WALL + H1)
     make, log = seats()
-    council.round_for_bar(later, "XAUUSD", "H1", make, news=lambda: NEWS, now=later.wall, brain=Mind(), folder=with_claude["folder"])
+    council.round_for_bar(later, "XAUUSD", "H1", make, news=lambda: NEWS, now=later.wall, market=Mind(), folder=with_claude["folder"])
     assert dict(log)["balik"]["coach_notes"] == [NOTE] and "coach_notes" not in dict(log)["tren"], "the coached seat reads its note"
     assert with_claude["log"][1][0]["my_rules"] == [{"id": "r1", "text": RULE}], "Claude reads the rule it wrote"
 
@@ -769,7 +627,7 @@ KEY_BUY = {k: {"side": "buy", "confidence": 0.7, "why": "naik"} for k in LENS}
 def round_at(env: dict[str, Any], hours: int, answers: dict[str, dict[str, Any] | None] | None = None) -> dict[str, Any]:
     feed = Feed(WALL + hours * H1)
     make, _ = seats(answers)
-    return council.round_for_bar(feed, "XAUUSD", "H1", make, news=lambda: NEWS, now=feed.wall, brain=Mind(), folder=env["folder"])
+    return council.round_for_bar(feed, "XAUUSD", "H1", make, news=lambda: NEWS, now=feed.wall, market=Mind(), folder=env["folder"])
 
 
 def test_claude_does_not_vote_its_analysis_is_what_the_council_must_reach(with_claude):
@@ -796,7 +654,7 @@ def test_claude_does_not_vote_its_analysis_is_what_the_council_must_reach(with_c
     assert learning["judged_by"] == "claude" and learning["compared"] == 1, "the weights learn from the round at once"
     quiet = Feed(WALL + H1)
     make, _ = seats()
-    council.round_for_bar(quiet, "XAUUSD", "H1", make, news=lambda: {"calendar": NEWS["calendar"]}, now=quiet.wall, brain=Mind(),
+    council.round_for_bar(quiet, "XAUUSD", "H1", make, news=lambda: {"calendar": NEWS["calendar"]}, now=quiet.wall, market=Mind(),
                           folder=with_claude["folder"])
     facts, _ = with_claude["log"][-1]
     assert "next_high_impact" in facts and "news_mood" not in facts, "no headlines today: Claude still sees the release ahead"
@@ -946,13 +804,13 @@ def test_the_council_sits_without_claude(with_claude, monkeypatch):
     council.save_config({"claude": False}, with_claude["folder"])
     held, _ = hold(with_claude)
     silent = next(v for v in held["votes"] if v["seat"] == "claude")
-    assert silent == {"seat": "claude", "side": None, "error": "Claude dimatikan di kartu dewan", "calls": 0}
+    assert silent == {"seat": "claude", "side": None, "error": "Claude dimatikan di setelan dewan", "calls": 0}
     assert not with_claude["log"] and held["decision"] == "buy", "the twelve decide alone"
     council.save_config({"claude": True}, with_claude["folder"])
     monkeypatch.setattr(council, "make_claude", lambda: claude_bridge.ClaudeCliTrader(binary=""))
     later = Feed(WALL + H1)
     make, _ = seats()
-    held = council.round_for_bar(later, "XAUUSD", "H1", make, now=later.wall, brain=Mind(), folder=with_claude["folder"])
+    held = council.round_for_bar(later, "XAUUSD", "H1", make, now=later.wall, market=Mind(), folder=with_claude["folder"])
     missing = next(v for v in held["votes"] if v["seat"] == "claude")
     assert missing["error"] == "Claude Code tidak terpasang di mesin ini" and held["answered"] >= council.QUORUM
 
@@ -1102,7 +960,7 @@ def test_a_drill_reads_only_the_past_and_is_scored_on_what_came_next(with_claude
     assert held["asked_at"] == at - SERVER and held["drill"] == "uji pembalikan" and held["kind"] == "balik"
     assert held["scored"] and {held["virtual"]["buy"]["r"], held["virtual"]["sell"]["r"]} != {None}, "scored on what came next"
     silent = {v["seat"]: v.get("error") for v in held["votes"] if v.get("side") is None}
-    assert {"kuant", "sejarah", "candle"} <= set(silent), "the brain and the candle model knew these days, so they sit out"
+    assert {"kuant", "sejarah", "candle"} <= set(silent), "the Rust models knew these days, so they sit out"
     assert held["compare"]["seats"]["tren"] is False and held["compare"]["claude"] == "buy"
     assert council.calls_today(at - SERVER, folder) == 0, "drills stay out of the live call budget"
     assert (folder / "drills-XAUUSD.json").exists() and not list(folder.glob("rounds-*.json"))

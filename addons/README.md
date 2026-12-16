@@ -4,7 +4,7 @@ Fitur tambahan yang **mati bawaan** dan butuh setup manual. Bagian lain harness 
 
 | Add-on | Isi | Panduan |
 |---|---|---|
-| `trading/` | Model kuant, EA MT4, MT5, panel trading, 12 tool chat (program Rust) | [trading/README.md](trading/README.md) |
+| `trading/` | AI trading satu tombol, EA MT4, MT5, 8 tool chat (program Rust) | [trading/README.md](trading/README.md) |
 | `studio/` | Editor video motion dengan chat revisi dan render MP4 | [studio/README.md](studio/README.md) |
 | `ide/` | IDE untuk file dan proyek buatan AI: editor, diff perubahan AI per giliran, kembalikan, pratinjau | [ide/README.md](ide/README.md) |
 | `game/` | Game tembak 3D Riso Range: Battle Royale, Tarung Kill 100 kill, leaderboard, rompi dan helm; jalan di HP dan laptop | [game/README.md](game/README.md) |
@@ -18,7 +18,7 @@ menunggu "ya" di pesanmu berikutnya.
 
 | Add-on | Tool chat | Menunggu ya |
 |---|---|---|
-| `trading/` | `trading_snapshot` (selalu ada), order, close, ubah SL/TP, batal order, sambung/putus, auto trade, simulasi, lab, otak, analyst | order, close, ubah SL/TP, batal, mulai auto trade dan forward test, reset risiko, latih dari nol |
+| `trading/` | `trading_snapshot` (selalu ada), order, close, ubah SL/TP, batal order, sambung/putus, AI trading | order, close, ubah SL/TP, batal, mulai AI trading |
 | `wifi/` | `wifi_status`, `wifi_history`, `wifi_scan`, `wifi_action` | blokir, ubah Wi-Fi, radio, setelan lanjut, optimasi channel, restart router |
 | `osint/` | `username_search`, `darkweb_search` | tidak ada (hanya membaca) |
 | `studio/` | `studio_*` (buat, edit, catatan, caption, cuplikan, duplikat), `studio_render` (MP4), `video_render` untuk video kode | tidak ada |

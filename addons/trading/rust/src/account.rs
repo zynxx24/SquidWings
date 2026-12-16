@@ -8,8 +8,6 @@ use serde_json::{Value, json};
 
 const TIMEOUT_S: u64 = 30;
 const SEND_TIMEOUT_S: u64 = 60;
-/// The longest list the model sees from a report; the newest items are kept.
-const LIST_CAP: usize = 20;
 
 pub fn connect(server: &Server, call: &Call) -> Result<Value, String> {
     let backend = call.word("backend", "mt4", &["mt4", "mt5", "sim"])?;
@@ -257,32 +255,12 @@ pub fn pick(value: &Value, keys: &[&str]) -> Value {
     Value::Object(keys.iter().filter_map(|k| value.get(*k).map(|v| (k.to_string(), v.clone()))).collect())
 }
 
-/// A report with every long list cut to its newest items, so a run's log does not flood the model.
-pub fn trimmed(mut value: Value) -> Value {
-    fn cut(value: &mut Value) {
-        match value {
-            Value::Array(items) => {
-                let extra = items.len().saturating_sub(LIST_CAP);
-                items.drain(..extra);
-                items.iter_mut().for_each(cut);
-            }
-            Value::Object(map) => map.values_mut().for_each(cut),
-            _ => {}
-        }
-    }
-    cut(&mut value);
-    value
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn long_lists_keep_their_newest_items_and_keys_keep_their_order() {
-        let report = trimmed(json!({"log": (0..30).collect::<Vec<_>>(), "state": "running"}));
-        assert_eq!(report["log"].as_array().map(Vec::len), Some(LIST_CAP));
-        assert_eq!(report["log"][0], 10);
+    fn picked_keys_keep_their_order() {
         assert_eq!(pick(&json!({"b": 1, "a": 2, "c": 3}), &["a", "b", "x"]).to_string(), r#"{"a":2,"b":1}"#);
         assert_eq!(level(Some(2640.0)), "2640");
         assert_eq!(level(None), "tanpa");

@@ -59,10 +59,6 @@ fn tool(name: &str) -> Value {
         "trading_modify" => account::modify(&server, &call),
         "trading_cancel" => account::cancel(&server, &call),
         "trading_auto" => runs::auto(&server, &call),
-        "trading_test" => runs::test(&server, &call),
-        "trading_lab" => runs::lab(&server, &call),
-        "trading_brain" => runs::brain(&server, &call),
-        "trading_analyst" => runs::analyst(&server, &call),
         _ => Err(format!("tool {name} tidak dikenal")),
     };
     answer.unwrap_or_else(fail)

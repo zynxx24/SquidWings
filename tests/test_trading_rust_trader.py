@@ -16,12 +16,11 @@ from typing import Any
 import numpy as np
 import pytest
 
-from addons.trading.quant import brain as brain_mod
-from addons.trading.quant import candle_features, memory, rust_trader
+from addons.trading.quant import candle_features, market_view, memory, rust_trader
 from brain.utils import rust_worker
 
 NAMES = ["c0_body", "c1_body", "lv_pp", "tm_ny_sin", "tm_month_pos", "dl_ret1", "dl_cy128_sin", "mc_dxy_r5", "rg_adx", "cy_sin",
-         *brain_mod.NEWS_COLUMNS, *brain_mod.LIVE_COLUMNS]
+         *market_view.NEWS_COLUMNS, *market_view.LIVE_COLUMNS]
 TRAIL = len(rust_trader.TRAIL_WINDOWS) * 2
 
 
@@ -30,7 +29,7 @@ def made_dataset(rows: int = 3000, hold: int = 4, edge: float = 0.8, seed: int =
     """A memory where ``c0_body`` decides: above 0 the buy plans pay and the sell plans lose, below 0 the other way round."""
     rng = np.random.default_rng(seed)
     x = rng.normal(size=(rows, len(NAMES)))
-    x[:, [NAMES.index(c) for c in (*brain_mod.NEWS_COLUMNS, *brain_mod.LIVE_COLUMNS)]] = 0.0   # a memory with no news and no live context
+    x[:, [NAMES.index(c) for c in (*market_view.NEWS_COLUMNS, *market_view.LIVE_COLUMNS)]] = 0.0   # a memory with no news and no live context
     x[::7, 1] = np.nan                                                                       # a measurement with no history yet
     sign = np.sign(x[:, 0])
     result = np.stack([side * edge * sign + rng.normal(0.0, 1.0, rows) for side, _, _ in memory.PLANS], axis=1).astype(np.float32)
@@ -83,7 +82,7 @@ def lab(tmp_path, monkeypatch):
 
     state = Lab()
 
-    class Brain:
+    class Market:
         def dataset(self, backend: Any = None, *, spread: float | None = None, stale_ok: bool = False, **_: Any) -> memory.Dataset:
             return state.ds
 
@@ -91,9 +90,8 @@ def lab(tmp_path, monkeypatch):
     monkeypatch.setenv("TRADING_RUST_ALWAYS", "off")      # the rules below are the plain ones; the search that never stops has its own tests
     monkeypatch.setattr(rust_trader, "FOLDER", tmp_path / "rust")
     monkeypatch.setattr(rust_trader, "_rust", state.rust)
-    monkeypatch.setattr(brain_mod, "get_brain", lambda symbol, timeframe: Brain())
-    for book in ("_live_cache", "_forward_cache", "_forward_error", "_live_error"):
-        monkeypatch.setattr(rust_trader, book, {})
+    monkeypatch.setattr(market_view, "get_market", lambda symbol, timeframe: Market())
+    monkeypatch.setattr(rust_trader, "_live_cache", {})
     return state
 
 
@@ -129,7 +127,7 @@ def test_the_column_sets_leave_out_what_cannot_be_read_and_what_only_memorises_d
     names = NAMES + [f"pay_{s}_{w}" for s in ("buy", "sell") for w in rust_trader.TRAIL_WINDOWS]
     allowed = {label: {n for n, ok in zip(names, mask, strict=True) if ok} for label, mask in sets.items()}
     for label, columns in allowed.items():
-        assert not columns & set(brain_mod.NEWS_COLUMNS + brain_mod.LIVE_COLUMNS), f"{label}: no news was seen, so none may be read"
+        assert not columns & set(market_view.NEWS_COLUMNS + market_view.LIVE_COLUMNS), f"{label}: no news was seen, so none may be read"
         assert not columns & {"tm_month_pos", "dl_cy128_sin"}, f"{label}: under three years these only say which week it was"
         assert {"c0_body", "pay_sell_100", "pay_buy_1500"} <= columns
     assert {"lv_pp", "tm_ny_sin", "rg_adx", "mc_dxy_r5"} <= allowed["semua"]
@@ -359,7 +357,6 @@ def test_a_failure_shown_on_the_page_does_not_name_the_home_folder(lab, monkeypa
 def test_a_second_run_of_the_same_pair_is_turned_away_while_one_is_going(lab, monkeypatch):
     monkeypatch.setitem(rust_trader._running, rust_trader.key("XAUUSD", "H1"), {"since": 0.0, "mode": "search"})
     assert rust_trader.update("XAUUSD", "H1", None) == {"ok": False, "note": "sedang jalan", "mode": "search"}
-    assert rust_trader.train_in_background("XAUUSD", "H1") is False
     with pytest.raises(ValueError, match="mode"):
         rust_trader.update("XAUUSD", "H1", None, mode="besar")
     with pytest.raises(ValueError, match="timeframe"):
@@ -370,7 +367,7 @@ def test_with_no_live_price_the_last_spread_seen_stands_in(lab):
     rust_trader.update("XAUUSD", "H1", None, mode="search")
     seen: list[Any] = []
 
-    class Brain:
+    class Market:
         def dataset(self, backend: Any = None, *, spread: float | None = None, stale_ok: bool = False, **_: Any) -> memory.Dataset:
             seen.append(spread)
             return made_dataset(spread=0.0 if spread is None else spread)
@@ -379,7 +376,7 @@ def test_with_no_live_price_the_last_spread_seen_stands_in(lab):
         def tick(self, symbol: str) -> dict[str, float]:
             return {"bid": 2000.0, "ask": 2000.4}
 
-    brain_mod.get_brain = lambda symbol, timeframe: Brain()       # restored by the fixture's monkeypatch
+    market_view.get_market = lambda symbol, timeframe: Market()       # restored by the fixture's monkeypatch
     status = rust_trader.read_status("XAUUSD", "H1")
     assert rust_trader._dataset("XAUUSD", "H1", None, status).spread == 0.15
     assert seen == [0.15], "the memory is built once, with the known spread (it used to be built at 0 first, then again)"
@@ -463,21 +460,6 @@ def test_a_model_is_not_read_with_a_memory_that_measures_other_things(lab):
     assert rust_trader.analyse("XAUUSD", "M15")["reason"] == "model Rust belum dilatih"
 
 
-def test_the_status_adds_up_what_the_model_earned_after_each_training(lab):
-    assert rust_trader.status("XAUUSD", "H1")["model"] is None
-    rust_trader.update("XAUUSD", "H1", None, mode="search")
-    grown(lab)
-    lab.forward = {"rows": 300, "from": "a", "to": "b", "stats": {"trades": 15, "sum_r": 2.0, "sum_usd": 20.0}, "always_sell_sum_r": 1.0}
-    rust_trader.update("XAUUSD", "H1", None, mode="refit")
-    rust_trader._forward_cache[rust_trader.key("XAUUSD", "H1")] = (
-        1e12, {"rows": 100, "stats": {"trades": 5, "sum_r": 1.5, "sum_usd": 15.0}, "always_sell_sum_r": 0.5})
-    out = rust_trader.status("XAUUSD", "H1")
-    assert out["trusted"] is True and out["forward_segments"] == 2
-    assert out["forward_total"] == {"trades": 20, "sum_r": 3.5, "sum_usd": 35.0, "always_sell_sum_r": 1.5, "always_buy_sum_r": 0.0,
-                                    "wins": 0, "losses": 0, "win_rate": None}, "segments that never counted wins say nothing about them"
-    assert out["rules"]["min_exam_trades"] == rust_trader.MIN_EXAM_TRADES and out["beats"]["rencana_tetap"] is True
-
-
 # ── the ratio: 10 trades, at most 3 lost ───────────────────────────────────────
 def ratio_report(wins: int, losses: int, *, asked: float = 0.7, **over: Any) -> dict[str, Any]:
     base = good_report()["exam"]
@@ -516,20 +498,6 @@ def test_the_search_is_asked_for_the_ratio_and_the_model_remembers_it(lab, monke
     rust_trader.update("XAUUSD", "H1", None, mode="search")
     fit = next(c for c in lab.calls if c[0] == "fit")
     assert fit[fit.index("--ratio") + 1] == "0.8"
-
-
-def test_the_panel_rules_carry_the_ratio_and_the_forward_total_counts_wins_where_they_were_recorded(lab):
-    lab.report = ratio_report(45, 15)
-    rust_trader.update("XAUUSD", "H1", None, mode="search")
-    rules = rust_trader.status("XAUUSD", "H1")["rules"]
-    assert (rules["win_ratio"], rules["block"], rules["max_losses"]) == (0.7, 10, 3)
-    grown(lab)
-    lab.forward = {"rows": 300, "from": "a", "to": "b", "stats": {"trades": 10, "sum_r": 2.0, "wins": 7, "losses": 3}, "always_sell_sum_r": 1.0}
-    rust_trader.update("XAUUSD", "H1", None, mode="refit")
-    rust_trader._forward_cache[rust_trader.key("XAUUSD", "H1")] = (
-        1e12, {"rows": 100, "stats": {"trades": 20, "sum_r": 1.5, "wins": 12, "losses": 8}, "always_sell_sum_r": 0.5})
-    total = rust_trader.status("XAUUSD", "H1")["forward_total"]
-    assert (total["trades"], total["wins"], total["losses"], total["win_rate"]) == (30, 19, 11, round(19 / 30, 3))
 
 
 # ── the candle AI's columns ──────────────────────────────────────────────────
@@ -679,132 +647,6 @@ def test_a_live_row_refuses_a_model_trained_on_another_candle_model(lab, candle)
     assert out["ok"] is False and "model candle berubah" in out["reason"] and not lab.predicted
 
 
-def test_the_forward_result_is_not_scored_on_another_candle_models_guesses(lab, candle):
-    lab.report = ratio_report(45, 15)
-    rust_trader.update("XAUUSD", "H1", None, mode="search")
-    grown(lab)
-    lab.forward = {"rows": 300, "from": "a", "to": "b", "stats": {"trades": 12, "sum_r": 3.0}}
-    rust_trader._refresh_forward("XAUUSD", "H1", None)
-    tag = rust_trader.key("XAUUSD", "H1")
-    assert rust_trader._forward_cache[tag][1]["stats"]["sum_r"] == 3.0
-    lab.forward = {"rows": 300, "from": "a", "to": "b", "stats": {"trades": 12, "sum_r": -99.0}}
-    candle["sig"] = "sig-B"
-    rust_trader._refresh_forward("XAUUSD", "H1", None)
-    assert rust_trader._forward_cache[tag][1]["stats"]["sum_r"] == 3.0, "the panel keeps the last number it could trust"
-
-
-class Inline:
-    """A thread that runs its target when started, so a test sees what one poll set going."""
-
-    def __init__(self, target: Any, args: tuple[Any, ...] = (), **_: Any) -> None:
-        self.target, self.args = target, args
-
-    def start(self) -> None:
-        self.target(*self.args)
-
-
-@pytest.fixture
-def inline(monkeypatch):
-    """``rust_trader`` with its threads run in place; the number of times its view was asked for goes to ``tries``."""
-    import types
-
-    tries: list[int] = []
-    monkeypatch.setattr(rust_trader, "threading", types.SimpleNamespace(Thread=Inline))
-    return tries
-
-
-def test_a_forward_scoring_that_fails_says_so_with_its_reason_until_one_works(lab, monkeypatch):
-    """Regression: the rows that came after a model was trained were not scored for hours (the server ran code that could not read the
-    model) while the panel showed the last number as if it were current; only a log line said so."""
-    lab.report = ratio_report(45, 15)
-    rust_trader.update("XAUUSD", "H1", None, mode="search")
-    grown(lab)
-    lab.forward = {"rows": 300, "from": "a", "to": "b", "stats": {"trades": 12, "sum_r": 3.0}}
-    rust_trader._refresh_forward("XAUUSD", "H1", None)
-    assert rust_trader.status("XAUUSD", "H1")["forward_error"] is None
-
-    def cannot(*_a: Any, **_k: Any) -> dict[str, Any]:
-        raise RuntimeError("ukuran memori berubah sejak model ini dilatih: latih ulang")
-
-    working = rust_trader._score
-    monkeypatch.setattr(rust_trader, "_score", cannot)
-    rust_trader._refresh_forward("XAUUSD", "H1", None)
-    out = rust_trader.status("XAUUSD", "H1")
-    assert out["forward_error"]["text"] == "RuntimeError: ukuran memori berubah sejak model ini dilatih: latih ulang"
-    assert out["forward_error"]["at"] > 0 and out["forward"]["stats"]["sum_r"] == 3.0, "the last number stays, and is flagged"
-    monkeypatch.setattr(rust_trader, "_score", working)
-    rust_trader._refresh_forward("XAUUSD", "H1", None)
-    assert rust_trader.status("XAUUSD", "H1")["forward_error"] is None, "one scoring that works takes the warning away"
-
-
-def test_a_view_that_cannot_be_made_says_why_and_is_not_rebuilt_at_every_poll(lab, inline, monkeypatch):
-    lab.report = ratio_report(45, 15)
-    rust_trader.update("XAUUSD", "H1", None, mode="search")
-    tag = rust_trader.key("XAUUSD", "H1")
-    reason = "model candle berubah sejak model Rust dilatih: latih ulang"
-
-    def refuse(*_a: Any, **_k: Any) -> dict[str, Any]:
-        inline.append(1)
-        return {"ok": False, "reason": reason}
-
-    monkeypatch.setattr(rust_trader, "analyse", refuse)
-    first = rust_trader.live("XAUUSD", "H1")
-    assert first["pending"] is True and len(inline) == 1, "the first poll starts the work and answers at once"
-    second = rust_trader.live("XAUUSD", "H1")
-    assert second == {"ok": False, "reason": reason, "failed": True, "failed_at": second["failed_at"]}, "then it says why, not 'calculating'"
-    rust_trader.live("XAUUSD", "H1")
-    rust_trader.live("XAUUSD", "H1")
-    assert len(inline) == 1, "a view that failed for good is not rebuilt at every poll"
-    monkeypatch.setattr(rust_trader, "LIVE_RETRY_S", 0.0)
-    assert rust_trader.live("XAUUSD", "H1")["reason"] == reason and len(inline) == 2, "it is asked for again after a while"
-
-    view = {"ok": True, "best": {"name": "sell SL2/TP1"}}
-
-    def works(*_a: Any, **_k: Any) -> dict[str, Any]:
-        rust_trader._live_cache[tag] = (time.time(), view)
-        return view
-
-    monkeypatch.setattr(rust_trader, "analyse", works)
-    rust_trader.live("XAUUSD", "H1")
-    assert tag not in rust_trader._live_error and rust_trader.live("XAUUSD", "H1") == view
-
-
-def test_a_view_that_is_only_being_prepared_is_asked_for_at_the_next_poll(lab, inline, monkeypatch):
-    lab.report = ratio_report(45, 15)
-    rust_trader.update("XAUUSD", "H1", None, mode="search")
-
-    def preparing(*_a: Any, **_k: Any) -> dict[str, Any]:
-        inline.append(1)
-        return {"ok": False, "reason": "fitur candle belum siap: tabel belum dibuat", "pending": True}
-
-    monkeypatch.setattr(rust_trader, "analyse", preparing)
-    for _ in range(3):
-        out = rust_trader.live("XAUUSD", "H1")
-    assert len(inline) == 3 and out["pending"] is True and "failed" not in out
-
-
-def test_a_view_that_raises_is_reported_with_the_exception(lab, inline, monkeypatch):
-    lab.report = ratio_report(45, 15)
-    rust_trader.update("XAUUSD", "H1", None, mode="search")
-
-    def broken(*_a: Any, **_k: Any) -> dict[str, Any]:
-        raise RuntimeError("model trade desain lama (1), latih ulang")
-
-    monkeypatch.setattr(rust_trader, "analyse", broken)
-    rust_trader.live("XAUUSD", "H1")
-    out = rust_trader.live("XAUUSD", "H1")
-    assert out["failed"] is True and out["reason"] == "pandangan gagal: RuntimeError: model trade desain lama (1), latih ulang"
-
-
-def test_a_new_model_starts_without_the_failures_of_the_old_one(lab):
-    tag = rust_trader.key("XAUUSD", "H1")
-    rust_trader._forward_error[tag] = (1.0, "old")
-    rust_trader._live_error[tag] = (1.0, "old", False)
-    lab.report = ratio_report(45, 15)
-    rust_trader.update("XAUUSD", "H1", None, mode="search")
-    assert tag not in rust_trader._forward_error and tag not in rust_trader._live_error
-
-
 # ── the search that never stops ─────────────────────────────────────────────
 WINDOW = (1_000_000.0, 2_000_000.0)
 
@@ -860,7 +702,7 @@ def test_the_number_of_drawn_settings_follows_the_environment_within_bounds(alwa
     monkeypatch.setenv("TRADING_RUST_EXPLORE", "5")
     always.report = wide_report()
     rust_trader.update("XAUUSD", "H1", None)
-    assert after(fits(always)[0], "--explore") == "5" and rust_trader.always_state()["extra"] == 5
+    assert after(fits(always)[0], "--explore") == "5"
 
 
 def test_a_round_that_changed_nothing_is_on_the_record_of_rounds_and_not_in_the_log_of_changes(always):
@@ -1019,55 +861,12 @@ def test_a_round_that_failed_is_not_repeated_every_quarter_hour(always, monkeypa
     assert rust_trader.due("XAUUSD", "H1", tried["at"] + rust_trader.RETRY_S + 1) == "belum ada model"
 
 
-def test_the_search_can_be_paused_and_the_pause_holds(always, monkeypatch):
-    lab = always
-    lab.report = wide_report()
-    rust_trader.update("XAUUSD", "H1", None)
-    tried = rust_trader.read_status("XAUUSD", "H1")["last_try"]["at"]
-    soon = tried + rust_trader.EXPLORE_EVERY_S + 1
-    assert rust_trader.always() is True and rust_trader.due("XAUUSD", "H1", soon) is not None
-    state = rust_trader.set_always(False)
-    assert (state["on"], state["paused"], state["env_off"]) == (False, True, False) and rust_trader.always() is False
-    assert rust_trader.due("XAUUSD", "H1", soon) is None, "the old rules are back: an hour between tries, a refit after 12 bars, a search a week"
-    assert (rust_trader.folder("XAUUSD", "H1").parent / "always.json").exists()
-    assert rust_trader.set_always(True)["on"] is True and rust_trader.due("XAUUSD", "H1", soon) is not None
-    monkeypatch.setenv("TRADING_RUST_ALWAYS", "off")
-    assert rust_trader.always() is False and rust_trader.always_state()["env_off"] is True and rust_trader.always_state()["paused"] is False
-    monkeypatch.setenv("TRADING_RUST_ALWAYS", "on")
-    monkeypatch.setenv("TRADING_RUST_PNL", "off")
-    assert rust_trader.always() is False, "with the learner off nothing keeps going"
-
-
 def test_with_the_search_off_an_auto_round_is_a_refit_again(lab, monkeypatch):
     monkeypatch.setenv("TRADING_RUST_ALWAYS", "off")
     rust_trader.update("XAUUSD", "H1", None, mode="search")
     grown(lab)
     assert rust_trader.update("XAUUSD", "H1", None)["mode"] == "refit"
     assert "--explore" not in fits(lab)[0] and "--incumbent" not in fits(lab)[0]
-
-
-def test_the_panel_data_lists_the_winners_the_rounds_and_the_bar(always, inline):
-    lab = always
-    for label in ("a", "a", "b"):
-        lab.report = wide_report(label)
-        rust_trader.update("XAUUSD", "H1", None, mode="explore")
-    out = rust_trader.status("XAUUSD", "H1")
-    book = out["explore"]
-    assert (book["rounds"], book["tried"], book["failed"]) == (3, 360, 0)
-    assert [(w["label"], w["n"]) for w in book["winners"]] == [("a", 2), ("b", 1)]
-    assert [e["champion"] for e in book["log"]] == ["a", "a", "b"] and book["trials"] == 2
-    assert book["t_bar"] == round(rust_trader.t_bar(2), 2) == out["rules"]["t_bar"]
-    assert out["always"]["on"] is True and out["always"]["extra"] == rust_trader.EXPLORE_EXTRA
-    assert book["next_at"] == pytest.approx(out["last_try"]["at"] + rust_trader.EXPLORE_EVERY_S)
-    rust_trader.set_always(False)
-    assert rust_trader.status("XAUUSD", "H1")["explore"]["next_at"] is None, "paused: nothing is coming"
-    assert rust_trader.explore_view({})["winners"] == [] and rust_trader.explore_view({})["t_bar"] == 1.0
-
-
-def test_a_pair_that_was_never_searched_has_an_empty_record(lab):
-    out = rust_trader.status("XAUUSD", "H1")
-    assert out["explore"]["rounds"] == 0 and out["explore"]["log"] == [] and out["explore"]["next_at"] is None
-    assert out["always"]["on"] is False, "the plain rules: the fixture switched it off"
 
 
 # ── the real program ────────────────────────────────────────────────────────
@@ -1086,9 +885,8 @@ def test_the_real_program_finds_an_edge_planted_in_one_column_and_the_model_read
     monkeypatch.setenv("TRADING_RUST_PNL", "on")
     monkeypatch.setenv("TRADING_RUST_ALWAYS", "off")
     monkeypatch.setattr(rust_trader, "FOLDER", tmp_path / "rust")
-    monkeypatch.setattr(brain_mod, "get_brain", lambda symbol, timeframe: type("B", (), {"dataset": lambda self, *a, **k: ds})())
-    for book in ("_live_cache", "_forward_cache", "_forward_error", "_live_error"):
-        monkeypatch.setattr(rust_trader, book, {})
+    monkeypatch.setattr(market_view, "get_market", lambda symbol, timeframe: type("B", (), {"dataset": lambda self, *a, **k: ds})())
+    monkeypatch.setattr(rust_trader, "_live_cache", {})
     result = rust_trader.update("XAUUSD", "H1", None, mode="search")
     assert result["ok"] and result["trusted"], result
     report = json.loads((rust_trader.folder("XAUUSD", "H1") / "report.json").read_text())
@@ -1112,7 +910,7 @@ def test_the_real_program_finds_an_edge_planted_in_one_column_and_the_model_read
         assert out["eligible"] is True and out["best"]["p_win"] >= out["pmin"] and out["best"]["p_low"] <= out["best"]["p_win"], out
     # a refit on more rows keeps the trust, and the forward test sees only the rows after the training
     ds2 = made_dataset(rows=6600, edge=0.8)
-    monkeypatch.setattr(brain_mod, "get_brain", lambda symbol, timeframe: type("B", (), {"dataset": lambda self, *a, **k: ds2})())
+    monkeypatch.setattr(market_view, "get_market", lambda symbol, timeframe: type("B", (), {"dataset": lambda self, *a, **k: ds2})())
     refit = rust_trader.update("XAUUSD", "H1", None)
     assert refit["mode"] == "refit" and refit["trusted"] is True, refit
     segments = rust_trader.read_status("XAUUSD", "H1")["forward_log"]
@@ -1125,7 +923,7 @@ def test_the_real_program_says_nothing_is_there_when_nothing_is(real_binary, tmp
     monkeypatch.setenv("TRADING_RUST_PNL", "on")
     monkeypatch.setenv("TRADING_RUST_ALWAYS", "off")
     monkeypatch.setattr(rust_trader, "FOLDER", tmp_path / "rust")
-    monkeypatch.setattr(brain_mod, "get_brain", lambda symbol, timeframe: type("B", (), {"dataset": lambda self, *a, **k: ds})())
+    monkeypatch.setattr(market_view, "get_market", lambda symbol, timeframe: type("B", (), {"dataset": lambda self, *a, **k: ds})())
     result = rust_trader.update("XAUUSD", "H1", None, mode="search")
     assert result["ok"] and result["trusted"] is False, "noise must not pass the exam: " + str(result)
 
@@ -1137,9 +935,8 @@ def test_the_real_program_explores_beyond_the_grid_and_the_setting_that_trades_c
     monkeypatch.setenv("TRADING_RUST_ALWAYS", "on")
     monkeypatch.setattr(rust_trader, "EXPLORE_EXTRA", 3)           # a short search is enough to see the flags work
     monkeypatch.setattr(rust_trader, "FOLDER", tmp_path / "rust")
-    monkeypatch.setattr(brain_mod, "get_brain", lambda symbol, timeframe: type("B", (), {"dataset": lambda self, *a, **k: ds})())
-    for book in ("_live_cache", "_forward_cache", "_forward_error", "_live_error"):
-        monkeypatch.setattr(rust_trader, book, {})
+    monkeypatch.setattr(market_view, "get_market", lambda symbol, timeframe: type("B", (), {"dataset": lambda self, *a, **k: ds})())
+    monkeypatch.setattr(rust_trader, "_live_cache", {})
     first = rust_trader.update("XAUUSD", "H1", None)
     assert first["ok"] and first["trusted"], first
     report = json.loads((rust_trader.folder("XAUUSD", "H1") / "report.json").read_text())

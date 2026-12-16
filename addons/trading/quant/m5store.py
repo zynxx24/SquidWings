@@ -160,10 +160,6 @@ def coverage(times: list[int]) -> dict[str, Any]:
             "missing_for_one_year_days": max(0, round(365 - days, 1))}
 
 
-def sync_in_background(symbol: str) -> None:
-    threading.Thread(target=_safe_sync, args=(symbol,), name="m5-sync", daemon=True).start()
-
-
 def _safe_sync(symbol: str) -> None:
     with contextlib.suppress(Exception):
         sync(symbol)

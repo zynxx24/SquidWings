@@ -1,6 +1,6 @@
 """Trading memory: every closed bar, what was known when it closed, and what every possible trade did next.
 
-This is what the trading brain (``neural``, ``brain``) learns from. One row per closed bar of the
+This is what the Rust learner (``rust_trader``) and the council (``market_view``) read. One row per closed bar of the
 chosen timeframe (M15, M30, H1 or H4, built from the EA's M5 bars):
 
 * **What was known** (``feature_matrix``), about 110 numbers:
@@ -34,7 +34,7 @@ chosen timeframe (M15, M30, H1 or H4, built from the EA's M5 bars):
   flatters a plan. A plan that touches neither closes at the end of the hold, and its result
   is kept in ATR.
 
-Rows whose future is not complete yet are kept without an outcome. They are the "now" the brain
+Rows whose future is not complete yet are kept without an outcome. They are the "now" the model
 is asked about, and they get their outcome on a later build.
 """
 
@@ -78,9 +78,15 @@ REFERENCE = (1.5, 2.0)          # the plan the condition tables describe
 TP, SL, TIMEOUT = 0, 1, 2
 WARMUP = 120                    # bars before the first row: EMA 100, 100-bar range, regime windows
 BASE_KEEP = 200_000             # M5 bars read at most (about two years)
-# TRADING_BRAIN_DIR moves the brain, its live context and the analyst journal
+# TRADING_BRAIN_DIR moves the live context (the folder keeps the name it had when the numpy brain lived there)
 FOLDER = Path(os.getenv("TRADING_BRAIN_DIR", "").strip() or Path(__file__).resolve().parents[1] / "data" / "brain")
 SESSION_KEYS = ("sydney", "tokyo", "london", "newyork")
+
+
+def plan_name(plan: int) -> str:
+    """A plan's short name, such as "buy SL1.5/TP2"."""
+    side, sl, tp = PLANS[plan]
+    return f"{'buy' if side > 0 else 'sell'} SL{sl:g}/TP{tp:g}"
 
 
 def resample(bars: list[dict[str, float]], seconds: int, now: float) -> list[dict[str, float]]:
@@ -107,7 +113,7 @@ _history_reading: dict[tuple[str, int, str], threading.Lock] = {}
 def history_m5(symbol: str, backend: Any = None, folder: Path | None = None) -> list[dict[str, float]]:
     """Every M5 bar known for the symbol: the ones saved on disk since recording began, plus the backend's.
 
-    Kept for ``HISTORY_TTL_S``: the panel, the analyst and the simulation all ask, and a new M5 bar
+    Kept for ``HISTORY_TTL_S``: the page, the council and the trainer all ask, and a new M5 bar
     only comes every five minutes.
     """
     key = (symbol, id(backend), str(folder))
@@ -389,8 +395,8 @@ def feature_matrix(bars: list[dict[str, float]], seconds: int, *, news: NewsInde
     cols["mood"] = np.array([ctx.get(int(t), {}).get("mood", 0.0) for t in t_close])
     cols["fear_greed"] = np.array([ctx.get(int(t), {}).get("fear_greed", 0.0) for t in t_close])
 
-    # levels (lv_), the market's clocks (tm_), seasonality and the cycle (cy_), the regime (rg_): the brain keeps each
-    # group only when it predicts the validation rows better with it (``brain.choose_groups``)
+    # levels (lv_), the market's clocks (tm_), seasonality and the cycle (cy_), the regime (rg_): the learner
+    # tries its settings with and without each group (``rust_trader.VARIANTS``)
     extra: dict[str, np.ndarray] = {}
     extra.update(levels.feature_columns(bars, atr))
     extra.update(cycles.clock_columns(t_close))

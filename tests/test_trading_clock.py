@@ -1,29 +1,22 @@
 """The broker's clock. MT4 stamps quotes and bars in server time (MetaQuotes-Demo: UTC+2), while ``time.time()`` is UTC.
 
 A wall-clock "now" made the newest two hours of bars look unfinished, so every live view read the past: on 2026-12-15 the
-H1 brain decided on the bar that closed at 08:00 server time while the server clock showed 10:47. Plans in the analyst's
-journal were followed on the bars of two hours before they were made. No network.
+H1 decision was made on the bar that closed at 08:00 server time while the server clock showed 10:47. No network.
 """
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 import numpy as np
-import pytest
 
 from addons.trading.quant import (
-    analyst,
-    autotrade,
-    brain,
     cycles,
     freedata,
     memory,
     playbook,
     sessions,
 )
-from addons.trading.quant.memory import PLANS
 
 WALL = 1_797_300_000.0          # Tuesday 2026-12-15 02:00 UTC
 SERVER = 7200.0                 # MetaQuotes-Demo in winter: UTC+2
@@ -79,70 +72,6 @@ def test_on_the_server_clock_the_newest_closed_bar_is_the_one_that_just_closed()
     assert hour[-1]["t"] - behind[-1]["t"] == SERVER, "the wall clock read the bars two hours behind"
 
 
-def test_the_brain_builds_its_memory_up_to_now_on_the_server_clock(tmp_path, monkeypatch):
-    asked: dict[str, float] = {}
-
-    def build(symbol: str, timeframe: str, base: list[dict[str, float]], *, now: float, **kw: Any) -> memory.Dataset:
-        asked["now"] = now
-        raise RuntimeError("seen enough")
-
-    monkeypatch.setattr(memory, "build", build)
-    import time
-
-    wall = time.time()
-    quotes = Quotes(wall + SERVER - 1, seen=wall - 1)
-    b = brain.Brain("SYNTH", "H1", folder=tmp_path)
-    with pytest.raises(RuntimeError, match="seen enough"):
-        b.dataset(quotes, base=server_bars(wall + SERVER, 400), spread=0.2)
-    assert asked["now"] == pytest.approx(wall + SERVER, abs=5)
-
-
-# ── the analyst's journal ──────────────────────────────────────────────────────
-def view(side: str = "buy") -> dict[str, Any]:
-    best = {"plan": PLANS.index((1 if side == "buy" else -1, 1.5, 3.0)), "name": f"{side} SL1.5/TP3", "side": side,
-            "stop_atr": 1.5, "target_atr": 3.0, "p_target": 0.5, "p_stop": 0.4, "ev_atr": 0.4, "edge_atr": 0.3}
-    return {"ok": True, "atr": 2.0, "hold_bars": 4, "best": best, "plans": [best], "best_buy": best, "best_sell": best,
-            "exam": {"passed": True}}
-
-
-def runs(made: float, offset: float) -> list[dict[str, float]]:
-    """Two hours before the plan (server clock) the price fell through its stop; after it, it rose to its target."""
-    start = (made + offset) // 300 * 300
-    before = [{"t": start - 7200 + 300 * i, "o": 100.0, "h": 100.2, "l": 90.0, "c": 100.0, "v": 1.0} for i in range(24)]
-    after = [{"t": start + 300 * (i + 1), "o": 100.0, "h": 107.0 if i == 2 else 100.2, "l": 99.9, "c": 100.0, "v": 1.0}
-             for i in range(60)]
-    return before + after
-
-
-def test_a_plan_is_followed_on_the_bars_after_it_was_made(tmp_path):
-    plan = analyst.make_plan({"side": "buy", "why": "trend"}, view(), symbol="XAU", timeframe="H1", bid=100.0, ask=100.0, digits=2,
-                             now=WALL, source="analyst", bar_offset=SERVER)
-    assert plan["bar_offset"] == SERVER
-    analyst.record(plan, tmp_path)
-    done = analyst.update("XAU", runs(WALL, SERVER), tmp_path)[-1]
-    assert done["status"] == "target" and done["result_r"] == pytest.approx(2.0)
-
-
-def test_a_plan_closed_on_the_wrong_bars_is_followed_again(tmp_path, monkeypatch):
-    monkeypatch.setattr(freedata, "clock_rule", lambda instrument="XAUUSD": "fixed2")
-    plan = analyst.make_plan({"side": "buy", "why": "trend"}, view(), symbol="XAU", timeframe="H1", bid=100.0, ask=100.0, digits=2,
-                             now=WALL, source="analyst")
-    for key in ("bar_offset", "clock"):          # written before the fix: closed by the bars of two hours earlier
-        plan.pop(key, None)
-    plan.update(status="stop", exit=97.0, closed_at=WALL, result_atr=-1.5, result_r=-1.0)
-    analyst.record(plan, tmp_path)
-    again = analyst.update("XAU", runs(WALL, SERVER), tmp_path)[-1]
-    assert again["status"] == "target" and again["result_r"] == pytest.approx(2.0) and again["bar_offset"] == SERVER
-    assert analyst.update("XAU", runs(WALL, SERVER), tmp_path)[-1]["status"] == "target", "followed again once, not every time"
-
-
-def test_the_llm_reads_candle_times_in_utc_beside_time_utc():
-    midnight = WALL // 86400 * 86400                    # Tuesday 00:00 on the server clock
-    bars = [{"t": midnight, "o": 1.0, "h": 2.0, "l": 0.5, "c": 1.5, "v": 1.0}]
-    assert analyst.candles(bars, 2.0, count=1, offset=SERVER)[0]["time"] == "Mon 22:00", "it opened at 22:00 UTC on Monday"
-    assert analyst.candles(bars, 2.0, count=1)[0]["time"] == "Tue 00:00"
-
-
 # ── the checklist's hours ──────────────────────────────────────────────────────
 def ny_hour(t: float) -> int:
     return int(sessions.local_seconds(t) % 86400 // 3600)
@@ -168,40 +97,3 @@ def test_the_hour_table_names_new_york_hours_and_finds_the_current_one():
 
 
 # ── the auto trade ─────────────────────────────────────────────────────────────
-class Brain:
-    folder = None
-    ready = True
-
-    def __init__(self) -> None:
-        self.asked: list[float] = []
-
-    def analyse(self, backend: Any, *, now: float, **kw: Any) -> dict[str, Any]:
-        self.asked.append(now)
-        return {"ok": False, "reason": "seen enough"}
-
-    def maybe_train(self, backend: Any) -> bool:
-        return False
-
-
-class Feed(Quotes):
-    def __init__(self) -> None:
-        super().__init__(None)
-        self.wall = WALL
-
-    def tick(self, symbol: str) -> dict[str, Any]:
-        return {"bid": 2000.0, "ask": 2000.2, "time": self.wall + SERVER - 1, "seen": self.wall - 1}
-
-    def symbol_spec(self, symbol: str) -> dict[str, Any]:
-        return {"digits": 2}
-
-
-def test_the_auto_trade_decides_at_the_close_of_a_server_clock_bar_on_that_bar(tmp_path):
-    feed = Feed()
-    mind = Brain()
-    clock = {"t": 0.0}
-    run = autotrade.AutoTrader(feed, "XAUUSD", "H4", brain=mind, mode="brain", clock=lambda: clock["t"], folder=tmp_path)
-    server_close = math.ceil((WALL + SERVER) / 14400) * 14400          # the next H4 close on the server clock
-    clock["t"] = feed.wall = server_close - SERVER + 20                 # 20 s after it, on the wall clock
-    run._bucket = int((clock["t"] + SERVER - 20 - autotrade.BAR_GRACE_S) // 14400)  # the bar before was decided
-    run._cycle()
-    assert mind.asked == [pytest.approx(server_close + 20)], "asked at once, about the bar that just closed"

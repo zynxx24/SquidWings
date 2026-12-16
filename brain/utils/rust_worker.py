@@ -19,7 +19,7 @@ What it does today, measured against the code it replaces (docs/RUST_MIGRATION.m
   Rust 5.7 s, every page the same);
 * ``hmm_fit``/``hmm_filter`` the trading add-on's Gaussian HMM (addons/trading/quant/hmm.py);
 * ``candle_predict`` the trading add-on's fast candle model (rust/src/candle, addons/trading/quant/candle_boost.py):
-  quantile trees trained by ``squidwings candle fit``, also the GPT candle model's starting guesses;
+  quantile trees trained by ``squidwings candle fit``;
 * ``doc_*``   large documents (rust/src/doc.rs): outline, ranked search, lines or a section, emails, phones,
   dates and amounts, and filters, groups and sums over a CSV or a sheet; a 70 MB file answers in under half a
   second, kept in the worker's memory for the next question (tools/toolbox/document_tools.py);

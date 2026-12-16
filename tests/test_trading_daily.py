@@ -5,12 +5,19 @@ from __future__ import annotations
 import math
 
 import numpy as np
-import pytest
 
-from addons.trading.quant import analyst, daily, forecast, memory
+from addons.trading.quant import daily, forecast, memory
 from addons.trading.quant.daily import DAY
 
 D0 = 1_700_006_400 // DAY * DAY          # a UTC midnight in 2023
+
+DAILY_COLUMNS = (
+    "dl_ret1", "dl_ret5", "dl_ret20", "dl_ret60", "dl_vol_ratio", "dl_vol_rank", "dl_ema20_dist", "dl_ema50_dist",
+    "dl_ema200_dist", "dl_ema20_slope", "dl_hi20_dist", "dl_lo20_dist", "dl_hi55_dist", "dl_lo55_dist",
+    "dl_prev_body", "dl_prev_upper", "dl_prev_lower", "dl_prev_range", "dl_rsi14", "dl_vr5", "dl_ac1",
+    "dl_range_used", "dl_p_bear", "dl_p_side", "dl_p_bull", "dl_cy128_sin", "dl_cy128_cos", "dl_cy128_power",
+    "dl_cy256_sin", "dl_cy256_cos", "dl_cy256_power",
+)
 
 
 def walk(days: int = 900, seed: int = 1, *, ar: float = 0.0, cycle: float = 0.0, period: float = 40.0) -> list[dict[str, float]]:
@@ -53,7 +60,7 @@ def test_a_row_sees_only_the_days_closed_by_its_close():
     for b in changed[300:]:                                                  # day 300 (still open) and everything after
         b["o"], b["h"], b["l"], b["c"] = b["o"] * 2, b["h"] * 3, b["l"] * 0.5, b["c"] * 2
     again = daily.feature_columns(changed, t_close, price, hi, lo, key="b")
-    assert set(base) == set(daily.DAILY_COLUMNS)
+    assert set(base) == set(DAILY_COLUMNS)
     for name in base:
         assert np.allclose(base[name], again[name], equal_nan=True), f"{name} looked at a day that had not closed"
     edge = np.array([D0 + 301 * DAY + 0.0])                                  # the very moment day 300 closes
@@ -76,8 +83,8 @@ def test_the_memory_gets_the_dl_group_only_with_daily_bars():
     plain, names = memory.feature_matrix(bars, 900)
     with_daily, names_d = memory.feature_matrix(bars, 900, daily_bars=walk(1000))
     assert not any(n.startswith("dl_") for n in names)
-    assert sorted(n for n in names_d if n.startswith("dl_")) == sorted(daily.DAILY_COLUMNS)
-    assert with_daily.shape[1] == plain.shape[1] + len(daily.DAILY_COLUMNS)
+    assert sorted(n for n in names_d if n.startswith("dl_")) == sorted(DAILY_COLUMNS)
+    assert with_daily.shape[1] == plain.shape[1] + len(DAILY_COLUMNS)
     assert names_d[: len(names)] == names, "the existing columns keep their places"
 
 
@@ -113,59 +120,3 @@ def test_the_brief_says_what_it_rests_on_and_what_failed(tmp_path):
     assert low < 0 < high
 
 
-def test_the_analyst_prompt_carries_the_daily_block_only_when_there_is_a_file(tmp_path, monkeypatch):
-    bars = walk(300)
-    monkeypatch.setattr(daily, "load", lambda symbol, folder=None: bars if symbol == "SYN" else [])
-    now = bars[-1]["t"] + DAY + 3600
-    assert "daily" in analyst._daily_block("SYN", [], now, bars[-1]["c"])
-    assert analyst._daily_block("OTHER", [], now, 1.0) == {}
-
-
-def test_a_synthetic_day_is_the_candle_it_was_drawn_from(tmp_path):
-    from addons.trading.quant import synth
-
-    days = walk(40, seed=9)
-    profile = np.linspace(0.5, 1.5, 24)
-    for k, day in enumerate(days):
-        day = {**day, "v": 5000.0}                 # at least one tick a minute, so a smaller day is raised to 1440
-        m1 = synth.day_bars(day, np.random.default_rng(k), profile)
-        m5 = synth.to_m5(m1)
-        assert len(m1) == 1440 and len(m5) == 288
-        assert m1[0]["o"] == day["o"] and m1[-1]["c"] == day["c"]
-        assert max(b["h"] for b in m1) == pytest.approx(day["h"]) and min(b["l"] for b in m1) == pytest.approx(day["l"])
-        assert all(b["l"] <= min(b["o"], b["c"]) and b["h"] >= max(b["o"], b["c"]) for b in m1 + m5)
-        assert sum(b["v"] for b in m1) == pytest.approx(day["v"])
-        assert m5[0]["o"] == day["o"] and m5[-1]["c"] == day["c"]
-    assert synth.series(days[:3], seed=4) == synth.series(days[:3], seed=4), "the same seed draws the same history"
-    assert synth.series(days[:3], seed=4) != synth.series(days[:3], seed=5)
-    path = synth.write("XAUUSDcheck", synth.series(days[:2]), tmp_path)
-    assert path.name == "XAUUSDcheck-synthetic-M5.csv" and len(path.read_text().splitlines()) == 576
-
-
-def test_the_hour_profile_follows_where_the_moves_are():
-    from addons.trading.quant import synth
-
-    bars = [{"t": float(D0 + i * 300), "o": 100.0, "h": 102.0, "l": 99.0, "c": 100.0 + (2.0 if (i * 300 % 86400) // 3600 == 8 else 0.1),
-             "v": 1.0} for i in range(288 * 5)]
-    profile = synth.hour_profile(bars)
-    assert profile.argmax() == 8 and profile[8] > 5 * profile[3]
-    assert np.array_equal(synth.hour_profile(bars[:50]), np.ones(24)), "too little data: flat"
-
-
-def test_every_row_counts_equally_unless_recency_is_switched_on(monkeypatch):
-    from addons.trading.quant import neural
-
-    calls: list[int] = []
-    real = neural.recency_weights
-    monkeypatch.setattr(neural, "recency_weights", lambda n, *a, **k: calls.append(n) or real(n, *a, **k))
-    rng = np.random.default_rng(0)
-    x = rng.normal(size=(60, 4))
-    y = rng.integers(0, 3, size=(60, len(neural.PLANS)))
-    res = rng.normal(size=(60, len(neural.PLANS)))
-    names = [f"f{i}" for i in range(4)]
-    monkeypatch.delenv("TRADING_BRAIN_RECENCY", raising=False)
-    neural.fit(x, y, res, names=names, members=1, epochs=1)
-    assert calls == [], "by default no row is down-weighted"
-    monkeypatch.setenv("TRADING_BRAIN_RECENCY", "on")
-    neural.fit(x, y, res, names=names, members=1, epochs=1)
-    assert calls == [60]

@@ -32,12 +32,8 @@ ignore = ["E501"]
 # The quant model uses the notation of the Kalman and HMM papers (P, H, S, K, F, Q, R, A, B, ...).
 # Renaming them would make the code harder to check against the formulas.
 "addons/trading/quant/**" = ["N806", "N803", "N812"]
-"tests/test_quant_model.py" = ["N806", "N803", "N812"]
-"tests/test_quant_intelligence.py" = ["N806", "N803", "N812"]
-"tests/test_trading_snapshot.py" = ["N812"]
-"tests/test_trading_ensemble.py" = ["N806"]    # S for the matrix of voters' scores, as in the maths
+"tests/test_trading_features.py" = ["N806", "N803", "N812"]
 "tests/test_model_router.py" = ["N812"]
-"addons/trading/web/quant_api.py" = ["N812"]
 
 [tool.pytest.ini_options]
 # Without this section pytest walks up to the parent folder and uses

@@ -1,13 +1,13 @@
-"""Daily candles (D1) as the brain's long memory.
+"""Daily candles (D1) as the models' long memory.
 
 The EA's M5 history is months long; an MT4 History Center export of D1 is years long. A daily bar
 cannot say what happened inside the day, but it says a lot about the day the market is in: how
 strong the trend is, how wide a normal day is, which regime it is in, and how much of today's range
 has been used. Two uses, both strictly causal (a day counts only after it has closed):
 
-* ``feature_columns``: the ``dl_`` group of the brain's memory. ``brain.choose_groups`` keeps it only
-  when it predicts the validation rows better, so a bad group costs nothing.
-* ``brief``: a short block of numbers for the analyst's prompt. Every statistic carries its sample size
+* ``feature_columns``: the ``dl_`` group of the memory the models learn from; the Rust learner's search also tries settings
+  without it.
+* ``brief``: a short block of numbers for the council's prompt. Every statistic carries its sample size
   and whether it passed a test, because a daily pattern that did not is noise and the prompt says so.
 
 The math, all on closed days:
@@ -19,7 +19,7 @@ The math, all on closed days:
 * a rolling 120-day variance ratio VR(5) = Var(5-day return) / (5 Var(1-day return)) and the lag-1
   autocorrelation: above 1 trends persist, below 1 they revert.
 * a three-state Gaussian HMM on [5-day return, 20-day return, volatility ratio] (states ordered bear,
-  sideways, bull by their mean 20-day return), fitted only on days before the brain's first row and
+  sideways, bull by their mean 20-day return), fitted only on days before the memory's first row and
   filtered forward (no future day is ever used).
 * in the brief: an EWMA volatility forecast (RiskMetrics, lambda 0.94), a filtered historical
   simulation of the next day (the standardized past returns rescaled to the forecast), the range
@@ -48,13 +48,6 @@ FIT_ITERS = 20
 RANK_DAYS = 10**6               # the whole history: ranks and range tables use every closed day
 EWMA_LAMBDA = 0.94
 SIM_DRAWS = 4000
-DAILY_COLUMNS = (
-    "dl_ret1", "dl_ret5", "dl_ret20", "dl_ret60", "dl_vol_ratio", "dl_vol_rank", "dl_ema20_dist", "dl_ema50_dist",
-    "dl_ema200_dist", "dl_ema20_slope", "dl_hi20_dist", "dl_lo20_dist", "dl_hi55_dist", "dl_lo55_dist",
-    "dl_prev_body", "dl_prev_upper", "dl_prev_lower", "dl_prev_range", "dl_rsi14", "dl_vr5", "dl_ac1",
-    "dl_range_used", "dl_p_bear", "dl_p_side", "dl_p_bull", "dl_cy128_sin", "dl_cy128_cos", "dl_cy128_power",
-    "dl_cy256_sin", "dl_cy256_cos", "dl_cy256_power",
-)
 
 _lock = threading.Lock()
 _files: dict[tuple[str, int, int], list[dict[str, float]]] = {}
@@ -282,7 +275,7 @@ def regime_posterior(ind: dict[str, np.ndarray], fit_until: float, key: Any = No
     return post
 
 
-# ── the brain's columns ─────────────────────────────────────────────────────
+# ── the memory's columns ────────────────────────────────────────────────────
 def feature_columns(daily: list[dict[str, float]], t_close: np.ndarray, price: np.ndarray, day_hi: np.ndarray,
                     day_lo: np.ndarray, *, key: Any = None) -> dict[str, np.ndarray]:
     """The ``dl_`` columns for rows decided at ``t_close`` at ``price``; a row sees only days closed by then.
@@ -322,7 +315,7 @@ def feature_columns(daily: list[dict[str, float]], t_close: np.ndarray, price: n
     return cols
 
 
-# ── the brief for the analyst ───────────────────────────────────────────────
+# ── the brief for the council ───────────────────────────────────────────────
 def _wilson(k: int, n: int, z: float = 2.58) -> tuple[float, float]:
     if n == 0:
         return 0.0, 1.0
@@ -448,4 +441,4 @@ def brief(daily: list[dict[str, float]], now: float, *, price: float, day_hi: fl
 
 
 __all__ = ["load", "parse", "indicators", "feature_columns", "brief", "regime_posterior", "simulate_next_day", "ewma_sigma",
-           "DAILY_COLUMNS", "MIN_DAYS", "DAY"]
+           "MIN_DAYS", "DAY"]

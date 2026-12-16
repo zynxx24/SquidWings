@@ -1,24 +1,11 @@
-"""One LLM for trading: it takes virtual positions in the paper simulation, and the forward test can use it too.
+"""The trading LLM: one model, asked for a side or a short text, with every call counted and priced.
 
-The model is chosen once on the panel and saved in ``addons/trading/data/llm.json``. Every call goes
-through the same client as the chat, so Router-page providers, account rotation and the token
-log apply, and the Router page shows what trading cost.
+The council's seats are ``LLMTrader`` objects, each with its own system prompt (``council.system_for``). The model is chosen once on the
+page and saved in ``addons/trading/data/llm.json``. Every call goes through the same client as the chat, so Router-page providers,
+account rotation and the token log apply, and the Router page shows what trading cost.
 
-What the model sees each time: the symbol and session, the recent closes as percent moves, the
-math (``confluence``: P(up), whether it passed its test on unseen bars, the measurements that
-pushed hardest), every rule's live record in this run, its own last trades, the market
-condition from the MT4 price, the news brief, and the trader's checklist (``playbook``): the
-price levels around it (pivots, Fibonacci, where they meet), the market's clocks, what this
-hour did before and whether a cycle passed its test, and its own record in R by condition. It answers JSON: buy, sell or none, a
-confidence, and a short reason. "none" is a fine answer; the spread is paid on every trade.
-
-Its own record goes back into the next prompt, which is how it adjusts: it sees which of its
-calls lost and why it made them. It cannot change sizes, stops or risk limits; the caller does
-what it says only inside its own limits.
-
-Calls are capped per run (``max_calls``) and every call's tokens are priced with
-``brain.model.router.pricing``, so the panel shows the spend as it grows. A model that fails twice in
-a row is not asked again in that run.
+``decide`` asks for JSON (a side, a confidence, a short why) and ``ask_text`` for free text. Calls are capped per object
+(``max_calls``), and a model that fails twice in a row is not asked again by that object.
 """
 
 from __future__ import annotations
@@ -34,14 +21,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from addons.trading.quant.playbook import LEVELS_AND_TIME
 from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "data" / "llm.json"
-FORWARD_MODES = ("off", "confirm", "decide")
-DEFAULTS: dict[str, Any] = {"model": "", "sim_enabled": False, "max_calls": 120, "forward_mode": "off", "timeout_s": 25.0}
 MAX_FAILURES = 2
 MAX_TOKENS = 8192       # reasoning models think before the JSON, and only the thinking runs long: DeepSeek flash spent 612
                         # to 1200+ tokens on a live skeptic prompt, and 3337 to 7176 on a level seat drill, where every try
@@ -49,64 +33,21 @@ MAX_TOKENS = 8192       # reasoning models think before the JSON, and only the t
                         # The chat client's default, so every model that answers chats takes it; at ~90 tokens/s it ends
                         # within the seats' 150 s
 EMPTY_RETRIES = 1       # an empty answer is asked once more: on the same facts the next tries answered (2026-12-16)
-ATR_MULT_MIN, ATR_MULT_MAX = 0.5, 5.0     # the stop and target the model may set, in ATR
 
-SYSTEM = (
-    "You are the trading model of a paper-trading simulation on a live price. Nothing you say sends a real order. "
-    "Each call you decide one virtual position that is opened now at the ask (buy) or bid (sell). It closes at the bid "
-    "or ask after the hold time, or earlier at its stop or target when the facts give them, so the spread is always paid. "
-    "Judge by expected profit after the spread, not by how often you are right. "
-    "Style 'scalping' holds seconds on very short bars: 'none' is right when the spread is large against the bar moves. "
-    "Style 'harian' is intraday trading on M15/H1/H4 bars held for hours: the spread is small against the ATR there, "
-    "so mixed indicators alone are not a reason to stay out. Read the trend, the session and the news and take the "
-    "side with the better expected value; say 'none' only when you see no edge at all, such as right before "
-    "high-impact news. In 'harian' you may set stop_atr and target_atr (0.5-5, in ATR) instead of the defaults. "
-    "The math block was graded on bars it had not seen: when it failed its test, ignore its direction and judge "
-    "from the rest. Read your own last trades and change what lost. "
-    "Work in this order: (1) risk: a stop and target of S and T ATR is a reward to risk of T/S, and it only breaks even "
-    "when you are right more than (1 + c) / (1 + T/S) of the time, with c the spread as a share of the stop "
-    "(spread_vs_atr / S); 'my_math' is your own record in R with its break-even rate and t-test, and "
-    "'my_record_like_now' is how your earlier trades ended under the conditions that hold now. "
-    + LEVELS_AND_TIME +
-    "Answer with JSON only, no other text: "
-    '{"side": "buy" | "sell" | "none", "confidence": 0.0-1.0, "why": "at most 25 words", '
-    '"stop_atr": number (optional), "target_atr": number (optional)}'
-)
-
-
-def load_config(path: Path | None = None) -> dict[str, Any]:
-    path = path or CONFIG_PATH
-    data: dict[str, Any] = {}
+def load_config(path: Path | None = None) -> dict[str, str]:
+    """The saved model id; empty means the Router page's default."""
+    raw: Any = None
     with contextlib.suppress(OSError, ValueError):
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        data = raw if isinstance(raw, dict) else {}
-    out = {**DEFAULTS, **{k: v for k, v in data.items() if k in DEFAULTS}}
-    out["model"] = out["model"] or os.getenv("TRADING_LLM_MODEL", "").strip()
-    return out
+        raw = json.loads((path or CONFIG_PATH).read_text(encoding="utf-8"))
+    saved = str(raw.get("model") or "") if isinstance(raw, dict) else ""
+    return {"model": saved or os.getenv("TRADING_LLM_MODEL", "").strip()}
 
 
-def save_config(body: dict[str, Any], path: Path | None = None) -> dict[str, Any]:
+def save_config(model: str, path: Path | None = None) -> dict[str, str]:
     path = path or CONFIG_PATH
-    current = load_config(path)
-    if "model" in body:
-        current["model"] = str(body["model"] or "").strip()[:200]
-    if "sim_enabled" in body:
-        current["sim_enabled"] = bool(body["sim_enabled"])
-    if "max_calls" in body:
-        try:
-            current["max_calls"] = max(1, min(2000, int(body["max_calls"])))
-        except (TypeError, ValueError) as exc:
-            raise ValueError("max_calls harus angka 1 sampai 2000") from exc
-    if "forward_mode" in body:
-        if body["forward_mode"] not in FORWARD_MODES:
-            raise ValueError(f"forward_mode: {', '.join(FORWARD_MODES)}")
-        current["forward_mode"] = body["forward_mode"]
-    if "timeout_s" in body:
-        with contextlib.suppress(TypeError, ValueError):
-            current["timeout_s"] = max(5.0, min(120.0, float(body["timeout_s"])))
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(current, indent=1), encoding="utf-8")
-    return current
+    path.write_text(json.dumps({"model": model.strip()[:200]}, indent=1), encoding="utf-8")
+    return load_config(path)
 
 
 def default_client() -> Any:
@@ -143,26 +84,7 @@ def parse_decision(text: str) -> dict[str, Any]:
         confidence = max(0.0, min(1.0, float(data.get("confidence", 0.5))))
     except (TypeError, ValueError):
         confidence = 0.5
-    out: dict[str, Any] = {"side": side, "confidence": round(confidence, 3), "why": str(data.get("why", ""))[:200]}
-    for key in ("stop_atr", "target_atr"):       # optional, used in the intraday style; a bad value is ignored
-        with contextlib.suppress(TypeError, ValueError):
-            value = float(data[key]) if data.get(key) is not None else None
-            if value is not None and value == value:
-                out[key] = round(max(ATR_MULT_MIN, min(ATR_MULT_MAX, value)), 2)
-    with contextlib.suppress(TypeError, ValueError):     # trailing exit: how far the stop follows once the target is reached
-        if data.get("trail_atr") is not None:
-            value = float(data["trail_atr"])
-            if value == value:
-                out["trail_atr"] = round(max(0.2, min(5.0, value)), 2)
-    with contextlib.suppress(TypeError, ValueError):     # the analyst's extras
-        if data.get("plan") is not None:
-            out["plan"] = int(data["plan"])
-    with contextlib.suppress(TypeError, ValueError):
-        if data.get("valid_bars") is not None:
-            out["valid_bars"] = max(1, min(12, int(data["valid_bars"])))
-    if data.get("risks"):
-        out["risks"] = str(data["risks"])[:200]
-    return out
+    return {"side": side, "confidence": round(confidence, 3), "why": str(data.get("why", ""))[:200]}
 
 
 def build_prompt(context: dict[str, Any]) -> str:
@@ -213,14 +135,14 @@ class LLMTrader:
     @property
     def why_unavailable(self) -> str:
         if not self.model:
-            return "belum ada model LLM: pilih di panel atau isi DEFAULT_MODEL"
+            return "belum ada model LLM: pilih di halaman trading atau isi DEFAULT_MODEL"
         if self.calls >= self.max_calls:
             return f"batas {self.max_calls} panggilan tercapai"
         if self.failures_in_row >= MAX_FAILURES:
             return f"model gagal {MAX_FAILURES} kali berturut-turut: {self.last_error}"
         return ""
 
-    def _ask(self, prompt: str, system: str = SYSTEM) -> tuple[str, dict[str, Any]]:
+    def _ask(self, prompt: str, system: str) -> tuple[str, dict[str, Any]]:
         from brain.model.connection.response_handler import ResponseHandler
         from brain.utils.workspace_context import set_active_session
 
@@ -266,18 +188,15 @@ class LLMTrader:
         else:
             self.cost_usd += cost
 
-    def decide(self, context: dict[str, Any], system: str | None = None) -> dict[str, Any] | None:
-        """The model's call on these facts, or None when it is not available or failed (the reason is kept).
-
-        ``system`` replaces the trading prompt, as the analyst does.
-        """
+    def decide(self, context: dict[str, Any], system: str) -> dict[str, Any] | None:
+        """The model's call on these facts, or None when it is not available or failed (the reason is kept)."""
         with self._lock:
             if not self.available:
                 return None
             self.calls += 1
             started = time.monotonic()
             try:
-                content, usage = self._ask(build_prompt(context), system or SYSTEM)
+                content, usage = self._ask(build_prompt(context), system)
                 self._count(usage)
                 answer = parse_decision(content)
             except Exception as exc:  # noqa: BLE001 - a model failure must not stop the run
@@ -378,7 +297,7 @@ def resolve_model(wanted: str, served: list[str]) -> tuple[str, str]:
     if wanted:
         if served and wanted not in served:
             return wanted, (f"Model {wanted} tidak dilayani provider Router mana pun saat ini. "
-                            "Pilih model dari daftar di kotak LLM trading.")
+                            "Pilih model dewan di halaman trading.")
         return wanted, ""
     candidates = []
     with contextlib.suppress(Exception):
@@ -392,8 +311,8 @@ def resolve_model(wanted: str, served: list[str]) -> tuple[str, str]:
             return candidate, ""
     stale = next((c for c in candidates if c), "")
     if stale:
-        return "", f"Model default {stale} tidak dilayani Router lagi. Pilih model dari daftar di kotak LLM trading."
-    return "", "Belum ada model LLM. Pilih model dari daftar di kotak LLM trading."
+        return "", f"Model default {stale} tidak dilayani Router lagi. Pilih model dewan di halaman trading."
+    return "", "Belum ada model LLM. Pilih model dewan di halaman trading."
 
 
 async def list_models(force: bool = False) -> dict[str, Any]:
@@ -409,4 +328,4 @@ async def list_models(force: bool = False) -> dict[str, Any]:
 
 
 __all__ = ["LLMTrader", "load_config", "save_config", "parse_decision", "build_prompt", "list_models", "served_models",
-           "served_models_sync", "resolve_model", "FORWARD_MODES", "SYSTEM", "DEFAULTS"]
+           "served_models_sync", "resolve_model"]

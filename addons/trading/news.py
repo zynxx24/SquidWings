@@ -1,4 +1,4 @@
-"""Market news from free sources, sorted into topics, for the panel, the paper simulation and the LLM.
+"""Market news from free sources, sorted into topics, for the council's news seat and the models' calendar columns.
 
 Sources, none of which needs a key:
 
@@ -8,8 +8,7 @@ Sources, none of which needs a key:
 * RSS headlines: CoinDesk, Cointelegraph, Decrypt, FXStreet, and Google News searches for
   central banks and macro, and for technology and AI.
 
-MQL4 has no access to the terminal's news tab or calendar, so the EA cannot send news. What MT4
-does give, the live spread and price, is turned into a market condition by ``market_condition``.
+MQL4 has no access to the terminal's news tab or calendar, so the EA cannot send news.
 
 Every headline gets topics from keyword lists (influencer, teknologi, ai, blockchain, regulasi,
 bank_sentral, makro, geopolitik, komoditas) and a tone from a small word list: -1 bad news,
@@ -284,7 +283,7 @@ class NewsDesk:
     def refresh(self, force: bool = False, only: tuple[str, ...] = ()) -> None:
         """Fetch the sources whose copy is older than its TTL, all at once. One refresh at a time.
 
-        ``only`` limits it to some sources, such as ``("calendar",)`` for the order proposal.
+        ``only`` limits it to some sources, such as ``("calendar",)``.
         """
         if not self._fetching.acquire(blocking=False):
             return
@@ -345,17 +344,9 @@ class NewsDesk:
             headlines = [h for key, entry in self._cache.items() if key.startswith("feed:") for h in (entry.get("data") or [])]
         return build(symbol, now, calendar, crypto, fng, headlines, sources)
 
-    def calendar_events(self) -> list[dict[str, Any]]:
-        """The week's events in the shape ``strategy.load_news`` reads, from the cache (fetching if stale)."""
-        self.refresh(only=("calendar",))
-        with self._lock:
-            events = list(self._data("calendar") or [])
-        return [{"time": dt.datetime.fromtimestamp(e["time"], dt.UTC).isoformat(), "currency": e["currency"],
-                 "impact": e["impact"], "title": e["title"]} for e in events if e["currency"] in CURRENCIES]
-
 
 # ── the calendar archive ───────────────────────────────────────────────────
-# ForexFactory only serves this week. Every week fetched is kept, so the trading brain can learn
+# ForexFactory only serves this week. Every week fetched is kept, so the models can learn
 # what the market did around past releases; the history starts the week the panel first ran.
 ARCHIVE_NAME = "calendar-archive.json"
 _archive_lock = threading.Lock()
@@ -485,23 +476,6 @@ def brief(snapshot: dict[str, Any], *, headlines: int = 8) -> str:
     return "\n".join(lines)[:2500]
 
 
-def market_condition(bars: list[dict[str, float]], tick: dict[str, Any]) -> dict[str, Any]:
-    """What the MT4 price itself says: spread against the bar range, volatility now against before, and drift."""
-    bid, ask = float(tick["bid"]), float(tick["ask"])
-    spread = max(0.0, ask - bid)
-    if len(bars) < 30:
-        return {"spread": spread, "state": "data kurang"}
-    ranges = [b["h"] - b["l"] for b in bars]
-    recent, before = statistics.fmean(ranges[-10:]), statistics.fmean(ranges[-60:-10] or ranges[:-10])
-    ratio = recent / before if before > 0 else 1.0
-    change = (bars[-1]["c"] - bars[-30]["c"]) / bars[-30]["c"] * 100 if bars[-30]["c"] else 0.0
-    spread_share = spread / recent if recent > 0 else 0.0
-    state = "ramai" if ratio > 1.4 else "sepi" if ratio < 0.6 else "normal"
-    return {"spread": round(spread, 6), "spread_vs_range": round(spread_share, 3), "volatility_ratio": round(ratio, 2),
-            "state": state, "change_30_bars_pct": round(change, 3),
-            "warning": "spread mahal dibanding gerak bar" if spread_share > 0.5 else ""}
-
-
 _desk: NewsDesk | None = None
 _desk_lock = threading.Lock()
 
@@ -514,5 +488,5 @@ def get_desk() -> NewsDesk:
         return _desk
 
 
-__all__ = ["NewsDesk", "get_desk", "build", "brief", "market_condition", "parse_feed", "parse_calendar", "parse_coingecko",
+__all__ = ["NewsDesk", "get_desk", "build", "brief", "parse_feed", "parse_calendar", "parse_coingecko",
            "parse_fng", "topics_of", "tone_of", "relevant_topics", "currencies_of", "TOPICS", "FEEDS"]

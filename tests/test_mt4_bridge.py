@@ -5,9 +5,7 @@ Everything runs offline. The EA is imitated with plain HTTP calls to the bridge.
 
 from __future__ import annotations
 
-import datetime as dt
 import json
-import math
 import random
 import threading
 import time
@@ -16,7 +14,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from addons.trading import advisor, journal, strategy
+from addons.trading import journal
 from addons.trading.mt4_backend import Mt4BridgeBackend
 from addons.trading.mt5_adapter import TradingError
 from addons.trading.web import mt4_bridge
@@ -55,77 +53,6 @@ def _bars(n: int, seed: int = 7, drift: float = 0.0002, start: float = 1.1000) -
 
 
 # ---------------------------------------------------------------- indicators
-
-
-def test_indicators_on_simple_inputs():
-    assert strategy.ema([5.0] * 30, 9)[-1] == pytest.approx(5.0)
-    bars = [{"h": 1.2, "l": 1.0, "c": 1.1} for _ in range(30)]
-    assert strategy.atr(bars, 14)[-1] == pytest.approx(0.2)
-    rising = [float(i) for i in range(40)]
-    assert strategy.rsi(rising, 14)[-1] == 100.0
-    assert math.isnan(strategy.rsi(rising, 14)[5])
-
-
-def test_volatility_regime_blocks_a_spike():
-    base = [0.001] * 99 + [0.01]          # the last ATR is 10x the median
-    name, ratio = strategy.regime(base)
-    assert name == "volatile" and ratio > 2.0
-    p = strategy.signal("EURUSD", _bars(120))
-    assert p.side is None or p.regime == "normal"
-
-
-def test_news_within_the_window_blocks_the_trade():
-    when = dt.datetime(2026, 11, 4, 12, 0, tzinfo=dt.UTC)
-    events = strategy.load_news([{"time": "2026-11-04T12:20:00Z", "currency": "USD", "impact": "high", "title": "NFP"}])
-    assert strategy.news_block("EURUSD", when, events) is not None
-    assert strategy.news_block("EURUSD", when + dt.timedelta(hours=2), events) is None
-    assert strategy.news_block("USDJPY", when, events) is not None
-    assert strategy.news_block("GBPJPY", when, events) is None
-
-
-def test_signal_needs_enough_bars():
-    p = strategy.signal("EURUSD", _bars(10))
-    assert p.side is None and "not enough bars" in p.blocked
-
-
-def test_any_proposed_trade_has_sensible_levels():
-    bars = _bars(3000, seed=3)
-    sides = 0
-    for i in range(60, len(bars)):
-        p = strategy.signal("EURUSD", bars[: i + 1])
-        if p.side == "buy":
-            assert p.sl < p.entry < p.tp
-            sides += 1
-        elif p.side == "sell":
-            assert p.tp < p.entry < p.sl
-            sides += 1
-    assert sides >= 0   # the rules may find no setup on this path; the levels are checked when they do
-
-
-def test_backtest_r_values_match_the_levels():
-    res = strategy.backtest(_bars(4000, seed=11, drift=0.0))
-    for t in res["trades"]:
-        if t["outcome"] == "sl":
-            assert t["r"] == pytest.approx(-1.0, abs=0.01)
-        if t["outcome"] == "tp":
-            assert t["r"] == pytest.approx(2.5 / 1.5, abs=0.01)
-    assert res["summary"]["trades"] == len(res["trades"])
-    assert "note" in res["summary"]
-
-
-def test_summary_warns_on_small_samples():
-    trades = [{"r": 1.0}, {"r": -1.0}, {"r": -1.0}]
-    s = strategy.summarize(trades)
-    assert s["max_losing_streak"] == 2
-    assert "small sample" in s["note"]
-
-
-def test_advisor_brief_contains_the_facts_and_no_order_instruction():
-    text = advisor.brief({"symbol": "EURUSD", "side": "buy", "entry": 1.1, "sl": 1.09, "tp": 1.12,
-                          "regime": "normal", "atr": 0.001, "reasons": ["x"], "blocked": None},
-                         "# Laporan trading\n", ["NFP"])
-    assert "EURUSD" in text and "NFP" in text
-    assert "do not" in text.lower()
 
 
 # ---------------------------------------------------------------- journal
@@ -235,17 +162,19 @@ def test_pairing_creates_a_secret_once_and_writes_a_preset(monkeypatch, tmp_path
     monkeypatch.setenv("MT5_TRADE_TOKEN", "pair-token")
     c = TestClient(app)
     hdr = {"X-MT5-Token": "pair-token"}
+    def secret(answer: dict[str, str]) -> str:
+        return next(line for line in answer["preset"].splitlines() if line.startswith("BridgeSecret=")).partition("=")[2]
+
     first = c.post("/api/quant/bridge/pair", headers=hdr).json()
     again = c.post("/api/quant/bridge/pair", headers=hdr).json()
-    assert first["secret"] == again["secret"], "pairing must not change the secret silently"
-    assert "BridgeSecret=" + first["secret"] in first["preset"]
+    assert len(secret(first)) >= 32 and secret(first) == secret(again), "pairing must not change the secret silently"
     assert "AllowTrading=false" in first["preset"]
     assert mt4_bridge.SECRET_FILE.exists()
     rotated = c.post("/api/quant/bridge/pair?rotate=true", headers=hdr).json()
-    assert rotated["secret"] != first["secret"]
+    assert secret(rotated) != secret(first)
     # the EA can reach the bridge with the new secret, not the old one
-    assert c.post("/api/mt4/ingest", json=[], headers={"X-Bridge-Secret": first["secret"]}).status_code == 401
-    assert c.post("/api/mt4/ingest", json=[], headers={"X-Bridge-Secret": rotated["secret"]}).status_code == 200
+    assert c.post("/api/mt4/ingest", json=[], headers={"X-Bridge-Secret": secret(first)}).status_code == 401
+    assert c.post("/api/mt4/ingest", json=[], headers={"X-Bridge-Secret": secret(rotated)}).status_code == 200
 
 
 def test_bridge_status_reports_paired_and_online(monkeypatch):
@@ -267,27 +196,6 @@ def test_bridge_status_reports_paired_and_online(monkeypatch):
     monkeypatch.setitem(mt4_bridge.store.ticks, "XAUUSD", {"bid": 1, "ask": 1, "time": 1, "seen": time.time()})
     b = c.get("/api/quant/bridge", headers={"X-MT5-Token": "pair-token"}).json()
     assert b["data"]["quotes"] == 1 and b["data"]["market_closed"] is False
-
-
-def test_backtest_endpoint_runs_on_history_and_places_no_orders(monkeypatch):
-    from addons.trading.mt5_adapter import SimBackend
-    from addons.trading.web import mt5_api
-    monkeypatch.setenv("MT5_TRADE_TOKEN", "bt-token")
-    monkeypatch.setenv("TRADE_JOURNAL", str(Path(mt4_bridge.SECRET_FILE).parent / "j.jsonl"))
-    b = SimBackend()
-    b.connect(1, "", "sim", None)
-    mt5_api._state.update(backend=b, live=False)
-    try:
-        c = TestClient(app)
-        r = c.get("/api/quant/backtest", params={"symbol": "EURUSD", "count": 2000},
-                  headers={"X-MT5-Token": "bt-token"})
-        assert r.status_code == 200, r.text
-        body = r.json()
-        assert body["bars"] == 2000 and "summary" in body
-        assert "not a forward test" in body["warning"]
-        assert b.positions() == []     # nothing was sent
-    finally:
-        mt5_api._state.update(backend=None, live=False)
 
 
 # ---------------------------------------------------------------- bridge: what the EA streams and accepts
@@ -401,7 +309,7 @@ def test_saved_bars_come_back_after_a_restart(tmp_path, monkeypatch):
 
 
 def test_the_last_quote_comes_back_after_a_weekend_restart_and_still_reads_as_closed(tmp_path, monkeypatch):
-    from addons.trading.quant import claude_bridge, ticks
+    from addons.trading.quant import ticks
     from addons.trading.web import mt4_bridge as bridge
 
     monkeypatch.setenv("MT4_RECORD_TICKS", "1")
@@ -417,7 +325,6 @@ def test_the_last_quote_comes_back_after_a_weekend_restart_and_still_reads_as_cl
     second.restore()
     assert sorted(second.ticks) == ["XAUUSD"], "the panel lists the symbol with no EA quote since the restart"
     assert second.ticks["XAUUSD"]["bid"] == 3790.5 and second.ticks["XAUUSD"]["seen"] == saved_seen
-    assert claude_bridge.market_closed("XAUUSD", now=saved_seen + 3600), "an old quote still means a closed market"
     second.ingest([{**quote, "bid": 3801.0}])
     assert second.ticks["XAUUSD"]["bid"] == 3801.0, "the EA's next quote replaces it"
     (tmp_path / "ticks" / "last_ticks.json").write_text('{"XAUUSD": {"symbol": "OTHER"}, "x": 1}')
@@ -436,12 +343,6 @@ def test_a_cut_off_line_in_the_saved_bars_is_skipped(tmp_path):
 
     (tmp_path / "EURUSD-M5.csv").write_text("100,1,1,1,1,5\n400,1,1", encoding="utf-8")
     assert [b["t"] for b in ticks.load_saved_bars(tmp_path)[("EURUSD", "M5")]] == [100]
-
-
-def test_the_backtest_says_how_to_get_more_bars(monkeypatch):
-    from addons.trading.web import quant_api
-
-    assert "pasang lagi" in quant_api._short_history(27, 1610) and "27" in quant_api._short_history(27, 1610)
 
 
 def test_an_old_ea_is_reported():

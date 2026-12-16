@@ -1,26 +1,23 @@
-"""The regime group (``rg_``) of the brain's memory: the M5 quant model's math, measured on every bar.
-
-Before this group the neural brain never saw what ``model`` (the Kalman-HMM trend-pullback rule)
-and ``features`` compute: trend strength, the hidden market state, the Kalman surprise and the slow
-trend. Each column is known at the bar's close and uses nothing after it.
+"""The regime group (``rg_``) of the memory the models learn from: trend strength, the hidden market state, the Kalman surprise and
+the slow trend, measured on every bar. Each column is known at the bar's close and uses nothing after it.
 
 * ``rg_adx``, ``rg_adx_slope``: Wilder's ADX (trend strength, centred on 25) and its change over three
   bars, so a fading trend reads differently from a growing one.
 * ``rg_di``: +DI minus -DI, the direction of that strength.
 * ``rg_kalman_z``, ``rg_kalman_zmin``, ``rg_kalman_zmax``: the Kalman filter's surprise on this bar
   (innovation over its standard deviation) and its extremes over the three bars before: the
-  pullback depth ``model.decide`` checks.
+  pullback depth the entry rule checks.
 * ``rg_vwap_gap``: distance to the day's VWAP in ATR (signed; confluence's ``vwap_gap`` is the same idea
   on its own scaling and stays there too).
 * ``rg_htf``: the slow trend (``features.htf_bias``) with its EMA scaled to about 20 hours at any timeframe.
 * ``rg_p_trend``, ``rg_p_range``, ``rg_p_highvol``, ``rg_trend_dir``: the three-state Gaussian HMM's
-  causal posterior (forward filter) on ``model``'s regime features [|slope|/ATR, ADX/100,
+  causal posterior (forward filter) on the regime features [|slope|/ATR, ADX/100,
   |C - VWAP|/ATR, ATR ratio], and P(trend) signed by the Kalman slope.
-* ``rg_rule_buy``, ``rg_rule_sell``, ``rg_setup``: the quant model's 0..100 score for each side (over 100),
+* ``rg_rule_buy``, ``rg_rule_sell``, ``rg_setup``: the trend-pullback rule's 0..100 score for each side (over 100),
   and +1/-1 when its full entry rule fires (P(trend) > 0.65, slope, VWAP side, pullback, breakout).
 
 The HMM is fitted only on the oldest ``FIT_SHARE`` of the bars (at most ``FIT_ROWS``), which lie
-inside the training rows of ``brain.train``: the validation and exam rows never shape it. The fit
+inside the rows every model trains on: the walk-forward and exam rows never shape it. The fit
 is cached on its window, so reading the newest bar does not refit it.
 """
 
@@ -33,14 +30,16 @@ from typing import Any
 import numpy as np
 
 from addons.trading.quant import features as F
-from addons.trading.quant import model as quant_model
 from addons.trading.quant.hmm import GaussianHMM, label_states
 
-FIT_SHARE = 0.5          # the HMM learns from the oldest half of the bars, inside the brain's training rows
+FIT_SHARE = 0.5          # the HMM learns from the oldest half of the bars, inside the training rows
 FIT_ROWS = 2_500         # at most this many bars (the newest of that half), so a fit stays a second or two
 FIT_ITERS = 20
 MIN_FIT_ROWS = 150        # fewer known bars in the oldest half: no HMM yet, its columns stay neutral (0)
 HTF_HOURS = 20.0         # the slow trend's EMA spans about 20 hours, the H1 EMA 20 of ``features``
+TREND_MIN = 0.65         # the entry rule: P(trend) above this,
+Z_LOW, Z_HIGH = -0.8, 0.8          # the Kalman surprise went at least this deep against the trend (buy, sell)
+Z_BACK, Z_BACK_SELL = -0.5, 0.5    # and has come back to here
 REGIME_COLUMNS = ("rg_adx", "rg_adx_slope", "rg_di", "rg_kalman_z", "rg_kalman_zmin", "rg_kalman_zmax", "rg_vwap_gap",
                   "rg_htf", "rg_p_trend", "rg_p_range", "rg_p_highvol", "rg_trend_dir", "rg_rule_buy", "rg_rule_sell",
                   "rg_setup")
@@ -69,8 +68,19 @@ def _directional(h: np.ndarray, lo: np.ndarray, c: np.ndarray, n: int = 14) -> t
     return pdi, mdi
 
 
+def _score(p_trend: float, adx_now: float, htf: int, side: int, z_depth: float) -> float:
+    """The trend-pullback rule's score of one side, 0..100: the hidden trend, its strength, the slow trend and the pullback's depth."""
+    s = 35 * min(1.0, max(0.0, (p_trend - TREND_MIN) / (1 - TREND_MIN)))
+    if adx_now == adx_now:
+        s += 20 * min(1.0, max(0.0, (adx_now - 15) / 25))
+    s += 20 if htf == side else 8 if htf == 0 else 0
+    s += 15
+    s += 10 * min(1.0, max(0.0, (z_depth - abs(Z_LOW)) / 1.0 + 0.5))
+    return round(s, 1)
+
+
 def _atr_ratio(atr: np.ndarray, window: int = 100) -> np.ndarray:
-    """ATR over its median of the last ``window`` bars (``features.compute``'s ratio), 1 until known."""
+    """ATR over its median of the last ``window`` bars , 1 until known."""
     out = np.ones(len(atr))
     clean = np.where(np.isfinite(atr), atr, np.nan)
     if len(atr) < 20:
@@ -171,15 +181,15 @@ def regime_columns(bars: list[dict[str, float]], atr: np.ndarray, seconds: int) 
     for i in range(n):
         if not np.isfinite(a[i]):
             continue
-        out["rg_rule_buy"][i] = quant_model._score(pt[i], adx[i], int(htf[i]), 1, None, depth_buy[i]) / 100
-        out["rg_rule_sell"][i] = quant_model._score(pt[i], adx[i], int(htf[i]), -1, None, depth_sell[i]) / 100
+        out["rg_rule_buy"][i] = _score(pt[i], adx[i], int(htf[i]), 1, depth_buy[i]) / 100
+        out["rg_rule_sell"][i] = _score(pt[i], adx[i], int(htf[i]), -1, depth_sell[i]) / 100
     prev_h = np.concatenate(([np.nan], h[:-1]))
     prev_l = np.concatenate(([np.nan], lo[:-1]))
     with np.errstate(invalid="ignore"):
-        buy = ((pt > quant_model.TREND_MIN) & (slope > 0) & (c > vwap) & (out["rg_kalman_zmin"] <= quant_model.Z_LOW)
-               & (z >= quant_model.Z_BACK) & (c > prev_h))
-        sell = ((pt > quant_model.TREND_MIN) & (slope < 0) & (c < vwap) & (out["rg_kalman_zmax"] >= quant_model.Z_HIGH)
-                & (z <= quant_model.Z_BACK_SELL) & (c < prev_l))
+        buy = ((pt > TREND_MIN) & (slope > 0) & (c > vwap) & (out["rg_kalman_zmin"] <= Z_LOW)
+               & (z >= Z_BACK) & (c > prev_h))
+        sell = ((pt > TREND_MIN) & (slope < 0) & (c < vwap) & (out["rg_kalman_zmax"] >= Z_HIGH)
+                & (z <= Z_BACK_SELL) & (c < prev_l))
     out["rg_setup"] = np.where(np.isfinite(a), buy.astype(float) - sell.astype(float), np.nan)
     for name, col in out.items():
         col[~np.isfinite(col)] = np.nan

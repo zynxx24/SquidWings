@@ -38,11 +38,14 @@ def server(loopback_only: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) 
     import uvicorn
 
     from addons.trading.mt5_adapter import SimBackend
+    from addons.trading.quant import ai_trading, council
     from addons.trading.web import mt5_api
     from addons.trading.web.trading_server import app
 
     monkeypatch.setenv("TRADE_JOURNAL", str(tmp_path / "journal.jsonl"))
     monkeypatch.delenv("MT5_REQUIRE_SL", raising=False)
+    monkeypatch.setattr(ai_trading, "FOLDER", tmp_path / "ai")
+    monkeypatch.setattr(council, "FOLDER", tmp_path / "council")
     backend = SimBackend()
     backend.connect(1, "", "", None)
     mt5_api._state.update(backend=backend, live=False, view_only="", held=False)
@@ -81,7 +84,7 @@ def user_says(text: str, number: int) -> None:
 
 
 def test_the_snapshot_reads_the_account_through_the_rust_program(server: Any) -> None:
-    out = tool("trading_snapshot", sections=["status", "account", "positions", "risk_state"])
+    out = tool("trading_snapshot", sections=["status", "account", "positions", "ai"])
     assert out["ok"] is True, out
     assert out["status"]["connected"] is True and out["status"]["held"] is False
     assert "equity" in out["account"] and out["positions"] == {"positions": []}
@@ -89,8 +92,8 @@ def test_the_snapshot_reads_the_account_through_the_rust_program(server: Any) ->
     assert list(out)[:3] == ["ok", "server", "symbol"], "the sections follow in the order asked"
 
 
-def test_the_snapshot_needs_a_symbol_for_the_proposal(server: Any) -> None:
-    out = tool("trading_snapshot", sections="proposal")
+def test_the_snapshot_needs_a_symbol_for_the_levels(server: Any) -> None:
+    out = tool("trading_snapshot", sections="levels")
     assert out["ok"] is False and "XAUUSD" in out["error"]
 
 
@@ -175,16 +178,13 @@ def test_modify_keeps_the_level_that_was_not_given(server: Any) -> None:
 
 
 def test_disconnect_stays_off_and_stops_what_sends_orders(server: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    from addons.trading.web import mt5_api, quant_api
+    from addons.trading.quant import ai_trading
+    from addons.trading.web import mt5_api
     from addons.trading.web.mt4_bridge import store
 
-    class Running:
-        state = "running"
-        stop_event = threading.Event()
-
-    monkeypatch.setattr(quant_api, "_auto", Running())
+    ai_trading.start("XAUUSD", "H1")
     out = tool("trading_disconnect")
-    assert out["ok"] is True and out["stopped"] == ["auto trade"] and Running.stop_event.is_set()
+    assert out["ok"] is True and out["stopped"] == ["AI trading"] and ai_trading.load_config()["running"] is False
     # a streaming EA is not attached again by the next read, as it was before
     monkeypatch.setattr(store, "alive", lambda: True)
     status = tool("trading_snapshot", sections=["status"])["status"]
@@ -196,31 +196,18 @@ def test_disconnect_stays_off_and_stops_what_sends_orders(server: Any, monkeypat
     assert again["ok"] is True and again["backend"] == "sim" and mt5_api._state["held"] is False
 
 
-def test_starting_auto_trade_asks_first_and_says_it_trades_alone(server: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    from addons.trading.web import quant_api
+def test_starting_ai_trading_asks_first_and_says_it_trades_alone(server: Any) -> None:
+    from addons.trading.quant import ai_trading
 
-    started: list[Any] = []
-    monkeypatch.setattr(quant_api.autotrade, "AutoTrader", lambda *a, **k: started.append(k))
-    user_says("jalankan auto trade xauusd", 1)
-    out = tool("trading_auto", action="start", symbol="XAUUSD")
-    assert out["waiting_for_yes"] is True and "akun demo" in out["ask"] and "tanpa tanya lagi" in out["ask"]
-    assert started == [] and tool("trading_auto")["auto"] == {"state": "idle"}
-
-
-def test_training_from_zero_asks_and_carrying_on_does_not(server: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    from addons.trading.quant import candle_view
-
-    calls: list[tuple[str, bool]] = []
-    monkeypatch.setattr(candle_view, "start_training",
-                        lambda size, fresh, symbol: calls.append((size, fresh)) or {"started": True})
-    user_says("lanjut latih model large", 1)
-    carry_on = tool("trading_lab", action="train", size="large")
-    assert carry_on["ok"] is True and "ask" not in carry_on and calls == [("large", False)]
-    fresh = tool("trading_lab", action="train", size="large", fresh=True)
-    assert fresh["waiting_for_yes"] is True and "dihapus" in fresh["ask"] and len(calls) == 1
+    user_says("jalankan ai trading xauusd", 1)
+    out = tool("trading_auto", action="start", symbol="xauusd")
+    assert out["waiting_for_yes"] is True and "akun demo" in out["ask"] and "tanpa tanya lagi" in out["ask"], out
+    assert ai_trading.load_config()["running"] is False and tool("trading_auto")["ai"]["config"]["running"] is False
     user_says("ya", 2)
-    assert tool("trading_lab", action="train", size="large", fresh=True)["ok"] is True
-    assert calls[-1] == ("large", True)
+    started = tool("trading_auto", action="start", symbol="xauusd")
+    assert started["ok"] is True and ai_trading.load_config()["symbol"] == "XAUUSD", started
+    assert "masih berjalan" in tool("trading_auto", action="start", symbol="xauusd")["error"]
+    assert tool("trading_auto", action="stop")["ok"] is True and ai_trading.load_config()["running"] is False
 
 
 def test_the_tools_reach_the_agent() -> None:

@@ -8,5 +8,5 @@
 | [router.md](router.md) | Provider, rotasi, model default, harga, dan token |
 | [tim-agent.md](tim-agent.md) | Tim agent: langkah, peta, kredensial, jadwal |
 | [grup-ai.md](grup-ai.md) | Grup AI: grup chat berisi AI dengan kerjaan masing-masing |
-| [trading.md](trading.md) | Add-on trading: EA MT4, MT5, model kuant, simulasi, auto trade |
+| [trading.md](trading.md) | Add-on trading: AI trading satu tombol, dewan 12 analis, EA MT4, MT5 |
 | [CHANGELOG.md](CHANGELOG.md) | Catatan semua perubahan |

@@ -5,8 +5,8 @@ the lowest priority, 41 MB. ``cepat``: depth-3 trees on 31 columns, about a minu
 XAUUSD M5 store (five walk-forward months): besar's total error averaged 98.71% of no brain against cepat's 98.78%,
 lower in 4 of 5 months, and no target worse than no brain in any month.
 
-It forecasts what the GPT candle model (candle_lm.py) forecasts, the 10%, 50% and 90% guesses of the next 12 M5
-candles' close, high and low in ATR, and sits the same exam on the same newest bars. Each of its 108 small models is
+It forecasts the 10%, 50% and 90% guesses of the next 12 M5 candles' close, high and low in ATR, and sits its exam on the
+newest bars, which no fit has seen. Each of its 108 small models is
 blended with the guess without a brain by a weight picked on held-out training bars, and that weight is 0 when the
 trees did not win there in both halves; middle guesses only get trees for candles 1 to 3. So where the model cannot
 tell, it says what no brain says instead of inventing a direction.
@@ -17,14 +17,12 @@ Training also scores the same recipe on the four months before the exam, each tr
 A new fit only replaces the saved model when it does better on the same exam bars, against the same guess without
 a brain (``squidwings candle score``); otherwise the saved one stays and the try is noted in ``status.json``.
 
-The GPT uses this model as its starting point (candle_lm ARCH 5): it learns corrections on top of these guesses.
-
     .venv/bin/python -m addons.trading.quant.candle_boost train          # sync the M5 store, train, exam, walk-forward
     .venv/bin/python -m addons.trading.quant.candle_boost train --profile cepat   # the small one
     .venv/bin/python -m addons.trading.quant.candle_boost status         # the exam and each walk-forward month
     .venv/bin/python -m addons.trading.quant.candle_boost forecast       # the next 12 candles from the newest bars
 
-Files: ``addons/trading/data/candle_lm/<INSTRUMENT>-boost/`` (model.json, status.json, log.jsonl).
+Files: ``addons/trading/data/candle_lm/<INSTRUMENT>-boost/`` (the folder keeps its first name; model.json, status.json, log.jsonl).
 """
 
 from __future__ import annotations
@@ -37,7 +35,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -49,8 +46,7 @@ from brain.utils.platform_compat import low_priority_kwargs
 
 RUNS = Path(__file__).resolve().parents[1] / "data" / "candle_lm"
 SIZE = "boost"
-HORIZON = 12
-WARMUP_BARS = 288 + 14 + 2        # candle_lm.WARMUP_BARS: bars before the first one with every feature
+WARMUP_BARS = 288 + 14 + 2        # bars before the first one with every feature
 TAIL_BARS = WARMUP_BARS + 300     # what a forecast reads
 FOLDS = 4
 PROFILES = ("besar", "cepat")
@@ -278,7 +274,7 @@ def guesses(path: Path, bars: np.ndarray, out: Path | None = None, timeout: floa
 
 
 def predict(bars: np.ndarray, symbol: str = "XAUUSD") -> dict[str, Any]:
-    """The next 12 candles after ``bars`` ([N, 6] t,o,h,l,c,v M5, oldest first), in candle_lm.predict's format."""
+    """The next 12 candles after ``bars`` ([N, 6] t,o,h,l,c,v M5, oldest first)."""
     instrument = m5store.instrument(symbol)
     path = model_path(instrument)
     if not path.exists():
@@ -295,24 +291,6 @@ def predict(bars: np.ndarray, symbol: str = "XAUUSD") -> dict[str, Any]:
 def profile_of(st: dict[str, Any]) -> str:
     """The saved model's size (cepat when it was made before there were two)."""
     return str(st.get("profile") or (st.get("trained") or {}).get("profile") or "cepat")
-
-
-def base_guesses(bars: np.ndarray, path: Path, oof: Path | None = None) -> np.ndarray:
-    """Every bar's guesses, float32 [N, targets, 3] in ATR: the start the GPT learns its corrections from. With ``oof``
-    (made by ``out_of_fold`` for this model), the bars it covers take its out-of-fold guesses."""
-    _binary()           # a trainer started while the program is being rebuilt waits for it; the worker call alone answers "belum tersedia"
-    with tempfile.TemporaryDirectory(prefix="candle-base-") as tmp:
-        out = Path(tmp) / "base.f32"
-        found = guesses(path, bars, out, timeout=600)
-        targets = int(found["horizon"]) * 3
-        base = np.fromfile(out, dtype="<f4").reshape(len(bars), targets, 3)
-    if oof is not None:
-        meta = json.loads(oof.with_suffix(".json").read_text(encoding="utf-8"))
-        covered = int(meta["bars"])
-        if covered > len(bars) or float(bars[covered - 1, 0]) != float(meta["last_time"]):
-            raise RuntimeError(f"tebakan out-of-fold di {oof} bukan untuk bar ini: mulai ulang dari nol (--fresh)")
-        base[:covered] = np.fromfile(oof, dtype="<f4").reshape(covered, targets, 3)
-    return base
 
 
 def oof_ready(instrument: str) -> bool:
@@ -343,7 +321,7 @@ def out_of_fold(instrument: str, threads: int = 0) -> Path:
         if done.returncode != 0:
             raise RuntimeError(f"tebakan out-of-fold Rust gagal: {(done.stderr or done.stdout).strip()[:500]}")
         report = json.loads(done.stdout)
-        if in_front:                                    # keep the real bars' guesses: the GPT reads the real store only
+        if in_front:                                    # keep the real bars' guesses: the learner's rows are real bars only
             per_bar = int(report["horizon"]) * 3 * 3 * 4
             with open(raw, "rb") as src, open(out, "wb") as dst:
                 src.seek(in_front * per_bar)

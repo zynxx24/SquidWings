@@ -2,9 +2,9 @@
 Claude teaches them until the council's analysis is Claude's.
 
 Every seat is the trading LLM (``llm_trader``) with a lens: the trend, a reversal, the price levels, the clock, the news, the
-macro picture, the quant brain, the candle model, momentum, similar past moments, risk, and a skeptic. A seat reads the facts
+macro picture, the Rust model, the candle model, momentum, similar past moments, risk, and a skeptic. A seat reads the facts
 of its lens only (``SEATS``), so twelve calls give twelve views rather than one view twelve times. A seat whose own facts are
-missing (no candle model, no macro series, a brain that is not trained) is not asked.
+missing (no candle model, no macro series, no Rust model yet) is not asked.
 
 Claude is the teacher, run headless on this machine (``claude_bridge.ClaudeCliTrader``) in the same round. It reads all the
 evidence the seats read, the chart data and the free news alike, and answers by a method of its own: a chance on the buy
@@ -39,11 +39,10 @@ earned. The live weights mix the books by ``exp(meta * score)``, meta ``META_ETA
 weights more.
 
 The record is honest about chance: beside the council stand a coin (the mean of the buy and the sell), always buy and always
-sell, on the same rounds. Real orders (auto trade mode "dewan") need the gate: ``GATE_TRADES`` closed council trades, and at
-most ``GATE_MAX_LOSSES`` losses among the last ``GATE_TRADES``. There is no backtest on history: the model may know old
-prices, so only rounds asked live count.
+sell, on the same rounds. Real orders are decided elsewhere (``ai_trading``), on the test trades that really followed from a
+round. There is no backtest on history: the model may know old prices, so only rounds asked live count.
 
-One round per bar, shared by the loop and the auto trade (``round_for_bar``), and the model calls per day are capped. The
+One round per bar, shared by the loop and the AI trading run (``round_for_bar``), and the model calls per day are capped. The
 rounds, the weights and the rules live in ``FOLDER/rounds-<symbol>-<timeframe>.json`` (the newest ``KEEP`` rounds), the
 settings in ``FOLDER/config.json``. ``TRADING_COUNCIL=off`` keeps the loop from starting.
 """
@@ -68,8 +67,15 @@ from typing import Any
 
 import numpy as np
 
-from addons.trading.quant import analyst, claude_bridge, freedata, memory, riskmath, sessions
-from addons.trading.quant import brain as brain_mod
+from addons.trading.quant import (
+    claude_bridge,
+    evidence,
+    freedata,
+    market_view,
+    memory,
+    riskmath,
+    sessions,
+)
 from brain.utils.logger import get_logger
 from brain.utils.platform_compat import ProcessLock
 
@@ -94,6 +100,7 @@ RULE_CHARS = 300
 COACH_MAX = 6                         # rule changes Claude may make to the seats in one round
 REVIEW_ROUNDS = 2                     # rounds whose differences Claude reviews in one round
 RULE_LOG_KEEP = 200
+LESSONS_MAX = 3                       # lessons from ended test trades a seat reads at once (``trade_court`` writes and drops them)
 THRESHOLD = 0.2           # the net vote a side needs
 QUORUM = 8                # the seats that must answer for the council to take a side
 WORKERS = 6               # model calls at once: four at once answered no slower than one alone (measured 2026-12-15)
@@ -136,8 +143,8 @@ SEATS: tuple[dict[str, Any], ...] = (
     {"key": "makro", "label": "Makro", "facts": ("macro", "daily"),
      "lens": "Macro: real yields, breakevens, the dollar, VIX, stocks and futures positioning. For gold, rising real yields "
              "and a rising dollar weigh on it, fear (VIX up, stocks down) supports it."},
-    {"key": "kuant", "label": "Kuant", "facts": ("brain", "plan_math"),
-     "lens": "Quant: the neural brain's chances and expected value for each plan, and its exam on days it never saw. "
+    {"key": "kuant", "label": "Kuant", "facts": ("model", "plan_math"),
+     "lens": "Quant: the Rust model's chances and expected value for each plan, and its exam on weeks it never saw. "
              "Trust its numbers only when the exam passed; otherwise wait."},
     {"key": "candle", "label": "Model candle", "facts": ("candle_model",),
      "lens": "The candle model's forecast of the next hour of M5 candles. Take a side from it only when its exam says the "
@@ -152,14 +159,14 @@ SEATS: tuple[dict[str, Any], ...] = (
      "lens": "Risk manager: you judge whether a trade is worth taking, not which way the market goes. Room to the next "
              "level in a direction (levels.room_up_atr for a buy, levels.room_down_atr for a sell) of at least "
              "exits.target_atr, a spread small against the stop, and no high-impact release soon only allow a side; they "
-             "never choose it. The side comes from plan_math, the brain's chances for its own plans, and only when "
-             "brain_exam_passed is true: take a side when its plan's chance clears exits.break_even_win_rate and the "
+             "never choose it. The side comes from plan_math, the model's chances for its own plans, and only when "
+             "model_exam_passed is true: take a side when its plan's chance clears exits.break_even_win_rate and the "
              "room, spread and calendar allow it. Otherwise answer none."},
-    {"key": "skeptis", "label": "Pembantah", "facts": ("candles_short", "brain_best", "news_mood", "daily"),
+    {"key": "skeptis", "label": "Pembantah", "facts": ("candles_short", "model_best", "news_mood", "daily"),
      "lens": "Skeptic: find the strongest case against the obvious trade. Take the side that survives your own "
              "objections; wait when neither does."},
     {"key": CLAUDE_KEY, "label": "Claude", "by": "claude",
-     "facts": ("candles_long", "daily", "momentum", "levels", "time", "news", "risk_news", "macro", "brain", "plan_math",
+     "facts": ("candles_long", "daily", "momentum", "levels", "time", "news", "risk_news", "macro", "model", "plan_math",
                "history", "candle_model"),
      "lens": "The teacher: all the evidence read as chances (p_buy, p_sell, the expected R of each side against the "
              "break-even) under rules of its own, and the answer key for every lens."},
@@ -173,9 +180,10 @@ PARTS: dict[str, tuple[str, ...]] = {"grafik": tuple(k for k in LENS_KEYS if k n
 # one fact of its own name), so Claude can key each seat on what that seat saw.
 READS = {"candles_long": "last_candles (24)", "candles": "last_candles (the last 12)", "candles_short": "last_candles (the last 6)",
          "news": "news_mood, news_brief, high_impact_soon, next_high_impact", "risk_news": "high_impact_soon, next_high_impact",
-         "brain_best": "brain.best_buy, brain.best_sell, brain.exam.passed", "plan_math": "plan_math, brain_exam_passed",
+         "model_best": "model.best_buy, model.best_sell, model.exam.passed", "plan_math": "plan_math, model_exam_passed",
          "history": "similar_past, similar_count, conditions_now, regime_now, unusual_now"}
 FACTS_KEEP = 200                      # rounds whose seat facts are kept, so the seats can be asked again on them (``replay``)
+OWN_FACTS = ("my_record", "my_weight", "coach_notes", "trade_lessons")    # a seat's facts about itself, not the market
 DRILL = "latihan"                     # the "timeframe" the drills on past moments are stored under (``council_drill``)
 
 SYSTEM = (
@@ -185,7 +193,8 @@ SYSTEM = (
     "(in ATR), closed at whichever is touched first or at the end of the hold. It only pays when it is right more often "
     "than exits.break_even_win_rate. A none neither wins nor loses. 'my_record' is how your own votes ended, and your "
     "weight on the council follows it: keep what won, change what lost. 'coach_notes' are rules your teacher wrote after "
-    "your reading of your evidence differed from the teacher's: apply them unless your facts clearly say otherwise. Confidence is "
+    "your reading of your evidence differed from the teacher's: apply them unless your facts clearly say otherwise. "
+    "'trade_lessons' are what you wrote yourself after test trades ended: weigh them the same way. Confidence is "
     "your chance that the target comes before the stop; take a side only when that chance is above "
     "exits.break_even_win_rate, otherwise answer none. Answer with JSON only: "
     '{"side": "buy" | "sell" | "none", "confidence": 0.0-1.0, "why": "at most 20 words in plain Indonesian, no dashes"}'
@@ -245,7 +254,7 @@ def system_for(seat: dict[str, Any]) -> str:
 
 
 def claude_on(cfg: dict[str, Any]) -> bool:
-    """Whether the Claude seat sits: the card's switch, and ``TRADING_COUNCIL_CLAUDE`` (off in the tests)."""
+    """Whether the Claude seat sits: the page's switch, and ``TRADING_COUNCIL_CLAUDE`` (off in the tests)."""
     return bool(cfg.get("claude", True)) and os.getenv("TRADING_COUNCIL_CLAUDE", "on").strip().lower() not in (
         "off", "0", "false", "no")
 
@@ -318,7 +327,7 @@ _round_locks: dict[tuple[str, str], threading.Lock] = {}
 
 
 def _round_lock(symbol: str, timeframe: str) -> threading.Lock:
-    """One round at a time per symbol and timeframe, so the loop and the auto trade never ask the same bar twice."""
+    """One round at a time per symbol and timeframe, so the loop and the AI trading run never ask the same bar twice."""
     with _guard:
         if len(_round_locks) > 64:          # symbols come and go; only the ones sitting now must keep their lock
             for key in [k for k, lk in _round_locks.items() if not lk.locked()]:
@@ -368,8 +377,10 @@ def load(symbol: str, timeframe: str, folder: Path | None = None) -> dict[str, A
     book = book if isinstance(book, dict) else raw          # before the book was shared, each timeframe kept its own
     rules = book.get("rules") if isinstance(book.get("rules"), dict) else {}
     log = book.get("rule_log") if isinstance(book.get("rule_log"), list) else []
+    lessons = book.get("lessons") if isinstance(book.get("lessons"), dict) else {}
     return {"weights": {k: _num(weights.get(k), 1.0) for k in SEAT_KEYS}, "rounds": [r for r in rounds if isinstance(r, dict)],
             "rules": {k: [x for x in (rules.get(k) or []) if isinstance(x, dict)] for k in SEAT_KEYS},
+            "lessons": {k: [x for x in (lessons.get(k) or []) if isinstance(x, dict)] for k in LENS_KEYS},
             "rule_log": [x for x in log if isinstance(x, dict)],
             "learning": raw.get("learning") if isinstance(raw.get("learning"), dict) else None}
 
@@ -381,7 +392,7 @@ def _save(symbol: str, timeframe: str, state: dict[str, Any], folder: Path | Non
 
 def _save_rules(symbol: str, state: dict[str, Any], folder: Path | None) -> None:
     """Write the symbol's rule book. Only under ``rules_held``: a drill run in another process teaches the same book."""
-    _write(_rules_path(symbol, folder), {"rules": state.get("rules") or {},
+    _write(_rules_path(symbol, folder), {"rules": state.get("rules") or {}, "lessons": state.get("lessons") or {},
                                          "rule_log": (state.get("rule_log") or [])[-RULE_LOG_KEEP:]})
 
 
@@ -401,6 +412,19 @@ def rules_held(symbol: str, folder: Path | None = None, wait_s: float = 30.0) ->
         lock.release()
 
 
+@contextlib.contextmanager
+def books_held(symbol: str, folder: Path | None = None) -> Iterator[None]:
+    """Hold the rule book against this process's rounds and every other process, to change it outside a round."""
+    with _file_lock, rules_held(symbol, folder):
+        yield
+
+
+def in_parallel[T](work: Callable[[str], T], seats: tuple[str, ...]) -> list[T]:
+    """``work`` for every seat, ``WORKERS`` at a time, the results in seat order."""
+    with ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="council-court") as pool:
+        return list(pool.map(work, seats))
+
+
 def _keep_facts(symbol: str, timeframe: str, round_id: str, facts: dict[str, Any], folder: Path | None) -> None:
     """The facts each seat of a round read, for ``replay``; the newest ``FACTS_KEEP`` rounds are kept."""
     where = _facts_dir(symbol, timeframe, folder)
@@ -415,10 +439,37 @@ def find(symbol: str, timeframe: str, bar: float, folder: Path | None = None) ->
     return next((r for r in reversed(load(symbol, timeframe, folder)["rounds"]) if _num(r.get("bar"), -1.0) == bar), None)
 
 
+def rule_key(rule: dict[str, Any]) -> str:
+    """A rule as it was worded at one time: an edited rule keeps its id and starts a record of its own."""
+    return f"{rule.get('id')}@{int(_num(rule.get('at'), 0.0))}"
+
+
+def note_calls(calls: int, now: float, folder: Path | None = None) -> None:
+    """Count model calls the seats spent outside a round (reading an ended test trade) against the day's budget."""
+    day = str(int(now // 86400))
+    path = (folder or FOLDER) / "extra-calls.json"
+    with _file_lock:
+        _write(path, {day: _extra_calls(int(day), folder) + int(calls)})
+
+
+def _extra_calls(day: int, folder: Path | None) -> int:
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        return int(_num(json.loads(((folder or FOLDER) / "extra-calls.json").read_text(encoding="utf-8")).get(str(day)), 0.0))
+    return 0
+
+
+def facts_of(symbol: str, timeframe: str, round_id: str, folder: Path | None = None) -> dict[str, Any]:
+    """What each seat of a round read, by seat; empty when the round's facts are no longer kept."""
+    with contextlib.suppress(OSError, ValueError):
+        kept = json.loads((_facts_dir(symbol, timeframe, folder) / f"{round_id}.json").read_text(encoding="utf-8"))
+        return kept if isinstance(kept, dict) else {}
+    return {}
+
+
 def calls_today(now: float | None = None, folder: Path | None = None) -> int:
-    """Model calls spent today (UTC) by every council on this machine."""
+    """Model calls spent today (UTC) by every council on this machine, its rounds and its readings of ended trades."""
     day = int((time.time() if now is None else now) // 86400)
-    used = 0
+    used = _extra_calls(day, folder)
     for path in (folder or FOLDER).glob("rounds-*.json"):
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
@@ -435,7 +486,7 @@ def _budget_problem(now: float, limit: int, folder: Path | None) -> str:
     if used + len(SEATS) <= limit:
         return ""
     return (f"Anggaran panggilan hari ini habis: {used} dari {limit} terpakai, satu ronde {len(SEATS)} panggilan. "
-            "Naikkan batasnya di kartu Dewan atau tunggu hari berikutnya (UTC).")
+            "Naikkan batasnya di data/council/config.json (max_calls_day) atau tunggu hari berikutnya (UTC).")
 
 
 # ── the facts each seat reads ────────────────────────────────────────────────
@@ -493,15 +544,17 @@ def macro_block(symbol: str, now: float) -> dict[str, Any]:
 
 def facts_pool(context: dict[str, Any], bars: list[dict[str, float]], atr: float, offset: float, symbol: str,
                now: float) -> dict[str, dict[str, Any]]:
-    """Every group of facts a seat may read, from the analyst's context (``analyst.build_context``) and the bars."""
-    brain = context.get("brain") or {}
-    ok = bool(brain.get("ok"))
-    exam = brain.get("exam") or {}
+    """Every group of facts a seat may read, from ``evidence.build_context`` and the bars. The past moments
+    (``history``) come without a Rust model; the groups that quote the model wait for one."""
+    market = context.get("market") or {}
+    seen = bool(market.get("ok"))
+    ok = seen and bool(market.get("model"))
+    exam = market.get("exam") or {}
     news = {k: context.get(k) for k in ("news_mood", "high_impact_soon", "next_high_impact", "news_brief")}
     return {
-        "candles_long": {"last_candles": analyst.candles(bars, atr, count=24, offset=offset)},
-        "candles": {"last_candles": analyst.candles(bars, atr, count=12, offset=offset)},
-        "candles_short": {"last_candles": analyst.candles(bars, atr, count=6, offset=offset)},
+        "candles_long": {"last_candles": evidence.candles(bars, atr, count=24, offset=offset)},
+        "candles": {"last_candles": evidence.candles(bars, atr, count=12, offset=offset)},
+        "candles_short": {"last_candles": evidence.candles(bars, atr, count=6, offset=offset)},
         "daily": _only(daily=context.get("daily")),
         "momentum": _only(momentum=momentum(bars, atr)),
         "levels": _only(levels=context.get("levels")),
@@ -510,13 +563,13 @@ def facts_pool(context: dict[str, Any], bars: list[dict[str, float]], atr: float
         "risk_news": _only(high_impact_soon=news["high_impact_soon"], next_high_impact=news["next_high_impact"]),
         "news_mood": _only(news_mood=news["news_mood"]),
         "macro": _only(macro=macro_block(symbol, now)),
-        "brain": _only(brain={k: brain.get(k) for k in ("exam", "brain_would_trade", "entry_threshold_atr", "plans_ranked",
-                                                       "best_buy", "best_sell", "p_target_calibration")}) if ok else {},
-        "brain_best": _only(brain={"best_buy": brain.get("best_buy"), "best_sell": brain.get("best_sell"),
+        "model": _only(model={k: market.get(k) for k in ("exam", "model_would_trade", "entry_threshold_atr", "plans_ranked",
+                                                        "best_buy", "best_sell")}) if ok else {},
+        "model_best": _only(model={"best_buy": market.get("best_buy"), "best_sell": market.get("best_sell"),
                                    "exam_passed": exam.get("passed")}) if ok else {},
-        "plan_math": _only(plan_math=context.get("plan_math"), brain_exam_passed=bool(exam.get("passed")) if ok else None),
-        "history": _only(**{k: brain.get(k) for k in ("similar_past", "similar_count", "conditions_now", "regime_now",
-                                                      "unusual_now")}) if ok else {},
+        "plan_math": _only(plan_math=context.get("plan_math"), model_exam_passed=bool(exam.get("passed")) if ok else None),
+        "history": _only(**{k: market.get(k) for k in ("similar_past", "similar_count", "conditions_now", "regime_now",
+                                                       "unusual_now")}) if seen else {},
         "candle_model": _only(candle_model=context.get("candle_model")),
     }
 
@@ -551,7 +604,7 @@ def _close(trader: Any) -> None:
 
 
 def _failure(text: str, trader: Any) -> str:
-    """A seat's failure in words for the card. A timeout says how long the seat waited."""
+    """A seat's failure in words for the page. A timeout says how long the seat waited."""
     if text.startswith("TimeoutError"):
         waited = _num(getattr(trader, "timeout_s", 0.0), 0.0)
         return f"tidak menjawab dalam {waited:.0f} detik" if waited > 0 else "tidak menjawab tepat waktu"
@@ -899,7 +952,7 @@ def _stats(rs: list[float]) -> dict[str, Any]:
 
 
 def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], Any], *, now: float, offset: float, bar: float,
-        news: Callable[[], dict[str, Any] | None] | None = None, brain: Any = None, folder: Path | None = None,
+        news: Callable[[], dict[str, Any] | None] | None = None, market: Any = None, folder: Path | None = None,
         claude: Callable[[], Any] | None = None) -> dict[str, Any]:
     """Hold one round now: read the market once, ask the seats and Claude, count the seats' votes and compare them with
     Claude's analysis. The virtual buy and sell enter at the quote read once the votes are in, as an order would after a
@@ -915,10 +968,11 @@ def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], 
     bars = memory.resample(base, seconds, now + offset)
     if len(bars) < MIN_BARS:
         raise CouncilError(f"Riwayat {symbol} {timeframe} baru {len(bars)} bar, dewan butuh {MIN_BARS}.")
-    brain = brain or brain_mod.get_brain(symbol, timeframe)
+    market = market or market_view.get_market(symbol, timeframe)
     try:
-        view = brain.analyse(backend, now=now + offset, base=base, spread=ask - bid)
-    except Exception as exc:  # noqa: BLE001 - the seats that read the brain sit this round out
+        view = market.analyse(backend, now=now + offset, base=base, spread=ask - bid)
+    except Exception as exc:  # noqa: BLE001 - the seats that read the model and the past sit this round out
+        logger.warning(f"[council] {symbol} {timeframe}: market view: {type(exc).__name__}: {exc}")
         view = {"ok": False, "reason": f"error: {exc}"[:200]}
     atr = _num(view.get("atr"), 0.0) if view.get("ok") else 0.0
     atr = atr if atr > 0 else atr_of(bars)
@@ -928,9 +982,9 @@ def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], 
     if news is not None:
         with contextlib.suppress(Exception):
             news_view = news()
-    picture = analyst.consider(symbol, timeframe, bars, now, price=(bid + ask) / 2, digits=digits, offset=offset)
-    context = analyst.build_context(view, symbol=symbol, timeframe=timeframe, bid=bid, ask=ask, now=now, bars=bars,
-                                    news=news_view, plans=[], considerations=picture, offset=offset)
+    picture = evidence.consider(symbol, timeframe, bars, now, price=(bid + ask) / 2, digits=digits, offset=offset)
+    context = evidence.build_context(view, symbol=symbol, bid=bid, ask=ask, now=now, bars=bars, news=news_view,
+                                     considerations=picture, offset=offset)
     state = load(symbol, timeframe, folder)
     weights, records = state["weights"], seat_records(state["rounds"])
     pool, common = facts_pool(context, bars, atr, offset, symbol, now), common_facts(symbol, timeframe, bid, ask, atr, now)
@@ -940,7 +994,7 @@ def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], 
     for seat in SEATS:
         key, own = seat["key"], seat_facts(seat, pool)
         if key == CLAUDE_KEY and not with_claude:
-            asked.append((seat, None, "Claude dimatikan di kartu dewan"))
+            asked.append((seat, None, "Claude dimatikan di setelan dewan"))
             continue
         if own is None:
             asked.append((seat, None, "tidak ada data untuk sudut pandang ini"))
@@ -953,6 +1007,8 @@ def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], 
             facts["my_weight"] = round(weights[key], 3)
             if state["rules"].get(key):
                 facts["coach_notes"] = [x["text"] for x in state["rules"][key]]
+            if state["lessons"].get(key):
+                facts["trade_lessons"] = [x["text"] for x in state["lessons"][key]]
         asked.append((seat, facts, ""))
     votes = ask_seats(asked, make_trader, claude=claude or make_claude, probe=seats_were_down(state["rounds"]))
     decided_at = now + (time.time() - started)          # ``now`` may be a test's clock: the round's own time is added
@@ -967,19 +1023,20 @@ def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], 
             "decided_at": round(decided_at, 3), "bar_offset": offset,
             "hold_until": decided_at + memory.HOLD_BARS[timeframe] * seconds, "bid": bid, "ask": ask,
             "atr": round(atr, 6), "digits": digits, "stop_atr": STOP_ATR, "target_atr": TARGET_ATR,
-            "brain_ok": bool(view.get("ok")), "votes": votes, "weights": {k: round(w, 4) for k, w in weights.items()},
+            "model_ok": bool(view.get("model_ok")), "votes": votes, "weights": {k: round(w, 4) for k, w in weights.items()},
             **counted, "compare": compare(votes, counted["decision"], weights),
             "calls": sum(int(v.get("calls", 0)) for v in votes),
             "cost_usd": round(sum(_num(v.get("cost_usd"), 0.0) for v in votes), 6),
             "model": next((v["model"] for v in votes if v.get("model") and v.get("seat") != CLAUDE_KEY), ""),
             "took_s": round(time.time() - started, 1), "virtual": virtual, "scored": False, "reviews": reviews,
+            "rules_used": {k: [rule_key(x) for x in (*state["rules"].get(k, []), *state["lessons"].get(k, []))] for k in LENS_KEYS},
             "_facts": {seat["key"]: facts for seat, facts, _ in asked if facts is not None and seat["key"] != CLAUDE_KEY}}
 
 
 def round_for_bar(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], Any], *,
-                  news: Callable[[], dict[str, Any] | None] | None = None, now: float | None = None, brain: Any = None,
+                  news: Callable[[], dict[str, Any] | None] | None = None, now: float | None = None, market: Any = None,
                   folder: Path | None = None, max_calls_day: int | None = None) -> dict[str, Any]:
-    """The council's round on the bar that closed last: the one already held when the loop or the auto trade asked this bar
+    """The council's round on the bar that closed last: the one already held when the loop or the AI trading run asked this bar
     before, else a new one, stored. ``now`` is the wall clock. Raises CouncilError with a reason the panel can show."""
     if timeframe not in memory.TIMEFRAMES:
         raise CouncilError(f"Timeframe dewan: {', '.join(memory.TIMEFRAMES)}.")
@@ -995,7 +1052,7 @@ def round_for_bar(backend: Any, symbol: str, timeframe: str, make_trader: Callab
         problem = _budget_problem(now, limit, folder)
         if problem:
             raise CouncilError(problem)
-        held = sit(backend, symbol, timeframe, make_trader, now=now, offset=offset, bar=bar, news=news, brain=brain, folder=folder)
+        held = sit(backend, symbol, timeframe, make_trader, now=now, offset=offset, bar=bar, news=news, market=market, folder=folder)
         facts = held.pop("_facts", None) or {}
         with _file_lock, rules_held(symbol, folder):
             state = load(symbol, timeframe, folder)
@@ -1165,7 +1222,7 @@ def _follow(held: dict[str, Any], bars: list[dict[str, float]]) -> bool:
         v = held["virtual"][name]
         if v.get("status") != "open":
             continue
-        end = analyst.follow(side, v["entry"], v["stop"], v["target"], made, until, float(held["atr"]), spread, bars)
+        end = evidence.follow(side, v["entry"], v["stop"], v["target"], made, until, float(held["atr"]), spread, bars)
         if end:
             r = end["result_atr"] / stop_atr if end.get("result_atr") is not None else 0.0
             v.update(status=end["status"], exit=end["exit"], closed_at=end["closed_at"] - offset, r=round(r, 3))
@@ -1210,16 +1267,11 @@ def update(symbol: str, timeframe: str, bars: list[dict[str, float]], folder: Pa
 
 
 def record(state: dict[str, Any]) -> dict[str, Any]:
-    """The council's honest record: its trades, the gate, the same rounds read as a coin, always buy and always sell,
+    """The council's honest record: its trades, the same rounds read as a coin, always buy and always sell,
     and every seat's own results."""
     scored = [r for r in state["rounds"] if r.get("scored")]
     trades = [r for r in scored if r.get("decision") in ("buy", "sell") and r.get("council_r") is not None]
     rs = [float(r["council_r"]) for r in trades]
-    losses = sum(1 for x in rs[-GATE_TRADES:] if x < 0)
-    passed = len(rs) >= GATE_TRADES and losses <= GATE_MAX_LOSSES
-    why = (f"baru {len(rs)} dari {GATE_TRADES} transaksi simulasi selesai" if len(rs) < GATE_TRADES else
-           f"lolos: {losses} rugi di {GATE_TRADES} transaksi terakhir, batasnya {GATE_MAX_LOSSES}" if passed else
-           f"{losses} rugi di {GATE_TRADES} transaksi terakhir, batasnya {GATE_MAX_LOSSES}")
 
     def baseline(rounds: list[dict[str, Any]]) -> dict[str, Any]:
         if not rounds:
@@ -1236,68 +1288,19 @@ def record(state: dict[str, Any]) -> dict[str, Any]:
         seats.append({"key": seat["key"], "label": seat["label"], "weight": round(state["weights"][seat["key"]], 3),
                       **_stats(taken), "waits": sum(1 for v in mine if v.get("side") == "none"),
                       "silent": sum(1 for v in mine if v.get("side") is None)})
-    return {"council": _stats(rs), "gate": {"passed": passed, "trades": len(rs), "needed": GATE_TRADES, "losses_last": losses,
-                                            "max_losses": GATE_MAX_LOSSES, "why": why},
+    return {"council": _stats(rs),
             "baseline_all": baseline(scored), "baseline_same": baseline(trades), "seats": seats,
             "rounds": len(state["rounds"]), "scored": len(scored), "learning": state.get("learning"),
             "likeness": likeness(state["rounds"])}
 
 
-def gate(symbol: str, timeframe: str, folder: Path | None = None) -> dict[str, Any]:
-    """Whether the council's simulated record allows real orders (``GATE_TRADES`` trades, at most ``GATE_MAX_LOSSES`` lost)."""
-    found: dict[str, Any] = record(load(symbol, timeframe, folder))["gate"]
-    return found
-
-
-# ── what the panel reads ─────────────────────────────────────────────────────
+# ── rounds in the background ─────────────────────────────────────────────────
 _loop_state: dict[str, Any] = {"note": "", "error": "", "at": 0.0}
 
 
-def _brief(held: dict[str, Any]) -> dict[str, Any]:
-    v = held.get("virtual") or {}
-    return {k: held.get(k) for k in ("id", "bar", "asked_at", "decided_at", "took_s", "decision", "net", "answered",
-                                     "council_r", "scored", "calls", "cost_usd", "why", "bar_offset")} | {
-        "buy_r": (v.get("buy") or {}).get("r"), "sell_r": (v.get("sell") or {}).get("r"),
-        "rule_changes": len(held.get("rule_changes") or []), "claude": (held.get("compare") or {}).get("claude"),
-        "claude_own": (held.get("compare") or {}).get("claude_own"), "same": (held.get("compare") or {}).get("same")}
-
-
-def status(symbol: str, timeframe: str, *, limit: int = 12, folder: Path | None = None, now: float | None = None) -> dict[str, Any]:
-    """Everything the card shows: the settings, the last round with its votes, the recent rounds, the record and the gate,
-    the calls spent today, and what the loop did last."""
-    state = load(symbol, timeframe, folder)
-    cfg = load_config(folder)
-    rounds = state["rounds"]
-    lock = _round_locks.get((symbol, timeframe))
-    return {"symbol": symbol, "timeframe": timeframe, "config": cfg,
-            "watching": bool(cfg["enabled"] and cfg["symbol"] == symbol and cfg["timeframe"] == timeframe),
-            "seats": [{"key": s["key"], "label": s["label"]} for s in SEATS], "weights": state["weights"],
-            "last": rounds[-1] if rounds else None, "rounds": [_brief(r) for r in reversed(rounds[-limit:])],
-            "record": record(state), "calls_today": calls_today(now, folder), "max_calls_day": cfg["max_calls_day"],
-            "sitting": bool(lock is not None and lock.locked()), "loop": dict(_loop_state), "threshold": THRESHOLD,
-            "quorum": QUORUM, "exits": {"stop_atr": STOP_ATR, "target_atr": TARGET_ATR, "hold_bars": memory.HOLD_BARS[timeframe]},
-            "rules": state["rules"], "rule_log": state["rule_log"][-12:],
-            "claude": {"on": claude_on(cfg), "installed": claude_bridge.cli_binary() is not None}}
-
-
-def ask_now(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], Any], *,
-            news: Callable[[], dict[str, Any] | None] | None = None, now: float | None = None, folder: Path | None = None) -> dict[str, Any]:
-    """Hold a round on the bar that closed last, in the background, and return at once. Raises CouncilError when this bar
-    was decided already, a round is sitting, or the day's calls are spent."""
-    if timeframe not in memory.TIMEFRAMES:
-        raise CouncilError(f"Timeframe dewan: {', '.join(memory.TIMEFRAMES)}.")
-    now = time.time() if now is None else now
-    seconds = memory.TIMEFRAMES[timeframe]
-    bar = float(memory.bar_now(backend, symbol, now) // seconds * seconds)
-    if find(symbol, timeframe, bar, folder) is not None:
-        raise CouncilError("Bar ini sudah diputuskan dewan. Ronde berikutnya setelah bar ini tutup.")
-    if _round_lock(symbol, timeframe).locked():
-        raise CouncilError("Dewan sedang bersidang. Hasilnya muncul sebentar lagi.")
-    problem = _budget_problem(now, int(load_config(folder)["max_calls_day"]), folder)
-    if problem:
-        raise CouncilError(problem)
-    _sit_in_background(backend, symbol, timeframe, make_trader, bar=bar, news=news, now=now, folder=folder, said="ronde dari tombol")
-    return {"started": True, "bar": bar}
+def loop_state() -> dict[str, Any]:
+    """What the loop did last and what went wrong, in words for the page."""
+    return dict(_loop_state)
 
 
 # The last round each (symbol, timeframe) started in the background: its bar, its thread, and why it failed.
@@ -1312,7 +1315,7 @@ def _sit_in_background(backend: Any, symbol: str, timeframe: str, make_trader: C
         try:
             held = round_for_bar(backend, symbol, timeframe, make_trader, news=news, now=now, folder=folder)
             _loop_state.update(note=f"{said}: {SIDE_WORDS.get(held['decision'], held['decision'])}", error="", at=time.time())
-        except Exception as exc:  # noqa: BLE001 - said on the card, and to the auto trade waiting for this bar
+        except Exception as exc:  # noqa: BLE001 - said on the page, and to the AI trading run waiting for this bar
             with _guard:
                 entry["error"] = str(exc)[:300] or type(exc).__name__
             _loop_state.update(error=str(exc)[:300], at=time.time())
@@ -1326,7 +1329,7 @@ def _sit_in_background(backend: Any, symbol: str, timeframe: str, make_trader: C
 def round_when_ready(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], Any], *,
                      news: Callable[[], dict[str, Any] | None] | None = None, now: float | None = None,
                      folder: Path | None = None) -> dict[str, Any]:
-    """For the auto trade, which has a position to manage and must not wait minutes for slow seats: the round on the bar
+    """For the AI trading run, which has a position to manage and must not wait minutes for slow seats: the round on the bar
     that closed last once it is stored. Until then ``{"sitting": True}``, starting the round in the background when no one
     has (the loop may be off), or ``{"error": ...}`` when this bar's round could not be held."""
     if timeframe not in memory.TIMEFRAMES:
@@ -1344,7 +1347,7 @@ def round_when_ready(backend: Any, symbol: str, timeframe: str, make_trader: Cal
     if tried.get("bar") == bar:
         return {"error": tried["error"]} if tried.get("error") else {"sitting": True}
     _sit_in_background(backend, symbol, timeframe, make_trader, bar=bar, news=news, now=now, folder=folder,
-                       said="ronde untuk auto trade")
+                       said="ronde untuk AI trading")
     return {"sitting": True}
 
 
@@ -1360,7 +1363,7 @@ def enabled() -> bool:
 def step(backend: Any, make_trader: Callable[[int], Any], news_for: Callable[[str], dict[str, Any] | None], *,
          now: float | None = None, folder: Path | None = None) -> str:
     """One look of the loop: score the rounds that ended, then hold a round when the watched bar has just closed. Returns
-    what it did, in words for the card."""
+    what it did, in words for the page."""
     cfg = load_config(folder)
     if not cfg["symbol"]:
         return "mati"
@@ -1393,7 +1396,7 @@ def _loop(backend: Callable[[], Any], make_trader: Callable[[int], Any], news_fo
         try:
             note = step(backend(), make_trader, news_for)
             _loop_state.update(note=note, error="", at=time.time())
-        except Exception as exc:  # noqa: BLE001 - the loop outlives any single failure; the card shows it
+        except Exception as exc:  # noqa: BLE001 - the loop outlives any single failure; the page shows it
             if not isinstance(exc, CouncilError):
                 logger.warning(f"[council] {type(exc).__name__}: {exc}")
             _loop_state.update(error=str(exc)[:300], at=time.time())
@@ -1401,7 +1404,7 @@ def _loop(backend: Callable[[], Any], make_trader: Callable[[int], Any], news_fo
 
 
 def start(backend: Callable[[], Any], make_trader: Callable[[int], Any], news_for: Callable[[str], dict[str, Any] | None]) -> bool:
-    """Start the loop once. False when it is switched off or already running. It asks nothing until the card turns it on."""
+    """Start the loop once. False when it is switched off or already running. It asks nothing until the page turns it on."""
     global _thread
     if not enabled() or (_thread and _thread.is_alive()):
         return False
@@ -1415,5 +1418,5 @@ def stop() -> None:
     _stop.set()
 
 
-__all__ = ["SEATS", "CouncilError", "round_for_bar", "round_when_ready", "update", "record", "gate", "status", "ask_now", "step",
-           "start", "stop", "load_config", "save_config", "tally", "hedge", "learn", "apply_rules", "claude_extras"]
+__all__ = ["SEATS", "CouncilError", "round_for_bar", "round_when_ready", "update", "record", "step", "start", "stop", "load_config",
+           "save_config", "tally", "hedge", "learn", "apply_rules", "claude_extras"]

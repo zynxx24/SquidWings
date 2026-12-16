@@ -58,22 +58,6 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 .page-chat .inspector, .page-chat .member-panel, .page-chat .team-run { border-color: var(--soft-line); }
 
 /* ── Trading ──────────────────────────────────────── */
-.page-trading .top { @apply soft-card; margin: 8px 8px 0; border-radius: 14px; }
-.page-trading .banner { @apply tw-rounded-soft; margin: 8px 8px 0; border: 1px solid var(--soft-line); }
-.page-trading .layout { gap: 8px; padding: 8px; background: var(--bg); }
-.page-trading .left, .page-trading .center, .page-trading .bottom, .page-trading .right { @apply soft-card; border-radius: 14px; }
-.page-trading .left, .page-trading .center, .page-trading .bottom { overflow: hidden; }
-.page-trading .splitter { background: transparent; border-radius: 999px; margin: 0 40%; }
-.page-trading .splitter:hover, .page-trading .splitter.drag { background: color-mix(in srgb, var(--accent) 45%, transparent); }
-.page-trading .pane { border-bottom-color: var(--soft-line); }
-.page-trading .pane:last-child { border-bottom: 0; }
-.page-trading .dialog { @apply tw-shadow-lift; border-radius: 18px; border-color: var(--soft-line); }
-.page-trading .modal { backdrop-filter: blur(2px); }
-.page-trading .previewbox { @apply tw-rounded-soft; border-color: var(--soft-line); }
-.page-trading input, .page-trading select { border-radius: 10px; border-color: var(--soft-line-strong); }
-.page-trading input:focus, .page-trading select:focus { box-shadow: var(--soft-ring); }
-.page-trading th, .page-trading td { border-bottom-color: var(--soft-line); }
-@media (max-width: 1000px) { .page-trading .layout { padding: 8px; } }
 
 /* ── Router ───────────────────────────────────────── */
 .page-router .card { @apply soft-card; padding: 18px 20px; }

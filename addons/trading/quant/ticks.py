@@ -1,18 +1,15 @@
 """Records the live quotes the EA sends, because MT4 keeps no second-level history.
 
-A 30-second backtest needs prices inside the minute, and M1 bars cannot show them. So every quote
-goes into one CSV per symbol and day under addons/trading/data/ticks, and ``load_bars`` turns those files
-into short bars. The history starts the day recording starts. There is no way to fetch it backward.
+Prices inside the minute cannot be had later: every quote goes into one CSV per symbol and day under addons/trading/data/ticks,
+from the day recording starts. ``MT4_RECORD_TICKS=0`` stops it.
 """
 
 from __future__ import annotations
 
 import re
-import statistics
 from pathlib import Path
 
 TICK_DIR = Path(__file__).resolve().parents[1] / "data" / "ticks"
-BAR_SECONDS = 5
 
 
 def _safe(symbol: str) -> str:
@@ -70,26 +67,4 @@ def load_saved_series(symbol: str, timeframe: str, folder: Path | None = None) -
     return [rows[t] for t in sorted(rows)]
 
 
-def load_bars(symbol: str, seconds: int = BAR_SECONDS, folder: Path | None = None) -> tuple[list[dict[str, float]], float]:
-    """Bars built from the recorded mid prices, and the median spread. Empty when nothing is recorded."""
-    root = folder or TICK_DIR
-    bars: list[dict[str, float]] = []
-    spreads: list[float] = []
-    for path in sorted(root.glob(f"{_safe(symbol)}-*.csv"), key=lambda p: int(p.stem.rsplit("-", 1)[1])):
-        for line in path.read_text(encoding="utf-8").splitlines():
-            parts = line.split(",")
-            if len(parts) != 3:
-                continue      # a line cut short by a crash
-            seen, bid, ask = float(parts[0]), float(parts[1]), float(parts[2])
-            mid = (bid + ask) / 2
-            spreads.append(ask - bid)
-            t = seen // seconds * seconds
-            if bars and bars[-1]["t"] == t:
-                last = bars[-1]
-                last.update(h=max(last["h"], mid), l=min(last["l"], mid), c=mid, v=last["v"] + 1)
-            else:
-                bars.append({"t": t, "o": mid, "h": mid, "l": mid, "c": mid, "v": 1.0})
-    return bars, statistics.median(spreads) if spreads else 0.0
-
-
-__all__ = ["append", "append_bars", "load_bars", "load_saved_bars", "load_saved_series", "BAR_SECONDS", "TICK_DIR"]
+__all__ = ["append", "append_bars", "load_saved_bars", "load_saved_series", "TICK_DIR"]

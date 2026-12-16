@@ -96,7 +96,7 @@ Semua perintah, suara, video, dan unggah dokumen: [docs/menjalankan.md](docs/men
 
 Mati bawaan, ada di `addons/`, nyalakan dengan `python main.py addon install <nama>` (matikan: `addon remove`).
 
-- **trading:** panel `/trading`, jembatan EA MT4 dan MT5, model kuant dan neural, simulasi, auto trade dengan stop loss ([panduan](docs/trading.md)).
+- **trading:** panel `/trading`, satu tombol Start untuk model Rust dan dewan 12 analis LLM, trade uji dulu sebelum order, jembatan EA MT4 dan MT5 ([panduan](docs/trading.md)).
 - **studio:** editor video motion di browser dengan keyframe, catatan, dan chat revisi.
 - **wifi:** pantau dan atur router Wi-Fi rumah dari jauh. Baru ONT Huawei (diuji di EG8145V5) ([panduan](addons/wifi/README.md)).
 - **ide, game, osint:** IDE untuk file buatan AI, game 3D untuk mabar, dan pencarian jejak digital. Semua add-on: [addons/README.md](addons/README.md).
@@ -154,7 +154,7 @@ Setiap folder punya `README.md` sendiri. Rust untuk logika berat, Python untuk m
 | [Router model](docs/router.md) | Provider, rotasi, model default, pemakaian token |
 | [Tim agent](docs/tim-agent.md) | Langkah, kanvas alur, jadwal, Telegram, database |
 | [Grup AI](docs/grup-ai.md) | Grup chat berisi AI |
-| [Trading](docs/trading.md) | EA MT4, MT5, model kuant, batas risiko |
+| [Trading](docs/trading.md) | AI trading, EA MT4, MT5, batas risiko |
 | [Catatan perubahan](docs/CHANGELOG.md) | Apa yang berubah dan kapan |
 
 ## 🤝 Kontribusi

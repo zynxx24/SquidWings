@@ -1,6 +1,6 @@
-"""Causal features for the M5 model. Every value at bar t uses bars 0..t only.
+"""Causal measurements of a bar series, for ``regime`` and ``confluence``. Every value at bar t uses bars 0..t only.
 
-* ATR (Wilder, 14) and its ratio to the median ATR of the last 100 bars.
+* ATR (Wilder, 14).
 * ADX (Wilder, 14): trend strength, 0..100.
 * VWAP: cumulative typical price times volume, reset at each UTC day. Volume is the
   broker's tick volume (MT5 forex data), so this is a quote-activity VWAP, not a
@@ -18,21 +18,6 @@ from __future__ import annotations
 import datetime as dt
 import math
 import statistics
-from dataclasses import dataclass
-
-
-@dataclass
-class Features:
-    atr: list[float]
-    atr_ratio: list[float]
-    adx: list[float]
-    vwap: list[float]
-    level: list[float]      # Kalman fair price m_t
-    slope: list[float]      # Kalman slope b_t
-    innov: list[float]      # e_t = P_t - H x^-
-    z: list[float]          # Z_t = e_t / sqrt(S_t)
-    htf_bias: list[int] | None = None   # +1 up, -1 down, 0 mixed or unknown (see htf_bias)
-
 
 HTF_PERIOD = 240   # M5 bars: 20 hours, the H1 EMA 20
 HTF_SLOPE_BARS = 12  # one hour
@@ -174,15 +159,3 @@ def htf_bias(closes: list[float], period: int = HTF_PERIOD, slope_bars: int = HT
     return out
 
 
-def compute(bars: list[dict[str, float]]) -> Features:
-    closes = [b["c"] for b in bars]
-    a = wilder_atr(bars)
-    ratio = _nan_list(len(bars))
-    for i in range(len(bars)):
-        window = [x for x in a[max(0, i - 99): i + 1] if x == x]
-        if a[i] == a[i] and len(window) >= 20:
-            med = statistics.median(window)
-            ratio[i] = a[i] / med if med > 0 else float("nan")
-    lvl, slp, inn, z = kalman(closes)
-    return Features(atr=a, atr_ratio=ratio, adx=adx(bars), vwap=vwap_daily(bars),
-                    level=lvl, slope=slp, innov=inn, z=z, htf_bias=htf_bias(closes))

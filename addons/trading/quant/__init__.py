@@ -1,1 +1,1 @@
-"""Quantitative M5 model: causal features, Kalman fair price, Gaussian HMM regime, risk engine, walk-forward backtest."""
+"""AI trading: the Rust model, the council of twelve, the test trades and their hearings (docs/trading.md)."""

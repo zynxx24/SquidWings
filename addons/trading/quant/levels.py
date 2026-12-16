@@ -21,7 +21,7 @@ Two choices make them usable by a machine:
   day: that is the high, low and close the market itself pivots on, and it moves with daylight saving.
 * **Swings are confirmed, never guessed.** A swing high exists only once the price has fallen
   ``SWING_ATR`` ATR from it (a zigzag), so every level at bar t uses bars up to t only and the
-  brain can learn from them without seeing the future.
+  models can learn from them without seeing the future.
 
 A zone's strength is how many *kinds* of level meet there, out of four: pivot (any pivot
 formula), fib (a swing retracement or extension), range (yesterday's or last week's high, low,
@@ -247,7 +247,7 @@ COLUMNS = ("lv_pp", "lv_cam", "lv_fib_frac", "lv_fib_dir", "lv_fib_leg", "lv_fib
 
 
 def feature_columns(bars: list[dict[str, float]], atr: np.ndarray | None = None) -> dict[str, np.ndarray]:
-    """What the brain is told about levels at each bar's close, every distance in ATR.
+    """What a model is told about levels at each bar's close, every distance in ATR.
 
     ``lv_pp`` distance to the daily pivot, ``lv_cam`` place in the Camarilla band (+-1 at R3/S3, +-2 at
     R4/S4), ``lv_fib_frac`` how much of the last leg has been retraced (1 = all of it),
@@ -388,13 +388,6 @@ def compact(view: dict[str, Any], keep: int = 3) -> dict[str, Any]:
     return out
 
 
-def between(view: dict[str, Any], start: float, end: float, *, min_strength: int = 2) -> list[dict[str, Any]]:
-    """The confluence zones a move from ``start`` to ``end`` has to pass through, nearest first."""
-    lo, hi = min(start, end), max(start, end)
-    hit = [z for z in view.get("zones", []) if z["strength"] >= min_strength and lo < z["price"] < hi]
-    return sorted(hit, key=lambda z: abs(z["price"] - start))
-
-
 __all__ = ["RETRACEMENTS", "EXTENSIONS", "PIVOT_KINDS", "GROUPS", "COLUMNS", "fib_retracements", "fib_extensions", "pivots",
            "round_step", "day_frames", "zigzag", "level_matrix", "strengths", "feature_columns", "zones", "snapshot",
-           "compact", "between"]
+           "compact"]

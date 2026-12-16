@@ -387,11 +387,6 @@ def confirm_close(body: ConfirmIn) -> dict[str, Any]:
         profit = result.get("profit", pos.get("profit", 0.0))
         journal.record({"event": "close", "ticket": item["ticket"], "symbol": pos.get("symbol"),
                         "volume": item["volume"], "profit": profit, "backend": b.name})
-        try:   # the streak and daily-loss state must see every closed trade
-            from addons.trading.quant import engine as quant_engine
-            quant_engine.on_close(float(profit), float(_run(b.account)["equity"]))
-        except Exception as exc:  # noqa: BLE001 - the close already happened; a state error must not hide it
-            logger.warning(f"[mt5] risk state not updated after close: {exc}")
     return {"result": result}
 
 

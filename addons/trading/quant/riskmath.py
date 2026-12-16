@@ -123,10 +123,6 @@ def margin(units: float, price: float, leverage: float) -> float:
     return units * price / leverage
 
 
-def compound(capital: float, rate: float, periods: int) -> float:
-    return capital * (1.0 + rate) ** periods
-
-
 # ── how sure: distributions and tests ───────────────────────────────────────
 def _betacf(a: float, b: float, x: float) -> float:
     """Continued fraction of the incomplete beta function (modified Lentz)."""
@@ -190,18 +186,6 @@ def mean_test(values: list[float]) -> dict[str, Any]:
     return {"n": n, "mean": mean, "sd": math.sqrt(var), "t_stat": round(t, 3), "p_value": round(student_p(t, n - 1, two_sided=False), 5)}
 
 
-def mean_test_sums(n: int, total: float, total_sq: float) -> dict[str, Any]:
-    """``mean_test`` from running sums, for a record that does not keep every trade."""
-    if n < 2:
-        return {"n": n, "t_stat": None, "p_value": None}
-    mean = total / n
-    var = max(0.0, (total_sq - n * mean * mean) / (n - 1))
-    if var <= 0:
-        return {"n": n, "t_stat": None, "p_value": None}
-    t = mean / math.sqrt(var / n)
-    return {"n": n, "t_stat": round(t, 3), "p_value": round(student_p(t, n - 1, two_sided=False), 5)}
-
-
 def sidak(p: float | None, tried: int) -> float | None:
     """The p-value of the best of ``tried`` independent attempts: one in twenty looks good by luck alone."""
     if p is None:
@@ -248,63 +232,6 @@ def kelly_safe(wins: float, n: float, rr: float, *, share: float = 0.5, cap: flo
 
 
 # ── streaks and ruin ────────────────────────────────────────────────────────
-def losing_streak_probability(win_rate: float, trades: int, streak: int) -> float:
-    """The chance of at least one run of ``streak`` losses in a row somewhere in ``trades`` trades. Exact."""
-    if streak <= 0:
-        return 1.0
-    if trades < streak:
-        return 0.0
-    q = min(1.0, max(0.0, 1.0 - win_rate))
-    state = [1.0] + [0.0] * (streak - 1)     # state[k]: no run yet, currently k losses in a row
-    for _ in range(trades):
-        nxt = [0.0] * streak
-        nxt[0] = sum(state) * (1.0 - q)
-        for k in range(streak - 1):
-            nxt[k + 1] = state[k] * q
-        state = nxt                          # the mass that reached ``streak`` is dropped: it has happened
-    return max(0.0, min(1.0, 1.0 - sum(state)))
-
-
-def expected_longest_losing_streak(win_rate: float, trades: int) -> float:
-    """About how long the worst run of losses gets: log(trades x win rate) / log(1 / loss rate)."""
-    q = 1.0 - win_rate
-    if trades <= 0 or q <= 0:
-        return 0.0
-    if q >= 1:
-        return float(trades)
-    return max(0.0, math.log(max(1.0, trades * win_rate)) / math.log(1.0 / q))
-
-
-def risk_of_ruin(win_rate: float, rr: float, risk_per_trade: float, ruin_drawdown: float) -> float:
-    """The chance the account ever falls ``ruin_drawdown`` (0-1) below where it starts.
-
-    Each trade wins ``rr`` units with chance ``win_rate`` or loses one. For such a walk the chance of
-    ever being N units down is ``theta ** N``, with theta the root in (0, 1) of
-    ``p * theta**(rr + 1) - theta + (1 - p) = 0``. N is how many full losses reach the drawdown when
-    each risks ``risk_per_trade`` of what is left. With no edge the answer is 1: it is only a matter of time.
-    """
-    p, q = win_rate, 1.0 - win_rate
-    if not (0 < risk_per_trade < 1) or not (0 < ruin_drawdown < 1):
-        raise ValueError("risk_per_trade and ruin_drawdown must be between 0 and 1")
-    if p <= 0 or rr <= 0 or p * rr <= q:
-        return 1.0
-    if q <= 0:
-        return 0.0
-    units = math.log(1.0 - ruin_drawdown) / math.log(1.0 - risk_per_trade)
-
-    def f(theta: float) -> float:
-        return float(p * theta ** (rr + 1.0) - theta + q)
-
-    lo, hi = 0.0, 1.0 - 1e-9            # f(0) = q > 0 and f is below zero just under 1 when there is an edge
-    for _ in range(200):
-        mid = (lo + hi) / 2.0
-        if f(mid) > 0:
-            lo = mid
-        else:
-            hi = mid
-    return max(0.0, min(1.0, float(((lo + hi) / 2.0) ** units)))
-
-
 # ── a record and a plan, read with all of the above ─────────────────────────
 def record(results_r: list[float], *, tried: int = 1) -> dict[str, Any]:
     """A list of closed trades in R, read honestly: the rates, what breaks even, the test, the streaks."""
@@ -372,6 +299,6 @@ def plan_math(p_target: float | None, p_stop: float | None, stop_atr: float, tar
 
 
 __all__ = ["position_size", "risk_reward", "breakeven_win_rate", "expectancy", "kelly", "kelly_safe", "beta_lower", "recovery",
-           "drawdown", "pip_value", "margin", "compound", "betainc", "student_p", "mean_test", "mean_test_sums", "sidak",
-           "benjamini_hochberg", "losing_streak_probability", "expected_longest_losing_streak", "risk_of_ruin", "record",
+           "drawdown", "pip_value", "margin", "betainc", "student_p", "mean_test", "sidak",
+           "benjamini_hochberg", "record",
            "plan_math"]

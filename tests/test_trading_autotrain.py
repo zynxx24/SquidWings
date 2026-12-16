@@ -10,60 +10,51 @@ from types import SimpleNamespace
 
 import pytest
 
-from addons.trading.quant import (
-    autotrain,
-    candle_boost,
-    candle_view,
-    ensemble,
-    m5store,
-    memory,
-    pipeline,
-)
-from addons.trading.quant import brain as brain_mod
+from addons.trading.quant import ai_trading, autotrain, candle_boost, m5store, rust_trader
 
 NOW = 1_800_000_000.0
-
-
-class FakeBrain:
-    def __init__(self, symbol: str, timeframe: str, *, due: bool = False, ready: bool = False) -> None:
-        self.symbol, self.timeframe, self.ready, self._due = symbol, timeframe, ready, due
-        self._train_lock = threading.Lock()
-        self.trained = 0
-
-    @property
-    def training(self) -> bool:
-        return self._train_lock.locked()
-
-    def needs_training(self) -> bool:
-        return self._due
-
-    def train(self, backend=None) -> dict:
-        self.trained += 1
-        self._due = False
-        return {"state": "ready", "error": "", "engine": "tournament", "exam": {"verdict": "ok"}, "rollback": {"ok": True, "kept": 2}}
+REAL_OOF, REAL_RUST = autotrain._run_oof, autotrain._run_rust        # the fixture replaces the jobs
 
 
 @pytest.fixture
 def lab(tmp_path, monkeypatch):
+    """Empty folders, a quiet machine, and no job due: each test switches on what it looks at."""
     monkeypatch.setattr(autotrain, "FOLDER", tmp_path / "auto")
-    monkeypatch.setattr(memory, "FOLDER", tmp_path / "brain")
+    monkeypatch.setattr(ai_trading, "FOLDER", tmp_path / "ai")
+    monkeypatch.setattr(rust_trader, "FOLDER", tmp_path / "rust")
     monkeypatch.setattr(m5store, "STORE", tmp_path / "m5")
     monkeypatch.setattr(candle_boost, "RUNS", tmp_path / "runs")
-    monkeypatch.setattr(pipeline, "FOLDER", tmp_path / "pipeline")
-    (tmp_path / "brain").mkdir()
     (tmp_path / "m5").mkdir()
     monkeypatch.setenv("TRADING_AUTO_TRAIN", "on")
+    monkeypatch.setenv("TRADING_RUST_PNL", "on")
     monkeypatch.delenv("TRADING_AUTO_TRAIN_SET", raising=False)
-    monkeypatch.setattr(autotrain, "busy", lambda light_job=False: None)
-    brains: dict[tuple[str, str], FakeBrain] = {}
-    monkeypatch.setattr(brain_mod, "get_brain", lambda s, t, folder=None: brains.setdefault((s, t), FakeBrain(s, t)))
-    return SimpleNamespace(path=tmp_path, brains=brains)
+    monkeypatch.setattr(autotrain, "busy", lambda: None)
+    due: set[tuple[str, str]] = set()
+    ran: list[str] = []
+    fail: set[str] = set()
+
+    def make(kind: str):
+        def run(*args):
+            ran.append(" ".join([kind, *(a for a in args if isinstance(a, str))]))
+            if kind in fail:
+                raise RuntimeError("boom")
+            return {"ok": True, "note": "", "bars": 7}
+        return run
+
+    for kind in ("oof", "rust", "boost"):
+        monkeypatch.setattr(autotrain, f"_run_{kind}", make(kind))
+    monkeypatch.setattr(rust_trader, "due", lambda s, tf, now, last_try=0.0: "ada bar baru" if (s, tf) in due else None)
+    return SimpleNamespace(path=tmp_path, due=due, ran=ran, fail=fail)
 
 
-def save_brain(symbol: str, tf: str, npz: bool = True) -> None:
-    (memory.FOLDER / f"{symbol}-{tf}.json").write_text("{}", encoding="utf-8")
-    if npz:
-        (memory.FOLDER / f"{symbol}-{tf}.npz").write_bytes(b"x")
+def save_model(symbol: str, timeframe: str) -> None:
+    (rust_trader.FOLDER / f"{symbol}-{timeframe}").mkdir(parents=True)
+
+
+def save_candle_model() -> None:
+    folder = candle_boost.run_dir("XAUUSD")
+    folder.mkdir(parents=True)
+    (folder / "model.json").write_text("{}", encoding="utf-8")
 
 
 # ── what to watch ────────────────────────────────────────────────────────────
@@ -72,49 +63,36 @@ def test_the_configured_set_ignores_malformed_entries(lab, monkeypatch):
     assert autotrain.configured() == [("XAUUSD", "M15"), ("EURUSD", "H1")]
 
 
-def test_saved_brains_are_found_by_their_files_and_other_files_are_not(lab):
-    save_brain("XAUUSD", "M15")
-    save_brain("EURUSD", "H1")
-    save_brain("GBPUSD", "H4", npz=False)               # a failed training leaves only its history
-    (memory.FOLDER / "notes-M5.json").write_text("{}", encoding="utf-8")
-    (memory.FOLDER / "XAUUSD.json").write_text("{}", encoding="utf-8")
-    assert autotrain.saved_brains() == [("EURUSD", "H1"), ("XAUUSD", "M15")]
-
-
-def test_a_live_symbol_gets_the_timeframes_already_trained_and_with_nothing_trained_the_default_is_used(lab):
-    assert autotrain.watch() == [("XAUUSD", "M15")]
+def test_the_traded_pair_comes_first_then_the_saved_models_then_live_symbols(lab, monkeypatch):
+    assert autotrain.watch() == [("XAUUSD", "M15")], "nothing known yet: the default"
     assert autotrain.watch(["XAUUSD", "EURUSD"]) == [("XAUUSD", "M15"), ("EURUSD", "M15")]
-    save_brain("XAUUSD", "H1")
-    save_brain("XAUUSD", "M15")
-    assert autotrain.watch(["EURUSD"]) == [("XAUUSD", "H1"), ("XAUUSD", "M15"), ("EURUSD", "M15"), ("EURUSD", "H1")]
+    save_model("XAUUSD", "M15")
+    save_model("XAUUSD", "H1")
+    save_model("XAUUSD", "D9")
+    assert autotrain.saved_models() == [("XAUUSD", "H1"), ("XAUUSD", "M15")], "a folder that is no timeframe is no model"
+    monkeypatch.setattr(ai_trading, "load_config", lambda folder=None: {"symbol": "XAUUSD", "timeframe": "M15"})
+    assert autotrain.watch(["EURUSD"]) == [("XAUUSD", "M15"), ("XAUUSD", "H1"), ("EURUSD", "M15"), ("EURUSD", "H1")]
 
 
 # ── when to wait ─────────────────────────────────────────────────────────────
-def test_it_waits_for_a_busy_machine_another_trainer_or_a_running_procedure(lab, monkeypatch):
-    monkeypatch.undo()                                                    # the real busy(), not the fixture's
+def test_it_waits_for_a_busy_machine_or_short_memory(monkeypatch):
     monkeypatch.setattr(autotrain, "foreground_load", lambda: 0.1)
     monkeypatch.setattr(autotrain, "free_mb", lambda: 4000)
-    monkeypatch.setattr(candle_view, "trainer_pids", lambda: [])
-    monkeypatch.setattr(pipeline, "status", lambda: {"running": False})
     assert autotrain.busy() is None
     monkeypatch.setattr(autotrain, "foreground_load", lambda: 0.9)       # your own work keeps the cores busy
-    assert "sibuk" in autotrain.busy() and "sibuk" in autotrain.busy(light_job=True)
+    assert "sibuk" in autotrain.busy()
     monkeypatch.setattr(autotrain, "foreground_load", lambda: None)      # no /proc/stat: the load average decides
     monkeypatch.setattr(os, "getloadavg", lambda: (99.0, 9.0, 9.0))
     assert "sibuk" in autotrain.busy()
     monkeypatch.setattr(os, "getloadavg", lambda: (0.1, 0.1, 0.1))
     monkeypatch.setattr(autotrain, "free_mb", lambda: 300)
-    assert "memori" in autotrain.busy(light_job=True)
+    assert "memori" in autotrain.busy()
     monkeypatch.setattr(autotrain, "free_mb", lambda: None)              # unknown memory does not block
-    monkeypatch.setattr(candle_view, "trainer_pids", lambda: [123])
-    assert "candle" in autotrain.busy() and autotrain.busy(light_job=True) is None, "a Rust round takes turns with GPT"
-    monkeypatch.setattr(candle_view, "trainer_pids", lambda: [])
-    monkeypatch.setattr(pipeline, "status", lambda: {"running": True})
-    assert "prosedur" in autotrain.busy() and autotrain.busy(light_job=True) is None
+    assert autotrain.busy() is None
 
 
 def test_niced_work_does_not_count_as_the_machine_being_busy(monkeypatch):
-    """A GPT run at nice 19 fills the cores but gives way to you by itself: only time that is not niced counts."""
+    """A tree fit at nice 19 fills the cores but gives way to you by itself: only time that is not niced counts."""
     readings = iter([
         (1000.0, 10_000.0),          # first look: busy (not niced), all
         (1010.0, 10_100.0),          # half a second later: 10 of 100 busy with your work, the rest niced or idle
@@ -163,104 +141,79 @@ def test_the_boost_is_due_with_no_model_or_a_day_of_new_bars_after_half_a_day(la
 
 
 # ── ticks ────────────────────────────────────────────────────────────────────
-def patch_jobs(monkeypatch, ran: list[str], fail: set[str] = frozenset()):
-    def make(kind):
-        def run(*args):
-            name = f"{kind} {' '.join(a for a in args if isinstance(a, str))}"
-            ran.append(name)
-            if kind in fail:
-                raise RuntimeError("boom")
-            return {"ok": True, "note": "", "bars": 7}
-        return run
-
-    monkeypatch.setattr(autotrain, "_run_brain", make("brain"))
-    monkeypatch.setattr(autotrain, "_run_ensemble", make("ensemble"))
-    monkeypatch.setattr(autotrain, "_run_boost", make("boost"))
-    monkeypatch.setattr(autotrain, "_run_rust", make("rust"))
-    monkeypatch.setattr(autotrain, "_run_oof", make("oof"))
-    monkeypatch.setattr(autotrain, "boost_due", lambda *a, **k: False)
-
-
-def test_a_tick_runs_one_due_job_and_keeps_what_it_did(lab, monkeypatch):
-    ran: list[str] = []
-    patch_jobs(monkeypatch, ran)
-    lab.brains[("XAUUSD", "M15")] = FakeBrain("XAUUSD", "M15", due=True, ready=True)
-    lab.brains[("XAUUSD", "H1")] = FakeBrain("XAUUSD", "H1", due=True)
-    save_brain("XAUUSD", "H1")
-    save_brain("XAUUSD", "M15")
+def test_a_tick_runs_one_due_job_and_keeps_what_it_did(lab):
+    assert autotrain.tick(NOW) is None and lab.ran == [], "nothing due, nothing runs"
+    assert autotrain.status()["checked_at"] == NOW
+    save_model("XAUUSD", "M15")
+    save_model("XAUUSD", "H1")
+    lab.due |= {("XAUUSD", "M15"), ("XAUUSD", "H1")}
     event = autotrain.tick(NOW)
-    assert ran == ["brain XAUUSD H1"], "one job, the first due brain"
-    assert event["job"] == "brain XAUUSD H1" and event["ok"] and event["bars"] == 7
+    assert lab.ran == ["rust XAUUSD H1"] and event["job"] == "rust XAUUSD H1" and event["ok"] and event["bars"] == 7
     state = autotrain.status()
-    assert state["last"]["brain XAUUSD H1"]["ok"] and state["log"][-1]["job"] == "brain XAUUSD H1" and state["running"] is None
+    assert state["last"]["rust XAUUSD H1"]["ok"] and state["log"][-1]["job"] == "rust XAUUSD H1" and state["running"] is None
 
 
-def test_brains_come_before_voter_weights_and_the_trees_come_last(lab, monkeypatch):
-    ran: list[str] = []
-    patch_jobs(monkeypatch, ran)
-    monkeypatch.setattr(autotrain, "boost_due", lambda *a, **k: True)
-    lab.brains[("XAUUSD", "M15")] = FakeBrain("XAUUSD", "M15", due=True, ready=True)
-    save_brain("XAUUSD", "M15")
-    order = []
-    while (event := autotrain.tick(NOW + len(order))) is not None and len(order) < 6:
-        order.append(event["job"])
-        lab.brains[("XAUUSD", "M15")]._due = False
-        if event["job"].startswith("ensemble"):
-            monkeypatch.setattr(ensemble, "stale", lambda *a, **k: False)
-        if event["job"].startswith("boost"):
-            monkeypatch.setattr(autotrain, "boost_due", lambda *a, **k: False)
-    assert order == ["brain XAUUSD M15", "ensemble XAUUSD M15", "boost XAUUSD"]
-
-
-def test_the_rust_learner_runs_first_and_only_for_the_pairs_it_works_on(lab, monkeypatch):
-    ran: list[str] = []
-    patch_jobs(monkeypatch, ran)
-    monkeypatch.setenv("TRADING_RUST_PNL", "on")
+def test_the_learner_works_on_its_own_pairs_and_hears_when_it_was_last_tried(lab, monkeypatch):
     asked: list[tuple[str, str, float]] = []
-
-    def due(symbol: str, timeframe: str, now: float, last_try: float = 0.0) -> str | None:
-        asked.append((symbol, timeframe, last_try))
-        return "belum ada model" if timeframe == "M15" else None
-
-    monkeypatch.setattr(autotrain.rust_trader, "due", due)
-    lab.brains[("XAUUSD", "M15")] = FakeBrain("XAUUSD", "M15", due=True, ready=True)
-    save_brain("XAUUSD", "M15")
-    save_brain("XAUUSD", "H4")                       # a timeframe the learner does not work on
-    assert autotrain.tick(NOW)["job"] == "rust XAUUSD M15" and ran == ["rust XAUUSD M15"]
-    assert [(s, tf) for s, tf, _ in asked] == [("XAUUSD", "M15")], "H4 is never asked about"
-    assert autotrain.tick(NOW + 1)["job"] == "rust XAUUSD M15", "still due: one job at a time, the brain waits its turn"
-    last = autotrain.read_state()["last"]["rust XAUUSD M15"]["at"]
-    autotrain.tick(NOW + 2)
-    assert asked[-1][2] == last, "the time of the last try goes to the rule, which spaces the tries"
+    monkeypatch.setattr(rust_trader, "due", lambda s, tf, now, last_try=0.0: asked.append((s, tf, last_try)) or "ada bar baru")
+    save_model("XAUUSD", "M15")
+    save_model("XAUUSD", "H4")                                            # a timeframe the learner does not work on
+    autotrain.tick(NOW)
+    autotrain.tick(NOW + 1)
+    assert asked == [("XAUUSD", "M15", 0.0), ("XAUUSD", "M15", NOW)]
 
 
-def test_a_candle_model_without_its_guesses_gets_them_first_and_a_failed_try_waits(lab, monkeypatch):
-    """A new candle model (the boost job, or a procedure that stopped after its fit) has no out-of-fold guesses yet, and without them
-    the trader learns without its candle columns. They are made before anything else; a failed try is not repeated at once."""
-    ran: list[str] = []
-    patch_jobs(monkeypatch, ran, fail={"oof"})
-    monkeypatch.setenv("TRADING_RUST_PNL", "on")
-    monkeypatch.setattr(autotrain.rust_trader, "due", lambda *a, **k: None)
+def test_the_guesses_come_before_the_learner_and_the_trees_last_and_a_failed_try_waits(lab, monkeypatch):
+    """A new candle model has no out-of-fold guesses yet, and without them the trader learns without its candle columns."""
     ready = {"XAUUSD": False}
+    boost = {"due": True}
     monkeypatch.setattr(candle_boost, "oof_ready", lambda instrument: ready[instrument])
-    brain = lab.brains[("XAUUSD", "M15")] = FakeBrain("XAUUSD", "M15", due=True)
-    save_brain("XAUUSD", "M15")
-    assert autotrain.tick(NOW)["job"] == "brain XAUUSD M15", "no candle model: no guesses to make"
-    folder = candle_boost.run_dir("XAUUSD")
-    folder.mkdir(parents=True)
-    (folder / "model.json").write_text("{}", encoding="utf-8")
-    event = autotrain.tick(NOW + 1)
-    assert event["job"] == "oof XAUUSD" and event["ok"] is False and "boom" in event["note"], "before the brain that is due too"
-    assert autotrain.tick(NOW + 60)["job"] == "brain XAUUSD M15", "the failed try waits; the others go on"
-    brain._due = False
+    monkeypatch.setattr(autotrain, "boost_due", lambda *a, **k: boost["due"])
+    save_candle_model()
+    lab.due.add(("XAUUSD", "M15"))
+    lab.fail.add("oof")
+    event = autotrain.tick(NOW)
+    assert event["job"] == "oof XAUUSD" and event["ok"] is False and "boom" in event["note"]
+    assert autotrain.tick(NOW + 60)["job"] == "rust XAUUSD M15", "the failed try waits; the others go on"
+    lab.due.clear()
+    assert autotrain.tick(NOW + 90)["job"] == "boost XAUUSD"
+    boost["due"] = False
     assert autotrain.tick(NOW + 120) is None
-    assert autotrain.tick(NOW + 1 + autotrain.OOF_RETRY_S)["job"] == "oof XAUUSD"
-    ready["XAUUSD"] = True
-    assert autotrain.tick(NOW + 2 + 2 * autotrain.OOF_RETRY_S) is None, "made for this model: nothing to do"
-    ready["XAUUSD"] = False
+    assert autotrain.tick(NOW + autotrain.OOF_RETRY_S)["job"] == "oof XAUUSD"
     monkeypatch.setenv("TRADING_RUST_CANDLE", "off")
-    assert autotrain.tick(NOW + 3 + 3 * autotrain.OOF_RETRY_S) is None, "the trader reads no candle columns: none are made for it"
-    assert not autotrain.light("oof XAUUSD"), "a heavy job: it waits for a GPT run or a procedure"
+    assert autotrain.tick(NOW + 3 * autotrain.OOF_RETRY_S) is None, "the trader reads no candle columns: none are made for it"
+    monkeypatch.delenv("TRADING_RUST_CANDLE")
+    ready["XAUUSD"] = True
+    assert autotrain.tick(NOW + 3 * autotrain.OOF_RETRY_S) is None, "made for this model: nothing to do"
+
+
+def test_a_busy_machine_runs_nothing_and_says_why(lab, monkeypatch):
+    lab.due.add(("XAUUSD", "M15"))
+    monkeypatch.setattr(autotrain, "busy", lambda: "mesin sibuk (beban 2.0 per core)")
+    assert autotrain.tick(NOW) is None and lab.ran == [] and "sibuk" in autotrain.status()["waiting"]
+    monkeypatch.setattr(autotrain, "busy", lambda: None)
+    assert autotrain.tick(NOW + 1) is not None and autotrain.status()["waiting"] is None
+
+
+def test_a_failing_job_or_check_is_reported_and_the_next_tick_goes_on(lab, monkeypatch):
+    lab.due.add(("XAUUSD", "M15"))
+    lab.fail.add("rust")
+    event = autotrain.tick(NOW)
+    assert event["ok"] is False and "boom" in event["note"] and autotrain.status()["last"]["rust XAUUSD M15"]["ok"] is False
+    assert autotrain.tick(NOW + 30)["job"] == "rust XAUUSD M15", "still due: it tries again"
+
+    def broken(*a, **k):
+        raise OSError("disk")
+
+    monkeypatch.setattr(rust_trader, "due", broken)
+    assert autotrain.tick(NOW + 60) is None and "tidak bisa memeriksa" in autotrain.status()["waiting"]
+
+
+def test_the_log_keeps_only_the_latest_events(lab):
+    lab.due.add(("XAUUSD", "M15"))
+    for i in range(autotrain.LOG_KEEP + 5):
+        autotrain.tick(NOW + i)
+    assert len(autotrain.read_state()["log"]) == autotrain.LOG_KEEP and len(autotrain.status()["log"]) == 12
 
 
 def test_the_guesses_job_makes_them_for_the_saved_model(lab, monkeypatch):
@@ -268,103 +221,24 @@ def test_the_guesses_job_makes_them_for_the_saved_model(lab, monkeypatch):
     path = lab.path / "oof.f32"
     path.with_suffix(".json").write_text(json.dumps({"bars": 65347, "seconds": 300.5}), encoding="utf-8")
     monkeypatch.setattr(candle_boost, "out_of_fold", lambda instrument, threads=0: asked.append((instrument, threads)) or path)
-    out = autotrain._run_oof("XAUUSD")
+    out = REAL_OOF("XAUUSD")
     assert out == {"ok": True, "bars": 65347, "note": "65.347 bar, 300 detik"} and asked[0][0] == "XAUUSD" and asked[0][1] >= 1
 
 
 def test_a_rust_job_reports_what_the_learner_did(lab, monkeypatch):
-    monkeypatch.setattr(autotrain.rust_trader, "update", lambda *a, **k: {"ok": True, "mode": "refit", "kept": False, "trusted": True,
+    monkeypatch.setattr(rust_trader, "update", lambda *a, **k: {"ok": True, "mode": "refit", "kept": False, "trusted": True,
                                                                              "note": "lulus", "exam_sum_r": 12.5})
-    assert autotrain._run_rust("XAUUSD", "M15", None) == {"ok": True, "note": "lulus", "mode": "refit", "kept": False, "trusted": True,
+    assert REAL_RUST("XAUUSD", "M15", None) == {"ok": True, "note": "lulus", "mode": "refit", "kept": False, "trusted": True,
                                                           "exam_sum_r": 12.5}
-    monkeypatch.setattr(autotrain.rust_trader, "update", lambda *a, **k: {"ok": False, "note": "sedang jalan"})
-    assert autotrain._run_rust("XAUUSD", "M15", None)["ok"] is False
-
-
-def test_nothing_due_means_nothing_runs(lab, monkeypatch):
-    ran: list[str] = []
-    patch_jobs(monkeypatch, ran)
-    save_brain("XAUUSD", "M15")
-    assert autotrain.tick(NOW) is None and ran == []
-    assert autotrain.status()["checked_at"] == NOW
-
-
-def test_a_busy_machine_runs_nothing_and_says_why(lab, monkeypatch):
-    ran: list[str] = []
-    patch_jobs(monkeypatch, ran)
-    lab.brains[("XAUUSD", "M15")] = FakeBrain("XAUUSD", "M15", due=True)
-    monkeypatch.setattr(autotrain, "busy", lambda light_job=False: "mesin sibuk (beban 2.0 per core)")
-    assert autotrain.tick(NOW) is None and ran == []
-    assert "sibuk" in autotrain.status()["waiting"]
-    monkeypatch.setattr(autotrain, "busy", lambda light_job=False: None)
-    assert autotrain.tick(NOW + 1) is not None and autotrain.status()["waiting"] is None
-
-
-def test_while_gpt_trains_a_rust_round_takes_its_turn_and_the_heavy_jobs_wait(lab, monkeypatch):
-    ran: list[str] = []
-    patch_jobs(monkeypatch, ran)
-    monkeypatch.setattr(autotrain.rust_trader, "due", lambda symbol, timeframe, now, last_try=0.0:
-                        "belajar terus: putaran ke-3" if timeframe == "M15" else None)
-    monkeypatch.setattr(autotrain, "busy", lambda light_job=False: None if light_job else "pelatih model candle sedang jalan")
-    lab.brains[("XAUUSD", "M15")] = FakeBrain("XAUUSD", "M15", due=True)
-    save_brain("XAUUSD", "M15")
-    assert autotrain.tick(NOW)["job"] == "rust XAUUSD M15" and ran == ["rust XAUUSD M15"]
-    assert "candle" in autotrain.status()["waiting"] and "berat menunggu" in autotrain.status()["waiting"]
-    monkeypatch.setattr(autotrain.rust_trader, "due", lambda *a, **k: None)
-    assert autotrain.tick(NOW + 1) is None and ran == ["rust XAUUSD M15"], "the brain still waits for the GPT run"
-    assert "candle" in autotrain.status()["waiting"]
-
-
-def test_a_failing_job_is_reported_and_the_next_tick_goes_on(lab, monkeypatch):
-    ran: list[str] = []
-    patch_jobs(monkeypatch, ran, fail={"brain"})
-    lab.brains[("XAUUSD", "M15")] = FakeBrain("XAUUSD", "M15", due=True)
-    event = autotrain.tick(NOW)
-    assert event["ok"] is False and "boom" in event["note"] and autotrain.status()["running"] is None
-    assert autotrain.status()["last"]["brain XAUUSD M15"]["ok"] is False
-    assert autotrain.tick(NOW + 30)["job"] == "brain XAUUSD M15", "still due: it tries again"
-
-
-def test_a_broken_brain_does_not_stop_the_check(lab, monkeypatch):
-    def broken(symbol, timeframe, folder=None):
-        raise OSError("disk")
-
-    monkeypatch.setattr(brain_mod, "get_brain", broken)
-    assert autotrain.tick(NOW) is None
-    assert "tidak bisa memeriksa" in autotrain.status()["waiting"]
-
-
-def test_a_brain_that_is_training_is_left_alone(lab, monkeypatch):
-    ran: list[str] = []
-    patch_jobs(monkeypatch, ran)
-    brain = lab.brains[("XAUUSD", "M15")] = FakeBrain("XAUUSD", "M15", due=True)
-    brain._train_lock.acquire()
-    assert autotrain.tick(NOW) is None and ran == []
-
-
-def test_the_log_keeps_only_the_latest_events(lab, monkeypatch):
-    ran: list[str] = []
-    patch_jobs(monkeypatch, ran)
-    lab.brains[("XAUUSD", "M15")] = FakeBrain("XAUUSD", "M15", due=True)
-    for i in range(autotrain.LOG_KEEP + 5):
-        lab.brains[("XAUUSD", "M15")]._due = True
-        autotrain.tick(NOW + i)
-    assert len(autotrain.read_state()["log"]) == autotrain.LOG_KEEP and len(autotrain.status()["log"]) == 12
-
-
-def test_the_real_jobs_report_what_the_brain_and_the_trees_found(lab, monkeypatch):
-    brain = lab.brains[("XAUUSD", "M15")] = FakeBrain("XAUUSD", "M15", due=True)
-    out = autotrain._run_brain("XAUUSD", "M15", None)
-    assert out["ok"] and out["engine"] == "tournament" and out["rollback"]["kept"] == 2 and brain.trained == 1
-    monkeypatch.setattr(candle_boost, "train", lambda *a, **k: {"ab": {"kept": False}})
-    assert autotrain._run_boost("XAUUSD")["ab"] == {"kept": False}
+    monkeypatch.setattr(rust_trader, "update", lambda *a, **k: {"ok": False, "note": "sedang jalan"})
+    assert REAL_RUST("XAUUSD", "M15", None)["ok"] is False
 
 
 # ── switch and thread ────────────────────────────────────────────────────────
 def test_the_switch_turns_everything_off(lab, monkeypatch):
     monkeypatch.setenv("TRADING_AUTO_TRAIN", "off")
-    lab.brains[("XAUUSD", "M15")] = FakeBrain("XAUUSD", "M15", due=True)
-    assert not autotrain.enabled() and autotrain.tick(NOW) is None and autotrain.start() is False
+    lab.due.add(("XAUUSD", "M15"))
+    assert not autotrain.enabled() and autotrain.tick(NOW) is None and autotrain.start() is False and lab.ran == []
     assert autotrain.status()["enabled"] is False
 
 

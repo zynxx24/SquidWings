@@ -62,15 +62,6 @@ def label(ts: float) -> str:
     return " + ".join(names) if names else OFF
 
 
-def label_of(name: str) -> str:
-    """The label for a ``key()`` value."""
-    if name == "weekend":
-        return WEEKEND
-    if name == "off":
-        return OFF
-    return " + ".join(LABELS.get(part, part) for part in name.split("+"))
-
-
 ROLLOVER_HOUR = 17          # New York: the forex day ends here, swaps are booked, spreads widen
 _offset_cache: dict[tuple[str, int], float] = {}
 
@@ -107,5 +98,5 @@ def describe(ts: float) -> dict[str, object]:
             "tokyo": _local(ts, "tokyo").strftime("%a %H:%M"), "overlap": len(active(ts)) > 1}
 
 
-__all__ = ["SESSIONS", "LABELS", "active", "key", "label", "label_of", "describe", "weekend", "utc_offset", "local_seconds",
+__all__ = ["SESSIONS", "LABELS", "active", "key", "label", "describe", "weekend", "utc_offset", "local_seconds",
            "trading_day", "ROLLOVER_HOUR"]

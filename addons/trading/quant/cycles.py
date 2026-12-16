@@ -9,7 +9,7 @@ which moves their overlap. Everything here is read from each city's own clock: t
 US data minute (08:30 New York), the stock open (09:30), the gold fixes (10:30 and 15:00
 London), the 16:00 London fix, and the 17:00 New York rollover where the forex day ends and
 spreads widen. Slow calendars ride along (place in the month, month end, the moon's phase), and
-the brain only reads those once its memory spans enough of them (see ``brain.SLOW_SPAN_DAYS``):
+a model only reads those once its memory spans enough of them (see ``market_view.SLOW_SPAN_DAYS``):
 over three weeks of history "day of the month" is just a clock that always goes up.
 
 **Does this hour usually go somewhere?** (``seasonality``, ``seasonal_columns``)
@@ -191,7 +191,7 @@ def clock(ts: float) -> dict[str, Any]:
 
 
 def clock_columns(times: np.ndarray) -> dict[str, np.ndarray]:
-    """What the brain is told about the time at each bar's close.
+    """What a model is told about the time at each bar's close.
 
     The New York clock as a point on a circle; hours into the London and New York opens (0 outside
     their first nine hours); closeness to the rollover (1 at 17:00 New York, 0 six hours away or
@@ -211,23 +211,6 @@ def clock_columns(times: np.ndarray) -> dict[str, np.ndarray]:
         moon = moon_phase(t) * 2 * math.pi
         out["tm_moon_sin"][i], out["tm_moon_cos"][i] = math.sin(moon), math.cos(moon)
     return out
-
-
-def session_bands(start: float, end: float) -> list[dict[str, Any]]:
-    """When each session was open between two moments, for shading a chart. Weekends are left out."""
-    out = []
-    for key, _, _, open_hour, close_hour in sessions.SESSIONS:
-        day = int(sessions.local_seconds(start, key) // 86400) - 1
-        while True:
-            opens = float(day * 86400 + open_hour * 3600)
-            opens -= sessions.utc_offset(opens - sessions.utc_offset(opens, key), key)     # local wall clock back to UTC
-            closes = opens + (close_hour - open_hour) * 3600
-            if opens > end:
-                break
-            if closes > start and (day + 3) % 7 < 5 and not sessions.weekend(opens + 60):
-                out.append({"key": key, "start": max(opens, start), "end": min(closes, end)})
-            day += 1
-    return sorted(out, key=lambda b: (b["start"], b["key"]))
 
 
 def fib_count(bars_since: int) -> dict[str, Any]:
@@ -477,5 +460,5 @@ def compact(view: dict[str, Any]) -> dict[str, Any]:
 
 
 __all__ = ["EVENTS", "CLOCK_COLUMNS", "SLOW_COLUMNS", "SEASONAL_COLUMNS", "CYCLE_COLUMNS", "clock", "windows", "phase",
-           "next_events", "minutes_since", "moon_phase", "clock_columns", "session_bands", "fib_count", "seasonal_columns",
+           "next_events", "minutes_since", "moon_phase", "clock_columns", "fib_count", "seasonal_columns",
            "seasonality", "fisher_g_p", "dominant_cycle", "cycle_columns", "snapshot", "compact", "PHASE_LABELS"]

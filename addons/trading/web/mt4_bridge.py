@@ -35,7 +35,7 @@ router = APIRouter(prefix="/api/mt4", tags=["mt4"])
 
 BAR_KEEP = 6000
 EA_VERSION = 2           # what Mt4Bridge.mq4 reports; an older EA lacks history resend and fast commands
-MIN_HISTORY_BARS = 1610  # what the backtest needs
+MIN_HISTORY_BARS = 1610  # about a week of M5: enough to read levels and regimes
 MAX_RESYNCS = 3
 RESYNC_EVERY = 60        # seconds between requests for the EA to send its history again
 EA_TIMEOUT = 15          # seconds without a message before the EA counts as gone
@@ -184,7 +184,7 @@ class Store:
             logger.debug(f"[mt4] tick not recorded: {exc}")
 
     def wants_history(self) -> bool:
-        """True when a streamed symbol has too few bars to backtest. Asks a few times, a minute apart."""
+        """True when a streamed symbol has too few bars to read the market. Asks a few times, a minute apart."""
         with self.lock:
             short = any(len(self.bars.get(symbol, ())) < MIN_HISTORY_BARS for symbol in self.ticks)
             if not short or self.resyncs >= MAX_RESYNCS or time.time() - self.resync_at < RESYNC_EVERY:

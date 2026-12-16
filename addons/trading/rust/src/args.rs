@@ -77,15 +77,6 @@ impl Call {
         if (low..=high).contains(&value) { Ok(value) } else { Err(format!("{name} harus antara {low} dan {high}")) }
     }
 
-    pub fn flag(&self, name: &str) -> bool {
-        match self.map.get(name) {
-            Some(Value::Bool(b)) => *b,
-            Some(Value::Number(n)) => n.as_f64().is_some_and(|v| v != 0.0),
-            Some(Value::String(s)) => matches!(s.trim().to_lowercase().as_str(), "true" | "ya" | "yes" | "1"),
-            _ => false,
-        }
-    }
-
     /// A list of words: a JSON array, or one text separated by commas or spaces.
     pub fn list(&self, name: &str) -> Vec<String> {
         let words: Vec<String> = match self.map.get(name) {
@@ -94,13 +85,6 @@ impl Call {
             _ => Vec::new(),
         };
         words.iter().map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect()
-    }
-
-    pub fn object(&self, name: &str) -> Map<String, Value> {
-        match self.map.get(name) {
-            Some(Value::Object(map)) => map.clone(),
-            _ => Map::new(),
-        }
     }
 }
 
@@ -125,12 +109,11 @@ mod tests {
 
     #[test]
     fn loose_values_are_read_as_meant() {
-        let c = call(json!({"volume": "0,01", "sl": 0, "sections": "account, positions", "fresh": "ya", "t": 7.0}));
+        let c = call(json!({"volume": "0,01", "sl": 0, "sections": "account, positions", "t": 7.0}));
         assert_eq!(c.number("volume"), Ok(Some(0.01)));
         assert_eq!(c.number("tp"), Ok(None));
         assert!(c.has("sl") && !c.has("tp"));
         assert_eq!(c.list("sections"), vec!["account", "positions"]);
-        assert!(c.flag("fresh"));
         assert_eq!(c.whole("t", 0, 0, 10), Ok(7));
         assert!(c.whole("volume", 0, 0, 10).is_err());
     }

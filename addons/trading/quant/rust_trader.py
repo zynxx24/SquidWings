@@ -1,12 +1,12 @@
 """The Rust trading learner: which of the 24 plans to take, chosen by the profit it made on dates it never trained on.
 
-The numpy brain learns to guess whether a plan hits its target (log loss), and the candle model forecasts price. Neither is graded
-by money while it learns. This learner is: ``squidwings trade fit`` (rust/src/trade) fits trees to each plan's result in ATR, tries a
+The only trained trading model (the numpy brain and the GPT candle trainer were retired on 16 Dec 2026, docs/AI_TRADING.md). It is
+graded by money while it learns: ``squidwings trade fit`` (rust/src/trade) fits trees to each plan's result in ATR, tries a
 small grid of settings on walk-forward folds (train before a date, trade the weeks after it, one position at a time, the result
 of every plan after the spread), keeps the setting whose pooled trades are worth the most at their lower confidence bound, and sits
 the exam (the newest 15% of the rows, never shown to a fold) once. The live model is that setting trained on every row.
 
-What the panel may believe:
+What may be believed:
 
 * ``trusted`` needs the exam to pay (at least 20 trades, a positive total, t >= 1, still positive with 0.05 ATR more cost per trade),
   at least half of the walk-forward folds that traded to pay, the average to beat random entries, and the total to beat the one
@@ -22,7 +22,7 @@ What the panel may believe:
   The report says what the model expected to win next to what it won, so a model that is too sure of itself shows.
 * The candle AI joins as columns (``candle_features``: its band for the next hour, scaled to the row's ATR), and the setting without
   them is tried beside it: the walk-forward money decides, and ``model.candle`` says which one is live.
-* The search never stops (``always``, on unless ``TRADING_RUST_ALWAYS=off`` or paused on the panel): every quarter hour, while the
+* The search never stops (``always``, on unless ``TRADING_RUST_ALWAYS=off``): every quarter hour, while the
   machine is quiet, one round asks ``fit`` for the grid, a dozen settings drawn at random (another dozen each round) and the setting
   that is trading now, all on the same folds. The trading setting stays unless a rival clearly beats it, and while it keeps winning
   its model is only trained again on the newest rows every couple of hours. A model is not trusted because a round got lucky: the
@@ -52,8 +52,7 @@ from typing import Any
 
 import numpy as np
 
-from addons.trading.quant import brain as brain_mod
-from addons.trading.quant import candle_features, cycles, memory, neural
+from addons.trading.quant import candle_features, cycles, market_view, memory
 from brain.utils.logger import get_logger
 from brain.utils.platform_compat import low_priority_kwargs
 
@@ -67,8 +66,6 @@ REFIT_EVERY_S = 6 * 3600.0
 REFIT_MIN_BARS = 12                    # bars of the timeframe that must have closed since the model's last row
 SEARCH_TIMEOUT_S = 3600
 REFIT_TIMEOUT_S = 900
-FORWARD_TTL_S = 300.0
-LIVE_RETRY_S = 30.0                    # a view that could not be made is asked for again after this long, not at every poll (4 s)
 MIN_EXAM_TRADES = 20
 MIN_T_STAT = 1.0
 DEFAULT_RATIO = 0.70                   # 10 trades, at most 3 lost
@@ -92,16 +89,13 @@ SLOW_YEARS = 3.0                       # calendar columns that only say WHEN nee
 # the sets of columns a setting may read: the plain candle measurements, and the optional groups left out of each
 # (label, optional groups left out, whether the candle AI's columns are read)
 VARIANTS: tuple[tuple[str, tuple[str, ...], bool], ...] = (
-    ("semua", (), True), ("tanpa candle", (), False), ("polos", tuple(brain_mod.GROUPS), False),
+    ("semua", (), True), ("tanpa candle", (), False), ("polos", tuple(market_view.GROUPS), False),
     ("tanpa makro", ("harian", "makro"), False))
 
 _guard = threading.Lock()
 _slot = threading.Semaphore(1)   # one search or refit at a time, whoever asked (button or trainer): the machine stays usable
 _running: dict[str, dict[str, Any]] = {}
-_forward_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _live_cache: dict[str, tuple[float, dict[str, Any]]] = {}
-_forward_error: dict[str, tuple[float, str]] = {}          # pair -> (when, why) of the forward scoring that failed; gone once one works
-_live_error: dict[str, tuple[float, str, bool]] = {}       # pair -> (when, why, still being prepared) of the view that was not made
 
 
 def enabled() -> bool:
@@ -125,13 +119,9 @@ def ratio() -> float:
     return value if 0.0 <= value < 1.0 else DEFAULT_RATIO
 
 
-def always_env_off() -> bool:
-    return os.getenv("TRADING_RUST_ALWAYS", "on").strip().lower() in ("off", "0", "false", "no")
-
-
 def always() -> bool:
-    """Whether the search keeps going on its own: on unless ``TRADING_RUST_ALWAYS=off``, ``TRADING_RUST_PNL=off`` or it was paused."""
-    return enabled() and not always_env_off() and not bool(_read_json(FOLDER / "always.json").get("paused"))
+    """Whether the search keeps going on its own: on unless ``TRADING_RUST_ALWAYS=off`` or ``TRADING_RUST_PNL=off``."""
+    return enabled() and os.getenv("TRADING_RUST_ALWAYS", "on").strip().lower() not in ("off", "0", "false", "no")
 
 
 def explore_extra() -> int:
@@ -142,18 +132,6 @@ def explore_extra() -> int:
     except ValueError:
         return EXPLORE_EXTRA
     return value if 0 <= value <= 64 else EXPLORE_EXTRA
-
-
-def always_state() -> dict[str, Any]:
-    paused = bool(_read_json(FOLDER / "always.json").get("paused"))
-    return {"on": always(), "paused": paused, "env_off": always_env_off(), "every_s": EXPLORE_EVERY_S, "extra": explore_extra(),
-            "switch": "TRADING_RUST_ALWAYS=off mematikan pencarian terus-menerus"}
-
-
-def set_always(on: bool) -> dict[str, Any]:
-    """Pause or resume the search that never stops (kept in a file, so it holds across restarts)."""
-    _write_json(FOLDER / "always.json", {"paused": not on, "at": time.time()})
-    return always_state()
 
 
 def configured() -> list[tuple[str, str]]:
@@ -221,6 +199,21 @@ def _rust(args: list[str], timeout: float) -> dict[str, Any]:
     return value
 
 
+def follow(trades: list[dict[str, Any]], bars: list[dict[str, float]], bar_s: float = memory.BASE_SECONDS) -> list[dict[str, Any]]:
+    """Where each test trade stands after ``bars`` (``squidwings trade follow``, rust/src/trade/follow.rs), in the order given.
+    Every time is on the bars' clock, and a bar still forming must be left out: its close is not known yet."""
+    if not trades:
+        return []
+    first = min(float(t["opened"]) for t in trades)
+    asked = {"bar_s": bar_s, "trades": trades,
+             "bars": [{k: float(b[k]) for k in ("t", "o", "h", "l", "c")} for b in bars if float(b["t"]) >= first]}
+    done = subprocess.run([str(binary()), "trade", "follow"], input=json.dumps(asked), capture_output=True, text=True, timeout=30.0,
+                          check=False)
+    if done.returncode != 0:
+        raise RuntimeError((done.stderr or done.stdout).strip()[-500:] or f"kode keluar {done.returncode}")
+    return list(json.loads(done.stdout)["trades"])
+
+
 # ── the memory as files for Rust ─────────────────────────────────────────────
 def usd_per_unit(symbol: str, backend: Any) -> float:
     """Dollars (quote currency) one unit of price is worth at ``TRADING_RUST_LOTS``: the lot size times the contract size."""
@@ -261,14 +254,14 @@ def variants(names: list[str], x: np.ndarray, times: np.ndarray) -> list[dict[st
     """The column sets to try, each as 0 and 1 per column; columns known for too few rows or that only memorise dates are out of every
     set, and a set that reads the same columns as an earlier one is dropped."""
     try:
-        covered, _ = brain_mod.coverage_mask(names, x, times)
+        covered, _ = market_view.coverage_mask(names, x, times)
     except ValueError:                      # a memory without the news or live columns has none to leave out
         covered = np.zeros(len(names), dtype=bool)
     covered = covered | slow_calendar(names, times)
     candle = np.array([n.startswith(candle_features.PREFIX) for n in names], dtype=bool)
     out: list[dict[str, Any]] = []
     for label, left_out, with_candle in VARIANTS:
-        allowed = ~covered & ~brain_mod.group_mask(names, left_out) & (~candle | with_candle)
+        allowed = ~covered & ~market_view.group_mask(names, left_out) & (~candle | with_candle)
         if allowed.any() and not any(np.array_equal(allowed, np.array(v["allowed"], dtype=bool)) for v in out):
             out.append({"label": label, "allowed": allowed.astype(int).tolist()})
     return out
@@ -315,7 +308,7 @@ def export(ds: memory.Dataset, symbol: str, backend: Any, into: Path, *, candle:
     np.nan_to_num(every[-1:], nan=0.0, posinf=0.0, neginf=0.0).tofile(into / "live.f32")
     sets = variants(names, x, ds.times[keep])
     meta = {"rows": int(len(keep)), "features": len(names), "plans": len(memory.PLANS), "hold": int(ds.hold), "names": names,
-            "plan_names": [neural.plan_name(p) for p in range(len(memory.PLANS))],
+            "plan_names": [memory.plan_name(p) for p in range(len(memory.PLANS))],
             "ref_buy": memory.PLANS.index((1, *memory.REFERENCE)), "ref_sell": memory.PLANS.index((-1, *memory.REFERENCE)),
             "usd_per_unit": usd_per_unit(symbol, backend), "variants": sets}
     (into / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
@@ -339,7 +332,7 @@ def _dataset(symbol: str, timeframe: str, backend: Any, status: dict[str, Any], 
     The spread is settled before the memory is asked for: asking with none and then again with the known one built the whole
     memory twice."""
     spread = _live_spread(symbol, backend) or float(status.get("spread") or 0.0)
-    return brain_mod.get_brain(symbol, timeframe).dataset(backend, spread=spread or None, stale_ok=stale_ok)
+    return market_view.get_market(symbol, timeframe).dataset(backend, spread=spread or None, stale_ok=stale_ok)
 
 
 # ── what to believe ──────────────────────────────────────────────────────────
@@ -431,7 +424,7 @@ def _explore_book(status: dict[str, Any]) -> dict[str, Any]:
 
 def _note_round(symbol: str, timeframe: str, report: dict[str, Any], info: dict[str, Any], result: dict[str, Any], trials: int, ok: bool) -> None:
     """Write down a search that finished (kept, replaced or refused): the winner and its exam, so the next round draws other
-    settings, counts the winners tested on the same exam, and the panel can show what the search has been doing."""
+    settings, counts the winners tested on the same exam, and ``status.json`` says what the search has been doing."""
     status = read_status(symbol, timeframe)
     book = _explore_book(status)
     now = time.time()
@@ -475,19 +468,6 @@ def _gap(status: dict[str, Any]) -> float:
     return IDLE_GAP_S if int((status.get("explore") or {}).get("same") or 0) >= SAME_STATE_ROUNDS else EXPLORE_EVERY_S
 
 
-def explore_view(status: dict[str, Any]) -> dict[str, Any]:
-    """What the panel shows of the search that never stops."""
-    book = _explore_book(status)
-    log = [e for e in book.get("log") or [] if isinstance(e, dict)]
-    winners = sorted(((k, v) for k, v in (book.get("champions") or {}).items() if isinstance(v, dict)), key=lambda kv: (-int(kv[1].get("n") or 0), kv[0]))
-    trials = int(log[-1].get("trials") or 1) if log else 1
-    tried = float((status.get("last_try") or {}).get("at") or 0.0)
-    return {"rounds": int(book.get("rounds") or 0), "tried": int(book.get("tried") or 0), "failed": int(book.get("failed") or 0),
-            "since": book.get("since"), "same": int(book.get("same") or 0), "trials": trials, "t_bar": round(t_bar(trials), 2),
-            "winners": [{"label": k, "n": int(v.get("n") or 0), "last": v.get("last")} for k, v in winners[:5]], "log": log[-8:],
-            "next_at": tried + _gap(status) if always() and tried else None}
-
-
 # ── learning ─────────────────────────────────────────────────────────────────
 def _plain(text: str) -> str:
     """An error text as the page may show it: the home folder of this machine is not for whoever opens the link."""
@@ -523,7 +503,7 @@ def update(symbol: str, timeframe: str, backend: Any = None, *, mode: str = "aut
     try:
         with _slot:
             result = _learn(symbol, timeframe, backend, mode, status, place, work)
-    except Exception as exc:  # noqa: BLE001 - reported on the panel and in the log; the saved model stays as it was
+    except Exception as exc:  # noqa: BLE001 - reported in the log and by the trainer; the saved model stays as it was
         note = _plain(f"{type(exc).__name__}: {exc}")[:300]
         logger.warning(f"[rust_trader] {tag}: {note}")
         with contextlib.suppress(OSError, ValueError):
@@ -540,8 +520,7 @@ def update(symbol: str, timeframe: str, backend: Any = None, *, mode: str = "aut
     if not (result.get("skipped") or result.get("stayed")):       # a round that changed nothing is on the record of rounds, not here
         status["log"] = [*status.get("log", []), event][-LOG_KEEP:]
     _write_json(place / "status.json", status)
-    for book in (_forward_cache, _live_cache, _forward_error, _live_error):
-        book.pop(tag, None)
+    _live_cache.pop(tag, None)
     return result
 
 
@@ -693,18 +672,24 @@ def due(symbol: str, timeframe: str, now: float, last_try: float = 0.0) -> str |
 
 
 # ── live ─────────────────────────────────────────────────────────────────────
-def analyse(symbol: str, timeframe: str, backend: Any = None, brain: Any = None, *, now: float | None = None,
-            spread: float | None = None, fresh: bool = False) -> dict[str, Any]:
+def papers(symbol: str, timeframe: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """What is written down about the live model: its status and the report of its last search."""
+    return read_status(symbol, timeframe), _read_json(folder(symbol, timeframe) / "report.json")
+
+
+def analyse(symbol: str, timeframe: str, backend: Any = None, *, now: float | None = None, spread: float | None = None,
+            fresh: bool = False, dataset: memory.Dataset | None = None) -> dict[str, Any]:
     """What the model says about the bar that just closed: the plan with the best edge, and whether it may be taken (the edge clears
-    the model's bar AND the model passed its exam). Cached per bar. The panel takes the last memory it has while a newer one is built
-    in the background; an order (``fresh``) waits for the memory of the bar that just closed."""
+    the model's bar AND the model passed its exam). Cached per bar. A caller that must not wait takes the last memory while a newer one is
+    built in the background; a decision (``fresh``) waits for the memory of the bar that just closed. ``dataset`` is that memory when the
+    caller has it already."""
     place = folder(symbol, timeframe)
     saved = place / "model.json"
     status = read_status(symbol, timeframe)
     if not enabled() or not saved.exists() or not status.get("model"):
         return {"ok": False, "reason": "model Rust belum dilatih"}
-    brain = brain or brain_mod.get_brain(symbol, timeframe)
-    ds = brain.dataset(backend, now=now, spread=spread, stale_ok=not fresh)
+    ds = dataset if dataset is not None else market_view.get_market(symbol, timeframe).dataset(backend, now=now, spread=spread,
+                                                                                               stale_ok=not fresh)
     if not ds.rows:
         return {"ok": False, "reason": "memori kosong"}
     extra, extra_names = trailing(ds)
@@ -736,10 +721,11 @@ def analyse(symbol: str, timeframe: str, backend: Any = None, brain: Any = None,
     edges = np.array(answer["ev"]) - float(said["caution"]) * np.array(answer["spread"])
     order = [int(answer["best"]), *(int(p) for p in np.argsort(-edges) if int(p) != int(answer["best"]))]
     plans = [_plan(p, answer) for p in order[:3]]
+    of_side = {side: next(_plan(p, answer) for p in order if memory.PLANS[p][0] == sign) for side, sign in (("buy", 1), ("sell", -1))}
     best = plans[0]
     trusted = bool(status.get("trusted"))
     out = {"ok": True, "symbol": symbol, "timeframe": timeframe, "decided_at": decided, "close": float(ds.close[-1]), "atr": float(ds.atr[-1]),
-           "plans": plans, "best": best, "threshold_atr": said["threshold"], "trade": said["trade"], "trusted": trusted,
+           "plans": plans, "best": best, "best_buy": of_side["buy"], "best_sell": of_side["sell"], "threshold_atr": said["threshold"], "trade": said["trade"], "trusted": trusted,
            "take": bool(answer["take"]) and trusted, "take_if_trusted": bool(answer["take"]), "why": status.get("why"),
            "trained_to": trained.get("last"), "p_win": answer.get("p"), "eligible": bool(answer.get("eligible", True)),
            "pmin": said.get("pmin"), "ratio": said.get("ratio"), "candle": bool(trained.get("candle"))}
@@ -749,7 +735,7 @@ def analyse(symbol: str, timeframe: str, backend: Any = None, brain: Any = None,
 
 def _plan(p: int, answer: dict[str, Any]) -> dict[str, Any]:
     side, stop, target = memory.PLANS[p]
-    return {"plan": p, "name": neural.plan_name(p), "side": "buy" if side > 0 else "sell", "stop_atr": stop, "target_atr": target,
+    return {"plan": p, "name": memory.plan_name(p), "side": "buy" if side > 0 else "sell", "stop_atr": stop, "target_atr": target,
             "ev_atr": answer["ev"][p], "disagreement": answer["spread"][p], "edge_atr": answer["ev"][p] - 0.5 * answer["spread"][p],
             "p_win": _at(answer.get("p_win"), p), "p_low": _at(answer.get("p_low"), p)}
 
@@ -759,122 +745,5 @@ def _at(values: Any, index: int) -> float | None:
     return float(values[index]) if isinstance(values, list) and index < len(values) else None
 
 
-def live(symbol: str, timeframe: str, backend: Any = None) -> dict[str, Any]:
-    """The last view of ``analyse`` without waiting for it: a missing or old one is computed on a thread (the memory may have to be
-    built first), so a poll answers at once. A view that cannot be made says why (not "calculating" for ever) and is asked for again
-    after ``LIVE_RETRY_S``; one that is only being prepared (the candle table) is asked for again at the next poll."""
-    tag, now = key(symbol, timeframe), time.time()
-    cached, failed = _live_cache.get(tag), _live_error.get(tag)
-    old = cached is None or now - cached[0] >= memory.TIMEFRAMES[timeframe] + 60
-    held = failed is not None and not failed[2] and now - failed[0] < LIVE_RETRY_S
-    if old and not held:
-        with _guard:
-            start = f"{tag}:live" not in _running
-            if start:
-                _running[f"{tag}:live"] = {"since": now, "mode": "live"}
-        if start:
-            threading.Thread(target=_refresh_live, args=(symbol, timeframe, backend), name="rust-live", daemon=True).start()
-    if old and failed is not None and not failed[2]:
-        return {"ok": False, "reason": failed[1], "failed": True, "failed_at": failed[0]}
-    return cached[1] if cached else {"ok": False, "reason": "menghitung pandangan terbaru...", "pending": True}
-
-
-def _refresh_live(symbol: str, timeframe: str, backend: Any) -> None:
-    tag = key(symbol, timeframe)
-    try:
-        out = analyse(symbol, timeframe, backend)
-        if out.get("ok"):
-            _live_error.pop(tag, None)
-        else:
-            _live_error[tag] = (time.time(), str(out.get("reason") or "tanpa alasan")[:300], bool(out.get("pending")))
-    except Exception as exc:  # noqa: BLE001 - the panel says the view could not be made, and why
-        logger.warning(f"[rust_trader] {tag}: pandangan gagal: {type(exc).__name__}: {exc}")
-        _live_error[tag] = (time.time(), f"pandangan gagal: {type(exc).__name__}: {exc}"[:300], False)
-    finally:
-        with _guard:
-            _running.pop(f"{tag}:live", None)
-
-
-# ── what the panel shows ─────────────────────────────────────────────────────
-def _refresh_forward(symbol: str, timeframe: str, backend: Any) -> None:
-    tag, place = key(symbol, timeframe), folder(symbol, timeframe)
-    status = read_status(symbol, timeframe)
-    model = status.get("model") or {}
-    saved = place / "model.json"
-    if not saved.exists() or not model:
-        return
-    work = Path(tempfile.mkdtemp(prefix="forward-", dir=place))
-    try:
-        info = export(_dataset(symbol, timeframe, backend, status, stale_ok=True), symbol, backend, work, candle=bool(model.get("candle")))
-        if model.get("candle") and info.get("candle_sig") != model.get("candle_sig"):
-            raise ValueError("model candle berubah sejak model Rust dilatih: latih ulang")
-        _forward_cache[tag] = (time.time(), _score(saved, work) | {"model_trained_to": model.get("last")})
-        _forward_error.pop(tag, None)
-    except Exception as exc:  # noqa: BLE001 - the panel keeps the last number and says the new rows were not scored
-        logger.warning(f"[rust_trader] {tag}: forward gagal: {type(exc).__name__}: {exc}")
-        _forward_error[tag] = (time.time(), f"{type(exc).__name__}: {exc}"[:300])
-        _forward_cache[tag] = (time.time(), (_forward_cache.get(tag) or (0.0, {}))[1])
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
-        with _guard:
-            _running.pop(f"{tag}:forward", None)
-
-
-def forward_now(symbol: str, timeframe: str, backend: Any = None) -> dict[str, Any] | None:
-    """The saved model traded over the rows after its training, as of the last refresh. A stale one is refreshed in the
-    background (a number taken from a long memory must not make a poll wait)."""
-    tag = key(symbol, timeframe)
-    cached = _forward_cache.get(tag)
-    if cached is None or time.time() - cached[0] > FORWARD_TTL_S:
-        with _guard:
-            start = f"{tag}:forward" not in _running and tag not in _running
-            if start:
-                _running[f"{tag}:forward"] = {"since": time.time(), "mode": "forward"}
-        if start:
-            threading.Thread(target=_refresh_forward, args=(symbol, timeframe, backend), name="rust-forward", daemon=True).start()
-    return cached[1] if cached and cached[1] else (read_status(symbol, timeframe).get("forward"))
-
-
-def status(symbol: str, timeframe: str, backend: Any = None) -> dict[str, Any]:
-    """Everything the panel shows about one pair's model."""
-    state = read_status(symbol, timeframe)
-    report = _read_json(folder(symbol, timeframe) / "report.json")
-    log = list(state.get("forward_log") or [])
-    live = forward_now(symbol, timeframe, backend) if state.get("model") else None
-    segments = [*log, *([slim(live)] if live and live.get("rows") else [])]
-    total: dict[str, Any] = {"trades": sum(int((s.get("stats") or {}).get("trades") or 0) for s in segments),
-             "sum_r": round(sum(float((s.get("stats") or {}).get("sum_r") or 0.0) for s in segments), 3),
-             "sum_usd": round(sum(float((s.get("stats") or {}).get("sum_usd") or 0.0) for s in segments), 2),
-             "always_sell_sum_r": round(sum(float(s.get("always_sell_sum_r") or 0.0) for s in segments), 3),
-             "always_buy_sum_r": round(sum(float(s.get("always_buy_sum_r") or 0.0) for s in segments), 3)}
-    counted = [s.get("stats") or {} for s in segments if "wins" in (s.get("stats") or {})]      # a segment saved before the win count has none
-    wins, losses = sum(int(c.get("wins") or 0) for c in counted), sum(int(c.get("losses") or 0) for c in counted)
-    trades = sum(int(c.get("trades") or 0) for c in counted)
-    total |= {"wins": wins, "losses": losses, "win_rate": round(wins / trades, 3) if trades else None}
-    with _guard:
-        running = _running.get(key(symbol, timeframe))
-    bad = _forward_error.get(key(symbol, timeframe))
-    explore = explore_view(state)
-    return {"enabled": enabled(), "symbol": symbol, "timeframe": timeframe, "running": running, "model": state.get("model"),
-            "trusted": bool(state.get("trusted")), "why": state.get("why"), "report": report or None, "beats": report.get("beats") if report else None,
-            "forward": live, "forward_total": total, "forward_segments": len(segments), "forward_error": {"at": bad[0], "text": bad[1]} if bad else None,
-            "last_try": state.get("last_try"), "always": always_state(), "explore": explore,
-            "log": (state.get("log") or [])[-8:], "lots": state.get("lots") or lots(), "usd_per_unit": state.get("usd_per_unit"),
-            "rules": {"min_exam_trades": MIN_EXAM_TRADES, "min_t": MIN_T_STAT, "t_bar": explore["t_bar"], "stress_atr": 0.05, "win_ratio": ratio(),
-                      "block": BLOCK_TRADES, "max_losses": BLOCK_TRADES - round(ratio() * BLOCK_TRADES) if ratio() > 0 else None,
-                      "candle": candle_features.enabled()},
-            "switch": "TRADING_RUST_PNL=off mematikan model ini"}
-
-
-def train_in_background(symbol: str, timeframe: str, backend: Any = None, *, mode: str = "auto") -> bool:
-    """Start ``update`` on a thread; False when this pair is already being learned."""
-    tag = key(symbol, timeframe)
-    with _guard:
-        if tag in _running or f"{tag}:forward" in _running:
-            return False
-    threading.Thread(target=update, args=(symbol, timeframe, backend), kwargs={"mode": mode}, name="rust-trader", daemon=True).start()
-    return True
-
-
-__all__ = ["always", "always_state", "analyse", "binary", "configured", "due", "enabled", "explore_extra", "explore_view", "export", "folder", "key", "live",
-           "pairs", "read_status", "set_always", "status", "t_bar", "train_in_background", "trials_for", "update", "verdict"]
+__all__ = ["always", "analyse", "binary", "configured", "due", "enabled", "explore_extra", "export", "folder", "follow", "key", "pairs",
+           "papers", "read_status", "t_bar", "trials_for", "update", "verdict"]

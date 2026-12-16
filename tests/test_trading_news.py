@@ -6,11 +6,9 @@ import json
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 from addons.trading import news
 from addons.trading.news import NewsDesk
-from tests._access import logged_in
 
 RSS = b"""<?xml version="1.0"?>
 <rss version="2.0"><channel>
@@ -125,45 +123,3 @@ def test_cache_ttl_and_a_failing_source_keeps_its_last_copy(tmp_path):
     assert reloaded.snapshot("XAUUSD", fetch=False)["calendar"]["next_high"], "the cache survives a restart"
 
 
-def test_calendar_feeds_the_proposal_news_filter(tmp_path):
-    from addons.trading import strategy
-
-    desk = NewsDesk(get=fake_get(), folder=tmp_path, clock=lambda: NOW)
-    events = strategy.load_news(desk.calendar_events())
-    assert {e.currency for e in events} == {"USD", "EUR"}
-    import datetime as dt
-    when = dt.datetime.fromtimestamp(NOW + 90 * 60 - 600, dt.UTC)
-    assert strategy.news_block("EURUSD", when, events) == "high-impact USD news within 30 min: Core CPI m/m"
-
-
-def test_market_condition_from_the_mt4_price():
-    bars = [{"t": i * 60.0, "o": 100.0, "h": 100.5, "l": 99.5, "c": 100.0 + i * 0.01, "v": 1.0} for i in range(50)]
-    bars += [{"t": (50 + i) * 60.0, "o": 100.5, "h": 102.0, "l": 99.0, "c": 100.6, "v": 1.0} for i in range(10)]
-    cond = news.market_condition(bars, {"bid": 100.6, "ask": 100.7})
-    assert cond["state"] == "ramai" and cond["volatility_ratio"] == pytest.approx(3.0)
-    assert news.market_condition(bars[:5], {"bid": 1, "ask": 1.1})["state"] == "data kurang"
-
-
-def test_news_api(monkeypatch, tmp_path):
-    from addons.trading.web import quant_api
-    from web.server import app
-
-    desk = NewsDesk(get=fake_get(), folder=tmp_path, clock=lambda: NOW)
-    monkeypatch.setattr(news, "_desk", desk)
-
-    class Feed:
-        def rates(self, symbol, tf, count):
-            return [{"t": i * 60.0, "o": 1.1, "h": 1.1005, "l": 1.0995, "c": 1.1, "v": 1.0} for i in range(count)]
-
-        def tick(self, symbol):
-            return {"bid": 1.1, "ask": 1.1001}
-
-    monkeypatch.setattr(quant_api, "_view_backend", lambda: Feed())
-    client = TestClient(app, client=("127.0.0.1", 50000))
-    r = client.get("/api/quant/news?symbol=EURUSD").json()
-    assert r["calendar"]["next_high"]["currency"] == "USD" and r["condition"]["state"] == "normal"
-    assert client.get("/api/quant/news?symbol=bad%20symbol").status_code == 422
-    monkeypatch.setenv("MT5_TRADE_TOKEN", "rahasia")
-    remote = TestClient(app, client=("203.0.113.5", 50000), cookies=logged_in())
-    assert remote.get("/api/quant/news?symbol=EURUSD").status_code == 200, "reading is open, as on the rest of the panel"
-    assert remote.get("/api/quant/news?symbol=EURUSD&refresh=true").status_code in (401, 403)

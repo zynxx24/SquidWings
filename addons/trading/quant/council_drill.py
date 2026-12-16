@@ -3,7 +3,7 @@ big releases, odd data) that quiet live bars bring rarely.
 
 A drill reads a past moment ``at`` (server clock) exactly as a live round would have read it then: only the M5 bars closed
 by then, the daily picture of the days closed before it, and the news given with the drill (headlines published before it).
-The brain and the candle model sit out, because they were trained on these very days and would know what came next. The
+The Rust model and the candle model sit out, because they were trained on these very days and would know what came next. The
 twelve seats and Claude answer as in a live round; the virtual buy and sell are then followed on the bars that came after,
 so every drill is scored at once on what the market really did.
 
@@ -21,7 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from addons.trading.quant import analyst, council, daily, memory
+from addons.trading.quant import council, daily, evidence, memory
 
 DRILL = council.DRILL
 
@@ -41,11 +41,11 @@ def facts_at(symbol: str, timeframe: str, m5: list[dict[str, float]], at: float,
     bid = float(past[-1]["c"])
     ask = round(bid + spread, digits)
     now = at - offset
-    view = {"ok": False, "reason": "latihan: otak tidak dipakai, ia dilatih dengan hari-hari ini"}
+    view = {"ok": False, "reason": "latihan: model tidak dipakai, ia dilatih dengan hari-hari ini"}
     price = (bid + ask) / 2
-    picture = analyst.consider(symbol, timeframe, bars, now, price=price, digits=digits, offset=offset)
-    context = analyst.build_context(view, symbol=symbol, timeframe=timeframe, bid=bid, ask=ask, now=now, bars=bars,
-                                    news=news, plans=[], considerations=picture, offset=offset)
+    picture = evidence.consider(symbol, timeframe, bars, now, price=price, digits=digits, offset=offset)
+    context = evidence.build_context(view, symbol=symbol, bid=bid, ask=ask, now=now, bars=bars, news=news, considerations=picture,
+                                     offset=offset)
     context.pop("candle_model", None)
     context.pop("daily", None)                  # read again below from the days that had closed, so nothing is ahead of it
     closed = [d for d in daily.load(symbol) if d["t"] + 86400 <= at]

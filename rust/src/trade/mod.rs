@@ -19,6 +19,7 @@
 
 pub mod calib;
 pub mod ev;
+pub mod follow;
 pub mod stats;
 pub mod walk;
 
@@ -633,10 +634,17 @@ pub fn main(args: &[String]) -> ExitCode {
             let mut text = String::new();
             std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).map_err(|e| e.to_string()).and_then(|_| rules(&text))
         }
+        Some("follow") => {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+                .map_err(|e| e.to_string())
+                .and_then(|_| follow::follow_all(&text))
+        }
         _ => Err("pakai: squidwings trade fit <folder> <model.json> [--folds N] [--seed N] [--bags N] [--ratio 0.7] [--explore N] [--explore-seed N] [--incumbent model.json] [--threads N] | \
                   squidwings trade refit <folder> <model.json> <setelan.json> [--seed N] [--bags N] [--ratio 0.7] [--threads N] | \
                   squidwings trade score <model.json> <folder> [--after DETIK] | squidwings trade predict <model.json> <baris.f32> | \
-                  squidwings trade rules (JSON best dan realised di stdin)"
+                  squidwings trade rules (JSON best dan realised di stdin) | \
+                  squidwings trade follow (JSON bar_s, trades, bars di stdin)"
             .into()),
     };
     match result {

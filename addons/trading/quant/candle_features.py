@@ -120,7 +120,7 @@ def _with_out_of_fold(symbol: str, guesses: np.ndarray, bars: np.ndarray) -> np.
     covered = int(meta["bars"])
     stored = np.array(m5store.load(symbol), dtype=np.float64).reshape(-1, 6)
     if covered > len(stored) or float(stored[covered - 1, 0]) != float(meta["last_time"]):
-        raise RuntimeError("riwayat M5 berubah sejak tebakan out-of-fold dibuat: jalankan pipeline candle lagi")
+        raise RuntimeError("riwayat M5 berubah sejak tebakan out-of-fold dibuat: latihan otomatis membuatnya lagi")
     held = np.fromfile(oof, dtype="<f4").reshape(covered, guesses.shape[1], 3)
     pos = np.searchsorted(bars[:, 0], stored[:covered, 0])
     hit = (pos < len(bars)) & (bars[np.minimum(pos, len(bars) - 1), 0] == stored[:covered, 0])

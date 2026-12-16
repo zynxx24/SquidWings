@@ -1,29 +1,16 @@
-//! `trading_snapshot`: what the trading server sees now (account, positions, the rule's proposal, stop
-//! suggestions, the risk state, the EA bridge, a walk-forward backtest, the trader's checklist), read only.
+//! `trading_snapshot`: what the trading server sees now (account, positions, AI trading with its test trades and the
+//! council's last round, the EA bridge, the trader's checklist), read only.
 
 use crate::args::{Call, valid_symbol};
 use crate::server::{Fail, Server};
 use serde_json::{Map, Value, json};
 
-pub const SECTIONS: [&str; 11] = [
-    "status",
-    "account",
-    "positions",
-    "orders",
-    "history",
-    "proposal",
-    "manage",
-    "risk_state",
-    "bridge",
-    "backtest",
-    "levels",
-];
-const DEFAULT_SECTIONS: [&str; 6] = ["status", "account", "positions", "proposal", "manage", "risk_state"];
+pub const SECTIONS: [&str; 8] = ["status", "account", "positions", "orders", "history", "ai", "bridge", "levels"];
+const DEFAULT_SECTIONS: [&str; 4] = ["status", "account", "positions", "ai"];
 const TIMEOUT_S: u64 = 8;
 const NOTE: &str = "Data baca saja. Untuk bertindak pakai tool trading lain (panggil find_tools \"trading order\" kalau \
                     belum ada): trading_order, trading_close, trading_modify, trading_cancel (masing-masing menunggu ya \
-                    dari user), trading_connect, trading_disconnect, trading_auto, trading_test, trading_lab. Jangan \
-                    menjanjikan profit.";
+                    dari user), trading_connect, trading_disconnect, trading_auto. Jangan menjanjikan profit.";
 const SEASONALITY_KEYS: [&str; 7] = ["ok", "days", "next_hour", "today", "significant", "verdict", "reason"];
 
 fn path(section: &str, symbol: &str, days: i64) -> (String, u64) {
@@ -33,11 +20,8 @@ fn path(section: &str, symbol: &str, days: i64) -> (String, u64) {
         "positions" => ("/api/mt5/positions".to_string(), TIMEOUT_S),
         "orders" => ("/api/mt5/orders".to_string(), TIMEOUT_S),
         "history" => (format!("/api/mt5/history?days={days}"), TIMEOUT_S),
-        "proposal" => (format!("/api/quant/propose?symbol={symbol}"), 60),
-        "manage" => ("/api/quant/manage".to_string(), TIMEOUT_S * 2),
-        "risk_state" => ("/api/quant/state".to_string(), TIMEOUT_S),
+        "ai" => ("/api/quant/ai/status".to_string(), TIMEOUT_S * 2),
         "bridge" => ("/api/quant/bridge".to_string(), TIMEOUT_S),
-        "backtest" => (format!("/api/quant/backtest?symbol={symbol}"), 120),
         _ => (format!("/api/quant/considerations?symbol={symbol}&timeframe=H1"), 30),
     }
 }
@@ -59,8 +43,8 @@ pub fn run(server: &Server, call: &Call) -> Result<Value, String> {
     if wanted.is_empty() {
         wanted = DEFAULT_SECTIONS.to_vec();
     }
-    if wanted.iter().any(|s| matches!(*s, "proposal" | "backtest" | "levels")) && !valid_symbol(&symbol) {
-        return Err("Simbol seperti XAUUSD atau EURUSD dibutuhkan untuk proposal, backtest, dan levels.".to_string());
+    if wanted.contains(&"levels") && !valid_symbol(&symbol) {
+        return Err("Simbol seperti XAUUSD atau EURUSD dibutuhkan untuk levels.".to_string());
     }
     let mut out = Map::new();
     out.insert("ok".into(), json!(true));
@@ -80,21 +64,17 @@ pub fn run(server: &Server, call: &Call) -> Result<Value, String> {
     {
         *view = trim_levels(view);
     }
-    if let Some(Value::Array(trades)) = out.get_mut("backtest").and_then(|b| b.get_mut("last_trades")) {
-        let extra = trades.len().saturating_sub(10);
-        trades.drain(..extra);
-    }
     out.insert("note".into(), json!(NOTE));
     Ok(Value::Object(out))
 }
 
-/// The checklist without what only the chart needs: the session times, every hour's row, every far zone.
+/// The checklist without what only the chart needs: every hour's row, every far zone.
 fn trim_levels(view: &Value) -> Value {
     let empty = Map::new();
     let map = view.as_object().unwrap_or(&empty);
     let mut out: Map<String, Value> = map
         .iter()
-        .filter(|(k, _)| !matches!(k.as_str(), "session_bands" | "seasonality" | "levels"))
+        .filter(|(k, _)| !matches!(k.as_str(), "seasonality" | "levels"))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     let levels: Map<String, Value> = map
@@ -118,7 +98,7 @@ mod tests {
 
     #[test]
     fn the_checklist_drops_what_only_the_chart_needs() {
-        let view = json!({"ok": true, "session_bands": [1], "levels": {"pivot": 2, "zones": [3]},
+        let view = json!({"ok": true, "levels": {"pivot": 2, "zones": [3]},
                           "seasonality": {"verdict": "naik", "hours": [4], "days": 30}, "clock": "x"});
         assert_eq!(
             trim_levels(&view),

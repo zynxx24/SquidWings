@@ -23,7 +23,6 @@ os.environ["MT4_RECORD_TICKS"] = "0"     # bridge tests must not write into addo
 os.environ["TRADING_PROXY"] = "off"       # the web app must not reach a trading server running on this machine
 os.environ["CANDLE_TELEGRAM"] = "0"       # a test trainer never messages the owner
 os.environ["TRADE_NEWS_AUTO"] = "0"      # proposals must not fetch the live economic calendar
-os.environ["QUANT_WORKER"] = "0"          # keep backtests in the test process
 os.environ["DOCUMENT_OCR"] = "false"      # each image would be a model call
 os.environ["REMOTE_PIN"] = "on"           # the owner may switch PINs off in .env; tests check the gate itself
 os.environ["TELEGRAM_ACCESS_LINK"] = "0"  # never message the owner from a test
@@ -44,6 +43,7 @@ os.environ["SQUIDWINGS_HOME"] = _tempfile.mkdtemp(prefix="sw-home-")       # upl
 os.environ["ROUTER_IMPORT_ENV"] = "0"      # the server's start-up must not copy .env endpoints into it
 # The trading add-on must neither read the developer's real market data nor fetch or train in the background.
 os.environ["TRADING_FREE_DIR"] = _tempfile.mkdtemp(prefix="trading-free-")      # free market data, proxy, macro series
+os.environ["TRADING_BRAIN_DIR"] = _tempfile.mkdtemp(prefix="trading-brain-")    # the live context of the bars
 os.environ["TRADING_M5_DIR"] = _tempfile.mkdtemp(prefix="trading-m5-")          # the M5 store
 os.environ["TRADING_WEIGHTS_DIR"] = _tempfile.mkdtemp(prefix="trading-weights-")  # weights kept after a profitable rollback
 os.environ["TRADING_REVIEW_DIR"] = _tempfile.mkdtemp(prefix="trading-review-")  # reviews of the user's own trades
@@ -52,6 +52,8 @@ os.environ["TRADING_AUTOTRAIN_DIR"] = _tempfile.mkdtemp(prefix="trading-autotrai
 os.environ["TRADING_RUST_DIR"] = _tempfile.mkdtemp(prefix="trading-rust-")  # models and state of the Rust learner
 os.environ["TRADING_COUNCIL_DIR"] = _tempfile.mkdtemp(prefix="trading-council-")  # the council's rounds, weights and settings
 os.environ["TRADING_COUNCIL"] = "off"        # no council loop, no model call
+os.environ["TRADING_AI_DIR"] = _tempfile.mkdtemp(prefix="trading-ai-")  # the AI trading run: its switch and test trades
+os.environ["TRADING_AI"] = "off"             # no AI trading loop
 os.environ["TRADING_COUNCIL_CLAUDE"] = "off"  # the council never runs the real Claude Code CLI in a test
 os.environ["TRADING_FREE_DATA"] = "off"      # no collector thread
 os.environ["TRADING_AUTO_TRAIN"] = "off"     # no background trainer

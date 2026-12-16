@@ -6,21 +6,14 @@ A daemon thread wakes every few minutes, and when the machine is quiet it runs a
                round every quarter hour (the grid, a dozen drawn settings and the setting that trades, on the same dates);
                with ``TRADING_RUST_ALWAYS=off`` a refit when new bars closed and a full search weekly or when the model has
                been losing on rows after its training
-    brain      the numpy brain of a symbol and timeframe the user works with (its own rule says when it is due: three hours
-               old and new bars with results). The training is the tournament, then the rollback trials that keep the
-               weights that paid; both only ever keep what is better
-    ensemble   the adaptive weights of the voters, when they are an hour old (seconds)
     boost      the small Rust trees (``cepat``, about a minute) on the freshly synced M5 store; a new model replaces the
                saved one only when it does better on the same exam
     oof        the out-of-fold guesses of a candle model that has none yet (``candle_boost.out_of_fold``, a few minutes): the
-               Rust learner's candle columns are made of them, so it runs first. Before 2026-12-15 only a full procedure made
-               them, and a new model from the boost job or a procedure that stopped early left the learner without the columns
+               Rust learner's candle columns are made of them, so it runs first
 
-Which symbols: the ones the EA is sending ticks for, the brains already saved on disk, and ``TRADING_AUTO_TRAIN_SET``
-(``XAUUSD:M15,XAUUSD:H1``). Nothing starts while your own work keeps the cores busy (CPU time that is not niced, read from
-/proc/stat; the load average elsewhere) or free memory is short. A round of the Rust learner is light (tens of seconds on a few
-niced threads since 2026-12-15), so it takes turns with a GPT run or a training procedure; the heavy jobs (brain, boost, oof)
-wait for those to end. Switch off with ``TRADING_AUTO_TRAIN=off``. The state is kept in ``status.json`` so the panel shows what ran
+Which symbols: the one the AI trading run works on, the Rust models already saved on disk, the ones the EA is sending ticks for, and
+``TRADING_AUTO_TRAIN_SET`` (``XAUUSD:M15,XAUUSD:H1``). Nothing starts while your own work keeps the cores busy (CPU time that is not niced, read from
+/proc/stat; the load average elsewhere) or free memory is short. Switch off with ``TRADING_AUTO_TRAIN=off``. The state is kept in ``status.json`` so the panel shows what ran
 and what it found.
 """
 
@@ -36,15 +29,12 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from addons.trading.quant import brain as brain_mod
 from addons.trading.quant import (
+    ai_trading,
     candle_boost,
     candle_features,
-    candle_view,
-    ensemble,
     m5store,
     memory,
-    pipeline,
     rust_trader,
 )
 from brain.utils.logger import get_logger
@@ -55,7 +45,7 @@ FIRST_CHECK_S = 120.0          # let the server settle before the first look
 CHECK_EVERY_S = 300.0
 NEXT_JOB_S = 30.0              # after a job, the next due one starts soon (still one at a time)
 MAX_LOAD_PER_CORE = 0.6
-MIN_FREE_MB = 700              # below this much free memory nothing starts (a GPT xl run alone holds about 4.5 GB)
+MIN_FREE_MB = 700              # below this much free memory nothing starts
 BOOST_EVERY_S = 12 * 3600.0
 BOOST_MIN_NEW_BARS = 288       # about a day of M5
 BOOST_FOLDS = 2
@@ -84,20 +74,26 @@ def configured() -> list[tuple[str, str]]:
     return out
 
 
-def saved_brains() -> list[tuple[str, str]]:
-    """The brains already on disk: ``<symbol>-<timeframe>.json`` beside their networks."""
+def saved_models() -> list[tuple[str, str]]:
+    """The Rust models already on disk: ``<symbol>-<timeframe>/`` folders with a saved exam."""
     found = []
-    for path in sorted(memory.FOLDER.glob("*-*.json")):
-        symbol, _, tf = path.stem.rpartition("-")
-        if symbol and tf in memory.TIMEFRAMES and path.with_suffix(".npz").exists():
+    for path in sorted(rust_trader.FOLDER.glob("*-*/")):
+        symbol, _, tf = path.name.rpartition("-")
+        if symbol and tf in memory.TIMEFRAMES:
             found.append((symbol, tf))
     return found
 
 
+def traded() -> list[tuple[str, str]]:
+    """The symbol and timeframe AI trading works on, first in line."""
+    cfg = ai_trading.load_config()
+    return [(cfg["symbol"], cfg["timeframe"])] if cfg["symbol"] and cfg["timeframe"] in memory.TIMEFRAMES else []
+
+
 def watch(symbols: Iterable[str] = ()) -> list[tuple[str, str]]:
-    """Every (symbol, timeframe) to keep trained: the saved brains, the configured ones, and each live symbol on the
+    """Every (symbol, timeframe) to keep trained: the traded one, the saved models, the configured ones, and each live symbol on the
     timeframes already trained for some symbol (so a new symbol the EA sends gets the user's usual timeframes)."""
-    pairs = saved_brains() + configured()
+    pairs = traded() + saved_models() + configured()
     live = [s for s in dict.fromkeys(symbols) if s]
     frames = [tf for tf in memory.TIMEFRAMES if any(t == tf for _, t in pairs)] or [tf for _, tf in DEFAULT_SET]
     pairs += [(s, tf) for s in live for tf in frames]
@@ -130,8 +126,7 @@ def _cpu_jiffies() -> tuple[float, float] | None:
 
 def foreground_load() -> float | None:
     """The share of all cores busy with work that is not niced (yours, mostly) since the last look, or over half a second
-    at the first; None without /proc/stat. A niced GPT run or tree fit is left out: it gives way to you by itself, so it
-    must not stop training. A look within two seconds of the last one gets its answer."""
+    at the first; None without /proc/stat. A niced tree fit is left out: it gives way to you by itself. A look within two seconds of the last one gets its answer."""
     now = time.monotonic()
     if _CpuLook.at and now - _CpuLook.at < 2.0:
         return _CpuLook.share
@@ -158,14 +153,8 @@ def free_mb() -> int | None:
     return None
 
 
-def light(job: str) -> bool:
-    """A job that may take turns with a GPT run or a training procedure: a round of the Rust learner."""
-    return job.startswith("rust ")
-
-
-def busy(light_job: bool = False) -> str | None:
-    """Why training must wait now, or None. Every job waits for your own work and for memory; a heavy one also waits for a
-    GPT trainer and a running procedure."""
+def busy() -> str | None:
+    """Why training must wait now, or None: your own work keeps the cores busy, or memory is short."""
     share = foreground_load()
     if share is not None and share > MAX_LOAD_PER_CORE:
         return f"mesin sibuk dengan pekerjaan lain ({share:.0%} CPU di luar latihan)"
@@ -177,12 +166,6 @@ def busy(light_job: bool = False) -> str | None:
     free = free_mb()
     if free is not None and free < MIN_FREE_MB:
         return f"memori bebas tinggal {free} MB"
-    if light_job:
-        return None
-    if candle_view.trainer_pids():
-        return "pelatih model candle sedang jalan"
-    if pipeline.status().get("running"):
-        return "prosedur latih sedang jalan"
     return None
 
 
@@ -225,30 +208,14 @@ def boost_due(instrument: str, now: float, last: dict[str, Any] | None) -> bool:
     return now - tried >= BOOST_EVERY_S and bars - seen >= BOOST_MIN_NEW_BARS
 
 
-def _run_brain(symbol: str, timeframe: str, backend: Any) -> dict[str, Any]:
-    status = brain_mod.get_brain(symbol, timeframe).train(backend)
-    rollback = status.get("rollback") or {}
-    return {"ok": status.get("state") != "error", "note": status.get("error") or "", "engine": status.get("engine"),
-            "exam": status.get("exam"), "rollback": {k: rollback.get(k) for k in ("ok", "kept", "reason")} if rollback else None}
-
-
 def _run_rust(symbol: str, timeframe: str, backend: Any) -> dict[str, Any]:
     result = rust_trader.update(symbol, timeframe, backend)
     return {"ok": bool(result.get("ok")), "note": str(result.get("note") or ""), "mode": result.get("mode"), "kept": result.get("kept"),
             "trusted": result.get("trusted"), "exam_sum_r": result.get("exam_sum_r")}
 
 
-def _run_ensemble(symbol: str, timeframe: str, backend: Any) -> dict[str, Any]:
-    ds = brain_mod.get_brain(symbol, timeframe).dataset(backend, stale_ok=True)
-    state = ensemble.refresh(ds, symbol, timeframe)
-    rehearsal = state.get("rehearsal") or {}
-    return {"ok": bool(state.get("ok")), "note": state.get("reason") or "", "voters": len(state.get("voters") or []),
-            "trusted": rehearsal.get("trusted"), "sum_r": (rehearsal.get("ensemble") or {}).get("sum_r")}
-
-
 def oof_due(instrument: str, now: float, last: dict[str, Any] | None) -> bool:
-    """The saved candle model has no out-of-fold guesses of its own yet (the boost job saved a new one, or a procedure stopped after
-    its fit), the trader reads candle columns, and no try failed in the last hour. Without the guesses the trader has no candle
+    """The saved candle model has no out-of-fold guesses of its own yet (the boost job saved a new one), the trader reads candle columns, and no try failed in the last hour. Without the guesses the trader has no candle
     columns at all."""
     if not (rust_trader.enabled() and candle_features.enabled()) or not candle_boost.model_path(instrument).exists():
         return False
@@ -270,7 +237,7 @@ def _run_boost(instrument: str) -> dict[str, Any]:
 
 def due(now: float, pairs: list[tuple[str, str]], backend: Any, state: dict[str, Any]) -> list[tuple[str, Callable[[], dict[str, Any]]]]:
     """The jobs that are due now, in the order they should run: the candle model's missing guesses (the trader's candle columns),
-    the Rust learner, brains, the voters' weights, then the trees."""
+    the Rust learner, then the candle trees."""
     jobs: list[tuple[str, Callable[[], dict[str, Any]]]] = []
     last = state.get("last", {})
     instruments = list(dict.fromkeys(m5store.instrument(s) for s, _ in pairs))
@@ -280,13 +247,6 @@ def due(now: float, pairs: list[tuple[str, str]], backend: Any, state: dict[str,
     for symbol, tf in rust_trader.pairs(pairs):
         if rust_trader.due(symbol, tf, now, float(last.get(f"rust {symbol} {tf}", {}).get("at", 0))):
             jobs.append((f"rust {symbol} {tf}", partial(_run_rust, symbol, tf, backend)))
-    for symbol, tf in pairs:
-        brain = brain_mod.get_brain(symbol, tf)
-        if brain.needs_training() and not brain.training:
-            jobs.append((f"brain {symbol} {tf}", partial(_run_brain, symbol, tf, backend)))
-    for symbol, tf in pairs:        # the age of the saved weights is enough to know: no dataset is built just to look
-        if brain_mod.get_brain(symbol, tf).ready and ensemble.stale(ensemble.load_state(symbol, tf)):
-            jobs.append((f"ensemble {symbol} {tf}", partial(_run_ensemble, symbol, tf, backend)))
     for instrument in instruments:
         if boost_due(instrument, now, last.get(f"boost {instrument}")):
             jobs.append((f"boost {instrument}", partial(_run_boost, instrument)))
@@ -301,22 +261,17 @@ def tick(now: float | None = None, *, symbols: Iterable[str] = (), backend: Any 
         return None
     with _lock:
         state = read_state()
-        reason = busy(light_job=True)
+        reason = busy()
         state["waiting"] = reason
         if reason:
             _write_state(state)
             return None
         try:
             jobs = due(now, watch(symbols), backend, state)
-        except Exception as exc:  # noqa: BLE001 - a broken brain file must not stop the others from training
+        except Exception as exc:  # noqa: BLE001 - a broken model file must not stop the others from training
             state["waiting"] = f"tidak bisa memeriksa: {type(exc).__name__}: {exc}"[:200]
             _write_state(state)
             return None
-        # a GPT run or a procedure holds the heavy jobs back; a Rust round still takes its turn
-        held = busy() if any(not light(name) for name, _ in jobs) else None
-        if held:
-            jobs = [(name, job) for name, job in jobs if light(name)]
-            state["waiting"] = f"{held} (yang berat menunggu)"
         if not jobs:
             state["checked_at"] = now
             _write_state(state)
@@ -337,7 +292,7 @@ def tick(now: float | None = None, *, symbols: Iterable[str] = (), backend: Any 
         state = read_state()
         state.setdefault("last", {})[name] = {k: event[k] for k in ("at", "ok", "seconds", "note")} | {"bars": result.get("bars", 0)}
         state["log"] = [*state.get("log", []), event][-LOG_KEEP:]
-        state["checked_at"], state["waiting"] = now, (f"{held} (yang berat menunggu)" if held else None)
+        state["checked_at"], state["waiting"] = now, None
         _write_state(state)
     return event
 

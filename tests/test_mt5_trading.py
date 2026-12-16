@@ -100,13 +100,13 @@ def test_viewing_from_outside_needs_no_token(client, monkeypatch):
     far = TestClient(app, client=("203.0.113.9", 50000), cookies=logged_in())
     for path in ("/api/mt5/account", "/api/mt5/positions", "/api/mt5/orders", "/api/mt5/history",
                  "/api/mt5/symbols", "/api/mt5/symbol?symbol=EURUSD", "/api/mt5/rates?symbol=EURUSD&tf=M5&count=50",
-                 "/api/quant/config", "/api/quant/state", "/api/quant/bridge"):
+                 "/api/quant/ai/status", "/api/quant/llm", "/api/quant/bridge"):
         assert far.get(path).status_code == 200, path
     status = far.get("/api/mt5/status").json()
     assert status["connected"] is True and status["trading_enabled"] is False
     # Looking is free; sending is not.
     assert far.post("/api/mt5/preview", json={"symbol": "EURUSD", "side": "buy", "volume": 0.01}).status_code == 403
-    assert far.post("/api/quant/reset").status_code == 403
+    assert far.post("/api/quant/ai/stop").status_code == 403
     assert far.post("/api/quant/bridge/pair").status_code == 403
 
 

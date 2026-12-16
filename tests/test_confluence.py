@@ -89,8 +89,3 @@ def test_sessions_follow_each_citys_clock(when, expected):
     assert sessions.key(when) == expected
 
 
-def test_session_labels():
-    assert sessions.label(_ts(2026, 11, 10, 14)) == "London + New York"
-    assert sessions.label_of("weekend") == "akhir pekan" and sessions.label_of("off") == "di luar sesi utama"
-    info = sessions.describe(_ts(2026, 11, 10, 14))
-    assert info["overlap"] and info["new_york"] == "Tue 09:00"
