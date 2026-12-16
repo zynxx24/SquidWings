@@ -124,7 +124,7 @@ def test_calls_are_counted_priced_and_capped():
     client = FakeClient(['{"side": "buy", "confidence": 0.6, "why": "a"}'] * 3)
     trader = LLMTrader("claude-haiku-5-5", max_calls=2, client=client)
     assert trader.decide({"symbol": "XAUUSD", "news_brief": "Gold up"})["side"] == "buy"
-    assert "News and market mood:\nGold up" in client.prompts[0] and '"symbol":"XAUUSD"' in client.prompts[0]
+    assert "News and market mood (news_brief):\nGold up" in client.prompts[0] and '"symbol":"XAUUSD"' in client.prompts[0]
     trader.decide({})
     assert trader.decide({}) is None and "batas 2 panggilan" in trader.why_unavailable
     report = trader.report()

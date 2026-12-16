@@ -193,6 +193,22 @@ def test_each_seat_reads_its_own_lens(market):
         assert {"symbol", "exits", "atr", "my_record", "my_weight"} <= set(facts), key
         assert facts["exits"] == {"stop_atr": 1.5, "target_atr": 2.0, "hold_bars": 8,
                                   "break_even_win_rate": facts["exits"]["break_even_win_rate"]}
+
+
+def test_every_fact_claude_is_told_a_seat_reads_is_named_in_that_seats_prompt(market):
+    """Claude keys a seat on the facts it is told the seat reads. The news brief went after the facts as text under a
+    heading of its own, and in 14 of 16 live rounds with fresh gold headlines Claude keyed the news seat as having none."""
+    from addons.trading.quant import llm_trader
+
+    _, log = hold(market)
+    seats = {s["key"]: s for s in council.SEATS}
+    for key, facts in log:
+        prompt = llm_trader.build_prompt(facts)
+        for group in seats[key]["facts"]:
+            for name in council.READS.get(group, group).split(", "):
+                bare = name.split(" ")[0].split(".")[0]          # "last_candles (24)", "brain.best_buy"
+                if bare in facts:
+                    assert f'"{bare}":' in prompt or f"({bare}):" in prompt, (key, bare)
         assert facts["exits"]["break_even_win_rate"] == round((1 + 0.2 / 3.0) / (1 + 2.0 / 1.5), 3), \
             "(1 + c) / (1 + T/S): the spread of 0.2 is 0.067 of a 1.5 x 2.0 stop"
 

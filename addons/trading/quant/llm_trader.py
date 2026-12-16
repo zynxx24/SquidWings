@@ -166,11 +166,12 @@ def parse_decision(text: str) -> dict[str, Any]:
 
 
 def build_prompt(context: dict[str, Any]) -> str:
-    """The user message: the facts, as compact JSON plus the news brief as text."""
+    """The user message: the facts, as compact JSON plus the news brief as text. The brief's heading keeps its fact name,
+    because the council's teacher is told a seat reads ``news_brief`` and looks for that name."""
     facts = {k: v for k, v in context.items() if k != "news_brief"}
     text = "Facts:\n" + json.dumps(facts, ensure_ascii=False, separators=(",", ":"), default=str)
     if context.get("news_brief"):
-        text += "\n\nNews and market mood:\n" + str(context["news_brief"])
+        text += "\n\nNews and market mood (news_brief):\n" + str(context["news_brief"])
     return text + "\n\nDecide now. JSON only."
 
 
