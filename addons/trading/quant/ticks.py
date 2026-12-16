@@ -6,10 +6,12 @@ from the day recording starts. ``MT4_RECORD_TICKS=0`` stops it.
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
-TICK_DIR = Path(__file__).resolve().parents[1] / "data" / "ticks"
+# TRADING_TICKS_DIR moves the quotes; the saved bars live beside them in "bars"
+TICK_DIR = Path(os.getenv("TRADING_TICKS_DIR", "").strip() or Path(__file__).resolve().parents[1] / "data" / "ticks")
 
 
 def _safe(symbol: str) -> str:

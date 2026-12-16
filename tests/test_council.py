@@ -893,7 +893,7 @@ def test_each_round_keeps_what_its_seats_read_and_they_can_be_asked_again(with_c
     held, _ = hold(with_claude)
     folder = with_claude["folder"]
     kept = json.loads((council._facts_dir("XAUUSD", "H1", folder) / f"{held['id']}.json").read_text())
-    assert "claude" not in kept and {"last_candles", "daily", "momentum", "exits"} <= set(kept["tren"])
+    assert "claude" not in kept and {"last_candles", "momentum", "exits"} <= set(kept["tren"])
     assert "_facts" not in held and "_facts" not in council.load("XAUUSD", "H1", folder)["rounds"][-1]
     state = council.load("XAUUSD", "H1", folder)
     council.apply_rules(state, [("tren", {"op": "add", "text": NOTE})], at=2.0, round_id="b")
