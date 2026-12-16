@@ -928,12 +928,18 @@ def test_claude_runs_headless_without_tools_mcp_or_the_parent_session(tmp_path, 
 
 
 def test_claude_is_told_what_each_seat_reads_and_keys_it_by_the_seats_own_rule(with_claude):
+    folder = with_claude["folder"]
+    state = council.load("XAUUSD", "H1", folder)
+    council.apply_rules(state, [("level", {"op": "add", "text": NOTE})], at=1.0, round_id="a")
+    council._save_rules("XAUUSD", state, folder)
     hold(with_claude)
     facts, system = with_claude["log"][0]
     tren = next(s for s in council.SEATS if s["key"] == "tren")
-    assert facts["seat_lenses"]["tren"] == {"lens": tren["lens"], "reads": ["last_candles (24)", "daily", "momentum"]}
+    assert facts["seat_lenses"]["tren"] == {"lens": tren["lens"], "reads": ["last_candles (24)", "daily", "momentum"], "rules": []}
     assert facts["seat_lenses"]["level"]["reads"] == ["levels", "last_candles (the last 6)"]
+    assert facts["seat_lenses"]["level"]["rules"] == [{"id": "r1", "text": NOTE}], "keyed by the rules the seat follows"
     assert "'reads'" in system and "break_even_win_rate, otherwise none" in system
+    assert "A key never goes against a rule you keep" in system
     assert "take a side only when that chance is above exits.break_even_win_rate" in council.SYSTEM
 
 
@@ -1043,3 +1049,22 @@ def test_a_drill_before_its_past_is_long_enough_says_so(with_claude):
     with pytest.raises(council.CouncilError, match="sebelum momen ini"):
         council_drill.run_drill({"symbol": "XAUUSD", "timeframe": "M15", "at": m5[30]["t"], "offset": SERVER}, m5, make,
                                 folder=with_claude["folder"])
+
+
+def test_while_the_seats_model_is_down_one_seat_is_tried_and_claude_is_not_asked(with_claude):
+    down = {key: None for key in LENS}
+    first, log = hold(with_claude, down)
+    assert first["answered"] == 0 and len(with_claude["log"]) == 1, "the first failing round still asks everyone"
+    with_claude["feed"].wall += 3600
+    second, log = hold(with_claude, down)
+    assert len(log) == 1 and len(with_claude["log"]) == 1, "one seat tried, the rest and Claude not asked"
+    for vote in second["votes"]:
+        if vote["seat"] == log[0][0]:
+            assert vote["side"] is None and vote["calls"] == 1
+        elif vote.get("error") != "tidak ada data untuk sudut pandang ini":
+            assert vote["error"].startswith("tidak ditanya: model kursi masih gagal") and vote["calls"] == 0
+    assert second["calls"] == 1 and second.get("compare") is None
+    with_claude["feed"].wall += 3600
+    third, log = hold(with_claude)
+    assert third["answered"] >= council.QUORUM and len(with_claude["log"]) == 2, "back up: everyone is asked again"
+

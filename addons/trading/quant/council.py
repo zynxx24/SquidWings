@@ -203,8 +203,10 @@ CLAUDE_SYSTEM = (
     "change the rule that led there (my_rules ops: add a rule, drop one by id, or edit one by id); when your calls pay, "
     "change nothing. Keep at most 6 rules, each one plain sentence. "
     "2) The key: for every seat in 'seat_lenses', the answer that seat should give from the facts it reads ('reads') alone, "
-    "read the way you read them, under the rule every seat follows: confidence is the chance its target comes before its "
-    "stop, and a side only when that chance is above exits.break_even_win_rate, otherwise none. Add a short reason. "
+    "under its lens and its rules ('rules' there) as you leave them this round, read the way you read them, under the rule "
+    "every seat follows: confidence is the chance its target comes before its stop, and a side only when that chance is "
+    "above exits.break_even_win_rate, otherwise none. A key never goes against a rule you keep: when you read a seat's "
+    "evidence differently from its rules, fix the rule in 'coach' and key by the rule as fixed. Add a short reason. "
     "3) Teaching: 'review' holds recent rounds where seats differed from your key, each seat's side, confidence and reason "
     "beside your key, and the rules it has now. For each seat that differed, write or fix one rule that would make it read "
     "its kind of evidence the way you do: a general rule for its lens, never one about that single moment. Seats that "
@@ -548,12 +550,31 @@ def _failure(text: str, trader: Any) -> str:
     return re.sub(r"^[A-Za-z]*(Error|Exception): ", "", text)[:200] or "jawaban tidak terbaca"
 
 
+def seats_were_down(rounds: list[dict[str, Any]]) -> bool:
+    """True when the last round asked lens seats and not one of them answered: the seats' model was down then."""
+    if not rounds:
+        return False
+    asked = [v for v in rounds[-1].get("votes", []) if v.get("seat") in LENS_KEYS and _num(v.get("calls"), 0.0) > 0]
+    return bool(asked) and not any(v.get("side") in SIDES for v in asked)
+
+
+def _not_asked(asked: list[tuple[dict[str, Any], dict[str, Any] | None, str]], reasons: list[str], first: int,
+               tried: dict[str, Any]) -> list[dict[str, Any]]:
+    """The votes of a round whose first seat failed while the seats' model was down: no other seat and not Claude was asked."""
+    why = f"tidak ditanya: model kursi masih gagal ({tried.get('error') or 'tidak menjawab'})"[:200]
+    return [tried if i == first else
+            {"seat": seat["key"], "side": None, "error": reasons[i] or "tidak ada data untuk sudut pandang ini", "calls": 0}
+            if facts is None else {"seat": seat["key"], "side": None, "error": why, "calls": 0}
+            for i, (seat, facts, _) in enumerate(asked)]
+
+
 def ask_seats(asked: list[tuple[dict[str, Any], dict[str, Any] | None, str]], make_trader: Callable[[int], Any],
-              claude: Callable[[], Any] | None = None) -> list[dict[str, Any]]:
+              claude: Callable[[], Any] | None = None, *, probe: bool = False) -> list[dict[str, Any]]:
     """Each seat's vote in seat order, ``WORKERS`` model calls at a time, one model client per seat. Claude's call (its client
     from ``claude``) runs on a thread of its own from the start: it is the slowest answer and goes to another service, so it
     never waits for a free seat. A seat that sits out says why, a seat that fails gives no vote; when no model can be had at
-    all, CouncilError says why before any call."""
+    all, CouncilError says why before any call. With ``probe`` (the seats' model was down last round) one seat is asked
+    first, and when it fails again nobody else is: Claude's call costs the owner's quota and teaches nothing without seats."""
     traders: list[Any] = []
     reasons = [why for _, _, why in asked]
     try:
@@ -594,10 +615,17 @@ def ask_seats(asked: list[tuple[dict[str, Any], dict[str, Any] | None, str]], ma
         return vote
 
     try:
+        done: dict[int, dict[str, Any]] = {}
+        first = next((i for i, (seat, facts, _) in enumerate(asked) if facts is not None and seat["key"] != CLAUDE_KEY), None)
+        if probe and first is not None:
+            done[first] = one(first)
+            if done[first].get("side") not in SIDES:
+                return _not_asked(asked, reasons, first, done[first])
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="council-claude") as alone, \
                 ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="council-seat") as pool:
-            futures = [(alone if seat["key"] == CLAUDE_KEY else pool).submit(one, i) for i, (seat, _, _) in enumerate(asked)]
-            return [future.result() for future in futures]
+            futures = {i: (alone if seat["key"] == CLAUDE_KEY else pool).submit(one, i)
+                       for i, (seat, _, _) in enumerate(asked) if i not in done}
+            return [done[i] if i in done else futures[i].result() for i in range(len(asked))]
     finally:
         for trader in traders:
             _close(trader)
@@ -776,7 +804,8 @@ def claude_facts(state: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
                     "differed": [{**d, "rules": rules(d["seat"])} for d in _differences(r)]} for r in review],
         "likeness": {"same_calls": alike["same"], "of": alike["rounds"], "bad": alike["bad"]},
         "match_by_seat": {k: f"{x['same']}/{x['of']}" for k, x in alike["by_seat"].items() if x["of"]},
-        "seat_lenses": {s["key"]: {"lens": s["lens"], "reads": [READS.get(g, g) for g in s["facts"]]} for s in LENS_SEATS},
+        "seat_lenses": {s["key"]: {"lens": s["lens"], "reads": [READS.get(g, g) for g in s["facts"]], "rules": rules(s["key"])}
+                        for s in LENS_SEATS},
     }
     return facts, [str(r.get("id")) for r in review]
 
@@ -893,7 +922,7 @@ def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], 
             if state["rules"].get(key):
                 facts["coach_notes"] = [x["text"] for x in state["rules"][key]]
         asked.append((seat, facts, ""))
-    votes = ask_seats(asked, make_trader, claude=claude or make_claude)
+    votes = ask_seats(asked, make_trader, claude=claude or make_claude, probe=seats_were_down(state["rounds"]))
     decided_at = now + (time.time() - started)          # ``now`` may be a test's clock: the round's own time is added
     with contextlib.suppress(Exception):
         tick = backend.tick(symbol)
