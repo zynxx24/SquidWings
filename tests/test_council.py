@@ -753,7 +753,9 @@ def test_claude_does_not_vote_its_analysis_is_what_the_council_must_reach(with_c
     held, _ = hold(with_claude)
     assert held["counts"] == {"buy": 10, "sell": 0, "none": 0} and held["decision"] == "buy", "Claude's sell is not counted"
     found = held["compare"]
-    assert (found["claude"], found["council"], found["same"]) == ("sell", "buy", False)
+    assert (found["claude"], found["claude_own"], found["council"], found["same"]) == ("buy", "sell", "buy", True), \
+        "the council is held to Claude's keys counted its way (nine keys buy); Claude's own sell stays beside it"
+    assert found["keys_net"] > council.THRESHOLD
     assert found["seats"]["balik"] is False and found["seats"]["tren"] is True and "level" not in found["seats"], \
         "a key with no valid side is no key"
     assert not {"candle", "makro", "claude"} & set(found["seats"]), "no model, no macro series offline, and Claude itself"
@@ -762,7 +764,7 @@ def test_claude_does_not_vote_its_analysis_is_what_the_council_must_reach(with_c
     facts, _ = with_claude["log"][0]
     assert "next_high_impact" in facts and "my_weight" not in facts, "Claude reads the news calendar the risk seat reads"
     alike = council.record(council.load("XAUUSD", "H1", with_claude["folder"]))["likeness"]
-    assert (alike["rounds"], alike["same"], alike["seats"]) == (1, 0, {"same": 8, "of": 9}), "level had no valid key"
+    assert (alike["rounds"], alike["same"], alike["seats"]) == (1, 1, {"same": 8, "of": 9}), "level had no valid key"
     assert alike["parts"] == {"grafik": {"same": 7, "of": 8}, "berita": {"same": 1, "of": 1}}
     learning = council.load("XAUUSD", "H1", with_claude["folder"])["learning"]
     assert learning["judged_by"] == "claude" and learning["compared"] == 1, "the weights learn from the round at once"
@@ -772,6 +774,42 @@ def test_claude_does_not_vote_its_analysis_is_what_the_council_must_reach(with_c
                           folder=with_claude["folder"])
     facts, _ = with_claude["log"][-1]
     assert "next_high_impact" in facts and "news_mood" not in facts, "no headlines today: Claude still sees the release ahead"
+
+
+def test_the_council_is_held_to_claudes_keys_counted_its_way():
+    """The gap the drills showed (2026-12-16): Claude sold at a chance just past break-even while its own keys added up to
+    only -0.10 to -0.16. A council whose every seat gave its key said none, and was counted as missing Claude."""
+    keys = {k: {"side": "none", "confidence": 0.4, "why": "x"} for k in LENS}
+    keys |= {k: {"side": "sell", "confidence": 0.5, "why": "x"} for k in LENS[:3]}
+    teacher = {"seat": "claude", "side": "sell", "confidence": 0.47, "lenses": keys}
+    seats = [{"seat": k, **{x: keys[k][x] for x in ("side", "confidence")}} for k in LENS]
+    even = council.tally(seats, {})
+    assert even["decision"] == "none", "every seat gave its key: the council waits"
+    found = council.compare(seats + [teacher], even["decision"])
+    assert (found["claude"], found["claude_own"], found["same"]) == ("none", "sell", True)
+    assert found["keys_net"] == pytest.approx(-1.5 / len(LENS), abs=1e-4)
+    heavy = {k: 3.0 if k in LENS[:3] else 1.0 for k in LENS}
+    weighted = council.tally(seats, heavy)
+    assert weighted["decision"] == "sell", "with the round's weights the same keys carry the sell"
+    assert council.compare(seats + [teacher], weighted["decision"], heavy)["claude"] == "sell"
+    few = {k: keys[k] for k in LENS[:council.QUORUM - 1]}
+    fallback = council.compare(seats + [{**teacher, "lenses": few}], "none")
+    assert (fallback["claude"], fallback["keys_net"], fallback["same"]) == ("sell", None, False), \
+        "keys for too few seats add up to nothing: Claude's own call is the one compared"
+
+
+def test_claude_reviews_a_call_its_keys_did_not_carry():
+    keys = {k: {"side": "none", "confidence": 0.4, "why": "x"} for k in LENS}
+    keys |= {k: {"side": "sell", "confidence": 0.5, "why": "x"} for k in LENS[:3]}
+    votes = [{"seat": k, "side": keys[k]["side"], "confidence": keys[k]["confidence"], "why": "x"} for k in LENS]
+    votes.append({"seat": "claude", "side": "sell", "confidence": 0.47, "lenses": keys})
+    held = {"id": "r1", "asked_at": 0.0, "votes": votes, "decision": "none", "compare": council.compare(votes, "none")}
+    state = {"rounds": [held], "rules": {}, "weights": {k: 1.0 for k in LENS}}
+    facts, reviews = council.claude_facts(state)
+    assert reviews == ["r1"], "every seat matched its key and the calls matched, but Claude's own call was not its keys'"
+    assert (facts["review"][0]["your_call"], facts["review"][0]["your_keys_counted"]) == ("sell", "none")
+    assert facts["seat_weights"]["tren"] == 1.0
+    assert "your_keys_counted" in council.CLAUDE_SYSTEM and "never bend a key" in council.CLAUDE_SYSTEM
 
 
 def test_the_likeness_counts_the_calls_the_seats_and_the_chart_and_news_apart():
@@ -792,14 +830,16 @@ def test_the_likeness_counts_the_calls_the_seats_and_the_chart_and_news_apart():
 
 def taught(n: int, seed: int = 5) -> list[dict[str, Any]]:
     """Rounds Claude answered: its call is the side 'tren' votes, its key agrees with each other seat half of the time, and
-    the other seats vote at random."""
+    the other seats vote at random. The keys that follow Claude's call are firm and the others weak, so the keys add up to
+    its call, as a teacher's keys should: the council is held to the keys' count."""
     rng = random.Random(seed)
     out = []
     for t in range(n):
         call = rng.choice(["buy", "sell", "none"])
         votes: list[dict[str, Any]] = [{"seat": "tren", "side": call, "confidence": 0.9}]
         votes += [{"seat": k, "side": rng.choice(["buy", "sell", "none"]), "confidence": 0.6} for k in LENS if k != "tren"]
-        keys = {v["seat"]: {"side": v["side"] if rng.random() < 0.5 else call, "confidence": 0.6, "why": "x"} for v in votes}
+        keys = {v["seat"]: {"side": v["side"], "confidence": 0.3, "why": "x"} if rng.random() < 0.5 and v["seat"] != "tren"
+                else {"side": call, "confidence": 0.8, "why": "x"} for v in votes}
         votes.append({"seat": "claude", "side": call, "confidence": 0.7, "lenses": keys})
         decision = council.tally(votes, {k: 1.0 for k in council.SEAT_KEYS})["decision"]
         out.append({"asked_at": t * H1, "votes": votes, "decision": decision, "compare": council.compare(votes, decision)})
@@ -866,7 +906,7 @@ def test_claude_reviews_each_round_that_differed_once(with_claude):
     assert [r["round"] for r in review] == [first], "a round Claude did not answer has nothing to review"
     assert review[0]["differed"] == [{"seat": "balik", "side": "sell", "confidence": 0.7, "why": "jenuh",
                                       "key": KEY_BUY["balik"], "rules": []}]
-    assert (review[0]["council"], review[0]["claude"]) == ("buy", "buy")
+    assert (review[0]["council"], review[0]["your_call"], review[0]["your_keys_counted"]) == ("buy", "buy", "buy")
     assert with_claude["log"][-1][0]["match_by_seat"]["balik"] == "0/1" and with_claude["log"][-1][0]["likeness"]["of"] == 1
     assert council.load("XAUUSD", "H1", with_claude["folder"])["rounds"][0]["reviewed"] is True
     round_at(with_claude, 3)

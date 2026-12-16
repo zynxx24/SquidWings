@@ -192,23 +192,27 @@ SYSTEM = (
 CLAUDE_SYSTEM = (
     "You are Claude, the teacher of a trading council for one symbol on intraday bars. Twelve seats each read one lens of "
     "the evidence ('seat_lenses'); you read all of it, the chart data and the free news alike. Your call does not count in "
-    "the council's vote: the council has to reach your analysis by itself, and every round its call is compared with yours "
-    "and every seat with your key for its lens. Never move your call or your key toward the seats to look alike: they move "
-    "to you. Your answer has four parts. "
+    "the council's vote: the council has to reach your analysis by itself. Every round each seat is compared with your key "
+    "for its lens, and the council's call with your keys counted the council's way: the weighted net of the keys of the "
+    "seats that answer ('seat_weights'), buy or sell only at 0.2 or more with at least 8 seats answering. Never move your "
+    "call or a key toward the seats to look alike: they move to you. Your answer has four parts. "
     "1) Your call. Put a number on p_buy, the chance a buy opened now at the ask reaches its target before its stop within "
     "the hold ('exits', in ATR), and on p_sell for a sell at the bid. The expected R of a side is p * target_atr / stop_atr "
     "- (1 - p) - spread_vs_atr / stop_atr. Take the side with the higher expected R only when it is above 0.05 R and its p "
     "is above exits.break_even_win_rate; otherwise answer none. A none neither wins nor loses. Apply 'my_rules', your own "
     "rules. 'my_recent' is how your last calls ended and what each side paid: when a call lost or a clear move was missed, "
     "change the rule that led there (my_rules ops: add a rule, drop one by id, or edit one by id); when your calls pay, "
-    "change nothing. Keep at most 6 rules, each one plain sentence of at most 300 characters. "
+    "change nothing. Your own call is scored on the market, but the council is held to your keys' count. When the two "
+    "differ ('your_call' and 'your_keys_counted' in 'review'), one is wrong: you keyed a seat's evidence too weakly, or "
+    "your call was thinner than the evidence; change the rule that led there, and never bend a key only to reach your "
+    "call. Keep at most 6 rules, each one plain sentence of at most 300 characters. "
     "2) The key: for every seat in 'seat_lenses', the answer that seat should give from the facts it reads ('reads') alone, "
     "under its lens and its rules ('rules' there) as you leave them this round, read the way you read them, under the rule "
     "every seat follows: confidence is the chance its target comes before its stop, and a side only when that chance is "
     "above exits.break_even_win_rate, otherwise none. A key never goes against a rule you keep: when you read a seat's "
     "evidence differently from its rules, fix the rule in 'coach' and key by the rule as fixed. Add a short reason. "
-    "3) Teaching: 'review' holds recent rounds where seats differed from your key, each seat's side, confidence and reason "
-    "beside your key, and the rules it has now. For each seat that differed, write or fix one rule that would make it read "
+    "3) Teaching: 'review' holds recent rounds where seats differed from your key, or a call differed from your keys' "
+    "count, each seat's side, confidence and reason beside your key, and the rules it has now. For each seat that differed, write or fix one rule that would make it read "
     "its kind of evidence the way you do: a general rule for its lens, never one about that single moment. Seats that "
     "match least come first ('match_by_seat'); when 'likeness.bad' is true, change more, up to 6 seats. Drop a rule that "
     "did not help. Each seat keeps at most 3 rules, each one plain sentence of at most 300 characters; a rule that ends "
@@ -739,17 +743,33 @@ def _iso(at: Any) -> str:
     return dt.datetime.fromtimestamp(_num(at, 0.0), dt.UTC).isoformat(timespec="minutes")
 
 
-def compare(votes: list[dict[str, Any]], decision: str) -> dict[str, Any] | None:
-    """A round against Claude's analysis: the council's call against Claude's, and every seat that answered against
-    Claude's key for its lens. None when Claude gave no call, or when fewer than ``QUORUM`` lens seats answered: a council
-    that could not sit (its model down) made no call, and counting its "none" as matching Claude's would be a false match."""
+def compare(votes: list[dict[str, Any]], decision: str, weights: dict[str, float] | None = None) -> dict[str, Any] | None:
+    """A round against Claude's analysis. Every lens seat that answered is set against Claude's key for its lens, and the
+    council's call against Claude's keys counted the council's way (``tally`` over the keys of the seats that answered,
+    with the round's ``weights``), kept as ``claude``: a council whose seats all give their keys makes exactly that call,
+    so every call alike can be reached. Claude's own call stays beside it (``claude_own``) and is scored on the market.
+    Until 2026-12-16 the council was held to the own call, and 6 of 37 drills were thin sells whose keys added up to only
+    -0.10 to -0.16, a call no council could reach (the owner asked for that gap closed). When Claude keyed fewer than
+    ``QUORUM`` of the seats that answered, its own call is the one compared. None when Claude gave no call, or when fewer
+    than ``QUORUM`` lens seats answered: a council that could not sit made no call, and counting its "none" as matching
+    Claude's would be a false match."""
     claude = next((v for v in votes if v.get("seat") == CLAUDE_KEY and v.get("side") in SIDES), None)
-    if claude is None or sum(1 for v in votes if v.get("seat") in LENS_KEYS and v.get("side") in SIDES) < QUORUM:
+    answered = [v for v in votes if v.get("seat") in LENS_KEYS and v.get("side") in SIDES]
+    if claude is None or len(answered) < QUORUM:
         return None
     keys = claude.get("lenses") or {}
-    seats = {v["seat"]: v["side"] == keys[v["seat"]]["side"] for v in votes
-             if v.get("seat") in keys and v.get("side") in SIDES}
-    return {"claude": claude["side"], "council": decision, "same": decision == claude["side"], "seats": seats}
+    keyed = [{"seat": v["seat"], "side": keys[v["seat"]]["side"], "confidence": keys[v["seat"]].get("confidence")}
+             for v in answered if (keys.get(v["seat"]) or {}).get("side") in SIDES]
+    counted = tally(keyed, weights or {}) if len(keyed) >= QUORUM else None
+    held_to = counted["decision"] if counted else claude["side"]
+    seats = {v["seat"]: v["side"] == keys[v["seat"]]["side"] for v in answered if v["seat"] in keys}
+    return {"claude": held_to, "claude_own": claude["side"], "keys_net": counted["net"] if counted else None,
+            "council": decision, "same": decision == held_to, "seats": seats}
+
+
+def _own_differs(found: dict[str, Any]) -> bool:
+    """Claude's own call was not what its keys add up to (rounds before 2026-12-16 hold only the own call)."""
+    return found.get("claude_own", found.get("claude")) != found.get("claude")
 
 
 def likeness(rounds: list[dict[str, Any]], window: int = MATCH_WINDOW) -> dict[str, Any]:
@@ -790,7 +810,7 @@ def claude_facts(state: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     Returns the facts and the ids of the rounds it reviews."""
     rounds = state["rounds"]
     review = [r for r in rounds if isinstance(r.get("compare"), dict) and not r.get("reviewed")
-              and (_differences(r) or not r["compare"].get("same"))][-REVIEW_ROUNDS:]
+              and (_differences(r) or not r["compare"].get("same") or _own_differs(r["compare"]))][-REVIEW_ROUNDS:]
 
     def paid(held: dict[str, Any]) -> dict[str, Any]:
         v = held.get("virtual") or {}
@@ -807,12 +827,14 @@ def claude_facts(state: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         "my_recent": [{"time_utc": _iso(r.get("asked_at")), "side": v["side"], "p_buy": v.get("p_buy"), "p_sell": v.get("p_sell"),
                        "r": v.get("r"), **paid(r)} for r, v in mine],
         "review": [{"round": r.get("id"), "time_utc": _iso(r.get("asked_at")), "council": r.get("decision"),
-                    "claude": r["compare"].get("claude"),
+                    "your_call": r["compare"].get("claude_own", r["compare"].get("claude")),
+                    "your_keys_counted": r["compare"].get("claude"),
                     "differed": [{**d, "rules": rules(d["seat"])} for d in _differences(r)]} for r in review],
         "likeness": {"same_calls": alike["same"], "of": alike["rounds"], "bad": alike["bad"]},
         "match_by_seat": {k: f"{x['same']}/{x['of']}" for k, x in alike["by_seat"].items() if x["of"]},
         "seat_lenses": {s["key"]: {"lens": s["lens"], "reads": [READS.get(g, g) for g in s["facts"]], "rules": rules(s["key"])}
                         for s in LENS_SEATS},
+        "seat_weights": {k: round(_num(state["weights"].get(k), 1.0), 2) for k in LENS_KEYS},
     }
     return facts, [str(r.get("id")) for r in review]
 
@@ -943,7 +965,8 @@ def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], 
             "hold_until": decided_at + memory.HOLD_BARS[timeframe] * seconds, "bid": bid, "ask": ask,
             "atr": round(atr, 6), "digits": digits, "stop_atr": STOP_ATR, "target_atr": TARGET_ATR,
             "brain_ok": bool(view.get("ok")), "votes": votes, "weights": {k: round(w, 4) for k, w in weights.items()},
-            **counted, "compare": compare(votes, counted["decision"]), "calls": sum(int(v.get("calls", 0)) for v in votes),
+            **counted, "compare": compare(votes, counted["decision"], weights),
+            "calls": sum(int(v.get("calls", 0)) for v in votes),
             "cost_usd": round(sum(_num(v.get("cost_usd"), 0.0) for v in votes), 6),
             "model": next((v["model"] for v in votes if v.get("model") and v.get("seat") != CLAUDE_KEY), ""),
             "took_s": round(time.time() - started, 1), "virtual": virtual, "scored": False, "reviews": reviews,
@@ -1233,7 +1256,7 @@ def _brief(held: dict[str, Any]) -> dict[str, Any]:
                                      "council_r", "scored", "calls", "cost_usd", "why", "bar_offset")} | {
         "buy_r": (v.get("buy") or {}).get("r"), "sell_r": (v.get("sell") or {}).get("r"),
         "rule_changes": len(held.get("rule_changes") or []), "claude": (held.get("compare") or {}).get("claude"),
-        "same": (held.get("compare") or {}).get("same")}
+        "claude_own": (held.get("compare") or {}).get("claude_own"), "same": (held.get("compare") or {}).get("same")}
 
 
 def status(symbol: str, timeframe: str, *, limit: int = 12, folder: Path | None = None, now: float | None = None) -> dict[str, Any]:

@@ -9,6 +9,7 @@
 ## 2026-12-16: Dewan dengan Claude sebagai guru, dan 24 buku learning rate
 
 **Baru**
+- **Dewan kini dibandingkan dengan kunci Claude yang dihitung cara dewan**, bukan dengan putusan Claude sendiri. Dewan yang semua kursinya sesuai kunci pasti sampai ke putusan itu, jadi mirip 100% bisa dicapai. Putusan Claude sendiri tetap tampil di sebelahnya ("sendiri ...") dan dinilai dengan hasil pasar. Claude diberi tahu bobot kursi dan diminta meninjau ronde yang putusannya sendiri tidak didukung kuncinya. Di latihan, 6 dari 37 ronde berubah jadi sama: semuanya jual tipis Claude yang kuncinya hanya berjumlah -0,10 sampai -0,16.
 - Claude ikut menganalisa sebagai **guru** dewan, lewat Claude Code yang dijalankan tanpa layar di laptop ini (tanpa tool, tanpa MCP, tanpa sesi tersimpan). Claude membaca grafik dan berita gratis yang sama dengan kursi-kursi, memberi putusannya sendiri (peluang beli dan jual, nilai harapan terhadap titik impas, aturan yang ia ubah sendiri bila rugi), dan kunci jawaban untuk tiap kursi.
 - Suara Claude tidak dihitung. Tiap ronde dibandingkan dengan Claude: putusan dewan dengan putusan Claude, dan tiap kursi dengan kuncinya, kursi grafik dan kursi berita dan makro terpisah. Kartu menampilkan kemiripan 24 ronde terakhir; "mirip 100%" berarti 24 dari 24 putusan sama.
 - Kursi yang berbeda dari kunci dilatih ulang setiap bar: Claude menulis atau memperbaiki aturan umum untuk kursi itu (paling banyak 3 per kursi, 6 perubahan per ronde, semua dicatat). Perulangan ini jalan terus setiap bar sampai mirip, berapa hari pun.

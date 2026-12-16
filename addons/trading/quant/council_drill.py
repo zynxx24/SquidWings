@@ -88,7 +88,8 @@ def run_drill(scenario: dict[str, Any], m5: list[dict[str, float]], make_trader:
         asked.append((seat, facts, ""))
     started = time.time()
     votes = council.ask_seats(asked, make_trader, claude=claude or council.make_claude)
-    counted = council.tally(votes, {k: 1.0 for k in council.SEAT_KEYS})
+    even = {k: 1.0 for k in council.SEAT_KEYS}     # a drill has no learned weights of its own
+    counted = council.tally(votes, even)
     now, atr, bid, ask = seen["now"], seen["atr"], seen["bid"], seen["ask"]
     virtual = {name: {"entry": entry, "stop": round(entry - side * council.STOP_ATR * atr, digits),
                       "target": round(entry + side * council.TARGET_ATR * atr, digits), "status": "open"}
@@ -98,7 +99,7 @@ def run_drill(scenario: dict[str, Any], m5: list[dict[str, float]], make_trader:
         "symbol": symbol, "timeframe": timeframe, "bar": at, "asked_at": now, "decided_at": now, "bar_offset": offset,
         "hold_until": now + memory.HOLD_BARS[timeframe] * memory.TIMEFRAMES[timeframe], "bid": bid, "ask": ask,
         "atr": round(atr, 6), "digits": digits, "stop_atr": council.STOP_ATR, "target_atr": council.TARGET_ATR,
-        "votes": votes, **counted, "compare": council.compare(votes, counted["decision"]),
+        "votes": votes, **counted, "compare": council.compare(votes, counted["decision"], even),
         "calls": sum(int(v.get("calls", 0)) for v in votes),
         "cost_usd": round(sum(council._num(v.get("cost_usd"), 0.0) for v in votes), 6),
         "took_s": round(time.time() - started, 1), "virtual": virtual, "scored": False, "reviews": reviews}

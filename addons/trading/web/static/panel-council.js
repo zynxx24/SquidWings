@@ -138,6 +138,8 @@
     box.replaceChildren(
       h("div", { class: "anhead" }, h("span", { class: `anside ${side}` }, side ? SIDE[side] : "DIAM"), h("b", null, "Claude (guru, tidak ikut suara)"),
         cmp ? h("span", { class: `chip ${cmp.same ? "pos" : "neg"}` }, cmp.same ? "putusan dewan sama" : "putusan dewan beda") : null,
+        cmp && cmp.claude_own && cmp.claude !== cmp.claude_own
+          ? h("span", { class: "hint" }, `dewan dibandingkan dengan hitungan kuncinya: ${(SIDE[cmp.claude] || cmp.claude).toLowerCase()}`) : null,
         odds ? h("span", { class: "hint" }, odds) : null),
       h("p", { class: "anwhy" }, v.why || v.error || ""));
   }
@@ -239,7 +241,10 @@
       h("tbody", null, (r.rounds || []).map((x) => h("tr", { title: tip(x) },
         h("td", null, when(x.asked_at)),
         h("td", { class: x.decision === "buy" ? "pos" : x.decision === "sell" ? "neg" : "" }, SIDE[x.decision] || x.decision),
-        h("td", { class: x.claude === "buy" ? "pos" : x.claude === "sell" ? "neg" : "" }, x.claude ? SIDE[x.claude] || x.claude : "-"),
+        h("td", { class: x.claude === "buy" ? "pos" : x.claude === "sell" ? "neg" : "",
+          title: x.claude_own && x.claude_own !== x.claude ? "Putusan Claude sendiri beda dengan hitungan kuncinya. Dewan dibandingkan dengan hitungan kuncinya." : null },
+          x.claude ? SIDE[x.claude] || x.claude : "-",
+          x.claude_own && x.claude_own !== x.claude ? h("small", null, ` (sendiri ${(SIDE[x.claude_own] || x.claude_own).toLowerCase()})`) : null),
         h("td", { class: x.same === true ? "pos" : x.same === false ? "neg" : "" }, x.same === true ? "sama" : x.same === false ? "beda" : "-"),
         h("td", { class: `num ${tone(x.council_r)}` }, none(x.council_r) ? (x.scored ? "-" : "berjalan") : signed(x.council_r)))))));
   }
