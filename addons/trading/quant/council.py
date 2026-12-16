@@ -117,7 +117,9 @@ SEATS: tuple[dict[str, Any], ...] = (
     {"key": "tren", "label": "Tren", "facts": ("candles_long", "daily", "momentum"),
      "lens": "Trend follower. Trade with the bigger trend: the daily trend and the last 24 bars. Wait when the trend is flat "
              "or the two disagree."},
-    {"key": "balik", "label": "Pembalikan", "facts": ("candles", "levels", "daily"),
+    # momentum: the size of the move it fades. Its rules name the 12 and 24 bar moves, and from 12 candles alone it
+    # guessed "more than 3 ATR" for a move of 2.49 ATR (live H1, 2026-12-16 10:00 UTC)
+    {"key": "balik", "label": "Pembalikan", "facts": ("candles", "levels", "daily", "momentum"),
      "lens": "Reversal trader. Look for a stretched move into a strong level with a rejection wick or a failed break. Fade "
              "only with that evidence: a strong trend without it is not a reversal."},
     {"key": "level", "label": "Level harga", "facts": ("levels", "candles_short"),
@@ -213,7 +215,8 @@ CLAUDE_SYSTEM = (
     "evidence differently from its rules, fix the rule in 'coach' and key by the rule as fixed. Add a short reason. "
     "3) Teaching: 'review' holds recent rounds where seats differed from your key, or a call differed from your keys' "
     "count, each seat's side, confidence and reason beside your key, and the rules it has now. For each seat that differed, write or fix one rule that would make it read "
-    "its kind of evidence the way you do: a general rule for its lens, never one about that single moment. Seats that "
+    "its kind of evidence the way you do: a general rule for its lens, never one about that single moment, and only on "
+    "facts in that seat's 'reads': a seat cannot follow a rule about a number it never sees. Seats that "
     "match least come first ('match_by_seat'); when 'likeness.bad' is true, change more, up to 6 seats. Drop a rule that "
     "did not help. Each seat keeps at most 3 rules, each one plain sentence of at most 300 characters; a rule that ends "
     "in \u2026 was cut, so write it again whole and shorter. "

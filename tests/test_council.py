@@ -213,6 +213,16 @@ def test_every_fact_claude_is_told_a_seat_reads_is_named_in_that_seats_prompt(ma
             "(1 + c) / (1 + T/S): the spread of 0.2 is 0.067 of a 1.5 x 2.0 stop"
 
 
+def test_the_reversal_seat_reads_how_far_the_move_went(market):
+    """The reversal seat fades a stretched move, and its rules name the 12 and 24 bar moves. With 12 candles and no move
+    sizes it guessed: on the live H1 bar of 2026-12-16 10:00 UTC it bought "after a move of more than 3 ATR" when the
+    12 bar move was 2.49 ATR and the 24 bar move 2.27. Claude writes a seat's rules only on the facts it reads."""
+    _, log = hold(market)
+    moves = dict(log)["balik"]["momentum"]["move_atr"]
+    assert {"12_bars", "24_bars"} <= set(moves)
+    assert "a number it never sees" in council.CLAUDE_SYSTEM
+
+
 def test_a_seat_without_its_own_facts_is_not_asked(market):
     held, log = hold(market)
     asked = {key for key, _ in log}
