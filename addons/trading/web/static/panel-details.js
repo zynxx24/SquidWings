@@ -6,15 +6,17 @@
   const { $, h, inR, tone } = T;
   const names = new Map();
   T.seatName = (key) => names.get(key) || key;
+  T.frameOf = (r) => r.frames.find((f) => f.timeframe === T.view) || null;
 
   const JOB = { rust: "Model Rust", boost: "Model candle", oof: "Tebakan model candle" };
   const jobName = (job) => { const [kind, ...rest] = job.split(" "); return `${JOB[kind] || kind} ${rest.join(" ")}`; };
 
   T.drawNow = (r, feed) => {
     const loop = r.loop || {}, cfg = r.config, training = r.training || {};
-    const state = !r.symbol ? "Belum dimulai" : cfg.running ? `Berjalan di ${r.symbol} ${r.timeframe}` : "Berhenti";
-    const say = !r.symbol ? "Pilih simbol dan timeframe, lalu tekan Start. AI memutuskan setiap bar tutup, mulai dari trade uji."
-      : loop.error ? `Gagal: ${loop.error}` : T.sentence(loop.note) || "Menunggu pemeriksaan pertama.";
+    const state = !r.symbol ? "Belum dimulai" : cfg.running ? `Berjalan di ${r.symbol}` : "Berhenti";
+    const say = !r.symbol ? `Pilih simbol, lalu tekan Start. AI memutuskan setiap bar tutup di ${r.timeframes.join(", ")}, mulai dari trade uji.`
+      : loop.error ? `Gagal: ${loop.error}` : cfg.running ? `Setiap bar tutup diputuskan sendiri-sendiri di ${r.timeframes.join(", ")}, terus berulang.`
+        : "Trade yang masih terbuka tetap diikuti sampai selesai.";
     const learning = training.running ? `Latihan berjalan: ${jobName(training.running.job)}.` : training.waiting ? `Latihan menunggu: ${training.waiting}.` : "";
     T.redraw("now", [state, say, loop.error, r.hearing, learning, feed], () => [
       h("p", { class: "state" }, h("i", { class: cfg.running ? "on" : "", "aria-hidden": "true" }), state),
@@ -31,7 +33,7 @@
       if (!c || !c.last) return h("p", { class: "hint" }, "Belum ada ronde. Dewan bersidang saat bar tutup setelah Start.");
       const votes = new Map(c.last.votes.map((v) => [v.seat, v]));
       return [
-        h("p", null, h("b", { class: c.last.decision }, T.SIDE[c.last.decision] || c.last.decision), ` pada ${T.when(c.last.asked_at)}. ${T.sentence(c.last.why)}`),
+        h("p", null, h("b", { class: c.last.decision }, T.SIDE[c.last.decision] || c.last.decision), ` di ${c.timeframe}, ${T.when(c.last.asked_at)}. ${T.sentence(c.last.why)}`),
         h("ul", { class: "seats" }, c.seats.map((s) => {
           const v = votes.get(s.key) || {};
           return h("li", null, h("div", { class: "head" }, h("b", null, s.label), h("span", { class: v.side }, T.SIDE[v.side] || "Tidak menjawab")),
@@ -42,16 +44,16 @@
   };
 
   T.drawRust = (r) => {
-    const m = r.model, live = (r.loop || {}).rust, done = ((r.training || {}).log || []).filter((x) => x.job.startsWith("rust")).slice(-4).reverse();
-    T.redraw("rust-body", [m, live, done], () => [
-      m ? [h("p", null, h("b", { class: m.exam.passed ? "good" : "" }, m.exam.passed ? "Lolos ujian. " : "Belum lolos ujian. "), m.exam.verdict),
+    const f = T.frameOf(r) || {}, m = f.model, live = f.rust, done = ((r.training || {}).log || []).filter((x) => x.job.startsWith("rust")).slice(-4).reverse();
+    T.redraw("rust-body", [T.view, m, live, done], () => [
+      m ? [h("p", null, h("b", { class: m.exam.passed ? "good" : "" }, `${f.timeframe}: ${m.exam.passed ? "lolos ujian" : "belum lolos ujian"}. `), m.exam.verdict),
         h("dl", { class: "facts" },
           h("div", null, h("dt", null, "Trade ujian"), h("dd", null, m.exam.trades ?? "-")),
           h("div", null, h("dt", null, "Win rate"), h("dd", null, T.percent(m.exam.win_rate))),
           h("div", null, h("dt", null, "Total ujian"), h("dd", { class: tone(m.exam.sum_r) }, inR(m.exam.sum_r))),
           h("div", null, h("dt", null, "Ronde latihan"), h("dd", null, m.rounds))),
         h("p", { class: "hint" }, `Di ujian yang sama, selalu beli ${inR(m.exam.always_buy_sum_r)} dan selalu jual ${inR(m.exam.always_sell_sum_r)}. Dilatih ${T.when(m.trained_at)}.`)]
-        : h("p", { class: "hint" }, "Belum ada model untuk simbol dan timeframe ini. Latihan membuatnya sendiri setelah riwayat M5 cukup."),
+        : h("p", { class: "hint" }, `Belum ada model untuk ${T.view}. Latihan membuatnya sendiri selama server jalan.`),
       live ? h("p", null, live.best ? `Bar terakhir: ${live.best.name}, peluang ${T.percent(live.best.p_win)}.` : `Bar terakhir: ${live.reason || "tanpa pendapat"}.`) : null,
       done.length ? h("ul", { class: "log" }, done.map((x) => h("li", null, h("b", null, `${T.when(x.at)}, ${jobName(x.job)}`), ` ${x.note || (x.ok ? "selesai" : "gagal")}`))) : null]);
   };

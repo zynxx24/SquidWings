@@ -43,8 +43,10 @@ def test_the_page_has_one_button_and_nothing_that_sends_an_order():
 def test_the_page_uses_the_chats_tokens_and_theme_setting():
     html = _source("index.html")
     assert "/static/css/tokens.css" in html and 'THEME_KEY = "theme"' in _source("trading.js")
+    from addons.trading.quant import ai_trading
+
     views = re.findall(r'data-view="(\w+)"', html.split('id="views"')[1])
-    assert views == ["M5", "M15", "H1", "H4", "D1"] and all(v in _source("chart.js") for v in views)
+    assert views == list(ai_trading.FRAMES) and all(v in _source("chart.js") for v in views)
 
 
 def test_every_cause_and_question_the_server_sends_has_a_name_on_the_page():
@@ -84,6 +86,7 @@ def test_chart_math_in_node():
     console.log(JSON.stringify({
       m15: C.aggregate(m5, 900),
       ema,
+      week: C.aggregate([{ t: 4 * 86400, o: 1, h: 2, l: 1, c: 2 }, { t: 8 * 86400, o: 2, h: 3, l: 2, c: 3 }, { t: 11 * 86400, o: 3, h: 4, l: 3, c: 4 }], 604800).map((b) => b.t),
       step: C.niceStep(1, 5),
       latest: C.visibleRange(1000, 800, 8, 8),
       past: C.visibleRange(1000, 800, 8, -200),
@@ -93,6 +96,7 @@ def test_chart_math_in_node():
     done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=20, check=True)
     out = json.loads(done.stdout)
     assert out["m15"] == [{"t": 0, "o": 1, "h": 4, "l": 0, "c": 3.5, "v": 30}, {"t": 900, "o": 4, "h": 5, "l": 3, "c": 4.5, "v": 10}]
+    assert out["week"] == [4 * 86400, 11 * 86400], "a week starts on Monday, as the server's weekly bars do"
     assert out["ema"] == [10, 15]
     assert out["step"] == pytest.approx(0.2)
     assert out["latest"]["last"] == 999, "the newest bar must be on screen at the default view"

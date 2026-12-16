@@ -97,7 +97,7 @@ def run_drill(scenario: dict[str, Any], m5: list[dict[str, float]], make_trader:
     held: dict[str, Any] = {
         "id": uuid.uuid4().hex[:12], "drill": str(scenario.get("name", ""))[:120], "kind": str(scenario.get("kind", ""))[:40],
         "symbol": symbol, "timeframe": timeframe, "bar": at, "asked_at": now, "decided_at": now, "bar_offset": offset,
-        "hold_until": now + memory.HOLD_BARS[timeframe] * memory.TIMEFRAMES[timeframe], "bid": bid, "ask": ask,
+        "hold_until": now + memory.hold_seconds(timeframe), "bid": bid, "ask": ask,
         "atr": round(atr, 6), "digits": digits, "stop_atr": council.STOP_ATR, "target_atr": council.TARGET_ATR,
         "votes": votes, **counted, "compare": council.compare(votes, counted["decision"], even),
         "calls": sum(int(v.get("calls", 0)) for v in votes),

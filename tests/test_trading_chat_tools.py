@@ -182,7 +182,7 @@ def test_disconnect_stays_off_and_stops_what_sends_orders(server: Any, monkeypat
     from addons.trading.web import mt5_api
     from addons.trading.web.mt4_bridge import store
 
-    ai_trading.start("XAUUSD", "H1")
+    ai_trading.start("XAUUSD", ["H1"])
     out = tool("trading_disconnect")
     assert out["ok"] is True and out["stopped"] == ["AI trading"] and ai_trading.load_config()["running"] is False
     # a streaming EA is not attached again by the next read, as it was before
@@ -201,7 +201,7 @@ def test_starting_ai_trading_asks_first_and_says_it_trades_alone(server: Any) ->
 
     user_says("jalankan ai trading xauusd", 1)
     out = tool("trading_auto", action="start", symbol="xauusd")
-    assert out["waiting_for_yes"] is True and "akun demo" in out["ask"] and "tanpa tanya lagi" in out["ask"], out
+    assert out["waiting_for_yes"] is True and "akun demo" in out["ask"] and "M15, M30, M45, H1, D1, W1" in out["ask"] and "tanpa tanya lagi" in out["ask"], out
     assert ai_trading.load_config()["running"] is False and tool("trading_auto")["ai"]["config"]["running"] is False
     user_says("ya", 2)
     started = tool("trading_auto", action="start", symbol="xauusd")

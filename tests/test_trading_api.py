@@ -37,18 +37,18 @@ def client(monkeypatch, tmp_path):
 
 def test_one_button_starts_and_stops_the_run(client):
     before = client.get("/api/quant/ai/status").json()
-    assert before["config"]["running"] is False and before["gate"]["needed"] == 10 and before["likeness"]["goal"] == 20
-    out = client.post("/api/quant/ai/start", json={"symbol": "XAUUSD", "timeframe": "H1"}).json()
+    assert before["config"]["running"] is False and before["needed"] == 10 and before["likeness"]["goal"] == 20
+    out = client.post("/api/quant/ai/start", json={"symbol": "XAUUSD", "timeframes": ["H1"]}).json()
     assert out["config"]["running"] is True and out["symbol"] == "XAUUSD" and council.load_config()["enabled"] is True
     assert quant_api.stop_order_senders() == ["AI trading"], "disconnecting the account stops it"
     assert client.get("/api/quant/ai/status").json()["config"]["running"] is False and quant_api.stop_order_senders() == []
-    client.post("/api/quant/ai/start", json={"symbol": "XAUUSD", "timeframe": "H1"})
+    client.post("/api/quant/ai/start", json={"symbol": "XAUUSD", "timeframes": ["H1"]})
     assert client.post("/api/quant/ai/stop").json()["config"]["running"] is False
 
 
 def test_a_start_that_cannot_work_is_refused_with_its_reason(client, monkeypatch):
-    assert client.post("/api/quant/ai/start", json={"symbol": "../x", "timeframe": "H1"}).status_code == 422
-    assert client.post("/api/quant/ai/start", json={"symbol": "XAUUSD", "timeframe": "M1"}).status_code == 422
+    assert client.post("/api/quant/ai/start", json={"symbol": "../x", "timeframes": ["H1"]}).status_code == 422
+    assert client.post("/api/quant/ai/start", json={"symbol": "XAUUSD", "timeframes": ["M1"]}).status_code == 409
     assert client.post("/api/quant/ai/start", json={"symbol": "XAUUSD", "lots": 5}).status_code == 422, "the lot size is not a setting"
 
     class Deaf(Feed):
@@ -56,7 +56,7 @@ def test_a_start_that_cannot_work_is_refused_with_its_reason(client, monkeypatch
             raise RuntimeError("belum ada harga")
 
     monkeypatch.setattr(quant_api, "_backend", lambda: Deaf())
-    r = client.post("/api/quant/ai/start", json={"symbol": "XAUUSD", "timeframe": "H1"})
+    r = client.post("/api/quant/ai/start", json={"symbol": "XAUUSD", "timeframes": ["H1"]})
     assert r.status_code == 409 and "belum ada harga" in r.json()["detail"]
 
 
@@ -65,7 +65,7 @@ def test_from_another_machine_the_run_can_be_seen_but_not_changed_without_the_to
     monkeypatch.setenv("MT5_TRADE_TOKEN", "rahasia-panjang-sekali")
     far = TestClient(app, client=AWAY, cookies=logged_in())
     assert far.get("/api/quant/ai/status").status_code == 200
-    for path, body in (("ai/start", {"symbol": "XAUUSD", "timeframe": "H1"}), ("ai/stop", None), ("llm", {"model": "x"}), ("bridge/pair", None)):
+    for path, body in (("ai/start", {"symbol": "XAUUSD", "timeframes": ["H1"]}), ("ai/stop", None), ("llm", {"model": "x"}), ("bridge/pair", None)):
         assert far.post(f"/api/quant/{path}", json=body).status_code in (401, 403), path
     assert ai_trading.load_config()["running"] is False
 

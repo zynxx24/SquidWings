@@ -1,4 +1,4 @@
-/* The test trades: the open one, the gate of ten, the ended ones, and the hearing of each (the twelve seats beside Claude's 5W1H). */
+/* The test trades: one row per timeframe, the open trade of the chosen one, the gate of ten, the ended ones, and the hearing of each (the twelve seats beside Claude's 5W1H). */
 (() => {
   "use strict";
 
@@ -10,18 +10,37 @@
   const backers = (t) => (t.sources || []).map((s) => SOURCE[s] || s).join(" + ");
   const price = (v, t) => T.fixed(v, t.digits);
 
-  /* A row of fixed places that fill up, one per trade: the gate's ten and the twenty comparisons with Claude. */
+  /* A row of fixed places that fill up, one per trade: the twenty comparisons with Claude. */
   function slots(marks, size, label) {
     return h("ol", { class: "slots", "aria-label": label, style: `--places:${size}` },
       Array.from({ length: size }, (_, i) => h("li", { class: marks[i] ? marks[i].kind : "", title: marks[i] ? marks[i].title : null },
         h("span", { class: "sr-only" }, marks[i] ? marks[i].title : "belum ada"))));
   }
 
+  const markOf = (t) => ({ kind: t.r > 0 ? "won" : t.r < 0 ? "lost" : "flat", title: `${T.SIDE[t.side]} ${T.END[t.status] || ""}, ${inR(t.r)}` });
+
+  /* Every timeframe of the run with its own ten places: the row chooses what the chart and the parts below it show. */
+  function drawFrames(r) {
+    $("frames").hidden = !r.frames.length;
+    T.redraw("frames", [T.view, r.frames.map((f) => [f.last, f.open && [f.open.side, f.open.r_now], f.gate, f.results.sum_r])], () => r.frames.map((f) => {
+      const marks = f.last.map(markOf), g = f.gate;
+      const says = f.open ? `${T.SIDE[f.open.side]} berjalan${T.missing(f.open.r_now) ? "" : `, ${inR(f.open.r_now)}`}`
+        : g.passed ? "Lolos, order boleh dikirim" : `${Math.min(g.trades, g.needed)} dari ${g.needed} trade uji`;
+      const row = h("button", { type: "button", class: "frame", "aria-pressed": String(f.timeframe === T.view) },
+        h("b", null, f.timeframe),
+        h("span", { class: "what" }, h("span", { class: "slots small", "aria-hidden": "true", style: `--places:${g.needed}` },
+          Array.from({ length: g.needed }, (_, i) => h("span", { class: marks[i] ? marks[i].kind : "" }))), h("small", null, says)),
+        h("span", { class: `end ${tone(f.results.sum_r)}` }, f.results.trades ? inR(f.results.sum_r) : "-"));
+      row.onclick = () => T.pickView(f.timeframe);
+      return row;
+    }));
+  }
+
   function drawOpen(t) {
     $("open").hidden = !t;
     if (!t) return;
     T.redraw("open", [t.id, t.price, t.r_now], () => [
-      h("div", { class: "head" }, h("h2", null, "Trade uji berjalan"), h("b", { class: tone(t.r_now) }, T.missing(t.r_now) ? "baru dibuka" : inR(t.r_now))),
+      h("div", { class: "head" }, h("h2", null, `Trade uji ${t.timeframe} berjalan`), h("b", { class: tone(t.r_now) }, T.missing(t.r_now) ? "baru dibuka" : inR(t.r_now))),
       h("dl", { class: "facts" },
         h("div", null, h("dt", null, "Sisi"), h("dd", { class: t.side }, T.SIDE[t.side])),
         h("div", null, h("dt", null, "Entry"), h("dd", null, price(t.entry, t))),
@@ -31,15 +50,15 @@
       h("p", { class: "hint" }, `Dibuka ${T.when(t.opened)}, paling lama sampai ${T.when(t.hold_until)}. ${T.sentence(t.order)}`)]);
   }
 
-  function drawGate(r) {
-    const g = r.gate, last = r.trades.slice(0, g.needed).reverse();
-    T.redraw("gate", [g, r.results, r.order, last.map((t) => [t.id, t.r])], () => {
-      const marks = last.map((t) => ({ kind: t.r > 0 ? "won" : t.r < 0 ? "lost" : "flat", title: `${T.SIDE[t.side]} ${T.END[t.status] || ""}, ${inR(t.r)}` }));
-      const all = r.results, order = r.order || {};
+  function drawGate(f) {
+    $("gate").hidden = !f;
+    if (!f) return;
+    const g = f.gate, all = f.results, order = f.order;
+    T.redraw("gate", [f.timeframe, f.note, g, all, order], () => {
       return [
-        h("div", { class: "head" }, h("h2", null, "Syarat order sungguhan"), h("b", { class: g.passed ? "good" : "" }, g.passed ? "Lolos" : "Belum lolos")),
-        slots(marks, g.needed, `${g.needed} trade uji terakhir`),
+        h("div", { class: "head" }, h("h2", null, `Syarat order sungguhan ${f.timeframe}`), h("b", { class: g.passed ? "good" : "" }, g.passed ? "Lolos" : "Belum lolos")),
         h("p", null, T.sentence(g.why)),
+        f.note ? h("p", { class: "hint" }, T.sentence(f.note)) : null,
         h("dl", { class: "facts" },
           h("div", null, h("dt", null, "Win rate"), h("dd", null, T.percent(all.win_rate))),
           h("div", null, h("dt", null, "Untung / rugi"), h("dd", null, `${all.wins} / ${all.losses}`)),
@@ -73,7 +92,7 @@
       ? r.trades.map((t) => {
         const row = h("button", { type: "button", class: "trade" },
           h("span", { class: `tag ${t.side}` }, T.SIDE[t.side]),
-          h("span", { class: "what" }, h("b", null, `${T.END[t.status] || t.status}, ${backers(t)}`), h("small", null, verdict(t))),
+          h("span", { class: "what" }, h("b", null, `${t.timeframe} ${T.END[t.status] || t.status}, ${backers(t)}`), h("small", null, verdict(t))),
           h("span", { class: "end" }, h("b", { class: tone(t.r) }, inR(t.r)), h("small", null, T.when(t.closed))));
         row.onclick = () => openHearing(t.id);
         return row;
@@ -102,7 +121,7 @@
   function hearing(t) {
     const court = t.court || {}, claude = court.teacher || {}, beside = court.compare;
     const top = h("p", null, h("b", { class: t.side }, T.SIDE[t.side]), ` di ${price(t.entry, t)}, ${T.END[t.status] || t.status} di ${price(t.exit, t)}: `,
-      h("b", { class: tone(t.r) }, inR(t.r)), `. Dibuka ${T.when(t.opened)} karena ${t.why}.`);
+      h("b", { class: tone(t.r) }, inR(t.r)), ` di ${t.timeframe}. Dibuka ${T.when(t.opened)} karena ${t.why}.`);
     if (!court.seats) return [top, h("p", { class: "hint" }, t.court_error ? `Sidang ditunda: ${t.court_error}. Dicoba lagi setiap setengah jam.` : "Belum disidangkan.")];
     return [top,
       beside ? h("p", { class: `verdict ${beside.same ? "won" : "lost"}` }, beside.same ? `Dewan dan Claude sama: ${cause(beside.claude)}.`
@@ -124,5 +143,12 @@
       }))];
   }
 
-  T.drawResults = (r) => { drawOpen(r.open); drawGate(r); drawLikeness(r); drawTrades(r); };
+  T.drawResults = (r) => {
+    const chosen = T.frameOf(r);
+    drawFrames(r);
+    drawOpen(chosen ? chosen.open : null);
+    drawGate(chosen);
+    drawLikeness(r);
+    drawTrades(r);
+  };
 })();

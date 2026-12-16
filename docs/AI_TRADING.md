@@ -10,6 +10,7 @@ Rencana pemilik (16 Desember 2026): semua LLM dan model trading digabung jadi sa
 | Parameter lama | Hanya pemenang yang disimpan. Model, bobot, dan aturan yang kalah win rate-nya dihapus, tanpa cadangan. |
 | Analisa SL/TP | Setiap trade uji yang selesai (kena SL, TP, atau habis waktu) disidangkan 12 kursi dewan. |
 | Model Python | Otak neural (numpy) dan pelatih GPT candle dipensiunkan. Model Rust jadi satu-satunya model yang dilatih. |
+| Timeframe | M15, M30, M45, H1, D1, dan W1 sekaligus, masing-masing dengan trade uji dan syaratnya sendiri, terus berulang. |
 | Uang sungguhan | Tetap: order sungguhan hanya setelah trade uji lolos 10 trade dengan paling banyak 3 rugi, dan dicek lagi sebelum setiap order. |
 
 ## Alur

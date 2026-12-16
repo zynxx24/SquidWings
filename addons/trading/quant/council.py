@@ -958,14 +958,13 @@ def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], 
     Claude's analysis. The virtual buy and sell enter at the quote read once the votes are in, as an order would after a
     round of slow answers. Not stored here."""
     started = time.time()
-    seconds = memory.TIMEFRAMES[timeframe]
     tick = backend.tick(symbol)
     bid, ask = float(tick["bid"]), float(tick["ask"])
     digits = 5
     with contextlib.suppress(Exception):
         digits = int(backend.symbol_spec(symbol).get("digits", 5))
     base = memory.history_m5(symbol, backend)
-    bars = memory.resample(base, seconds, now + offset)
+    bars = memory.closed_bars(symbol, timeframe, base, now + offset)
     if len(bars) < MIN_BARS:
         raise CouncilError(f"Riwayat {symbol} {timeframe} baru {len(bars)} bar, dewan butuh {MIN_BARS}.")
     market = market or market_view.get_market(symbol, timeframe)
@@ -1021,7 +1020,7 @@ def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], 
     counted = tally(votes, weights)
     return {"id": uuid.uuid4().hex[:12], "symbol": symbol, "timeframe": timeframe, "bar": bar, "asked_at": now,
             "decided_at": round(decided_at, 3), "bar_offset": offset,
-            "hold_until": decided_at + memory.HOLD_BARS[timeframe] * seconds, "bid": bid, "ask": ask,
+            "hold_until": decided_at + memory.hold_seconds(timeframe), "bid": bid, "ask": ask,
             "atr": round(atr, 6), "digits": digits, "stop_atr": STOP_ATR, "target_atr": TARGET_ATR,
             "model_ok": bool(view.get("model_ok")), "votes": votes, "weights": {k: round(w, 4) for k, w in weights.items()},
             **counted, "compare": compare(votes, counted["decision"], weights),
@@ -1043,7 +1042,7 @@ def round_for_bar(backend: Any, symbol: str, timeframe: str, make_trader: Callab
     now = time.time() if now is None else now
     offset = memory.clock_offset(backend, symbol, now)
     seconds = memory.TIMEFRAMES[timeframe]
-    bar = float((now + offset) // seconds * seconds)
+    bar = memory.bar_start(now + offset, seconds)
     with _round_lock(symbol, timeframe):
         found = find(symbol, timeframe, bar, folder)
         if found is not None:
@@ -1336,7 +1335,7 @@ def round_when_ready(backend: Any, symbol: str, timeframe: str, make_trader: Cal
         return {"error": f"Timeframe dewan: {', '.join(memory.TIMEFRAMES)}."}
     now = time.time() if now is None else now
     seconds = memory.TIMEFRAMES[timeframe]
-    bar = float(memory.bar_now(backend, symbol, now) // seconds * seconds)
+    bar = memory.bar_start(memory.bar_now(backend, symbol, now), seconds)
     found = find(symbol, timeframe, bar, folder)
     if found is not None:
         return found
@@ -1379,7 +1378,7 @@ def step(backend: Any, make_trader: Callable[[int], Any], news_for: Callable[[st
         return "pasar tutup: tidak ada harga baru"
     seconds = memory.TIMEFRAMES[timeframe]
     at = memory.bar_now(backend, symbol, now)
-    bar = float(at // seconds * seconds)
+    bar = memory.bar_start(at, seconds)
     if find(symbol, timeframe, bar, folder) is not None:
         return "bar ini sudah diputuskan, menunggu bar berikutnya"
     if at - bar < GRACE_S:

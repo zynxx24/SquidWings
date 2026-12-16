@@ -1,6 +1,6 @@
 # AI trading
 
-Halaman `/trading` berisi grafik, satu tombol Start/Stop, dan status. Setelah Start, AI memutuskan di setiap bar tutup, mulai dari trade uji. Tidak ada yang menjamin profit: yang dikejar adalah untung yang terbukti di data yang belum pernah dilihat model.
+Halaman `/trading` berisi grafik, satu tombol Start/Stop, dan status. Setelah Start, AI memutuskan di setiap bar tutup di enam timeframe sekaligus (M15, M30, M45, H1, D1, W1), mulai dari trade uji, dan terus berulang sampai Stop. Tidak ada yang menjamin profit: yang dikejar adalah untung yang terbukti di data yang belum pernah dilihat model.
 
 ```bash
 python main.py trading      # halaman di http://127.0.0.1/trading
@@ -27,11 +27,27 @@ Mode ini dipakai untuk EA MT4. MT4 menolak URL berport dengan error 5200, jadi d
 
 EA menyimpan secret di `MQL4/Files/mt4_bridge_secret.txt` bila input `BridgeSecret` kosong. Isinya sama dengan `addons/trading/data/bridge_secret`.
 
+## Enam timeframe
+
+Peluang kadang datang di gerakan pendek, kadang di gerakan panjang, jadi tiap timeframe berjalan sendiri: modelnya sendiri, satu trade uji pada satu waktu, dan syarat 10 tradenya sendiri. Baris timeframe di halaman memilih apa yang tampil di grafik dan di bagian bawahnya.
+
+| Timeframe | Paling lama dipegang | Data latihan | Dewan bersidang |
+|---|---|---|---|
+| M15, M30, M45 | 4 jam, 6 jam, 7,5 jam | M5 yang tersimpan | hanya saat model Rust melihat peluang |
+| H1 | 8 jam | M5 yang tersimpan | setiap bar tutup |
+| D1 | seminggu | harian: emas berjangka sejak 2000, spot sejak 2018 | setiap hari |
+| W1 | 4 minggu | mingguan dari data harian yang sama | setiap minggu |
+
+- Di bawah satu jam dewan tidak ditanya setiap bar, karena itu berarti 176 ronde dan lebih dari 2.000 panggilan model sehari.
+- D1 dan W1 diuji dari candle harian. SL dan TP yang tersentuh di hari yang sama dihitung SL. Biaya menginap (swap) belum dihitung.
+- D1 menghasilkan paling banyak beberapa trade sebulan, dan W1 bisa butuh berbulan-bulan untuk 10 trade.
+- SL di D1 dan W1 jauh. Dengan modal kecil, order sungguhannya ditolak batas `MT5_MAX_RISK_PCT`, jadi di sana hanya trade uji.
+
 ## Alur AI trading
 
 1. **Bar tutup.** Model Rust memilih rencana (sisi, SL, TP dalam ATR) beserta peluangnya. Dewan 12 analis bersidang di bar yang sama.
-2. **Keputusan** (`quant/ai_trading.py`). Trade uji dibuka bila peluang Rust di atas titik impas rencananya dan dewan tidak memilih sisi sebaliknya, atau bila dewan sendiri memilih sisi. Kalau keduanya berlawanan, dewan yang dipakai, kecuali Rust sejauh ini lebih sering benar: saat itu tidak ada yang masuk. SL yang lebih dekat dari empat kali spread juga tidak dimasuki.
-3. **Trade uji.** Dibuka di harga ask (beli) atau bid (jual), satu per satu, lalu diikuti per candle M5 oleh mesin Rust (`squidwings trade follow`) sampai kena SL, TP, atau habis waktu. SL dan TP di candle yang sama dihitung SL.
+2. **Keputusan** (`quant/ai_trading.py`), per timeframe. Trade uji dibuka bila peluang Rust di atas titik impas rencananya dan dewan tidak memilih sisi sebaliknya, atau bila dewan sendiri memilih sisi. Kalau keduanya berlawanan, dewan yang dipakai, kecuali Rust sejauh ini lebih sering benar: saat itu tidak ada yang masuk. SL yang lebih dekat dari empat kali spread juga tidak dimasuki.
+3. **Trade uji.** Dibuka di harga ask (beli) atau bid (jual), satu per timeframe, lalu diikuti per candle M5 oleh mesin Rust (`squidwings trade follow`) sampai kena SL, TP, atau habis waktu. SL dan TP di candle yang sama dihitung SL.
 4. **Sidang hasil** (`quant/trade_court.py`). Setiap trade yang selesai dibaca 12 kursi: sebab menurut lensanya, akibatnya, dan satu pelajaran. Claude membaca trade yang sama secara terpisah dengan 5W1H (`quant/trade_teacher.py`), lalu keduanya dibandingkan.
 5. **Belajar dan memangkas.** Aturan dan pelajaran yang membuat kursinya lebih sering salah dihapus. Syaratnya minimal 10 trade dengan aturan itu dan 10 trade tanpa aturan itu, jadi satu dua trade tidak pernah menentukan.
 6. **Order sungguhan** (`quant/ai_orders.py`). Dikirim hanya selama 10 trade uji terakhir rugi paling banyak 3, dan syarat itu dicek lagi sebelum setiap order.
@@ -42,7 +58,7 @@ Stop menghentikan keputusan baru. Yang sudah terbuka tetap diikuti sampai selesa
 
 Batas ini tertulis di kode, tidak bisa dilonggarkan dari halaman:
 
-- 0,01 lot, satu posisi pada satu waktu, lewat pemeriksaan yang sama dengan order manual;
+- 0,01 lot, satu posisi pada satu waktu per timeframe, lewat pemeriksaan yang sama dengan order manual;
 - hanya akun demo. Uang riil butuh `MT5_ALLOW_LIVE=1` di `.env` dan `allow_live` di `data/ai_trading/config.json`;
 - berhenti untuk hari itu setelah ekuitas turun 2%, setelah 3 order gagal berturut-turut, atau bila lebih dari 3 dari 10 order terakhir rugi;
 - posisi ditutup oleh SL, TP, atau batas waktu. Menutup lebih awal karena AI berubah pikiran belum ada;
@@ -76,7 +92,7 @@ Selama server jalan, `quant/autotrain.py` melatih di latar dengan prioritas tere
 
 | Pekerjaan | Isi |
 |---|---|
-| Model Rust (`quant/rust_trader.py`, `rust/src/trade`) | tiap 15 menit satu putaran setelan. Pemenang dipilih dari untung uji mundur, lalu diuji sekali di bar terbaru yang tidak pernah dilihatnya. Pengganti disimpan hanya kalau lebih baik di ujian yang sama |
+| Model Rust (`quant/rust_trader.py`, `rust/src/trade`) | tiap timeframe satu putaran setelan per bar, paling cepat 15 menit dan paling lama 4 jam sekali. Pemenang dipilih dari untung uji mundur, lalu diuji sekali di bar terbaru yang tidak pernah dilihatnya. Pengganti disimpan hanya kalau lebih baik di ujian yang sama |
 | Model candle (`quant/candle_boost.py`) | dua kali sehari, dari M5 yang baru |
 | Data gratis (`quant/freedata.py`) | PAXG M5, seri harian Yahoo, posisi CFTC, yield US Treasury |
 

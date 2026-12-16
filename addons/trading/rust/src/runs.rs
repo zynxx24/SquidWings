@@ -7,7 +7,6 @@ use crate::server::{Server, plain};
 use serde_json::{Value, json};
 
 const TIMEOUT_S: u64 = 30;
-const TIMEFRAMES: [&str; 4] = ["m15", "m30", "h1", "h4"];
 
 pub fn auto(server: &Server, call: &Call) -> Result<Value, String> {
     match call.word("action", "status", &["status", "start", "stop"])?.as_str() {
@@ -23,31 +22,30 @@ pub fn auto(server: &Server, call: &Call) -> Result<Value, String> {
 
 fn start(server: &Server, call: &Call) -> Result<Value, String> {
     let symbol = broker_name(server, &call.symbol("symbol")?)?;
-    let timeframe = call.word("timeframe", "h1", &TIMEFRAMES)?.to_uppercase();
     let status = server.get("/api/quant/ai/status", TIMEOUT_S)?;
     if status["config"]["running"] == true {
         return Err(format!(
-            "AI trading masih berjalan di {} {}. Hentikan dulu dengan trading_auto action=stop.",
-            plain(&status["symbol"]),
-            plain(&status["timeframe"])
+            "AI trading masih berjalan di {}. Hentikan dulu dengan trading_auto action=stop.",
+            plain(&status["symbol"])
         ));
     }
-    let action = format!("AI trading {symbol} {timeframe}");
+    let action = format!("AI trading {symbol}");
     if !call.confirmed {
         let account = server.get("/api/mt5/account", TIMEOUT_S)?;
-        let gate = &status["gate"];
+        let frames = status["timeframes"].as_array().map(|a| a.iter().map(plain).collect::<Vec<_>>().join(", "));
         let ask = format!(
-            "Mulai AI trading {symbol} {timeframe}? Setiap bar tutup model Rust dan dewan memutuskan, mulai dari trade uji. Setelah {} \
-             trade uji dengan paling banyak {} rugi, ia mengirim order 0.01 lot sendiri tanpa tanya lagi, hanya ke akun demo (akun \
+            "Mulai AI trading {symbol} di {}? Setiap bar tutup model Rust dan dewan memutuskan, mulai dari trade uji. Timeframe yang {} \
+             trade uji terakhirnya rugi paling banyak {} mengirim order 0.01 lot sendiri tanpa tanya lagi, hanya ke akun demo (akun \
              sekarang: {}). Jawab ya untuk mulai.",
-            plain(&gate["needed"]),
-            plain(&gate["max_losses"]),
+            frames.unwrap_or_default(),
+            plain(&status["needed"]),
+            plain(&status["max_losses"]),
             if account["live"] == true { "uang riil, jadi hanya trade uji" } else { "demo" }
         );
         return Ok(json!({"ok": true, "ask": ask, "action": action}));
     }
     approved(call, &action)?;
-    let report = server.post("/api/quant/ai/start", &json!({"symbol": symbol, "timeframe": timeframe}), TIMEOUT_S)?;
+    let report = server.post("/api/quant/ai/start", &json!({"symbol": symbol}), TIMEOUT_S)?;
     Ok(json!({"ok": true, "done": "AI trading berjalan", "ai": report}))
 }
 

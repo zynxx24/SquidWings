@@ -58,8 +58,9 @@ from brain.utils.platform_compat import low_priority_kwargs
 
 logger = get_logger(__name__)
 FOLDER = Path(os.getenv("TRADING_RUST_DIR", "").strip() or Path(__file__).resolve().parents[1] / "data" / "rust_trader")
-FRAMES = ("M15", "H1")                 # the timeframes worked on unless TRADING_RUST_SET names others
+FRAMES = ("M15", "M30", "M45", "H1", "D1", "W1")      # the timeframes worked on unless TRADING_RUST_SET names others
 MIN_ROWS = 1500                        # rows with finished outcomes before a search is worth trying
+MIN_ROWS_WEEK = 900                    # gold has about 1300 weeks of futures and spot together: the exam then has few trades, and says so
 SEARCH_EVERY_S = 7 * 86400.0           # a full search again after this long
 RETRY_S = 3600.0                       # after a try (kept, refused or failed) the next one waits this long
 REFIT_EVERY_S = 6 * 3600.0
@@ -290,8 +291,11 @@ def export(ds: memory.Dataset, symbol: str, backend: Any, into: Path, *, candle:
     the candle AI's columns when there are some, True insists on them, False leaves them out (a model trained without them reads no more)."""
     labelled = ds.labelled & np.isfinite(ds.result).all(axis=1) & np.isfinite(ds.atr) & (ds.atr > 0)
     keep = np.flatnonzero(labelled)
-    if len(keep) < MIN_ROWS:
-        raise ValueError(f"memori {symbol} {ds.timeframe} baru {len(keep)} baris dengan hasil; perlu {MIN_ROWS}")
+    needed = MIN_ROWS_WEEK if ds.timeframe == "W1" else MIN_ROWS
+    if len(keep) < needed:
+        raise ValueError(f"memori {symbol} {ds.timeframe} baru {len(keep)} baris dengan hasil; perlu {needed}")
+    if ds.timeframe in memory.SLOW_HOLD_DAYS:
+        candle = False                  # the candle AI looks one hour ahead and knows only the years of the M5 store
     extra, extra_names = trailing(ds)
     names = [*ds.names, *extra_names]
     every = np.hstack([ds.x.astype(np.float32), extra])
@@ -460,12 +464,13 @@ def _note_failure(symbol: str, timeframe: str) -> None:
     _write_json(folder(symbol, timeframe) / "status.json", status)
 
 
-def _gap(status: dict[str, Any]) -> float:
-    """How long after a try the next may start: a quarter hour while the search keeps going (four hours when the rows have not changed
-    for a while: the market is shut), else an hour. A try that failed waits the hour either way."""
+def _gap(status: dict[str, Any], timeframe: str) -> float:
+    """How long after a try the next may start: one bar while the search keeps going, at least a quarter hour and at most four hours
+    (four hours also when the rows have not changed for a while: the market is shut), else an hour. A try that failed waits the hour."""
     if not always() or not (status.get("last_try") or {}).get("ok", True):
         return RETRY_S
-    return IDLE_GAP_S if int((status.get("explore") or {}).get("same") or 0) >= SAME_STATE_ROUNDS else EXPLORE_EVERY_S
+    return IDLE_GAP_S if int((status.get("explore") or {}).get("same") or 0) >= SAME_STATE_ROUNDS else min(
+        IDLE_GAP_S, max(EXPLORE_EVERY_S, float(memory.TIMEFRAMES[timeframe])))
 
 
 # ── learning ─────────────────────────────────────────────────────────────────
@@ -651,7 +656,7 @@ def due(symbol: str, timeframe: str, now: float, last_try: float = 0.0) -> str |
         return None
     status = read_status(symbol, timeframe)
     tried = max(float(last_try or 0.0), float((status.get("last_try") or {}).get("at") or 0.0))
-    if now - tried < _gap(status):
+    if now - tried < _gap(status, timeframe):
         return None
     model = status.get("model") or {}
     if not model or not (folder(symbol, timeframe) / "model.json").exists():

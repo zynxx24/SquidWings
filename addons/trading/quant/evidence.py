@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+from itertools import pairwise
 from typing import Any
 
 from addons.trading.quant import (
@@ -27,8 +28,11 @@ logger = get_logger(__name__)
 def candles(bars: list[dict[str, float]], atr: float, count: int = 12, offset: float = 0.0) -> list[dict[str, Any]]:
     """The last bars for a prompt, each opening time in UTC (the bars' clock runs ``offset`` ahead), as ``time_utc`` is."""
     out = []
-    for b in bars[-count:]:
-        out.append({"time": dt.datetime.fromtimestamp(b["t"] - offset, dt.UTC).strftime("%a %H:%M"), "close": b["c"],
+    recent = bars[-count:]
+    by_day = len(recent) > 1 and min(b["t"] - a["t"] for a, b in pairwise(recent)) >= memory.DAY_S
+    for b in recent:
+        at = dt.datetime.fromtimestamp(b["t"] if by_day else b["t"] - offset, dt.UTC)        # a day is the server's own day
+        out.append({"time": at.strftime("%Y-%m-%d" if by_day else "%a %H:%M"), "close": b["c"],
                     "body_atr": round((b["c"] - b["o"]) / atr, 2) if atr else None,
                     "upper_wick_atr": round((b["h"] - max(b["o"], b["c"])) / atr, 2) if atr else None,
                     "lower_wick_atr": round((min(b["o"], b["c"]) - b["l"]) / atr, 2) if atr else None})

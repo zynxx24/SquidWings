@@ -360,7 +360,7 @@ def test_a_second_run_of_the_same_pair_is_turned_away_while_one_is_going(lab, mo
     with pytest.raises(ValueError, match="mode"):
         rust_trader.update("XAUUSD", "H1", None, mode="besar")
     with pytest.raises(ValueError, match="timeframe"):
-        rust_trader.update("XAUUSD", "D1", None)
+        rust_trader.update("XAUUSD", "M1", None)
 
 
 def test_with_no_live_price_the_last_spread_seen_stands_in(lab):
@@ -409,7 +409,7 @@ def test_the_switch_turns_the_learner_off(lab, monkeypatch):
 def test_which_pairs_the_learner_works_on(monkeypatch):
     watched = [("XAUUSD", "M15"), ("XAUUSD", "H4"), ("XAUUSDcheck", "H1")]
     assert rust_trader.pairs(watched) == [("XAUUSD", "M15"), ("XAUUSDcheck", "H1")]
-    monkeypatch.setenv("TRADING_RUST_SET", "eurusd:m15, XAUUSD:H1, XAUUSD:D1, junk")
+    monkeypatch.setenv("TRADING_RUST_SET", "eurusd:m15, XAUUSD:H1, XAUUSD:M1, junk")
     assert rust_trader.configured() == [("XAUUSD", "H1")]
     assert rust_trader.pairs(watched) == [("XAUUSD", "H1")]
     monkeypatch.setenv("TRADING_RUST_LOTS", "0.5")
@@ -829,24 +829,26 @@ def test_a_round_that_fails_still_counts_so_the_next_one_draws_other_settings(al
     assert rust_trader.read_status("XAUUSD", "H1")["explore"]["failed"] == 1
 
 
-def test_the_search_that_never_stops_waits_a_quarter_hour_between_rounds_and_longer_when_nothing_changes(always):
+def test_the_search_that_never_stops_waits_one_bar_between_rounds_and_longer_when_nothing_changes(always):
     lab = always
     lab.report = wide_report()
     now = 1_900_000_000.0
-    assert rust_trader.due("XAUUSD", "H1", now) == "belum ada model"
-    rust_trader.update("XAUUSD", "H1", None)
-    tried = rust_trader.read_status("XAUUSD", "H1")["last_try"]["at"]
-    assert rust_trader.due("XAUUSD", "H1", tried + 60) is None
-    assert rust_trader.due("XAUUSD", "H1", tried + rust_trader.EXPLORE_EVERY_S + 1) == "belajar terus: putaran ke-2"
+    assert rust_trader.due("XAUUSD", "M15", now) == "belum ada model"
+    rust_trader.update("XAUUSD", "M15", None)
+    tried = rust_trader.read_status("XAUUSD", "M15")["last_try"]["at"]
+    assert rust_trader.due("XAUUSD", "M15", tried + 60) is None
+    assert rust_trader.due("XAUUSD", "M15", tried + rust_trader.EXPLORE_EVERY_S + 1) == "belajar terus: putaran ke-2"
     for _ in range(rust_trader.SAME_STATE_ROUNDS - 1):          # the rows do not change: the market is shut
-        rust_trader.update("XAUUSD", "H1", None)
-    tried = rust_trader.read_status("XAUUSD", "H1")["last_try"]["at"]
-    assert rust_trader.due("XAUUSD", "H1", tried + rust_trader.EXPLORE_EVERY_S + 1) is None
-    assert rust_trader.due("XAUUSD", "H1", tried + rust_trader.IDLE_GAP_S + 1) == f"belajar terus: putaran ke-{rust_trader.SAME_STATE_ROUNDS + 1}"
+        rust_trader.update("XAUUSD", "M15", None)
+    tried = rust_trader.read_status("XAUUSD", "M15")["last_try"]["at"]
+    assert rust_trader.due("XAUUSD", "M15", tried + rust_trader.EXPLORE_EVERY_S + 1) is None
+    assert rust_trader.due("XAUUSD", "M15", tried + rust_trader.IDLE_GAP_S + 1) == f"belajar terus: putaran ke-{rust_trader.SAME_STATE_ROUNDS + 1}"
     grown(lab)
-    rust_trader.update("XAUUSD", "H1", None)                    # new rows: the quarter hour is back
-    tried = rust_trader.read_status("XAUUSD", "H1")["last_try"]["at"]
-    assert rust_trader.due("XAUUSD", "H1", tried + rust_trader.EXPLORE_EVERY_S + 1) is not None
+    rust_trader.update("XAUUSD", "M15", None)                    # new rows: one bar is enough again
+    tried = rust_trader.read_status("XAUUSD", "M15")["last_try"]["at"]
+    assert rust_trader.due("XAUUSD", "M15", tried + rust_trader.EXPLORE_EVERY_S + 1) is not None
+    ok = {"last_try": {"ok": True}}
+    assert rust_trader._gap(ok, "H1") == 3600.0 and rust_trader._gap(ok, "W1") == rust_trader.IDLE_GAP_S
 
 
 def test_a_round_that_failed_is_not_repeated_every_quarter_hour(always, monkeypatch):

@@ -167,7 +167,7 @@ def run(monkeypatch, tmp_path):
     monkeypatch.setattr(rust_trader, "analyse", lambda *a, **k: world["view"])
     monkeypatch.setattr(ai_trading, "_hear_in_background", lambda *a, **k: world.setdefault("hearings", []).append(a[2]["id"]))
     world["terminal"] = Terminal(WALL + 60)
-    ai_trading.start("XAUUSD", "H1")
+    ai_trading.start("XAUUSD", ["H1"])
 
     def look(at: float) -> str:
         world["terminal"].wall = at
@@ -238,11 +238,11 @@ def test_a_closed_market_opens_nothing(run):
 def test_another_symbol_waits_for_the_open_trade(run):
     run["look"](WALL + 60)
     with pytest.raises(ai_trading.AiTradingError, match="masih|Masih"):
-        ai_trading.start("EURUSD", "H1")
+        ai_trading.start("EURUSD", ["H1"])
     with pytest.raises(ai_trading.AiTradingError, match="Timeframe"):
-        ai_trading.start("XAUUSD", "M1")
+        ai_trading.start("XAUUSD", ["M1"])
     with pytest.raises(ai_trading.AiTradingError, match="simbol"):
-        ai_trading.start("../x", "H1")
+        ai_trading.start("../x", ["H1"])
 
 
 def test_a_broken_book_is_kept_aside_not_written_over(run):
@@ -571,7 +571,58 @@ def test_the_effect_is_counted_from_the_path(over, words):
 def test_the_status_is_json_and_holds_what_the_page_shows(run, tmp_path: Path):
     run["look"](WALL + 60)
     out = json.loads(json.dumps(ai_trading.status()))
-    assert out["open"]["side"] == "buy" and out["gate"]["needed"] == 10 and len(out["council"]["seats"]) == 12
-    assert out["config"]["running"] and "rules_used" not in out["open"]
+    [frame] = out["frames"]
+    assert frame["timeframe"] == "H1" and frame["open"]["side"] == "buy" and frame["gate"]["needed"] == 10 and len(out["council"]["seats"]) == 12
+    assert out["config"]["running"] and "rules_used" not in frame["open"] and "dibuka di 2000.2" in frame["note"]
     empty = ai_trading.status(folder=tmp_path / "kosong")
-    assert empty["trades"] == [] and empty["gate"]["passed"] is False
+    assert empty["trades"] == [] and empty["frames"] == [] and empty["timeframes"] == list(ai_trading.FRAMES)
+
+
+# ── every timeframe at once ──────────────────────────────────────────────────
+def test_one_start_runs_every_timeframe_with_its_own_trades(run):
+    ai_trading.stop()
+    assert ai_trading.start("XAUUSD")["timeframes"] == ["M15", "M30", "M45", "H1", "D1", "W1"]
+    assert council.load_config()["timeframe"] == "H1"
+    said = run["look"](WALL + 60)
+    opened = {tf: ai_trading.load_book("XAUUSD", tf)["trades"] for tf in ai_trading.FRAMES}
+    closing = [tf for tf in ai_trading.FRAMES if WALL + 60 + SERVER - memory.bar_start(WALL + 60 + SERVER, memory.TIMEFRAMES[tf]) <= memory.decide_within(tf)]
+    assert {"M15", "H1"} <= set(closing) and [tf for tf, trades in opened.items() if trades] == closing, said
+    [quarter], [hour] = opened["M15"], opened["H1"]
+    assert quarter["hold_until"] - quarter["opened"] == 16 * 900 and hour["hold_until"] - hour["opened"] == 8 * 3600
+    assert {f["timeframe"]: bool(f["open"]) for f in ai_trading.status()["frames"]} == {tf: tf in closing for tf in ai_trading.FRAMES}
+
+
+def test_below_an_hour_the_council_is_asked_only_when_rust_sees_a_plan(run):
+    ai_trading.stop()
+    ai_trading.start("XAUUSD", ["M15"])
+    assert not council.load_config()["enabled"], "its own loop would sit on every bar"
+    run["view"] = {**rust("buy"), "best": {**rust("buy")["best"], "p_win": 0.1}}
+    assert "dewan tidak ditanya" in run["look"](WALL + 60) and run["asked"] == 0
+    assert ai_trading.load_book("XAUUSD", "M15")["last_bar"] > 0, "the bar is decided: not looked at again"
+    run["view"] = rust("buy")
+    assert "dibuka" in run["look"](WALL + 60 + 900) and run["asked"] == 1
+
+
+def test_one_timeframe_that_fails_does_not_stop_the_others(run, monkeypatch):
+    ai_trading.stop()
+    ai_trading.start("XAUUSD", ["M15", "H1"])
+    real = ai_trading._step_frame
+
+    def broken(backend, cfg, timeframe, *a, **k):
+        if timeframe == "M15":
+            raise RuntimeError("berkas rusak")
+        return real(backend, cfg, timeframe, *a, **k)
+
+    monkeypatch.setattr(ai_trading, "_step_frame", broken)
+    with pytest.raises(RuntimeError, match="berkas rusak"):
+        run["look"](WALL + 60)
+    assert len(book()["trades"]) == 1 and ai_trading.status()["frames"][0]["note"] == "gagal: berkas rusak"
+
+
+def test_a_rule_is_judged_on_the_trades_of_every_timeframe(run):
+    ai_trading.stop()
+    ai_trading.start("XAUUSD", ["M15", "H1"])
+    ai_trading._save_book("XAUUSD", "M15", {"trades": [trade(1.0, 1)], "last_bar": 0.0, "dropped": [], "orders": {}}, None)
+    ai_trading._save_book("XAUUSD", "H1", {"trades": [trade(-1.0, 2)], "last_bar": 0.0, "dropped": [], "orders": {}}, None)
+    assert {t["id"] for t in ai_trading._shared("XAUUSD", "H1", None)} == {"t1", "t2"}
+    assert ai_trading.trade("t1")["r"] == 1.0 and ai_trading.status()["results"]["trades"] == 2

@@ -5,6 +5,7 @@
 * POST /api/quant/ai/start, /ai/stop     the one button (guarded)
 * GET  /api/quant/bridge                 whether the MT4 EA is paired and streaming; POST /bridge/pair makes its preset (guarded)
 * GET  /api/quant/llm, /llm/models       the model the seats ask, and the ones to choose from; POST /llm changes it (guarded)
+* GET  /api/quant/bars                   daily and weekly candles for the chart
 * GET  /api/quant/considerations         price levels, market clocks, seasonality and the cycle, for the chat tool's ``levels``
 * GET  /api/quant/server                 whether this process still runs the code on disk
 
@@ -34,7 +35,6 @@ from brain.utils.logger import get_logger
 logger = get_logger(__name__)
 router = APIRouter(prefix="/api/quant", tags=["quant"])
 SYMBOL_PATTERN = r"^[A-Za-z0-9._-]+$"
-TF_PATTERN = r"^(M15|M30|H1|H4)$"
 QUIET_AFTER_S = 600.0     # no new quote for this long: the market is closed (weekend, holiday) or the feed is down
 
 
@@ -88,7 +88,7 @@ def council_news(symbol: str) -> dict[str, Any]:
 class AiStartIn(BaseModel):
     model_config = ConfigDict(extra="forbid")   # a setting this server does not know is refused, not silently dropped
     symbol: str = Field(..., min_length=1, max_length=32, pattern=SYMBOL_PATTERN)
-    timeframe: str = Field("H1", pattern=TF_PATTERN)
+    timeframes: list[str] = Field(list(ai_trading.FRAMES), min_length=1, max_length=len(memory.TIMEFRAMES))
 
 
 @router.get("/ai/status")
@@ -123,7 +123,7 @@ def ai_start(body: AiStartIn) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - an unknown symbol or a dead feed, said plainly
         raise HTTPException(409, f"Harga {body.symbol} tidak bisa dibaca: {exc}") from exc
     try:
-        ai_trading.start(body.symbol, body.timeframe)
+        ai_trading.start(body.symbol, body.timeframes)
     except ValueError as exc:               # AiTradingError and CouncilError: their text is for the page
         raise HTTPException(409, str(exc)) from exc
     return ai_status()
@@ -134,6 +134,14 @@ def ai_stop() -> dict[str, Any]:
     """Nothing new opens. What is open is still followed to its stop, target or time."""
     ai_trading.stop()
     return ai_status()
+
+
+@router.get("/bars")
+def slow_bars(symbol: str = Query(..., min_length=1, max_length=32, pattern=SYMBOL_PATTERN), tf: str = Query("D1", pattern=r"^(D1|W1)$"),
+              count: int = Query(300, ge=1, le=1000)) -> dict[str, Any]:
+    """Daily or weekly candles for the chart, the one still forming included: the terminal's M5 bars reach only weeks back."""
+    days = memory.daily_history(symbol, memory.history_m5(symbol, backend_or_none()))
+    return clean({"symbol": symbol, "tf": tf, "bars": memory.resample(days, memory.TIMEFRAMES[tf], math.inf)[-count:]})
 
 
 def stop_order_senders() -> list[str]:
@@ -250,14 +258,15 @@ async def llm_models(refresh: bool = False) -> dict[str, Any]:
 # ── the trader's checklist: levels, time, cycles ─────────────────────────────
 @router.get("/considerations")
 def considerations(symbol: str = Query(..., min_length=1, max_length=32, pattern=SYMBOL_PATTERN),
-                   timeframe: str = Query("H1", pattern=r"^(M5|M15|M30|H1|H4)$")) -> dict[str, Any]:
+                   timeframe: str = Query("H1", pattern=r"^(M5|M15|M30|M45|H1|H4|D1|W1)$")) -> dict[str, Any]:
     """What the council's level and time seats read, in full: pivot and Fibonacci levels and where they meet, the market's clocks and
     next events, what each New York hour and weekday did before (with its test), and the dominant cycle (with its test)."""
     backend = backend_or_none()
     now = time.time()
     offset = memory.clock_offset(backend, symbol, now)
     seconds = memory.BASE_SECONDS if timeframe == "M5" else memory.TIMEFRAMES[timeframe]
-    bars = memory.resample(memory.history_m5(symbol, backend), seconds, now + offset)
+    base = memory.history_m5(symbol, backend)
+    bars = memory.resample(base, seconds, now + offset) if timeframe == "M5" else memory.closed_bars(symbol, timeframe, base, now + offset)
     price, digits = None, 5
     if backend is not None:
         try:

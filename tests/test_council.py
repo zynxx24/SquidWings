@@ -366,7 +366,7 @@ def test_the_settings_say_what_is_wrong(tmp_path):
     with pytest.raises(council.CouncilError, match="Panggilan per hari"):
         council.save_config({"max_calls_day": 5}, tmp_path)
     with pytest.raises(council.CouncilError, match="Timeframe"):
-        council.save_config({"timeframe": "D1"}, tmp_path)
+        council.save_config({"timeframe": "M1"}, tmp_path)
     assert council.save_config({"symbol": "XAUUSD", "enabled": True, "max_calls_day": 120}, tmp_path)["max_calls_day"] == 120
     assert council.load_config(tmp_path)["enabled"] is True
 

@@ -4,7 +4,7 @@
 built in, not settings the page can loosen:
 
 * a real-money account is refused unless the run was started with ``allow_live`` **and** ``MT5_ALLOW_LIVE=1`` is in the environment;
-* one position at a time, ``LOTS`` big, through the same checks as a manual order (``mt5_rules``: volume, stop levels, the share of
+* one position at a time per timeframe, ``LOTS`` big, through the same checks as a manual order (``mt5_rules``: volume, stop levels, the share of
   equity its stop may lose);
 * nothing new opens for the rest of a (UTC) day whose equity fell ``MAX_DAY_LOSS_PCT`` below where the day began, after ``MAX_ERRORS``
   failed orders in a row (until Start is pressed again), or when more than 3 of the last 10 real trades lost;
@@ -91,7 +91,7 @@ def open_for(state: dict[str, Any], backend: Any, trade: dict[str, Any], now: fl
     order = {"symbol": trade["symbol"], "side": trade["side"], "volume": LOTS, "sl": trade["sl"], "tp": trade["tp"],
              "comment": f"{COMMENT} {trade['timeframe']}"}
     wanted = {"trade": trade["id"], "symbol": trade["symbol"], "side": trade["side"], "entry": trade["entry"], "sl": trade["sl"],
-              "tp": trade["tp"], "lots": LOTS, "opened": now, "closes": trade["hold_until"]}
+              "tp": trade["tp"], "lots": LOTS, "opened": now, "closes": trade["hold_until"], "comment": order["comment"]}
     before: list[int] = []
     result: dict[str, Any] = {}
     try:
@@ -159,7 +159,7 @@ def _find(state: dict[str, Any], positions: dict[int, dict[str, Any]], now: floa
     wanted = pending["wanted"]
     for ticket, p in positions.items():
         if (ticket not in pending["before"] and p.get("symbol") == wanted["symbol"] and p.get("side") == wanted["side"]
-                and str(p.get("comment") or "").startswith(COMMENT)):
+                and str(p.get("comment") or "").startswith(str(wanted["comment"]))):
             state["errors"] = 0
             _track(state, ticket, wanted)
             return f"order yang belum terjawab ternyata terbuka (tiket {ticket})"

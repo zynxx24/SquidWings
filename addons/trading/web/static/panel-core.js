@@ -37,13 +37,17 @@
   T.tone = (v) => (v > 0 ? "good" : v < 0 ? "bad" : "");
   T.when = (t) => (t ? new Date(t * 1000).toLocaleString(LOCALE, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "-");
 
-  /* Redraw a part only when its data changed, so a poll never closes a menu, moves the focus or restarts an animation. */
+  /* Redraw a part only when its data changed, so a poll never closes a menu or restarts an animation. A button that had the focus
+     gives it to the one drawn in its place. */
   const drawn = new Map();
   T.redraw = (id, data, build) => {
     const key = JSON.stringify(data);
     if (drawn.get(id) === key) return;
     drawn.set(id, key);
-    $(id).replaceChildren(...[build()].flat(Infinity).filter(Boolean));
+    const part = $(id), at = [...part.querySelectorAll("button")].indexOf(document.activeElement);
+    part.replaceChildren(...[build()].flat(Infinity).filter(Boolean));
+    const again = at >= 0 && part.querySelectorAll("button")[at];
+    if (again) again.focus({ preventScroll: true });
   };
 
   T.say = (text) => {

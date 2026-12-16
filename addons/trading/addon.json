@@ -243,7 +243,7 @@
         "confirm": true,
         "read_only": false,
         "timeout_s": 150,
-        "description": "AI trading: model Rust dan dewan 12 analis memutuskan setiap bar tutup. action status (trade uji, win rate, syarat 10 trade, putusan terakhir), start (mulai dari trade uji, lalu order 0.01 lot sendiri di akun demo setelah syaratnya lolos; menunggu ya), atau stop (langsung).",
+        "description": "AI trading: model Rust dan dewan 12 analis memutuskan setiap bar tutup di M15, M30, M45, H1, D1, dan W1, masing-masing dengan trade uji dan syaratnya sendiri. action status (per timeframe: trade uji, win rate, syarat 10 trade, putusan terakhir), start (mulai dari trade uji, lalu order 0.01 lot sendiri di akun demo setelah syaratnya lolos; menunggu ya), atau stop (langsung).",
         "keywords": "auto trade, autotrade, auto trading, ai trading, robot trading, bot trading, trading otomatis, dewan analis, trade uji",
         "params": [
           {
@@ -259,13 +259,6 @@
             "description": "simbol untuk start, misalnya XAUUSD",
             "required": false,
             "default": ""
-          },
-          {
-            "name": "timeframe",
-            "type": "str",
-            "description": "M15, M30, H1, atau H4",
-            "required": false,
-            "default": "H1"
           }
         ]
       }

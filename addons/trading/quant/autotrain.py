@@ -85,9 +85,9 @@ def saved_models() -> list[tuple[str, str]]:
 
 
 def traded() -> list[tuple[str, str]]:
-    """The symbol and timeframe AI trading works on, first in line."""
+    """What AI trading works on, first in line."""
     cfg = ai_trading.load_config()
-    return [(cfg["symbol"], cfg["timeframe"])] if cfg["symbol"] and cfg["timeframe"] in memory.TIMEFRAMES else []
+    return [(cfg["symbol"], tf) for tf in cfg["timeframes"] if tf in memory.TIMEFRAMES] if cfg["symbol"] else []
 
 
 def watch(symbols: Iterable[str] = ()) -> list[tuple[str, str]]:

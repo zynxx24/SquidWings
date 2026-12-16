@@ -4,7 +4,14 @@
 (function (root) {
   "use strict";
 
-  const TIMEFRAME_SECONDS = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
+  const TIMEFRAME_SECONDS = { M1: 60, M5: 300, M15: 900, M30: 1800, M45: 2700, H1: 3600, H4: 14400, D1: 86400, W1: 604800 };
+  const MONDAY = 4 * 86400;      // the first Monday after 1970-01-01 (a Thursday): a weekly bar starts on Monday
+
+  function barStart(t, step) {
+    const shift = step === TIMEFRAME_SECONDS.W1 ? MONDAY : 0;
+    return Math.floor((t - shift) / step) * step + shift;
+  }
+
   const PAD = { top: 10, right: 76, bottom: 24 };
   const MIN_BAR = 1.5, MAX_BAR = 48, DEFAULT_BAR = 8, RIGHT_GAP = 8, VOLUME_SHARE = 0.16;
   const EMA_PERIODS = [20, 50];
@@ -13,7 +20,7 @@
   function aggregate(bars, step) {
     const out = [];
     for (const b of bars) {
-      const t = Math.floor(b.t / step) * step;
+      const t = barStart(b.t, step);
       const last = out[out.length - 1];
       if (last && last.t === t) {
         last.h = Math.max(last.h, b.h);
@@ -168,7 +175,7 @@
       this.price = price;
       const last = this.bars[this.bars.length - 1];
       if (last && time) {
-        const slot = Math.floor(time / step) * step;
+        const slot = barStart(time, step);
         if (slot > last.t) {
           this.bars.push({ t: slot, o: last.c, h: Math.max(last.c, price), l: Math.min(last.c, price), c: price, v: 0, forming: true });
         } else if (last.forming || slot === last.t) {
@@ -507,7 +514,7 @@
       for (let i = v.first - v.first % every; i <= v.last; i += every) {
         if (i < v.first) continue;
         const x = this.x(i);
-        if (x > 30 && x < v.plotW - 30) ctx.fillText(TradeChart.timeLabel(this.bars[i].t - this.clockOffset), x - 30, v.h - 8);
+        if (x > 30 && x < v.plotW - 30) ctx.fillText(this.timeLabel(this.bars[i]), x - 30, v.h - 8);
       }
     }
 
@@ -528,7 +535,7 @@
       ctx.stroke();
       ctx.restore();
       this.tag(hover.y, this.priceAt(hover.y).toFixed(this.digits), c.strong, c.bg);
-      const label = TradeChart.timeLabel(this.bars[i].t - this.clockOffset);
+      const label = this.timeLabel(this.bars[i]);
       ctx.fillStyle = c.strong;
       ctx.fillRect(x - 46, v.h - PAD.bottom + 3, 92, 18);
       ctx.fillStyle = c.bg;
@@ -536,8 +543,13 @@
       if (this.on.hover) this.on.hover(this.bars[i]);
     }
 
-    static timeLabel(t) {
-      return new Date(t * 1000).toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+    /* A bar's opening time on the visitor's clock. A day or a week is the broker's own, so only its date is said. */
+    timeLabel(bar) {
+      const gap = (i) => this.bars[i + 1].t - this.bars[i].t;        // two places, because one may hold a weekend
+      const days = this.bars.length > 2 && Math.min(gap(0), gap(this.bars.length - 2)) >= TIMEFRAME_SECONDS.D1;
+      const t = days ? bar.t : bar.t - this.clockOffset;
+      return new Date(t * 1000).toLocaleString("id-ID", days ? { day: "2-digit", month: "short", year: "2-digit", timeZone: "UTC" }
+        : { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
     }
   }
 

@@ -85,11 +85,21 @@ select, input { min-height: 40px; padding: 0 10px; border: 1px solid var(--line-
 .facts dd { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 13px; }
 
 .slots { display: grid; grid-template-columns: repeat(var(--places), 1fr); gap: 3px; }
-.slots li { height: 18px; border-radius: 3px; border: 1px solid var(--line-strong); }
+.slots > * { height: 18px; border-radius: 3px; border: 1px solid var(--line-strong); }
 .slots .won { background: var(--buy); border-color: var(--buy); animation: fill 0.4s var(--ease) backwards; }
 .slots .lost { background: linear-gradient(to top, var(--sell) 45%, transparent 45%); border-color: var(--sell); animation: fill 0.4s var(--ease) backwards; }
 .slots .flat { background: var(--surface-3); }
+.slots.small > * { height: 10px; border-radius: 2px; }
 @keyframes fill { from { transform: scaleY(0.2); opacity: 0; } }
+
+#frames { padding: 6px 8px; }
+#frames > * + * { margin-top: 0; }
+.frame { display: grid; grid-template-columns: 40px minmax(0, 1fr) 72px; gap: 10px; align-items: center; width: 100%; min-height: 48px; padding: 6px 8px; border: 0; border-radius: 6px; background: none; text-align: left; }
+.frame:hover { background: var(--surface-2); }
+.frame[aria-pressed="true"] { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.frame small { display: block; margin-top: 4px; color: var(--muted); font-size: 12.5px; }
+.frame[aria-pressed="true"] small { color: var(--text); }
+.frame .end { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
 
 .trades { margin: 0 -8px; }
 .trades > .hint { padding: 0 8px; }
@@ -139,7 +149,9 @@ dialog > header { position: sticky; top: 0; display: flex; justify-content: spac
   .quote { order: 2; flex: 1; }
   .pill, #themebtn { order: 3; }
   .tfs button, .tool { min-height: 40px; min-width: 38px; padding: 0 6px; }
-  .chartbar { gap: 2px; padding: 4px 6px; }
+  .tfs { flex: 1 0 100%; }
+  .tfs button { flex: 1; }
+  .chartbar { gap: 2px; padding: 4px 6px; flex-wrap: wrap; }
   .five div { grid-template-columns: 1fr; gap: 0; }
 }
 @media (prefers-reduced-motion: reduce) {

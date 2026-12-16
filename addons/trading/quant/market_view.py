@@ -219,7 +219,7 @@ class Market:
         context = memory.load_context(self.symbol, self.timeframe, self.folder)
         seconds = memory.TIMEFRAMES[self.timeframe]
         horizon = min(now, base[-1]["t"] + memory.BASE_SECONDS) if base else now
-        key = (int(horizon // seconds), len(base) if explicit else 0, len(archive["events"]), len(context))
+        key = (int(memory.bar_start(horizon, seconds)), len(base) if explicit else 0, len(archive["events"]), len(context))
         if self._dataset is not None and key == self._key and abs(spread - self._spread) <= 0.5 * max(self._spread, 1e-9):
             return self._dataset
         if stale_ok and self._dataset is not None:

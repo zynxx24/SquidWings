@@ -1,13 +1,17 @@
 """AI trading: one flow from the closed bar to the order, started and stopped with one button (docs/AI_TRADING.md).
 
-Every closed bar of the chosen symbol and timeframe:
+One Start runs every timeframe of ``FRAMES``, from a quarter of an hour to a week, because the chances come on short and long swings.
+Each timeframe has its own test trades, its own gate and its own real position. On every closed bar of each:
 
-1. the Rust model (``rust_trader``) names its best plan with its chance, and the council of twelve (``council``) votes on the same bar;
+1. the Rust model (``rust_trader``) names its best plan with its chance, and the council of twelve (``council``) votes on the same bar.
+   Below an hour the council is asked only when the Rust model sees a plan worth taking: 176 rounds a day of 13 model calls each would
+   empty the model's quota before noon. From an hour up it sits on every bar;
 2. ``decide`` joins the two: a test trade opens when the Rust model's chance is above the plan's break-even and the council did not
    choose the other side, or when the council itself takes a side. When they contradict each other the council decides, unless the Rust
    model has earned the higher weight, and then nobody trades. The trade records which sources backed it;
 3. the test trade opens at the ask (buy) or the bid (sell) with its stop, target and hold, and the Rust engine (``rust_trader.follow``)
-   walks it over the M5 bars until it ends. One test trade at a time, as with real orders, so ten trades are ten separate decisions;
+   walks it over the M5 bars until it ends. One test trade at a time per timeframe, as with real orders, so ten trades are ten
+   separate decisions;
 4. the twelve seats and Claude (by 5W1H) read every ended trade apart from each other and are compared (``trade_court``,
    ``trade_teacher``), and the rules and lessons that lose are deleted;
 5. a real order (``ai_orders``) goes out beside a test trade only while the gate is open: at least ``GATE_TRADES`` ended test trades
@@ -27,7 +31,7 @@ import os
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -45,11 +49,12 @@ from brain.utils.logger import get_logger
 
 logger = get_logger(__name__)
 FOLDER = Path(os.getenv("TRADING_AI_DIR", "").strip() or Path(__file__).resolve().parents[1] / "data" / "ai_trading")
-DEFAULTS: dict[str, Any] = {"running": False, "symbol": "", "timeframe": "H1", "allow_live": False, "started_at": 0.0}
+DEFAULTS: dict[str, Any] = {"running": False, "symbol": "", "timeframes": [], "allow_live": False, "started_at": 0.0}
+FRAMES = ("M15", "M30", "M45", "H1", "D1", "W1")
+COUNCIL_EVERY_BAR = ("H1", "H4", "D1", "W1")
 GATE_TRADES, GATE_MAX_LOSSES = council.GATE_TRADES, council.GATE_MAX_LOSSES
 KEEP = 500
 POLL_S = 10.0
-DECIDE_WITHIN_S = 900.0          # a decision later than this after the bar closed is dropped: the price has moved on
 MIN_STOP_SPREADS = 4.0           # a stop closer than this many spreads is mostly paying the broker
 COURT_RETRY_S = 1800.0           # a hearing that failed (no quota, no model) is tried again after this long
 SOURCE_ETA, SOURCE_CLIP_R = 0.1, 2.0
@@ -60,7 +65,8 @@ _lock = threading.RLock()        # one writer of the config and the books
 _stop = threading.Event()
 _thread: threading.Thread | None = None
 _court: threading.Thread | None = None
-_state: dict[str, Any] = {"note": "", "error": "", "at": 0.0, "rust": None}
+_state: dict[str, Any] = {"note": "", "error": "", "at": 0.0}
+_frames: dict[str, dict[str, Any]] = {}      # what each timeframe said last: its note, and the Rust model's plan
 
 
 class AiTradingError(ValueError):
@@ -185,7 +191,7 @@ def open_trade(call: dict[str, Any], held: dict[str, Any] | None, view: dict[str
     """The test trade of a decision, entered at the price of this moment."""
     side = 1 if call["side"] == "buy" else -1
     entry = ask if side > 0 else bid
-    hold = memory.HOLD_BARS[timeframe] * memory.TIMEFRAMES[timeframe]
+    hold = memory.hold_seconds(timeframe)
     votes = {v["seat"]: v["side"] for v in (held or {}).get("votes", []) if v.get("side") in council.SIDES}
     return {"id": uuid.uuid4().hex[:12], "symbol": symbol, "timeframe": timeframe, "side": call["side"], "sources": call["sources"],
             "why": call["why"], "entry": entry, "sl": round(entry - side * call["stop_atr"] * atr, digits),
@@ -224,6 +230,13 @@ def _next_hearing(book: dict[str, Any], now: float) -> dict[str, Any] | None:
                  and now >= float(t.get("court_retry_at") or 0.0)), None)
 
 
+def _shared(symbol: str, timeframe: str, folder: Path | None, book: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """The trades of every timeframe of the run: the seats' rules and Claude's examples hold on all of them. ``book`` stands in for the
+    one of ``timeframe`` when it is not written yet."""
+    frames = dict.fromkeys([*load_config(folder)["timeframes"], timeframe])
+    return _together({tf: book if book is not None and tf == timeframe else load_book(symbol, tf, folder) for tf in frames})
+
+
 def hear(symbol: str, timeframe: str, trade: dict[str, Any], bars: list[dict[str, float]], make_trader: Callable[[int], Any], *,
          now: float, folder: Path | None = None, council_folder: Path | None = None) -> str:
     """The seats and Claude read one ended trade, then the losing rules are dropped. A failed hearing is put off, never thrown away."""
@@ -232,7 +245,7 @@ def hear(symbol: str, timeframe: str, trade: dict[str, Any], bars: list[dict[str
         problem = council._budget_problem(now, int(council.load_config(council_folder)["max_calls_day"]), council_folder)
         if problem:
             raise council.CouncilError(problem)
-        earlier = [t for t in ended(load_book(symbol, timeframe, folder)["trades"]) if t["id"] != trade["id"]]
+        earlier = [t for t in ended(_shared(symbol, timeframe, folder)) if t["id"] != trade["id"]]
         reading, note = trade_court.hold_court(trade, bars, make_trader, now=now, earlier=earlier, folder=council_folder), ""
     except Exception as exc:  # noqa: BLE001 - the model or the quota failed: the trade waits for the next try
         note = str(exc)[:300] or type(exc).__name__
@@ -249,7 +262,7 @@ def hear(symbol: str, timeframe: str, trade: dict[str, Any], bars: list[dict[str
             if trade_court.teacher_waits(reading):
                 note = f"Claude belum menjawab: {reading['teacher']['error']}"
                 kept.update(court_error=note, court_retry_at=now + COURT_RETRY_S)
-            book["dropped"] += trade_court.prune(symbol, timeframe, book["trades"], now=now, folder=council_folder)
+            book["dropped"] += trade_court.prune(symbol, timeframe, _shared(symbol, timeframe, folder, book), now=now, folder=council_folder)
         _save_book(symbol, timeframe, book, folder)
     if reading is None:
         return f"sidang ditunda: {note}"
@@ -273,13 +286,29 @@ def _hear_in_background(symbol: str, timeframe: str, trade: dict[str, Any], bars
 # ── one look ─────────────────────────────────────────────────────────────────
 def step(backend: Any, make_trader: Callable[[int], Any], news_for: Callable[[str], dict[str, Any] | None], *, now: float | None = None,
          folder: Path | None = None) -> str:
-    """One look of the run: follow what is open, hear what ended, and decide on a bar that has just closed. Says what it did."""
+    """One look at every timeframe of the run. Says what it did. One that fails does not stop the others: its error is raised after them."""
     cfg = load_config(folder)
-    symbol, timeframe = cfg["symbol"], cfg["timeframe"]
-    if not symbol:
+    if not cfg["symbol"] or not cfg["timeframes"]:
         return "belum dimulai"
     now = time.time() if now is None else now
-    live = bool(cfg["allow_live"])
+    began, failed, notes = time.time(), [], {}
+    for timeframe in cfg["timeframes"]:
+        try:
+            # the ones before it may have taken a while (a memory to build, an order to send)
+            notes[timeframe] = _step_frame(backend, cfg, timeframe, make_trader, news_for, now=now + time.time() - began, folder=folder)
+        except Exception as exc:  # noqa: BLE001 - raised below
+            failed.append(exc)
+            notes[timeframe] = f"gagal: {str(exc)[:200] or type(exc).__name__}"
+        _frames.setdefault(timeframe, {}).update(note=notes[timeframe], at=time.time())
+    if failed:
+        raise failed[0]
+    return next(iter(notes.values())) if len(notes) == 1 else "; ".join(f"{tf}: {note}" for tf, note in notes.items())
+
+
+def _step_frame(backend: Any, cfg: dict[str, Any], timeframe: str, make_trader: Callable[[int], Any],
+                news_for: Callable[[str], dict[str, Any] | None], *, now: float, folder: Path | None) -> str:
+    """Follow what is open on one timeframe, hear what ended, and decide on its bar that has just closed."""
+    symbol, live = cfg["symbol"], bool(cfg["allow_live"])
     said = _follow(backend, symbol, timeframe, make_trader, now=now, folder=folder)
     if not cfg["running"]:
         return said or "berhenti"
@@ -321,15 +350,23 @@ def _decide_bar(backend: Any, symbol: str, timeframe: str, make_trader: Callable
         return "pasar tutup: tidak ada harga baru"
     offset = memory.clock_offset(backend, symbol, now)
     seconds = memory.TIMEFRAMES[timeframe]
-    bar = float((now + offset) // seconds * seconds)
+    bar = memory.bar_start(now + offset, seconds)
     late = now + offset - bar
     book = load_book(symbol, timeframe, folder)
     if any(is_open(t) for t in book["trades"]):
         return "mengikuti trade uji yang terbuka"
-    if bar <= book["last_bar"] or late > DECIDE_WITHIN_S:
+    if bar <= book["last_bar"] or late > memory.decide_within(timeframe):
         return "menunggu bar berikutnya tutup"
     if late < council.GRACE_S:
         return "menunggu bar tutup"
+    council.update(symbol, timeframe, memory.history_m5(symbol, backend))          # score this timeframe's earlier rounds
+    if timeframe not in COUNCIL_EVERY_BAR:
+        quick = _rust_view(symbol, timeframe, backend, now=now + offset)
+        if quick.get("pending"):
+            return f"menunggu model Rust: {quick.get('reason')}"
+        if rust_side(quick) is None:
+            return _pass_bar(symbol, timeframe, bar, folder, "Rust tidak melihat peluang di atas titik impas, dewan tidak ditanya" if quick.get("ok")
+                             else str(quick.get("reason")))
     held = council.round_when_ready(backend, symbol, timeframe, make_trader, news=lambda: news_for(symbol), now=now)
     if held.get("sitting"):
         return "dewan sedang bersidang"
@@ -366,6 +403,15 @@ def _decide_bar(backend: Any, symbol: str, timeframe: str, make_trader: Callable
     return f"{said} (dewan gagal bersidang: {failed})" if failed else said
 
 
+def _pass_bar(symbol: str, timeframe: str, bar: float, folder: Path | None, why: str) -> str:
+    """Mark a bar as decided without a trade."""
+    with _lock:
+        book = load_book(symbol, timeframe, folder)
+        book["last_bar"] = max(bar, book["last_bar"])
+        _save_book(symbol, timeframe, book, folder)
+    return f"bar ini tanpa trade: {why}"
+
+
 def _note_context(symbol: str, timeframe: str, view: dict[str, Any], *, spread: float, news: Callable[[str], dict[str, Any] | None]) -> None:
     """Keep what only a live moment knows (the spread, the mood) beside the decided bar, so the models can learn from it later."""
     if not view.get("ok"):
@@ -386,32 +432,39 @@ def _rust_view(symbol: str, timeframe: str, backend: Any, *, now: float) -> dict
         logger.warning(f"[ai-trading] {symbol} {timeframe}: Rust: {type(exc).__name__}: {exc}")
         view = {"ok": False, "reason": f"{type(exc).__name__}: {exc}"[:200]}
     best = view.get("best") or {}
-    _state["rust"] = {"ok": bool(view.get("ok")), "reason": view.get("reason"), "at": time.time(),
+    _frames.setdefault(timeframe, {})["rust"] = {"ok": bool(view.get("ok")), "reason": view.get("reason"), "at": time.time(),
                       "best": {k: best.get(k) for k in ("name", "side", "p_win", "ev_atr", "stop_atr", "target_atr")} if best else None}
     return view
 
 
 # ── start, stop and the page ─────────────────────────────────────────────────
-def start(symbol: str, timeframe: str, *, folder: Path | None = None, council_folder: Path | None = None, now: float | None = None) -> dict[str, Any]:
-    """Press Start: the council sits on this symbol and timeframe, and every closed bar is decided from now on."""
-    if timeframe not in memory.TIMEFRAMES:
+def start(symbol: str, timeframes: Sequence[str] = FRAMES, *, folder: Path | None = None, council_folder: Path | None = None,
+          now: float | None = None) -> dict[str, Any]:
+    """Press Start: every closed bar of these timeframes is decided from now on."""
+    frames = [tf for tf in memory.TIMEFRAMES if tf in timeframes]
+    if not frames or len(frames) != len(set(timeframes)):
         raise AiTradingError(f"Timeframe: {', '.join(memory.TIMEFRAMES)}.")
     if not council.SYMBOL_RE.match(symbol or ""):
         raise AiTradingError("Pilih simbol dulu.")
     with _lock:
         cfg = load_config(folder)
-        old = (cfg["symbol"], cfg["timeframe"])
-        if old[0] and old != (symbol, timeframe):
-            book = load_book(*old, folder)
+        for left in cfg["timeframes"] if cfg["symbol"] else []:
+            if cfg["symbol"] == symbol and left in frames:
+                continue
+            book = load_book(cfg["symbol"], left, folder)
             if book["orders"]["live"] or book["orders"]["unconfirmed"] or any(is_open(t) for t in book["trades"]):
-                raise AiTradingError(f"Masih ada trade {old[0]} {old[1]} yang terbuka. Tunggu sampai selesai sebelum ganti simbol atau timeframe.")
-        council.save_config({"enabled": True, "symbol": symbol, "timeframe": timeframe}, council_folder)
-        cfg.update(running=True, symbol=symbol, timeframe=timeframe, started_at=time.time() if now is None else now)
-        book = load_book(symbol, timeframe, folder)
-        if book["orders"]["errors"]:
-            book["orders"].update(errors=0, note="")
-            _save_book(symbol, timeframe, book, folder)
+                raise AiTradingError(f"Masih ada trade {cfg['symbol']} {left} yang terbuka. Tunggu sampai selesai sebelum ganti simbol atau timeframe.")
+        # the council's own loop watches the first timeframe it sits on every bar of; this run asks for the others when their bar closes
+        watched = next((tf for tf in COUNCIL_EVERY_BAR if tf in frames), None)
+        council.save_config({"enabled": watched is not None, "symbol": symbol, **({"timeframe": watched} if watched else {})}, council_folder)
+        cfg.update(running=True, symbol=symbol, timeframes=frames, started_at=time.time() if now is None else now)
+        for timeframe in frames:
+            book = load_book(symbol, timeframe, folder)
+            if book["orders"]["errors"]:
+                book["orders"].update(errors=0, note="")
+                _save_book(symbol, timeframe, book, folder)
         _save_config(cfg, folder)
+    _frames.clear()
     _state.update(note="dimulai, menunggu bar tutup", error="", at=time.time())
     return cfg
 
@@ -439,19 +492,27 @@ def _brief(trade: dict[str, Any]) -> dict[str, Any]:
 def trade(trade_id: str, *, folder: Path | None = None) -> dict[str, Any] | None:
     """One trade of the chosen symbol with its whole hearing, or None when it is not kept."""
     cfg = load_config(folder)
-    if not cfg["symbol"]:
-        return None
-    return next((t for t in load_book(cfg["symbol"], cfg["timeframe"], folder)["trades"] if t["id"] == trade_id), None)
+    return next((t for book in _books(cfg, folder).values() for t in book["trades"] if t["id"] == trade_id), None)
+
+
+def _books(cfg: dict[str, Any], folder: Path | None) -> dict[str, dict[str, Any]]:
+    return {tf: load_book(cfg["symbol"], tf, folder) for tf in cfg["timeframes"]} if cfg["symbol"] else {}
+
+
+def _together(books: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The trades of every timeframe in the order they ended, the open ones last."""
+    return sorted((t for book in books.values() for t in book["trades"]), key=lambda t: float(t.get("closed") or math.inf))
 
 
 def rules(*, folder: Path | None = None, council_folder: Path | None = None) -> dict[str, Any]:
     """Every rule and lesson in force with its record, and the ones dropped last."""
     cfg = load_config(folder)
-    if not cfg["symbol"]:
+    books = _books(cfg, folder)
+    if not books:
         return {"rules": [], "dropped": []}
-    book = load_book(cfg["symbol"], cfg["timeframe"], folder)
-    return {"rules": trade_court.rules_view(cfg["symbol"], cfg["timeframe"], book["trades"], council_folder),
-            "dropped": list(reversed(book["dropped"][-10:]))}
+    dropped = sorted((x for book in books.values() for x in book["dropped"]), key=lambda x: float(x.get("at") or 0.0))
+    return {"rules": trade_court.rules_view(cfg["symbol"], next(iter(books)), _together(books), council_folder),
+            "dropped": list(reversed(dropped[-10:]))}
 
 
 def _model(symbol: str, timeframe: str) -> dict[str, Any] | None:
@@ -469,34 +530,44 @@ def _against_luck(state: dict[str, Any]) -> dict[str, Any]:
     return {"record": kept["council"], "coin": kept["baseline_same"], "likeness": {k: kept["likeness"][k] for k in ("same", "rounds", "streak")}}
 
 
-def status(symbol: str = "", timeframe: str = "", *, folder: Path | None = None, council_folder: Path | None = None,
-           limit: int = 30) -> dict[str, Any]:
+def _frame_view(symbol: str, timeframe: str, book: dict[str, Any]) -> dict[str, Any]:
+    """One timeframe's row on the page: what it does now, its open trade, its gate and the standing of its model and real order."""
+    trades, orders, said = book["trades"], book["orders"], _frames.get(timeframe) or {}
+    done = ended(trades)
+    return {"timeframe": timeframe, "note": said.get("note") or "", "rust": said.get("rust"), "gate": gate(trades), "results": results(trades),
+            "last": [{"id": t["id"], "side": t["side"], "status": t["status"], "r": t["r"]} for t in done[-GATE_TRADES:]],
+            "open": next((_brief(t) for t in trades if is_open(t)), None), "model": _model(symbol, timeframe),
+            "order": {"live": orders["live"], "unconfirmed": bool(orders["unconfirmed"]), "errors": orders["errors"], "note": orders["note"],
+                      "closed": list(reversed(orders["closed"][-10:]))}}
+
+
+def _council_view(symbol: str, frames: Sequence[str], council_folder: Path | None) -> dict[str, Any]:
+    """The round held last on any of the timeframes, and the council's standing there."""
+    states = {tf: council.load(symbol, tf, council_folder) for tf in frames}
+    newest = max(states, key=lambda tf: float(states[tf]["rounds"][-1].get("asked_at") or 0.0) if states[tf]["rounds"] else 0.0)
+    state = states[newest]
+    last = state["rounds"][-1] if state["rounds"] else None
+    return {"timeframe": newest,
+            "last": {k: last.get(k) for k in ("id", "asked_at", "decision", "net", "answered", "why", "votes")} if last else None,
+            "seats": [{"key": s["key"], "label": s["label"], "weight": round(state["weights"][s["key"]], 2)} for s in council.LENS_SEATS],
+            "calls_today": council.calls_today(folder=council_folder), "max_calls_day": council.load_config(council_folder)["max_calls_day"],
+            "loop": council.loop_state(), **_against_luck(state)}
+
+
+def status(*, folder: Path | None = None, council_folder: Path | None = None, limit: int = 30) -> dict[str, Any]:
     """What the page polls: small, so a phone can keep it open. The hearings and the rules are asked for apart (``trade``, ``rules``)."""
     cfg = load_config(folder)
-    symbol, timeframe = symbol or cfg["symbol"], timeframe or cfg["timeframe"]
-    if not symbol:
-        return {"config": cfg, "symbol": "", "timeframe": timeframe, "loop": dict(_state), "trades": [], "open": None, "gate": gate([]),
-                "results": results([]), "sources": source_records([]), "council": None, "order": None,
-                "likeness": trade_teacher.likeness([]), "causes": [], "model": None, "hearing": False, "waiting_court": 0}
-    book = load_book(symbol, timeframe, folder)
-    trades = book["trades"]
-    state = council.load(symbol, timeframe, council_folder)
-    last = state["rounds"][-1] if state["rounds"] else None
-    orders = book["orders"]
+    books = _books(cfg, folder)
+    trades = _together(books)
+    done = ended(trades)
     return {
-        "config": cfg, "symbol": symbol, "timeframe": timeframe, "loop": dict(_state),
-        "hearing": _court is not None and _court.is_alive(),
-        "likeness": trade_teacher.likeness(trades), "causes": trade_teacher.cause_table(trades), "model": _model(symbol, timeframe),
-        "open": next((_brief(t) for t in trades if is_open(t)), None),
-        "trades": [_brief(t) for t in reversed(trades[-limit:]) if not is_open(t)],
-        "waiting_court": sum(1 for t in ended(trades) if not t.get("court")),
-        "gate": gate(trades), "results": results(trades), "sources": source_records(trades),
-        "order": {"live": orders["live"], "unconfirmed": bool(orders["unconfirmed"]), "errors": orders["errors"], "note": orders["note"],
-                  "closed": list(reversed(orders["closed"][-10:]))},
-        "council": {"last": {k: last.get(k) for k in ("id", "asked_at", "decision", "net", "answered", "why", "votes")} if last else None,
-                    "seats": [{"key": s["key"], "label": s["label"], "weight": round(state["weights"][s["key"]], 2)} for s in council.LENS_SEATS],
-                    "calls_today": council.calls_today(folder=council_folder), "max_calls_day": council.load_config(council_folder)["max_calls_day"],
-                    "loop": council.loop_state(), **_against_luck(state)},
+        "config": cfg, "symbol": cfg["symbol"], "timeframes": cfg["timeframes"] or list(FRAMES), "loop": dict(_state),
+        "frames": [_frame_view(cfg["symbol"], tf, book) for tf, book in books.items()],
+        "trades": [_brief(t) for t in reversed(done[-limit:])],
+        "results": results(trades), "sources": source_records(trades), "needed": GATE_TRADES, "max_losses": GATE_MAX_LOSSES,
+        "hearing": _court is not None and _court.is_alive(), "waiting_court": sum(1 for t in done if not t.get("court")),
+        "likeness": trade_teacher.likeness(trades), "causes": trade_teacher.cause_table(trades),
+        "council": _council_view(cfg["symbol"], list(books), council_folder) if books else None,
     }
 
 

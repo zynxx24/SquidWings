@@ -10,10 +10,11 @@
   const THEME_LABELS = { system: "Sistem", light: "Terang", dark: "Gelap" };
   const VIEW_KEY = "trade-view";
   const CHAT_PORT = 8080;
-  const MT4_BARS = 6000, OTHER_BARS = 1000, NEW_BARS = 24, SYMBOLS_MAX = 300;
+  const MT4_BARS = 6000, OTHER_BARS = 1000, SLOW_BARS = 400, NEW_BARS = 24, SYMBOLS_MAX = 300;
+  const SLOW = ["D1", "W1"];             // the terminal's M5 bars reach only weeks back: the server builds these from every day it knows
   const STATUS_MS = 5000, TICK_MS = 1000, BARS_MS = 30000;
 
-  const S = { account: null, bridge: null, ai: null, spec: null, raw: [], rawKey: "", view: "H1", price: null, symbols: "" };
+  const S = { account: null, bridge: null, ai: null, spec: null, raw: [], rawKey: "", price: null, symbols: "" };
   const stored = (store, key) => { try { return store.getItem(key); } catch { return null; } };
 
   const chart = new window.TradeChart($("chart"), {
@@ -103,12 +104,13 @@
   async function loadBars() {
     const symbol = $("symbol").value;
     if (!symbol || !S.account || !S.account.connected) return;
-    const mt4 = S.account.backend === "mt4";
-    const tf = mt4 ? "M5" : S.view;                    // the bridge streams M5; the higher timeframes are built from it
+    const slow = SLOW.includes(T.view), mt4 = S.account.backend === "mt4" && !slow;
+    // the bridge streams M5 and the higher timeframes are built from it; no terminal serves 45 minutes
+    const tf = mt4 ? "M5" : T.view === "M45" ? "M15" : T.view, view = T.view;
     const key = `${symbol}/${tf}`, again = key === S.rawKey;
-    const count = again ? NEW_BARS : mt4 ? MT4_BARS : OTHER_BARS;
-    const { bars } = await T.api(`/api/mt5/rates?symbol=${encodeURIComponent(symbol)}&tf=${tf}&count=${count}`);
-    if (symbol !== $("symbol").value) return;
+    const count = again ? NEW_BARS : mt4 ? MT4_BARS : slow ? SLOW_BARS : OTHER_BARS;
+    const { bars } = await T.api(`${slow ? "/api/quant/bars" : "/api/mt5/rates"}?symbol=${encodeURIComponent(symbol)}&tf=${tf}&count=${count}`);
+    if (symbol !== $("symbol").value || (view !== T.view && (slow || SLOW.includes(T.view) || !mt4))) return;
     const gap = again && bars.length && S.raw.length && bars[0].t > S.raw[S.raw.length - 1].t;
     if (gap) { S.rawKey = ""; await loadBars(); return; }        // away longer than the overlap: read them all again
     S.raw = again && bars.length ? [...S.raw.filter((b) => b.t < bars[0].t), ...bars] : bars;
@@ -117,8 +119,9 @@
   }
 
   function drawBars(keepView) {
-    chart.setBars(S.account.backend === "mt4" && S.view !== "M5" ? aggregate(S.raw, TIMEFRAME_SECONDS[S.view]) : S.raw.map((b) => ({ ...b })), keepView);
-    $("chart").setAttribute("aria-label", `Grafik harga ${$("symbol").value} ${S.view}, ${S.raw.length} bar`);
+    const shown = S.rawKey.endsWith(`/${T.view}`) ? S.raw.map((b) => ({ ...b })) : aggregate(S.raw, TIMEFRAME_SECONDS[T.view]);
+    chart.setBars(shown, keepView);
+    $("chart").setAttribute("aria-label", `Grafik harga ${$("symbol").value} ${T.view}, ${shown.length} bar`);
     drawTrades();
   }
 
@@ -133,32 +136,36 @@
     S.price = r.tick.bid;
     $("price").textContent = px(S.price);
     $("price").className = up;
-    const last = S.raw[S.raw.length - 1];
-    const before = last && S.raw.find((b) => b.t >= last.t - 86400);
-    const change = before && before.o ? ((S.price - before.o) / before.o) * 100 : null;
-    $("change").textContent = change === null ? "" : `${change >= 0 ? "+" : ""}${change.toFixed(2)}%`;
-    $("change").className = T.tone(change || 0);
+    if (!SLOW.includes(T.view)) {                      // a daily bar cannot tell the price of 24 hours ago
+      const last = S.raw[S.raw.length - 1];
+      const before = last && S.raw.find((b) => b.t >= last.t - 86400);
+      const change = before && before.o ? ((S.price - before.o) / before.o) * 100 : null;
+      $("change").textContent = change === null ? "" : `${change >= 0 ? "+" : ""}${change.toFixed(2)}%`;
+      $("change").className = T.tone(change || 0);
+    }
     document.title = `${px(S.price)} ${symbol}`;
-    if (S.raw.length) chart.applyTick(S.price, r.tick.time, TIMEFRAME_SECONDS[S.view]);
+    if (S.raw.length) chart.applyTick(S.price, r.tick.time, TIMEFRAME_SECONDS[T.view]);
   }
 
-  /* The test trades of this symbol: the open one with its stop and target, and the ended ones from entry to exit. */
+  /* The test trades of this symbol on the timeframe shown: the open one with its stop and target, and the ended ones from entry to exit. */
   function drawTrades() {
     const ai = S.ai, shown = ai && ai.symbol === $("symbol").value;
-    const open = shown ? ai.open : null;
+    const frame = shown ? T.frameOf(ai) : null, open = frame ? frame.open : null;
     const marker = (t) => ({ side: t.side, entry: t.entry, opened: t.opened_bar, exit: t.exit, closed: t.exit_bar, win: t.r > 0,
       label: `${T.SIDE[t.side]} ${T.missing(t.r_now) ? "" : T.inR(t.r_now)}`.trim() });
-    chart.setMarkers(shown ? [...ai.trades, ...(open ? [open] : [])].map(marker) : []);
+    chart.setMarkers(frame ? [...ai.trades.filter((t) => t.timeframe === T.view), ...(open ? [open] : [])].map(marker) : []);
     chart.setLines(open ? [{ price: open.sl, color: "sell", dash: [4, 4], label: `SL ${px(open.sl)}` },
       { price: open.tp, color: "buy", dash: [4, 4], label: `TP ${px(open.tp)}` }] : []);
   }
 
   // ---------------------------------------------------------------- the run
   async function loadAi(answer) {
-    const first = !S.ai;
     S.ai = answer || await T.api("/api/quant/ai/status");
     chart.setClockOffset(S.ai.clock_offset);
-    if (first && S.ai.symbol) $("timeframe").value = S.ai.timeframe;
+    drawAi();
+  }
+
+  function drawAi() {
     drawButton();
     T.drawCouncil(S.ai);             // first: it brings the seats' names
     T.drawNow(S.ai, feedNote());
@@ -174,13 +181,12 @@
     $("run").classList.toggle("stop", running);
     $("run").disabled = !ready;
     $("symbol").disabled = running || !$("symbol").value;
-    $("timeframe").disabled = running;
   }
 
   $("run").onclick = () => act($("run"), async () => {
     const running = S.ai.config.running;
     await loadAi(await T.api(`/api/quant/ai/${running ? "stop" : "start"}`,
-      { method: "POST", body: running ? undefined : { symbol: $("symbol").value, timeframe: $("timeframe").value } }));
+      { method: "POST", body: running ? undefined : { symbol: $("symbol").value } }));
   }).then(drawButton);
 
   // ---------------------------------------------------------------- controls
@@ -202,11 +208,14 @@
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => chart.readTheme());
 
   function setView(view, draw) {
-    S.view = view;
+    T.view = view;
     localStorage.setItem(VIEW_KEY, view);
     document.querySelectorAll("#views button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
-    if (draw && S.raw.length && S.account.backend === "mt4") drawBars(false); else if (draw) loadBars().catch((e) => T.say(e.message));
+    if (!draw) return;
+    if (S.ai) drawAi();
+    if (S.rawKey.endsWith("/M5") && !SLOW.includes(view)) drawBars(false); else loadBars().catch((e) => T.say(e.message));
   }
+  T.pickView = (view) => setView(view, true);
   document.querySelectorAll("#views button").forEach((b) => { b.onclick = () => setView(b.dataset.view, true); });
   $("symbol").onchange = () => pickSymbol().catch((e) => T.say(e.message));
   $("z-in").onclick = () => chart.zoom(1.25);
@@ -237,7 +246,8 @@
   // This server runs apart from the chat. Its address is the same host on the chat's port.
   if (!location.port) $("to-chat").href = `http://${location.hostname}:${CHAT_PORT}/`;
   setTheme(THEME_LABELS[stored(localStorage, THEME_KEY)] ? stored(localStorage, THEME_KEY) : "system");
-  setView(["M5", "M15", "H1", "H4", "D1"].includes(stored(localStorage, VIEW_KEY)) ? stored(localStorage, VIEW_KEY) : "H1", false);
+  const views = [...document.querySelectorAll("#views button")].map((b) => b.dataset.view);
+  setView(views.includes(stored(localStorage, VIEW_KEY)) ? stored(localStorage, VIEW_KEY) : "H1", false);
   loadAi().then(loadAccount).then(() => loadAi()).catch((e) => { offline(e); T.say(e.message); });
   every(STATUS_MS, async () => { await loadAccount(); await loadAi(); });
   every(TICK_MS, tick);

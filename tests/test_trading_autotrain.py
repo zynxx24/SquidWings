@@ -70,7 +70,7 @@ def test_the_traded_pair_comes_first_then_the_saved_models_then_live_symbols(lab
     save_model("XAUUSD", "H1")
     save_model("XAUUSD", "D9")
     assert autotrain.saved_models() == [("XAUUSD", "H1"), ("XAUUSD", "M15")], "a folder that is no timeframe is no model"
-    monkeypatch.setattr(ai_trading, "load_config", lambda folder=None: {"symbol": "XAUUSD", "timeframe": "M15"})
+    monkeypatch.setattr(ai_trading, "load_config", lambda folder=None: {"symbol": "XAUUSD", "timeframes": ["M15"]})
     assert autotrain.watch(["EURUSD"]) == [("XAUUSD", "M15"), ("XAUUSD", "H1"), ("EURUSD", "M15"), ("EURUSD", "H1")]
 
 

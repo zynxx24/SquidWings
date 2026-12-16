@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import math
 import random
 
@@ -94,3 +95,48 @@ def test_state_labels_pick_highvol_then_trend():
 # ---------------------------------------------------------------- live proposal engine
 
 
+
+
+# ── the daily and weekly timeframes ──────────────────────────────────────────
+DAY = 86400
+
+
+def _day(n: int, close: float) -> dict[str, float]:
+    return {"t": float(n * DAY), "o": close, "h": close + 2, "l": close - 2, "c": close, "v": 1.0}
+
+
+def test_a_week_starts_on_monday_and_a_day_at_midnight():
+    from addons.trading.quant import memory
+
+    wednesday = dt.datetime(2026, 12, 16, 15, 45, tzinfo=dt.UTC).timestamp()
+    assert dt.datetime.fromtimestamp(memory.bar_start(wednesday, memory.WEEK_S), dt.UTC).isoformat() == "2026-12-14T00:00:00+00:00"
+    assert memory.bar_start(wednesday, DAY) == wednesday // DAY * DAY
+    assert memory.hold_seconds("D1") == 7 * DAY, "five trading days are a week on the wall clock"
+    assert memory.decide_within("W1") > 3600 >= memory.decide_within("H1"), "gold pauses for an hour when a day closes"
+
+
+def test_every_day_known_is_joined_without_a_jump(monkeypatch, tmp_path):
+    from addons.trading.quant import daily, freedata, memory
+
+    monkeypatch.setattr(daily, "load", lambda symbol, folder=None: [_day(100, 200.0), _day(101, 202.0)])
+    path = tmp_path / "gold.csv"
+    freedata.write_bars(path, [(98 * DAY, 99.0, 101.0, 98.0, 99.0, 1.0), (99 * DAY, 99.5, 99.5, 99.5, 99.5, 0.0), (100 * DAY, 100.0, 101.0, 99.0, 100.0, 1.0)])
+    monkeypatch.setattr(freedata, "yahoo_path", lambda name: path)
+    m5 = [{**_day(101, 250.0), "t": 101 * DAY + 300.0}, {**_day(102, 204.0), "t": 102 * DAY + 300.0}]
+    days = memory.daily_history("XAUUSDcheck", m5)
+    assert [int(b["t"] // DAY) for b in days] == [98, 100, 101, 102], "the flat futures day is left out"
+    assert days[0]["c"] == 198.0, "futures are scaled to the first saved day"
+    assert days[2]["c"] == 202.0 and days[3]["c"] == 204.0, "the saved file wins; newer days come from M5"
+    assert [b["c"] for b in memory.daily_history("EURUSD", m5)][:1] == [200.0], "no gold futures for another symbol"
+
+
+def test_the_weekly_memory_is_labelled_from_daily_bars(monkeypatch):
+    from addons.trading.quant import daily, memory
+
+    first = 4 + 7 * 1000                                   # a Monday
+    days = [_day(first + w * 7 + d, 100.0 + w) for w in range(200) for d in range(5)]
+    monkeypatch.setattr(daily, "load", lambda symbol, folder=None: days)
+    ds = memory.build("EURUSD", "W1", [], now=days[-1]["t"] + 3 * DAY, spread=0.0)
+    assert ds.rows == 200 - memory.WARMUP and int(ds.labelled.sum()) == ds.rows - 4, "the last four weeks have no finished hold yet"
+    best = memory.PLANS.index((1, 1.5, 2.0))
+    assert ds.result[0, best] > 0 > ds.result[0, memory.PLANS.index((-1, 1.5, 2.0))], "prices that only rise pay the buyer"

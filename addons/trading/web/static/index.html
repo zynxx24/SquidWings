@@ -15,8 +15,6 @@
   <a id="to-chat" class="brand" href="/" title="Kembali ke chat" data-sq-view="chat" data-sq-standalone><span class="brand-mark" aria-hidden="true">S</span><span class="brand-name">SquidWings</span></a>
   <h1 class="sr-only">AI trading</h1>
   <label class="field"><span class="sr-only">Simbol</span><select id="symbol" disabled><option value="">Simbol</option></select></label>
-  <label class="field"><span class="sr-only">Timeframe keputusan AI</span>
-    <select id="timeframe"><option>M15</option><option>M30</option><option selected>H1</option><option>H4</option></select></label>
   <div class="quote" aria-live="off"><b id="price">-</b><span id="change" title="Perubahan 24 jam terakhir"></span></div>
   <span class="grow"></span>
   <span id="account" class="pill">Memuat</span>
@@ -30,8 +28,8 @@
 <main class="layout">
   <section class="center" aria-label="Grafik">
     <div class="chartbar">
-      <div class="tfs" id="views" role="group" aria-label="Timeframe grafik">
-        <button type="button" data-view="M5">M5</button><button type="button" data-view="M15">M15</button><button type="button" data-view="H1" aria-pressed="true">H1</button><button type="button" data-view="H4">H4</button><button type="button" data-view="D1">D1</button>
+      <div class="tfs" id="views" role="group" aria-label="Timeframe yang ditampilkan">
+        <button type="button" data-view="M15">M15</button><button type="button" data-view="M30">M30</button><button type="button" data-view="M45">M45</button><button type="button" data-view="H1" aria-pressed="true">H1</button><button type="button" data-view="D1">D1</button><button type="button" data-view="W1">W1</button>
       </div>
       <span id="ohlc" class="ohlc"></span>
       <span class="grow"></span>
@@ -48,6 +46,7 @@
 
   <aside class="side" aria-label="Status AI trading">
     <section id="now" class="now"></section>
+    <section id="frames" class="block" aria-label="Trade uji per timeframe"></section>
     <section id="open" class="block" hidden></section>
     <section id="gate" class="block"></section>
     <section id="likeness" class="block"></section>

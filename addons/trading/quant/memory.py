@@ -69,8 +69,12 @@ from brain.utils.logger import get_logger
 logger = get_logger(__name__)
 
 BASE_SECONDS = 300
-TIMEFRAMES = {"M15": 900, "M30": 1800, "H1": 3600, "H4": 14400}
-HOLD_BARS = {"M15": 16, "M30": 12, "H1": 8, "H4": 6}      # how long a plan may run before it is closed
+DAY_S, WEEK_S = 86400, 7 * 86400
+TIMEFRAMES = {"M15": 900, "M30": 1800, "M45": 2700, "H1": 3600, "H4": 14400, "D1": DAY_S, "W1": WEEK_S}
+HOLD_BARS = {"M15": 16, "M30": 12, "M45": 10, "H1": 8, "H4": 6, "D1": 5, "W1": 4}      # how long a plan may run before it is closed
+SLOW_HOLD_DAYS = {"D1": 5, "W1": 20}       # the same hold in trading days: these two are built from daily bars, M5 does not reach back far enough
+MONDAY = 4 * DAY_S                         # the first Monday after 1970-01-01 (a Thursday): a weekly bar starts on Monday
+FLAT_DAY = 0.001                           # a futures day with less range than this share of the price was not recorded properly
 SL_GRID = (1.0, 1.5, 2.0)
 TP_GRID = (1.0, 1.5, 2.0, 3.0)
 PLANS: tuple[tuple[int, float, float], ...] = tuple((side, sl, tp) for side in (1, -1) for sl in SL_GRID for tp in TP_GRID)
@@ -89,11 +93,28 @@ def plan_name(plan: int) -> str:
     return f"{'buy' if side > 0 else 'sell'} SL{sl:g}/TP{tp:g}"
 
 
+def bar_start(t: float, seconds: int) -> float:
+    """When the bar holding ``t`` began, on the bars' own clock."""
+    shift = MONDAY if seconds == WEEK_S else 0
+    return float((t - shift) // seconds * seconds + shift)
+
+
+def hold_seconds(timeframe: str) -> float:
+    """How long a plan may run on the wall clock. Five trading days are a week."""
+    return float(WEEK_S if timeframe == "D1" else HOLD_BARS[timeframe] * TIMEFRAMES[timeframe])
+
+
+def decide_within(timeframe: str) -> float:
+    """How long after a bar closed it may still be decided. A day and a week close while the market pauses, and trading starts
+    again an hour later."""
+    return 3 * 3600.0 if timeframe in SLOW_HOLD_DAYS else 900.0
+
+
 def resample(bars: list[dict[str, float]], seconds: int, now: float) -> list[dict[str, float]]:
     """Group shorter bars into ``seconds`` bars, keeping only the ones that have closed by ``now``."""
     out: list[dict[str, float]] = []
     for b in bars:
-        t = float(b["t"]) // seconds * seconds
+        t = bar_start(float(b["t"]), seconds)
         if out and out[-1]["t"] == t:
             last = out[-1]
             last.update(h=max(last["h"], b["h"]), l=min(last["l"], b["l"]), c=b["c"], v=last["v"] + b.get("v", 0))
@@ -102,6 +123,30 @@ def resample(bars: list[dict[str, float]], seconds: int, now: float) -> list[dic
     while out and out[-1]["t"] + seconds > now:
         out.pop()
     return out
+
+
+def daily_history(symbol: str, base: list[dict[str, float]]) -> list[dict[str, float]]:
+    """Every day known for the symbol, oldest first, today's unfinished one included: the saved D1 file, the days after it built from
+    the M5 bars, and for gold the futures' days before it, scaled to meet the first saved day so the seam is no jump."""
+    days = {b["t"]: b for b in daily.load(symbol)}
+    last = max(days, default=0.0)
+    built = resample(base, DAY_S, math.inf)
+    days.update({b["t"]: b for b in (built if days else built[1:]) if b["t"] > last})       # the first built day may have begun halfway
+    if days and m5store.instrument(symbol) == "XAUUSD":
+        first = min(days)
+        futures = [{"t": float(t), "o": o, "h": h, "l": low, "c": c, "v": float(v)} for t, o, h, low, c, v in freedata.read_bars(freedata.yahoo_path("gold_fut"))
+                   if c > 0 and (h - low) / c >= FLAT_DAY]
+        before = [b for b in futures if b["t"] // DAY_S < first // DAY_S]
+        seam = next((b for b in futures if b["t"] // DAY_S >= first // DAY_S), None)
+        if before and seam is not None and abs(seam["t"] - first) <= 5 * DAY_S:
+            scale = days[first]["c"] / seam["c"]
+            days.update({b["t"] // DAY_S * DAY_S: {"t": b["t"] // DAY_S * DAY_S, **{k: b[k] * scale for k in "ohlc"}, "v": b["v"]} for b in before})
+    return [days[t] for t in sorted(days)]
+
+
+def closed_bars(symbol: str, timeframe: str, base: list[dict[str, float]], now: float) -> list[dict[str, float]]:
+    """The closed bars of a timeframe: from M5, or from every day known for D1 and W1."""
+    return resample(daily_history(symbol, base) if timeframe in SLOW_HOLD_DAYS else base, TIMEFRAMES[timeframe], now)
 
 
 HISTORY_TTL_S = 20.0
@@ -418,9 +463,10 @@ def feature_matrix(bars: list[dict[str, float]], seconds: int, *, news: NewsInde
 
 
 # ── what happened ───────────────────────────────────────────────────────────
-def outcomes(bars: list[dict[str, float]], base: list[dict[str, float]], seconds: int, hold: int, spread: float
-             ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """For each bar and plan: TP, SL or TIMEOUT first, the result in ATR, and whether the future is complete."""
+def outcomes(bars: list[dict[str, float]], base: list[dict[str, float]], seconds: int, hold: int, spread: float,
+             width: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """For each bar and plan: TP, SL or TIMEOUT first, the result in ATR, and whether the future is complete. ``width``: how many
+    ``base`` bars the hold takes, when they are not M5."""
     n, plans = len(bars), len(PLANS)
     cls = np.full((n, plans), -1, dtype=np.int8)
     res = np.zeros((n, plans), dtype=np.float32)
@@ -435,7 +481,7 @@ def outcomes(bars: list[dict[str, float]], base: list[dict[str, float]], seconds
     lo = np.array([b["l"] for b in bars])
     c = np.array([b["c"] for b in bars])
     atr = wilder_atr(h, lo, c)
-    width = hold * max(1, seconds // BASE_SECONDS)
+    width = width or hold * max(1, seconds // BASE_SECONDS)
     starts = np.searchsorted(bt, np.array([b["t"] for b in bars]) + seconds, side="left")
     done[:] = starts + width <= len(bt)
     rows = np.flatnonzero(done)
@@ -483,7 +529,7 @@ def record_context(symbol: str, timeframe: str, decided_at: float, *, spread: fl
                    fear_greed: float | None = None, folder: Path | None = None) -> None:
     """Keep what a live run saw at a bar's close: the spread and the news mood. Training joins it later."""
     seconds = TIMEFRAMES[timeframe]
-    row = {"t": int(decided_at // seconds * seconds), "spread": round(float(spread), 8), "mood": round(float(mood), 4),
+    row = {"t": int(bar_start(decided_at, seconds)), "spread": round(float(spread), 8), "mood": round(float(mood), 4),
            "fear_greed": round((float(fear_greed) - 50) / 50, 4) if fear_greed is not None else 0.0}
     path = _context_path(symbol, timeframe, folder)
     with _context_lock:
@@ -540,12 +586,16 @@ def build(symbol: str, timeframe: str, base: list[dict[str, float]], *, now: flo
     if timeframe not in TIMEFRAMES:
         raise ValueError(f"timeframe: {', '.join(TIMEFRAMES)}")
     seconds, hold = TIMEFRAMES[timeframe], HOLD_BARS[timeframe]
+    slow = SLOW_HOLD_DAYS.get(timeframe, 0)
+    daily_bars = daily.load(symbol)
+    if slow:
+        base = daily_bars = [b for b in daily_history(symbol, base) if b["t"] + DAY_S <= now]
     bars = resample(base, seconds, now)
     news = NewsIndex.of(archive, currencies or [])
     macro = (freedata.macro_columns(np.array([b["t"] for b in bars], dtype=float) + seconds, symbol)
              if bars and freedata.uses_macro(symbol) else None)
-    x, names = feature_matrix(bars, seconds, news=news, context=context, spread=spread, daily_bars=daily.load(symbol), macro=macro)
-    cls, res, done = outcomes(bars, base, seconds, hold, spread)
+    x, names = feature_matrix(bars, seconds, news=news, context=context, spread=spread, daily_bars=daily_bars, macro=macro)
+    cls, res, done = outcomes(bars, base, seconds, hold, spread, slow)
     keep = slice(WARMUP, None)
     h = np.array([b["h"] for b in bars])
     lo = np.array([b["l"] for b in bars])
@@ -560,5 +610,5 @@ def build(symbol: str, timeframe: str, base: list[dict[str, float]], *, now: flo
                          "live_rows": int(sum(1 for t in times[keep] if int(t) in (context or {})))})
 
 
-__all__ = ["PLANS", "TIMEFRAMES", "HOLD_BARS", "SL_GRID", "TP_GRID", "TP", "SL", "TIMEOUT", "Dataset", "build", "resample",
+__all__ = ["PLANS", "TIMEFRAMES", "HOLD_BARS", "bar_start", "closed_bars", "daily_history", "decide_within", "hold_seconds", "SL_GRID", "TP_GRID", "TP", "SL", "TIMEOUT", "Dataset", "build", "resample",
            "history_m5", "feature_matrix", "outcomes", "record_context", "load_context", "NewsIndex", "FOLDER", "REFERENCE"]
