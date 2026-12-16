@@ -43,7 +43,8 @@ CONFIG_PATH = Path(__file__).resolve().parents[1] / "data" / "llm.json"
 FORWARD_MODES = ("off", "confirm", "decide")
 DEFAULTS: dict[str, Any] = {"model": "", "sim_enabled": False, "max_calls": 120, "forward_mode": "off", "timeout_s": 25.0}
 MAX_FAILURES = 2
-MAX_TOKENS = 1200       # reasoning models spend part of this on thinking before the JSON
+MAX_TOKENS = 2400       # reasoning models think before the JSON: DeepSeek flash spent 612, 1028 and over 1200 tokens on
+                        # one council prompt (2026-12-16), and at 1200 a third of the skeptic seat's answers came back empty
 ATR_MULT_MIN, ATR_MULT_MAX = 0.5, 5.0     # the stop and target the model may set, in ATR
 
 SYSTEM = (
