@@ -5,6 +5,7 @@ The model is a fake: no network, no tokens spent.
 
 from __future__ import annotations
 
+import inspect
 import json
 import threading
 from typing import Any
@@ -44,6 +45,41 @@ class EmptyFirst(FakeClient):
             return {"choices": [{"message": {"content": ""}, "finish_reason": "length"}],
                     "usage": {"prompt_tokens": 1000, "completion_tokens": 2400, "total_tokens": 3400}}
         return await super().chat_completion(model, messages, **kw)
+
+
+class ThinksLong(FakeClient):
+    """A reasoning model that thinks ``need`` tokens before it writes: given less room it stops at the cap with nothing
+    written, as DeepSeek flash did on a level seat drill (2026-12-16: 3337 to 7176 tokens, every try cut at 2400)."""
+
+    def __init__(self, replies: list[Any], need: int) -> None:
+        super().__init__(replies)
+        self.need, self.rooms = need, []
+
+    async def chat_completion(self, model: str, messages: list[dict[str, Any]], **kw: Any) -> dict[str, Any]:
+        self.rooms.append(kw["max_tokens"])
+        if kw["max_tokens"] < self.need + 50:
+            self.prompts.append(messages[-1]["content"])
+            return {"choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+                    "usage": {"prompt_tokens": 1000, "completion_tokens": kw["max_tokens"]}}
+        return await super().chat_completion(model, messages, **kw)
+
+
+def test_a_long_thinking_model_has_room_to_answer_at_once():
+    client = ThinksLong(['{"side": "none", "confidence": 0.42, "why": "ruang naik dan turun sama"}'], need=7176)
+    trader = LLMTrader("unknown/model", client=client)
+    answer = trader.decide({"price": 1})
+    assert answer is not None and answer["side"] == "none", trader.last_error
+    assert trader.calls == 1 and len(client.rooms) == 1, "the longest thinking measured fits the first try"
+
+
+def test_the_trading_answer_asks_no_more_room_than_a_chat_answer():
+    """Every model the owner picks already answers chats with the client's default room; asking more could be refused."""
+    from brain.model.connection.api_client import APIClient
+
+    chat_default = inspect.signature(APIClient.chat_completion).parameters["max_tokens"].default
+    client = ThinksLong([], need=0)
+    LLMTrader("unknown/model", client=client).decide({"price": 1})
+    assert client.rooms and client.rooms[0] <= chat_default
 
 
 def test_an_empty_answer_is_asked_once_more_and_counted():

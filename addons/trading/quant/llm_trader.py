@@ -43,9 +43,12 @@ CONFIG_PATH = Path(__file__).resolve().parents[1] / "data" / "llm.json"
 FORWARD_MODES = ("off", "confirm", "decide")
 DEFAULTS: dict[str, Any] = {"model": "", "sim_enabled": False, "max_calls": 120, "forward_mode": "off", "timeout_s": 25.0}
 MAX_FAILURES = 2
-MAX_TOKENS = 2400       # reasoning models think before the JSON: DeepSeek flash spent 612, 1028 and over 1200 tokens on
-                        # one council prompt (2026-12-16), and at 1200 a third of the skeptic seat's answers came back empty
-EMPTY_RETRIES = 1       # even at 2400 about one answer in a dozen came back empty; the next try answered every time
+MAX_TOKENS = 8192       # reasoning models think before the JSON, and only the thinking runs long: DeepSeek flash spent 612
+                        # to 1200+ tokens on a live skeptic prompt, and 3337 to 7176 on a level seat drill, where every try
+                        # was cut at 2400 (2026-12-16). A cap, not a cost: short answers end as soon as they are written.
+                        # The chat client's default, so every model that answers chats takes it; at ~90 tokens/s it ends
+                        # within the seats' 150 s
+EMPTY_RETRIES = 1       # an empty answer is asked once more: on the same facts the next tries answered (2026-12-16)
 ATR_MULT_MIN, ATR_MULT_MAX = 0.5, 5.0     # the stop and target the model may set, in ATR
 
 SYSTEM = (
