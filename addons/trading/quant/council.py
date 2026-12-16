@@ -90,7 +90,7 @@ MATCH_WINDOW = 24                     # the rounds the likeness to Claude is rea
 CLAUDE_KEY = "claude"
 CLAUDE_TIMEOUT_S = 180.0
 RULES_MAX = {"claude": 6, "seat": 3}  # the rules Claude keeps for itself, and for each other seat
-RULE_CHARS = 160
+RULE_CHARS = 300
 COACH_MAX = 6                         # rule changes Claude may make to the seats in one round
 REVIEW_ROUNDS = 2                     # rounds whose differences Claude reviews in one round
 RULE_LOG_KEEP = 200
@@ -201,7 +201,7 @@ CLAUDE_SYSTEM = (
     "is above exits.break_even_win_rate; otherwise answer none. A none neither wins nor loses. Apply 'my_rules', your own "
     "rules. 'my_recent' is how your last calls ended and what each side paid: when a call lost or a clear move was missed, "
     "change the rule that led there (my_rules ops: add a rule, drop one by id, or edit one by id); when your calls pay, "
-    "change nothing. Keep at most 6 rules, each one plain sentence. "
+    "change nothing. Keep at most 6 rules, each one plain sentence of at most 300 characters. "
     "2) The key: for every seat in 'seat_lenses', the answer that seat should give from the facts it reads ('reads') alone, "
     "under its lens and its rules ('rules' there) as you leave them this round, read the way you read them, under the rule "
     "every seat follows: confidence is the chance its target comes before its stop, and a side only when that chance is "
@@ -211,7 +211,8 @@ CLAUDE_SYSTEM = (
     "beside your key, and the rules it has now. For each seat that differed, write or fix one rule that would make it read "
     "its kind of evidence the way you do: a general rule for its lens, never one about that single moment. Seats that "
     "match least come first ('match_by_seat'); when 'likeness.bad' is true, change more, up to 6 seats. Drop a rule that "
-    "did not help. Each seat keeps at most 3 rules. "
+    "did not help. Each seat keeps at most 3 rules, each one plain sentence of at most 300 characters; a rule that ends "
+    "in \u2026 was cut, so write it again whole and shorter. "
     "Write rules, keys and why in plain Indonesian without dashes. Answer with JSON only: "
     '{"side": "buy" | "sell" | "none", "confidence": 0.0-1.0 (your p of the side you take, or of the better side), '
     '"p_buy": 0.0-1.0, "p_sell": 0.0-1.0, "why": "at most 25 words", '
@@ -633,9 +634,14 @@ def ask_seats(asked: list[tuple[dict[str, Any], dict[str, Any] | None, str]], ma
 
 # ── Claude's rules and its coaching ──────────────────────────────────────────
 def _rule_text(value: Any) -> str:
-    """A rule as one plain line: no dashes, no line breaks, at most ``RULE_CHARS``."""
-    text = str(value or "").replace("\u2014", ", ").replace("\u2013", ", ")
-    return " ".join(text.split())[:RULE_CHARS]
+    """A rule as one plain line: no dashes, no line breaks, at most ``RULE_CHARS``. A longer one is cut at a word and ends
+    in "…", so a seat and Claude both see it is not whole (Claude is told to write such a rule again). Cut silently in
+    the middle of a word, a rule lost its "otherwise none" and the seat obeyed half of it."""
+    text = " ".join(str(value or "").replace("\u2014", ", ").replace("\u2013", ", ").split())
+    if len(text) <= RULE_CHARS:
+        return text
+    head = text[:RULE_CHARS - 1]
+    return (head[:head.rfind(" ")] if " " in head else head).rstrip(" ,;:") + "\u2026"
 
 
 def _rule_ops(raw: Any, *, coach: bool, limit: int) -> list[dict[str, str]]:

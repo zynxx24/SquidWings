@@ -728,7 +728,12 @@ def test_the_rule_books_stay_small_and_every_change_is_logged():
     coach += [{"seat": "level", "op": "add", "text": f"level {i}"} for i in range(9)]
     ops = council.claude_extras(json.dumps({"side": "none", "coach": coach}))["changes"]["coach"]
     assert len(ops) == council.COACH_MAX and ops[0]["seat"] == "tren", "only seats it may coach, at most COACH_MAX a round"
-    assert "\u2014" not in ops[0]["text"] and len(ops[0]["text"]) == council.RULE_CHARS
+    assert "\u2014" not in ops[0]["text"] and len(ops[0]["text"]) <= council.RULE_CHARS and ops[0]["text"].endswith("\u2026")
+    long = "Ambil sisi tren bila gerak 24 bar searah minimal dua ATR dan RSI di antara 30 dan 70, " * 4 + "jika tidak jawab none."
+    cut = council._rule_text(long)
+    assert len(cut) <= council.RULE_CHARS and cut.endswith("\u2026") and long.startswith(cut[:-1]), "cut at a word, marked"
+    assert council._rule_text("Jawab none bila ruang kurang dari target.") == "Jawab none bila ruang kurang dari target."
+    assert "\u2026 was cut" in council.CLAUDE_SYSTEM, "Claude is told to write a cut rule again"
     assert council.claude_extras("tidak ada json") == {} and council.claude_extras('{"p_buy": 3}') == {}
 
 
