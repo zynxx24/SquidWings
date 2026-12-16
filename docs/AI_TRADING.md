@@ -33,7 +33,7 @@ Rencana pemilik (16 Desember 2026): semua LLM dan model trading digabung jadi sa
 
 ## Setelah semua fase selesai
 
-Permintaan pemilik (16 Desember 2026): latihan dijalankan berhari-hari sampai ada model yang bagus, dan Claude memantau sampai sebab yang disebut dewan sama dengan sebab Claude di 20 trade. Halaman menampilkan hitungannya di sebelah persentase yang didapat kalau hanya menebak. "Bagus" berarti lolos ujian dan lolos 10/3, bukan win rate tinggi saja. Tidak ada jaminan hasil itu tercapai.
+Permintaan pemilik (16 Desember 2026): latihan dijalankan berhari-hari sampai ada model yang bagus, dan Claude memantau sampai sebab yang disebut dewan sama dengan sebab Claude di minimal 98% dari 20 trade terbaru atau lebih. Kursi tidak pernah diberi jawaban Claude untuk trade yang sedang dibaca, karena kemiripan seperti itu tidak membuktikan apa pun. Halaman menampilkan hitungannya di sebelah persentase yang didapat kalau hanya menebak. "Bagus" berarti lolos ujian dan lolos 10/3, bukan win rate tinggi saja. Tidak ada jaminan hasil itu tercapai.
 
 ## Risiko
 

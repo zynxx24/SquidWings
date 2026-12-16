@@ -8,8 +8,9 @@ who sees every lens at once and answers what, who, when, where, why and how, the
 show the cause is left out), and each seat stands beside Claude's key for that lens. Neither sees the other's answer to the trade at hand.
 The seats learn from the trades before it: ``examples`` puts Claude's last readings in their next prompt.
 
-``likeness`` counts the trades both read the same way, towards ``GOAL``, beside the share that two readers who only knew how often each
-cause comes up would reach by luck: agreeing that everything is "tren" is no skill.
+``likeness`` is the owner's goal: the same cause in at least ``SHARE`` of the newest trades, over ``GOAL`` trades or more (all of 20, or
+49 of 50). Only the newest count, because the seats learn and their first misses should not weigh forever. Beside it stands the share that
+two readers who only knew how often each cause comes up would reach by luck: agreeing that everything is "tren" is no skill.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ from typing import Any
 from addons.trading.quant import council, sessions
 
 GOAL = 20
+SHARE = 0.98
+WINDOW = 50               # the most trades the share is taken over
 EXAMPLES = 3
 CAUSES = {
     "tren": "the bigger trend carried the trade or ran against it",
@@ -167,15 +170,17 @@ def examples(trades: list[dict[str, Any]], seat: str) -> list[dict[str, Any]]:
 
 
 def likeness(trades: list[dict[str, Any]]) -> dict[str, Any]:
-    """How many ended trades the council and Claude read the same way, towards ``GOAL``, and what luck alone would give."""
+    """How many ended trades the council and Claude read the same way, whether that is the goal, and what luck alone would give."""
     found = [c for c in ((t.get("court") or {}).get("compare") for t in trades) if isinstance(c, dict)]
     same = sum(1 for c in found if c["same"])
     streak = next((i for i, c in enumerate(reversed(found)) if not c["same"]), len(found))
     n = len(found)
     claude, ours = Counter(c["claude"] for c in found), Counter(c["council"] for c in found)
     luck = sum(claude[k] * ours[k] for k in CAUSES) / n ** 2 if n else None
+    newest = [c["same"] for c in reversed(found)][:WINDOW]
+    reached = any(sum(newest[:size]) >= SHARE * size for size in range(GOAL, len(newest) + 1))
     pairs = [(seat, ok) for c in found for seat, ok in c["seats"].items()]
-    return {"same": same, "of": n, "goal": GOAL, "reached": same >= GOAL, "streak": streak, "rate": round(same / n, 3) if n else None,
+    return {"same": same, "of": n, "goal": GOAL, "share": SHARE, "recent": sum(newest[:GOAL]), "reached": reached, "streak": streak, "rate": round(same / n, 3) if n else None,
             "luck": round(luck, 3) if luck is not None else None,
             "by_seat": {k: {"same": sum(1 for s, ok in pairs if s == k and ok), "of": sum(1 for s, _ in pairs if s == k)} for k in council.LENS_KEYS}}
 
@@ -191,5 +196,5 @@ def cause_table(trades: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(table, key=lambda row: row["sum_r"])
 
 
-__all__ = ["CAUSES", "GOAL", "OUTSIDE", "cause_of", "cause_table", "compare", "council_cause", "effect_of", "examples", "likeness",
+__all__ = ["CAUSES", "GOAL", "OUTSIDE", "SHARE", "cause_of", "cause_table", "compare", "council_cause", "effect_of", "examples", "likeness",
            "measured", "parse", "question", "read"]

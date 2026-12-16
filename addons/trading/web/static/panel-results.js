@@ -53,12 +53,12 @@
   function drawLikeness(r) {
     const like = r.likeness;
     const compared = r.trades.filter((t) => t.heard && t.heard.same !== null && t.heard.same !== undefined).slice(0, like.goal).reverse();
-    T.redraw("likeness", [like.same, like.of, like.luck, compared.map((t) => t.id)], () => [
-      h("div", { class: "head" }, h("h2", null, "Dewan sama dengan Claude"), h("b", { class: like.reached ? "good" : "" }, `${like.same} dari ${like.goal}`)),
+    T.redraw("likeness", [like.same, like.of, like.recent, like.reached, like.luck, compared.map((t) => t.id)], () => [
+      h("div", { class: "head" }, h("h2", null, "Dewan sama dengan Claude"), h("b", { class: like.reached ? "good" : "" }, `${like.recent} dari ${like.goal}`)),
       slots(compared.map((t) => ({ kind: t.heard.same ? "won" : "lost", title: `Claude ${cause(t.heard.claude)}, dewan ${cause(t.heard.council)}` })),
         like.goal, "Sebab yang disebut dewan dibanding Claude, per trade"),
       h("p", { class: "hint" }, like.of
-        ? `${like.same} dari ${like.of} trade dibaca dengan sebab yang sama (${T.percent(like.rate)}). Menebak saja sudah sama di ${T.percent(like.luck)}.`
+        ? `${like.same} dari ${like.of} trade dibaca dengan sebab yang sama (${T.percent(like.rate)}). Menebak saja sudah sama di ${T.percent(like.luck)}. Target: minimal ${T.percent(like.share)} di ${like.goal} trade terbaru atau lebih.`
         : "Dibandingkan setelah trade uji pertama kena SL, TP, atau habis waktu.")]);
   }
 

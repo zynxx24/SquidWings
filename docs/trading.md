@@ -50,7 +50,7 @@ Batas ini tertulis di kode, tidak bisa dilonggarkan dari halaman:
 
 ### 5W1H dan kemiripan dengan Claude
 
-Claude menjawab apa, siapa, kapan, di mana, mengapa, dan bagaimana, lalu memilih satu sebab: tren, momentum, level, berita, makro, waktu, jarak, atau kebetulan. Sebab dewan adalah sebab yang disebut sebagian besar bobot kursinya. Halaman menghitung berapa trade yang sebabnya sama, dengan target 20, dan di sebelahnya persentase yang didapat kalau hanya menebak. Kunci Claude dari tiga trade terakhir ikut dibaca kursi di sidang berikutnya. Tabel "Sebab menurut Claude" menunjukkan akibat tiap sebab pada hasil (R).
+Claude menjawab apa, siapa, kapan, di mana, mengapa, dan bagaimana, lalu memilih satu sebab: tren, momentum, level, berita, makro, waktu, jarak, atau kebetulan. Sebab dewan adalah sebab yang disebut sebagian besar bobot kursinya. Halaman menghitung berapa trade yang sebabnya sama, dengan target minimal 98% di 20 trade terbaru atau lebih (20 dari 20, atau 49 dari 50), dan di sebelahnya persentase yang didapat kalau hanya menebak. Kunci Claude dari tiga trade terakhir ikut dibaca kursi di sidang berikutnya. Tabel "Sebab menurut Claude" menunjukkan akibat tiap sebab pada hasil (R).
 
 Kalau kuota model habis, sidang ditunda dan dicoba lagi setiap setengah jam. Yang gagal tidak dibuang.
 

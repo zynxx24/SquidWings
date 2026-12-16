@@ -539,13 +539,23 @@ def alike(claude: str, ours: str) -> dict[str, Any]:
     return trade(1.0, court={"compare": {"claude": claude, "council": ours, "same": claude == ours, "seats": {"tren": claude == ours}}})
 
 
+def test_the_goal_is_98_percent_of_the_newest_trades():
+    same, other = alike("tren", "tren"), alike("berita", "tren")
+    reached = lambda trades: trade_teacher.likeness(trades)["reached"]  # noqa: E731
+    assert not reached([same] * 19) and reached([same] * 20)
+    assert not reached([same] * 10 + [other] + [same] * 19), "19 of 20 is 95%"
+    assert reached([other] * 5 + [same] * 20), "what they missed while learning does not count forever"
+    assert reached([same] * 39 + [other] + [same] * 10), "49 of 50 is 98%"
+    assert not reached([same] * 30 + [other] + [same] * 8 + [other] + [same] * 10), "48 of 50 is not"
+
+
 def test_the_likeness_stands_beside_luck_and_needs_twenty_trades():
     same_word = trade_teacher.likeness([alike("tren", "tren")] * 19)
     assert same_word["same"] == 19 and not same_word["reached"] and same_word["luck"] == 1.0, "always the same word: no skill shown"
     mixed = trade_teacher.likeness([alike("tren", "tren"), alike("level", "level")] * 10 + [alike("berita", "tren")])
-    assert mixed["reached"] and mixed["same"] == 20 and mixed["streak"] == 0 and mixed["luck"] < 0.5 < mixed["rate"]
+    assert not mixed["reached"] and mixed["same"] == 20 and mixed["recent"] == 19 and mixed["streak"] == 0 and mixed["luck"] < 0.5 < mixed["rate"]
     assert mixed["by_seat"]["tren"] == {"same": 20, "of": 21}
-    assert trade_teacher.likeness([trade(1.0)]) | {"by_seat": 0} == {"same": 0, "of": 0, "goal": 20, "reached": False, "streak": 0,
+    assert trade_teacher.likeness([trade(1.0)]) | {"by_seat": 0} == {"same": 0, "of": 0, "goal": 20, "share": 0.98, "recent": 0, "reached": False, "streak": 0,
                                                                     "rate": None, "luck": None, "by_seat": 0}
 
 

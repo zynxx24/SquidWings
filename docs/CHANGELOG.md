@@ -4,7 +4,7 @@
 
 - **Halaman trading sekarang hanya grafik, tombol Start/Stop, dan status.** Setelah Start, model Rust dan dewan 12 analis memutuskan setiap bar tutup. Trade uji dibuka di harga asli tanpa order, digambar di grafik, dan diikuti sampai SL, TP, atau habis waktu.
 - **Order sungguhan menunggu bukti:** 0,01 lot di akun demo, dan hanya selama 10 trade uji terakhir rugi paling banyak 3.
-- **Sidang hasil.** Setiap trade uji yang selesai dibaca 12 kursi (sebab, akibat, pelajaran) dan dibaca terpisah oleh Claude dengan 5W1H. Halaman menunjukkan apakah sebabnya sama, dengan target 20 trade, di sebelah persentase kalau hanya menebak. Aturan yang membuat kursinya lebih sering salah dihapus otomatis.
+- **Sidang hasil.** Setiap trade uji yang selesai dibaca 12 kursi (sebab, akibat, pelajaran) dan dibaca terpisah oleh Claude dengan 5W1H. Halaman menunjukkan apakah sebabnya sama, dengan target minimal 98% di 20 trade terbaru atau lebih, di sebelah persentase kalau hanya menebak. Aturan yang membuat kursinya lebih sering salah dihapus otomatis.
 - **Dipensiunkan:** otak neural (numpy), pelatih GPT candle, turnamen, ensemble, uji mundur, auto trade lama, forward test, simulasi live, backtest scalp, usulan kuant, LLM analyst, tinjauan trade, lab, kartu bagikan, dan tiket manual di halaman. Model Rust jadi satu-satunya model trading yang dilatih. Order manual tetap bisa dari chat, dengan ya dari pengguna.
 - Tool chat `trading_test`, `trading_lab`, `trading_brain`, dan `trading_analyst` dihapus. `trading_auto` sekarang memulai dan menghentikan AI trading, dan `trading_snapshot` punya bagian `ai`.
 - Add-on trading tidak lagi memasang torch. Kode halaman turun dari sekitar 390 KB jadi 70 KB.
