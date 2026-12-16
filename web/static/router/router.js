@@ -324,13 +324,12 @@
     const accRows = p.accounts.map((a, i) => {
       const st = a.state || {};
       const status = st.status || (a.enabled ? 'siap' : 'mati');
-      const why = st.cooling_s ? `${st.cooldown_reason}, ${st.cooling_s} dtk lagi` : '';
       const weight = h('input', { type: 'number', min: '0.1', max: '100', step: '0.1', value: a.weight, disabled: edit, style: 'width:70px', 'aria-label': 'Bobot',
         onchange: e => act(() => api(`/api/router/providers/${p.id}/accounts/${a.id}`, { method: 'PATCH', body: { weight: e.target.value } }), 'Bobot disimpan.') });
       return h('tr', null,
         h('td', { class: 'name', title: a.label }, a.label, p.strategy === 'fill_first' ? h('span', { class: 'muted' }, ` #${i + 1}`) : null),
         h('td', null, h('code', null, a.key)),
-        h('td', { title: st.last_error || '' }, h('span', { class: `pill ${status}` }, status), why ? h('div', { class: 'muted' }, why) : null),
+        h('td', { title: st.last_error || '' }, h('span', { class: `pill ${status}` }, status)),
         h('td', null, `${st.success_pct ?? 100}%`), h('td', null, st.latency_ms ? `${full(st.latency_ms)} ms` : '–'),
         h('td', null, `${st.inflight || 0}${a.max_concurrency ? '/' + a.max_concurrency : ''}`), h('td', null, full(st.sessions || 0)),
         h('td', null, full(st.requests || 0)), h('td', null, full(st.errors || 0)), h('td', null, weight),

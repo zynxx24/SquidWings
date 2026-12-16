@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 2026-12-16: Router tanpa istirahat setelah error
+
+- **Key di halaman Router tidak lagi diistirahatkan setelah error** (pilihan pemilik). Key yang kena 429, ditolak, kuota habis, atau error server ditanya lagi di request berikutnya, dan request yang gagal langsung pindah ke akun lain. Pesan "Semua akun ... sedang istirahat atau penuh" tidak muncul lagi; yang tersisa hanya "penuh" saat batas paralel semua akun tercapai. Akun yang sering gagal tetap mendapat porsi lebih kecil, bukan nol.
+- Jawaban 403 dari 9router yang menyebut nama model ("[antigravity/gemini-4-hydrogen] [403]: HTTP 403 (reset after 1m 56s)") dulu dianggap "model di luar paket key" dan mengunci model itu 30 menit. Kunci 30 menit itu juga dihapus.
+- `ROUTER_KEY_COOLDOWN_S` tidak dipakai lagi. Jeda bawaan 9router sendiri (sekitar 2 menit setelah akun upstream menolak) tertanam di aplikasinya dan tidak bisa diatur dari sini.
+
 ## 2026-12-16: Dewan dengan Claude sebagai guru, dan 24 buku learning rate
 
 **Baru**

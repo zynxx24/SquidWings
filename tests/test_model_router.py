@@ -31,8 +31,6 @@ def fresh(tmp_path, monkeypatch):
         get_store().delete_provider(p.id)
     get_rotator()._health.clear()
     get_rotator()._sticky.clear()
-    get_rotator()._family_rest.clear()
-    get_rotator()._model_rest.clear()
     D._clients.clear()
     yield
 
@@ -103,63 +101,62 @@ def test_round_robin_follows_weights_without_bursts():
     assert "akun 1akun 1akun 1" not in "".join(labels)
 
 
-def test_rate_limited_account_rests_and_traffic_moves():
-    clock = Clock()
-    r = Rotator(clock)
+def test_a_failed_key_is_asked_again_with_a_smaller_share():
+    """The owner's choice (2026-12-16): nothing rests after an error. A 429 lowers the key's share; it is not benched."""
+    r = Rotator(Clock())
     p = _provider()
     first = r.pick(p).account
     r.release(p.id, first.id)
-    rest = r.failure(p.id, first.id, status=429, retry_after=30)
-    assert rest == 15, "a key rests one short cooldown, never a provider's long retry-after"
-    assert {_picks(r, p, 1)[0] for _ in range(4)} == {next(a.label for a in p.accounts if a.id != first.id)}
-    clock.t += 16
-    assert first.label in _picks(r, p, 4)
+    assert r.failure(p.id, first.id, status=429, message="slow down") is None
+    other = next(a.label for a in p.accounts if a.id != first.id)
+    labels = _picks(r, p, 20)
+    assert first.label in labels, "the key that failed is asked again"
+    assert labels.count(first.label) < labels.count(other)
 
 
-def test_a_spent_upstream_rests_only_its_model_family():
-    """One key in front of a router: kagiro's empty budget must not stop Gemini on the same account."""
-    clock = Clock()
-    r = Rotator(clock)
-    p = _provider(keys=("only-key-1111",))
-    account = p.accounts[0]
-    rest = r.failure(p.id, account.id, status=402, message="token budget exhausted", model="kg/minimax-m2.7")
-    assert rest == 15
-    assert r.pick(p, model="gemini/gemma-4-31b-it").account.id == account.id
-    with pytest.raises(NoAccountError, match="kg/"):
-        r.pick(p, model="kg/deepseek-v4-pro")
-    snapshot = r.snapshot(p)[account.id]
-    assert snapshot["status"] == "siap" and snapshot["resting_families"]["kg"]["reason"] == "kuota habis"
-    r.failure(p.id, account.id, status=429, message="You exceeded your current quota", model="gemini/gemini-4-argon")
-    assert r.pick(p, model="vk/openai/gpt-6-luna").account.id == account.id
-    clock.t += 16
-    assert r.pick(p, model="kg/minimax-m2.7").account.id == account.id
-
-
-def test_a_bad_key_still_rests_the_whole_account_whatever_the_model():
+@pytest.mark.parametrize(("status", "message"), [
+    (429, "rate limited"), (402, "token budget exhausted"), (429, "You exceeded your current quota"),
+    (401, "invalid key"), (403, "forbidden"), (500, "upstream broke"), (0, "cannot connect"),
+])
+def test_no_error_benches_the_only_key(status, message):
+    """One key in front of a router (9router behind "lh/"): whatever it answered, the next request still goes out."""
     r = Rotator(Clock())
     p = _provider(keys=("only-key-1111",))
-    r.failure(p.id, p.accounts[0].id, status=401, message="invalid key", model="kg/minimax-m2.7")
-    with pytest.raises(NoAccountError):
-        r.pick(p, model="gemini/gemma-4-31b-it")
+    account = p.accounts[0]
+    for _ in range(3):
+        r.failure(p.id, account.id, status=status, message=message, model="qwen4-max")
+    assert r.pick(p).account.id == account.id
+    assert r.snapshot(p)[account.id]["status"] == "siap"
 
 
-def test_a_model_outside_the_key_plan_rests_only_that_model():
+def test_every_key_refused_still_sends_the_next_request():
+    """Before 2026-12-16 every refused key rested and the request failed with "sedang istirahat"; now it goes out."""
+    r = Rotator(Clock())
+    p = _provider()
+    for a in p.accounts:
+        r.failure(p.id, a.id, status=401, message="invalid key")
+    assert r.pick(p).account.id in {a.id for a in p.accounts}
+
+
+def test_the_old_cooldown_setting_rests_nothing(monkeypatch):
+    """ROUTER_KEY_COOLDOWN_S may still sit in an old .env: it no longer does anything."""
+    monkeypatch.setenv("ROUTER_KEY_COOLDOWN_S", "40")
+    r = Rotator(Clock())
+    p = _provider(keys=("only-key-1111",))
+    r.failure(p.id, p.accounts[0].id, status=429, message="slow down")
+    assert r.pick(p).account.id == p.accounts[0].id
+
+
+def test_a_model_outside_the_key_plan_leaves_the_keys_record_clean():
     """Kagiro answers 403 "model qwen4-max tidak termasuk paket key ini": the key still serves its own models."""
-    clock = Clock()
-    r = Rotator(clock)
+    r = Rotator(Clock())
     p = _provider(keys=("only-key-1111",))
     account = p.accounts[0]
-    rest = r.failure(p.id, account.id, status=403, model="qwen4-max",
-                     message="model qwen4-max tidak termasuk paket key ini · daftar model aktif di /v1/models")
-    assert rest > 0
-    assert r.pick(p, model="deepseek-v4.1-flash-1017").account.id == account.id
-    with pytest.raises(NoAccountError, match="qwen4-max"):
-        r.pick(p, model="qwen4-max")
-    snapshot = r.snapshot(p)[account.id]
-    assert snapshot["status"] == "siap"
-    assert snapshot["resting_models"]["qwen4-max"]["reason"] == "model di luar paket key"
-    r.reset(p.id)
-    assert r.pick(p, model="qwen4-max").account.id == account.id
+    r.failure(p.id, account.id, status=403, model="qwen4-max",
+              message="model qwen4-max tidak termasuk paket key ini · daftar model aktif di /v1/models")
+    state = r.snapshot(p)[account.id]
+    assert state["success_pct"] == 100 and state["status"] == "siap" and state["errors"] == 1
+    assert r.pick(p, "chat-a").account.id == account.id
 
 
 def test_dispatch_reports_a_model_outside_the_key_plan_and_keeps_the_key(monkeypatch):
@@ -187,46 +184,18 @@ def test_dispatch_reports_a_model_outside_the_key_plan_and_keeps_the_key(monkeyp
     assert model_errors.classify(again.value) == "not_found"
 
 
-def test_reset_clears_family_rests():
+def test_reset_clears_an_accounts_record():
     r = Rotator(Clock())
     p = _provider(keys=("only-key-1111",))
-    r.failure(p.id, p.accounts[0].id, status=402, model="kg/x")
+    r.failure(p.id, p.accounts[0].id, status=500, message="broke")
     r.reset(p.id)
-    assert r.pick(p, model="kg/x").account.id == p.accounts[0].id
+    state = r.snapshot(p)[p.accounts[0].id]
+    assert state["errors"] == 0 and state["success_pct"] == 100 and state["last_error"] == ""
 
 
-def test_bad_key_rests_fifteen_seconds_and_everything_resting_says_when():
-    clock = Clock()
-    r = Rotator(clock)
-    p = _provider()
-    for a in p.accounts:
-        r.failure(p.id, a.id, status=401, message="invalid key")
-    with pytest.raises(NoAccountError) as info:
-        r.pick(p)
-    assert info.value.retry_after == pytest.approx(15)
-    clock.t += 16
-    assert r.pick(p).account.id in {a.id for a in p.accounts}
-
-
-def test_key_cooldown_follows_the_setting(monkeypatch):
-    monkeypatch.setenv("ROUTER_KEY_COOLDOWN_S", "40")
-    r = Rotator(Clock())
-    p = _provider()
-    assert r.failure(p.id, p.accounts[0].id, status=401, message="invalid key") == 40
-    monkeypatch.setenv("ROUTER_KEY_COOLDOWN_S", "nonsense")
-    assert r.failure(p.id, p.accounts[1].id, status=429) == 15
-
-
-def test_a_failing_key_rests_after_two_failures_for_one_cooldown():
-    r = Rotator(Clock())
-    p = _provider()
-    bad = p.accounts[0]
-    assert r.failure(p.id, bad.id, status=500) == 0
-    assert r.failure(p.id, bad.id, status=500) == 15
-
-
-def test_a_missing_model_404_rests_that_model_and_moves_to_the_next_key(monkeypatch):
-    """Seen in usage.db: "model not found: ag/gemini-3.8-flash-high" from one key, 12 failed turns."""
+def test_a_missing_model_404_moves_the_request_to_the_next_key(monkeypatch):
+    """Seen in usage.db: "model not found: ag/gemini-3.8-flash-high" from one key, 12 failed turns. Every turn now ends
+    on the key that has the model; the key without it may be asked again (nothing rests) but never ends a turn."""
     p = _provider(keys=("k-1xxxxxxx", "k-2xxxxxxx"))
     seen: list[str] = []
 
@@ -242,7 +211,29 @@ def test_a_missing_model_404_rests_that_model_and_moves_to_the_next_key(monkeypa
     for _ in range(3):
         out = asyncio.run(D.chat(p, "t/ag/gemini-3.8-flash-high", [{"role": "user", "content": "hi"}]))
         assert out["choices"][0]["message"]["content"] == "ok"
-    assert seen.count("Bearer k-1xxxxxxx") == 1, "the key without the model is asked once, then skipped"
+    assert seen.count("Bearer k-2xxxxxxx") == 3
+
+
+def test_a_router_403_that_names_the_model_does_not_lock_the_model_out(monkeypatch):
+    """9router answered "[antigravity/gemini-4-hydrogen] [403]: HTTP 403 (reset after 1m 56s)" while its account was
+    spent (2026-12-16). That names the model, so it used to rest the model on the key for 30 minutes; now the next
+    request is sent."""
+    p = _provider(keys=("only-key-1111",))
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(403, json={"error": {"message": "[antigravity/gemini-4-hydrogen] [403]: HTTP 403 "
+                                                                  "(reset after 1m 56s)"}})
+        return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "ok"},
+                                                      "finish_reason": "stop"}]})
+
+    _mock(monkeypatch, handler)
+    with pytest.raises(ModelError):
+        asyncio.run(D.chat(p, "t/ag/gemini-4-hydrogen", [{"role": "user", "content": "hi"}]))
+    out = asyncio.run(D.chat(p, "t/ag/gemini-4-hydrogen", [{"role": "user", "content": "hi"}]))
+    assert out["choices"][0]["message"]["content"] == "ok" and len(calls) == 2
 
 
 def test_a_404_that_is_not_about_the_model_still_fails_at_once(monkeypatch):
@@ -266,11 +257,13 @@ def test_smart_keeps_a_session_on_one_account_for_its_cache():
     assert len(set(chat_a)) == 1
     others = {_picks(r, p, 1, session=f"chat-{i}")[0] for i in range(6)}
     assert len(others) == 3, "different chats still spread over every account"
-    # The sticky account fails: the session moves, and stays on its new account.
+    # The sticky account fails: it gives up the chat, and once the chat lands on a healthy account it stays there.
     stuck = next(a for a in p.accounts if a.label == chat_a[0])
-    r.failure(p.id, stuck.id, status=429, retry_after=60)
-    moved = _picks(r, p, 3, session="chat-a")
-    assert stuck.label not in moved and len(set(moved)) == 1
+    r.failure(p.id, stuck.id, status=429, message="slow down")
+    assert r.snapshot(p)[stuck.id]["sessions"] == 0
+    moved = _picks(r, p, 6, session="chat-a")
+    first_good = next(i for i, x in enumerate(moved) if x != stuck.label)
+    assert len(set(moved[first_good:])) == 1
 
 
 def test_smart_gives_a_slow_flaky_account_less_traffic_not_none():
@@ -280,7 +273,7 @@ def test_smart_gives_a_slow_flaky_account_less_traffic_not_none():
     for _ in range(5):
         r.success(p.id, good.id, 400)
         r.success(p.id, bad.id, 1600)
-    for _ in range(2):   # failures without a rest (status 0 rests only after two in a row)
+    for _ in range(2):   # a failure then a success: nothing rests, the record only dips
         r.failure(p.id, bad.id, status=500)
         r.success(p.id, bad.id, 1600)
     labels = _picks(r, p, 40)
@@ -288,12 +281,13 @@ def test_smart_gives_a_slow_flaky_account_less_traffic_not_none():
     assert labels.count(bad.label) >= 1
 
 
-def test_fill_first_uses_the_first_healthy_account():
+def test_fill_first_always_asks_the_first_account_first():
     r = Rotator(Clock())
     p = _provider(strategy="fill_first")
     assert set(_picks(r, p, 5)) == {"akun 1"}
-    r.failure(p.id, p.accounts[0].id, status=429)
-    assert set(_picks(r, p, 3)) == {"akun 2"}
+    r.failure(p.id, p.accounts[0].id, status=429, message="slow down")
+    assert set(_picks(r, p, 3)) == {"akun 1"}, "nothing rests: the main key is asked first again"
+    assert r.pick(p, exclude={p.accounts[0].id}).account.label == "akun 2", "a request it failed moves down the list"
 
 
 def test_concurrency_limit_is_respected():
@@ -303,8 +297,9 @@ def test_concurrency_limit_is_respected():
         get_store().update_account(p.id, a.id, {"max_concurrency": 1})
     p = get_store().get(p.id)
     r.pick(p), r.pick(p)
-    with pytest.raises(NoAccountError):
+    with pytest.raises(NoAccountError) as info:
         r.pick(p)
+    assert info.value.retry_after == 1.0 and "penuh" in str(info.value)
 
 
 # ---------------------------------------------------------------- Claude translation
@@ -444,12 +439,13 @@ def test_dispatch_fails_over_from_a_rate_limited_key_and_logs_tokens(monkeypatch
                                          "usage": {"prompt_tokens": 12, "completion_tokens": 3}})
 
     _mock(monkeypatch, handler)
-    for _ in range(3):
+    for _ in range(6):
         out = asyncio.run(D.chat(p, "t/gpt-x", [{"role": "user", "content": "hi"}]))
         assert out["choices"][0]["message"]["content"] == "ok"
-    assert seen.count("key-aaaa-1111") == 1, "the resting key is not tried again"
+    assert seen.count("key-bbbb-2222") == 6, "every request ends on the key that answers"
+    assert seen.count("key-aaaa-1111") >= 2, "the rate-limited key is asked again: nothing rests"
     totals = U.get_usage_log().summary("1h", "account")
-    assert totals["totals"]["total"] == 45 and totals["totals"]["errors"] == 1
+    assert totals["totals"]["total"] == 90 and totals["totals"]["errors"] == seen.count("key-aaaa-1111")
 
 
 def test_dispatch_does_not_punish_a_key_for_a_bad_request(monkeypatch):
@@ -458,7 +454,7 @@ def test_dispatch_does_not_punish_a_key_for_a_bad_request(monkeypatch):
     with pytest.raises(ModelError) as info:
         asyncio.run(D.chat(p, "t/gpt-x", [{"role": "user", "content": "hi"}]))
     assert info.value.status_code == 400
-    assert all(not s["cooling_s"] for s in get_rotator().snapshot(p).values())
+    assert all(s["success_pct"] == 100 and not s["errors"] for s in get_rotator().snapshot(p).values())
 
 
 @pytest.mark.parametrize(("status", "kind"), [(401, "auth"), (403, "auth"), (402, "billing")])

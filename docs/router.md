@@ -31,7 +31,7 @@ Bagian **Model** dan pemilih model di chat mengelompokkan model per provider, la
 | Router baru, mis. 9router (`9r/`) | `9r/oc/qwen-4` | 9router · oc |
 | Router baru, mis. 9router (`9r/`) | `9r/gpt-4.1` | 9router |
 
-Tidak ada nama yang ditulis tetap di kode, jadi router baru dengan penamaan apa pun langsung terkelompok sendiri setelah modelnya diambil. Nama di depan titik tengah adalah nama provider di halaman ini; ganti namanya untuk mengganti label grupnya. Grup yang sama dipakai rotasi akun: kuota habis di `kg/*` hanya mengistirahatkan grup `kg`, bukan seluruh akun.
+Tidak ada nama yang ditulis tetap di kode, jadi router baru dengan penamaan apa pun langsung terkelompok sendiri setelah modelnya diambil. Nama di depan titik tengah adalah nama provider di halaman ini; ganti namanya untuk mengganti label grupnya.
 
 Semua model chat per provider tampil di sini, termasuk dari provider default. **Model default** menentukan model yang dipakai chat baru; ini menggantikan `DEFAULT_MODEL` di `.env` (yang tetap dipakai bila pilihan di halaman dikosongkan). Model yang tidak lagi didaftar provider dihapus dari registry saat model diambil ulang, dan model provider yang dihapus ikut hilang.
 
@@ -41,19 +41,19 @@ Semua model chat per provider tampil di sini, termasuk dari provider default. **
 |---|---|
 | Smart round robin (default) | Lihat di bawah |
 | Round robin | Bergiliran sesuai bobot |
-| Isi akun pertama dulu | Akun teratas dipakai sampai sibuk, istirahat, atau gagal; baru akun berikutnya. Cocok untuk key berbayar utama dengan key gratis sebagai cadangan |
+| Isi akun pertama dulu | Akun teratas selalu ditanya dulu selama belum penuh; request yang gagal di sana pindah ke akun berikutnya. Cocok untuk key berbayar utama dengan key gratis sebagai cadangan |
 
 Smart round robin:
 
-- **Istirahat otomatis, 15 detik.** Key yang kena 429, ditolak (401/403), kuota atau saldo habis, atau error server dua kali berturut-turut istirahat 15 detik, lalu dicoba lagi. `Retry-After` yang lebih panjang dari itu tidak ditunggu. Atur lewat `ROUTER_KEY_COOLDOWN_S`. Request langsung dicoba di akun lain.
-- **Bobot ikut kesehatan.** Porsi akun = bobot × tingkat sukses terbaru × kecepatan dibanding akun lain ÷ (1 + request yang sedang jalan). Akun lambat atau sering gagal mendapat lebih sedikit, bukan nol, supaya bisa terlihat kalau sudah pulih.
-- **Sesi menempel.** Satu chat tetap memakai akun yang sama selama akun itu sehat (15 menit sejak request terakhir), karena cache prompt tersimpan per akun. Chat lain tetap tersebar.
+- **Tanpa istirahat setelah error** (pilihan pemilik, 2026-12-16). Key yang kena 429, ditolak (401/403), kuota atau saldo habis, atau error server tetap ditanya lagi di request berikutnya. Request yang gagal langsung dicoba di akun lain. `ROUTER_KEY_COOLDOWN_S` tidak dipakai lagi.
+- **Bobot ikut kesehatan.** Porsi akun = bobot × tingkat sukses terbaru × kecepatan dibanding akun lain ÷ (1 + request yang sedang jalan). Akun lambat atau sering gagal mendapat lebih sedikit, bukan nol, supaya jawaban baiknya berikutnya langsung terlihat.
+- **Sesi menempel.** Satu chat tetap memakai akun yang sama selama akun itu sehat (15 menit sejak request terakhir), karena cache prompt tersimpan per akun. Chat lain tetap tersebar. Akun yang gagal melepas chat-nya.
 - **Smooth weighted round robin.** Akun berbobot besar lebih sering dipilih tanpa dipilih beruntun.
-- **Model yang tidak ada di paket key** (403 yang menyebut nama model, atau 404 "model not found") hanya mengistirahatkan model itu di key itu selama 30 menit. Key-nya tetap melayani model lain, dan request pindah ke akun berikutnya.
+- **Model yang tidak ada di paket key** (403 yang menyebut nama model, atau 404 "model not found") tidak menurunkan nilai key itu. Request pindah ke akun berikutnya, dan request berikutnya boleh menanya key itu lagi.
 - Error 400, 404 lain, 413, dan 422 adalah kesalahan request, jadi tidak menghukum key dan tidak dicoba ulang di akun lain.
-- Bila semua akun sedang istirahat, router menunggu satu masa istirahat (15 detik). Lebih lama dari itu, router mengembalikan rate limit.
+- Bila semua akun sedang penuh (batas paralel), request menunggu slot kosong sampai 15 detik. Lebih lama dari itu, router mengembalikan rate limit.
 
-**Batas paralel** per akun membatasi jumlah request bersamaan. Status ini disimpan di memori: restart server melupakan masa istirahat.
+**Batas paralel** per akun membatasi jumlah request bersamaan. Status ini disimpan di memori: restart server melupakan catatan kesehatan akun.
 
 ## Pemakaian token
 
