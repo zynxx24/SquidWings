@@ -106,9 +106,10 @@ def run_drill(scenario: dict[str, Any], m5: list[dict[str, float]], make_trader:
     if all(held["virtual"][k].get("status") != "open" for k in ("buy", "sell")):
         council.score(held)
     kept = {seat["key"]: f for seat, f, _ in asked if f is not None and seat["key"] != council.CLAUDE_KEY}
+    held["ran_at"] = time.time()
     with council._file_lock, council.rules_held(symbol, folder):
         state = council.load(symbol, DRILL, folder)
-        council._apply_claude(state, held)
+        council._apply_claude(state, held, at=held["ran_at"])
         state["rounds"].append(held)
         council._save(symbol, DRILL, state, folder)
         council._save_rules(symbol, state, folder)

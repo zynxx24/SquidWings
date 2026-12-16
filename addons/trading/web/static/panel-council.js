@@ -226,7 +226,8 @@
         h("ol", null, rules[s.key].map((x) => h("li", null, h("small", null, x.id), x.text))))))
         : h("p", { class: "hint" }, "Belum ada aturan. Claude menulisnya saat sebuah kursi membaca datanya berbeda dari kunci Claude."),
       log.length ? h("ul", { class: "rulelog" }, log.map((x) => h("li", null,
-        h("small", null, `${when(x.at)} · ${labels.get(x.seat) || x.seat} · ${OP[x.op] || x.op} ${x.id || ""}`), x.text ? ` ${x.text}` : ""))) : null);
+        h("small", null, `${when(x.at)}${x.drill ? " · latihan" : ""} · ${labels.get(x.seat) || x.seat} · ${OP[x.op] || x.op} ${x.id || ""}`),
+        x.text ? ` ${x.text}` : ""))) : null);
   }
 
   function showRounds(r) {

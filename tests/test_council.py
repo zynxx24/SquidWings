@@ -1030,6 +1030,8 @@ def test_a_drill_reads_only_the_past_and_is_scored_on_what_came_next(with_claude
     assert council.calls_today(at - SERVER, folder) == 0, "drills stay out of the live call budget"
     assert (folder / "drills-XAUUSD.json").exists() and not list(folder.glob("rounds-*.json"))
     assert [x["text"] for x in council.load("XAUUSD", "H1", folder)["rules"]["tren"]] == [NOTE], "the teaching reaches live"
+    logged = council.load("XAUUSD", "H1", folder)["rule_log"][-1]
+    assert logged["drill"] is True and logged["at"] >= held["ran_at"] - 1 > at, "taught now, from a drill, not in the past"
     again, _ = seats({"tren": {"side": "sell", "confidence": 0.6, "why": "turun"}})
     out = council.replay("XAUUSD", council.DRILL, again, seats=["tren"], folder=folder)
     assert (out["of"], out["then"], out["now"]) == (1, 0, 1), "a drill's seats can be asked again on what they read"

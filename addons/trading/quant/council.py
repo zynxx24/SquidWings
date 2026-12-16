@@ -147,11 +147,12 @@ SEATS: tuple[dict[str, Any], ...] = (
      "lens": "History: what happened after the most similar past moments, and how the reference plan went in this "
              "session, hour, weekday and regime. Take the side the past clearly favoured; wait when it is mixed."},
     {"key": "risiko", "label": "Manajer risiko", "facts": ("levels", "plan_math", "risk_news"),
-     "lens": "Risk manager: is the stop worth the target now? A side needs room to the next level in its direction "
-             "(levels.room_up_atr for a buy, levels.room_down_atr for a sell) of at least exits.target_atr, a spread small "
-             "against the stop, and no high-impact release soon. plan_math holds the brain's chances for its own plans: "
-             "count them only when brain_exam_passed is true. Take a side only when all of that holds and the facts "
-             "favour that side."},
+     "lens": "Risk manager: you judge whether a trade is worth taking, not which way the market goes. Room to the next "
+             "level in a direction (levels.room_up_atr for a buy, levels.room_down_atr for a sell) of at least "
+             "exits.target_atr, a spread small against the stop, and no high-impact release soon only allow a side; they "
+             "never choose it. The side comes from plan_math, the brain's chances for its own plans, and only when "
+             "brain_exam_passed is true: take a side when its plan's chance clears exits.break_even_win_rate and the "
+             "room, spread and calendar allow it. Otherwise answer none."},
     {"key": "skeptis", "label": "Pembantah", "facts": ("candles_short", "brain_best", "news_mood", "daily"),
      "lens": "Skeptic: find the strongest case against the obvious trade. Take the side that survives your own "
              "objections; wait when neither does."},
@@ -670,14 +671,15 @@ def _next_rule_id(state: dict[str, Any]) -> str:
     return f"r{max(numbers, default=0) + 1}"
 
 
-def apply_rules(state: dict[str, Any], ops: list[tuple[str, dict[str, str]]], *, at: float, round_id: str) -> list[dict[str, Any]]:
+def apply_rules(state: dict[str, Any], ops: list[tuple[str, dict[str, str]]], *, at: float, round_id: str,
+                drill: bool = False) -> list[dict[str, Any]]:
     """Apply rule changes to the seats' rule books within ``RULES_MAX`` (a full book gives up its oldest rule to a new one)
-    and log each change made. Returns the log rows."""
+    and log each change made, marked when a drill on a past moment taught it. Returns the log rows."""
     made: list[dict[str, Any]] = []
     for seat, op in ops:
         book = state["rules"].setdefault(seat, [])
         cap = RULES_MAX["claude" if seat == CLAUDE_KEY else "seat"]
-        row: dict[str, Any] = {"at": at, "round": round_id, "seat": seat, "op": op["op"]}
+        row: dict[str, Any] = {"at": at, "round": round_id, "seat": seat, "op": op["op"], **({"drill": True} if drill else {})}
         if op["op"] == "add":
             if len(book) >= cap:
                 row["replaced"] = book.pop(0)["id"]
@@ -779,9 +781,10 @@ def claude_facts(state: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     return facts, [str(r.get("id")) for r in review]
 
 
-def _apply_claude(state: dict[str, Any], held: dict[str, Any]) -> None:
-    """After a round: the rule changes in Claude's answer go into the books, and the rounds it reviewed are marked so the
-    next round reviews newer ones. Nothing changes when Claude did not answer."""
+def _apply_claude(state: dict[str, Any], held: dict[str, Any], *, at: float | None = None) -> None:
+    """After a round: the rule changes in Claude's answer go into the books, stamped ``at`` (a drill passes the clock, its
+    round sits in the past) or the round's decision time, and the rounds it reviewed are marked so the next round reviews
+    newer ones. Nothing changes when Claude did not answer."""
     vote = next((v for v in held.get("votes", []) if v.get("seat") == CLAUDE_KEY), None)
     changes = vote.pop("changes", None) if vote is not None else None
     if vote is None or vote.get("side") not in SIDES:
@@ -789,7 +792,8 @@ def _apply_claude(state: dict[str, Any], held: dict[str, Any]) -> None:
         return
     ops = [(CLAUDE_KEY, op) for op in (changes or {}).get("my_rules", [])]
     ops += [(op["seat"], {k: v for k, v in op.items() if k != "seat"}) for op in (changes or {}).get("coach", [])]
-    held["rule_changes"] = apply_rules(state, ops, at=_num(held.get("decided_at"), time.time()), round_id=str(held.get("id")))
+    held["rule_changes"] = apply_rules(state, ops, at=at if at is not None else _num(held.get("decided_at"), time.time()),
+                                       round_id=str(held.get("id")), drill=bool(held.get("drill")))
     reviews = set(held.get("reviews") or [])
     for r in state["rounds"]:
         if r.get("id") in reviews:
