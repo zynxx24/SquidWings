@@ -83,7 +83,7 @@ def held(decision: str = "buy", **more: Any) -> dict[str, Any]:
 def trade(r: float | None, n: int = 0, **more: Any) -> dict[str, Any]:
     status = "open" if r is None else "tp" if r > 0 else "sl"
     return {"id": f"t{n}", "symbol": "XAUUSD", "timeframe": "H1", "side": "buy", "sources": ["rust"], "entry": 2000.2, "sl": 1997.2,
-            "tp": 2004.2, "atr": 2.0, "spread": 0.2, "stop_atr": 1.5, "target_atr": 2.0, "opened": WALL, "opened_bar": WALL + SERVER,
+            "tp": 2004.2, "atr": 2.0, "spread": 0.2, "digits": 2, "stop_atr": 1.5, "target_atr": 2.0, "opened": WALL, "opened_bar": WALL + SERVER,
             "hold_until": WALL + 8 * H1, "until_bar": WALL + SERVER + 8 * H1, "bar_offset": SERVER, "status": status, "r": r, **more}
 
 
@@ -388,6 +388,32 @@ def test_twelve_seats_read_an_ended_trade_and_each_lesson_reaches_its_seat(run):
     assert {k: len(v) for k, v in lessons.items()} == {k: 1 for k in council.LENS_KEYS}
     assert len({x["id"] for v in lessons.values() for x in v}) == 12
     assert council.calls_today(WALL + 900) == 12, "a hearing spends the day's calls like a round"
+
+
+def test_a_trade_opened_without_a_round_keeps_the_facts_of_its_moment(run, monkeypatch):
+    seen = {"pool": {"momentum": {"momentum": {"rsi": 25}}}, "common": {"symbol": "XAUUSD"}}
+    monkeypatch.setattr(council, "_read_market", lambda *a, **k: seen)
+    run["held"] = {"error": "Anggaran panggilan hari ini habis"}
+    assert "dibuka" in run["look"](WALL + 60)
+    opened = book()["trades"][0]
+    assert opened["council_round"] is None and opened["facts_id"]
+    assert trade_court.facts_at_open(opened, [])["momentum"] == {"symbol": "XAUUSD", "momentum": {"rsi": 25}}
+
+
+def test_facts_nobody_kept_are_read_again_from_the_bars_before_the_trade():
+    opened = WALL + SERVER
+    past = bars([2000.0 + (i % 7) for i in range(6000)], start=opened - 6000 * 300)
+    later = bars([2500.0] * 12, start=opened)
+    t = trade(-1.0, 1, opened_bar=opened, bar_offset=SERVER, spread=0.3)
+    facts = trade_court.facts_at_open(t, past + later)
+    assert {"momentum", "level"} <= set(facts) and "2500" not in str(facts), "nothing after the opening is seen"
+    assert trade_court.facts_at_open(t, later) == {}, "too short a past gives no facts, not an error"
+
+
+def test_a_trade_heard_without_facts_does_not_count_as_alike():
+    blind = {**alike("kebetulan", "kebetulan")}
+    blind["court"] = {**blind["court"], "facts": False}
+    assert trade_teacher.likeness([blind, alike("tren", "tren")])["of"] == 1
 
 
 def test_a_hearing_without_a_model_or_a_budget_is_put_off_not_dropped(run):

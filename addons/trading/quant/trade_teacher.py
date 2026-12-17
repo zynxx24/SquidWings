@@ -170,8 +170,10 @@ def examples(trades: list[dict[str, Any]], seat: str) -> list[dict[str, Any]]:
 
 
 def likeness(trades: list[dict[str, Any]]) -> dict[str, Any]:
-    """How many ended trades the council and Claude read the same way, whether that is the goal, and what luck alone would give."""
-    found = [c for c in ((t.get("court") or {}).get("compare") for t in trades) if isinstance(c, dict)]
+    """How many ended trades the council and Claude read the same way, whether that is the goal, and what luck alone would give.
+    A trade read without any facts of its opening is left out: both can only call it chance, which says nothing about the council."""
+    courts = [t.get("court") or {} for t in trades]
+    found = [c["compare"] for c in courts if isinstance(c.get("compare"), dict) and c.get("facts", True)]
     same = sum(1 for c in found if c["same"])
     streak = next((i for i, c in enumerate(reversed(found)) if not c["same"]), len(found))
     n = len(found)

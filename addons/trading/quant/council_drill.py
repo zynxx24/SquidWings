@@ -30,9 +30,8 @@ def facts_at(symbol: str, timeframe: str, m5: list[dict[str, float]], at: float,
              news: dict[str, Any] | None, digits: int = 2) -> dict[str, Any]:
     """What every seat could read at ``at`` (server clock): the bars closed by then, the daily picture of the days closed
     before it, and ``news`` (shaped like the news desk's snapshot). Raises CouncilError when the past is too short."""
-    seconds = memory.TIMEFRAMES[timeframe]
     past = [b for b in m5 if b["t"] + memory.BASE_SECONDS <= at]
-    bars = memory.resample(past, seconds, at)
+    bars = memory.closed_bars(symbol, timeframe, past, at)
     if len(bars) < council.MIN_BARS or not past:
         raise council.CouncilError(f"Riwayat {symbol} {timeframe} sebelum momen ini baru {len(bars)} bar.")
     atr = council.atr_of(bars)

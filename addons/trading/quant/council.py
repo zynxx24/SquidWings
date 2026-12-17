@@ -951,13 +951,9 @@ def _stats(rs: list[float]) -> dict[str, Any]:
             "avg_r": round(sum(rs) / len(rs), 3), "sum_r": round(sum(rs), 3), "t_stat": riskmath.mean_test(rs).get("t_stat")}
 
 
-def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], Any], *, now: float, offset: float, bar: float,
-        news: Callable[[], dict[str, Any] | None] | None = None, market: Any = None, folder: Path | None = None,
-        claude: Callable[[], Any] | None = None) -> dict[str, Any]:
-    """Hold one round now: read the market once, ask the seats and Claude, count the seats' votes and compare them with
-    Claude's analysis. The virtual buy and sell enter at the quote read once the votes are in, as an order would after a
-    round of slow answers. Not stored here."""
-    started = time.time()
+def _read_market(backend: Any, symbol: str, timeframe: str, *, now: float, offset: float, news: Callable[[], dict[str, Any] | None] | None,
+                 market: Any = None) -> dict[str, Any]:
+    """Everything the seats may read at this moment (``pool`` and ``common``), with the quote, the ATR and the model's view. No model call."""
     tick = backend.tick(symbol)
     bid, ask = float(tick["bid"]), float(tick["ask"])
     digits = 5
@@ -984,9 +980,36 @@ def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], 
     picture = evidence.consider(symbol, timeframe, bars, now, price=(bid + ask) / 2, digits=digits, offset=offset)
     context = evidence.build_context(view, symbol=symbol, bid=bid, ask=ask, now=now, bars=bars, news=news_view,
                                      considerations=picture, offset=offset)
+    return {"bid": bid, "ask": ask, "digits": digits, "atr": atr, "view": view, "pool": facts_pool(context, bars, atr, offset, symbol, now),
+            "common": common_facts(symbol, timeframe, bid, ask, atr, now)}
+
+
+def lens_facts(seen: dict[str, Any]) -> dict[str, Any]:
+    """What each seat can read in ``seen`` (its ``pool`` and ``common``), by seat; a seat without facts for its lens is left out."""
+    found = {seat["key"]: seat_facts(seat, seen["pool"]) for seat in LENS_SEATS}
+    return {key: {**seen["common"], **own} for key, own in found.items() if own is not None}
+
+
+def keep_moment(backend: Any, symbol: str, timeframe: str, *, now: float, offset: float, news: Callable[[], dict[str, Any] | None] | None = None,
+                folder: Path | None = None) -> str:
+    """Keep what the seats could have read now, for a trade opened without a round, so its hearing has the facts of that moment.
+    No model is asked. Returns the id ``facts_of`` finds them by."""
+    facts_id = f"m{uuid.uuid4().hex[:11]}"
+    _keep_facts(symbol, timeframe, facts_id, lens_facts(_read_market(backend, symbol, timeframe, now=now, offset=offset, news=news)), folder)
+    return facts_id
+
+
+def sit(backend: Any, symbol: str, timeframe: str, make_trader: Callable[[int], Any], *, now: float, offset: float, bar: float,
+        news: Callable[[], dict[str, Any] | None] | None = None, market: Any = None, folder: Path | None = None,
+        claude: Callable[[], Any] | None = None) -> dict[str, Any]:
+    """Hold one round now: read the market once, ask the seats and Claude, count the seats' votes and compare them with
+    Claude's analysis. The virtual buy and sell enter at the quote read once the votes are in, as an order would after a
+    round of slow answers. Not stored here."""
+    started = time.time()
+    seen = _read_market(backend, symbol, timeframe, now=now, offset=offset, news=news, market=market)
+    bid, ask, digits, atr, view, pool, common = (seen[k] for k in ("bid", "ask", "digits", "atr", "view", "pool", "common"))
     state = load(symbol, timeframe, folder)
     weights, records = state["weights"], seat_records(state["rounds"])
-    pool, common = facts_pool(context, bars, atr, offset, symbol, now), common_facts(symbol, timeframe, bid, ask, atr, now)
     with_claude = claude_on(load_config(folder))
     asked: list[tuple[dict[str, Any], dict[str, Any] | None, str]] = []
     reviews: list[str] = []

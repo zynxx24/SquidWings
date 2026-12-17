@@ -384,6 +384,7 @@ def _decide_bar(backend: Any, symbol: str, timeframe: str, make_trader: Callable
         weights = {k: v["weight"] for k, v in source_records(book["trades"]).items()}
         call = decide(view, None if failed else held, atr=atr, spread=max(0.0, ask - bid), weights=weights)
     _note_context(symbol, timeframe, view, spread=max(0.0, ask - bid), news=news_for)
+    facts_id = _keep_facts(backend, symbol, timeframe, news_for, now=now, offset=offset) if call["side"] and (failed or not held.get("id")) else None
     with _lock:
         book = load_book(symbol, timeframe, folder)
         if bar <= book["last_bar"]:
@@ -394,6 +395,7 @@ def _decide_bar(backend: Any, symbol: str, timeframe: str, make_trader: Callable
             digits = int(backend.symbol_spec(symbol).get("digits", 5))
             trade = open_trade(call, None if failed else held, view, symbol=symbol, timeframe=timeframe, bid=bid, ask=ask, atr=atr,
                                digits=digits, now=now, offset=offset, bar=bar)
+            trade["facts_id"] = facts_id
             allowed = gate(book["trades"])
             book["trades"].append(trade)
             trade["order"] = (ai_orders.open_for(book["orders"], backend, trade, now, allow_live=allow_live) if allowed["passed"]
@@ -401,6 +403,15 @@ def _decide_bar(backend: Any, symbol: str, timeframe: str, make_trader: Callable
             said = f"trade uji {council.SIDE_WORDS[call['side']]} dibuka di {trade['entry']}: {call['why']}"
         _save_book(symbol, timeframe, book, folder)
     return f"{said} (dewan gagal bersidang: {failed})" if failed else said
+
+
+def _keep_facts(backend: Any, symbol: str, timeframe: str, news_for: Callable[[str], dict[str, Any] | None], *, now: float, offset: float) -> str | None:
+    """The market as the seats would have read it, for a trade no round sat on. None when it cannot be read: its hearing reads the bars again."""
+    try:
+        return council.keep_moment(backend, symbol, timeframe, now=now, offset=offset, news=lambda: news_for(symbol))
+    except Exception as exc:  # noqa: BLE001 - the trade itself does not wait for its later hearing
+        logger.warning(f"[ai-trading] {symbol} {timeframe}: fakta saat buka tidak tersimpan: {type(exc).__name__}: {exc}")
+        return None
 
 
 def _pass_bar(symbol: str, timeframe: str, bar: float, folder: Path | None, why: str) -> str:

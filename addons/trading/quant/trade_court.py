@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from addons.trading.quant import council, trade_teacher
+from addons.trading.quant import council, council_drill, trade_teacher
 
 MIN_USES = 10
 TEACHER_TRIES = 12       # every half hour: a spent Claude quota comes back within hours, a missing login does not
@@ -73,6 +73,20 @@ def parse(text: str) -> dict[str, Any]:
             "effect": council._rule_text(data.get("effect"))[:160], "why": council._rule_text(data.get("why"))[:240], "lesson": council._rule_text(data.get("lesson"))}
 
 
+def facts_at_open(trade: dict[str, Any], bars: list[dict[str, float]], folder: Path | None = None) -> dict[str, Any]:
+    """What each seat could read when the trade opened: the facts kept then or, when none were, the chart read again from the bars closed
+    by that moment (without the news and the model's view, which nobody can look up afterwards). Empty when the past is too short."""
+    symbol, timeframe = trade["symbol"], trade["timeframe"]
+    kept = council.facts_of(symbol, timeframe, str(trade.get("facts_id") or trade.get("council_round") or ""), folder)
+    if kept or not trade.get("opened_bar"):
+        return kept
+    try:
+        return council.lens_facts(council_drill.facts_at(symbol, timeframe, bars, float(trade["opened_bar"]), offset=float(trade["bar_offset"]),
+                                                         spread=float(trade["spread"]), news=None, digits=int(trade["digits"])))
+    except council.CouncilError:
+        return {}
+
+
 def hold_court(trade: dict[str, Any], bars: list[dict[str, float]], make_trader: Callable[[int], Any], *, now: float,
                earlier: list[dict[str, Any]] | None = None, folder: Path | None = None) -> dict[str, Any]:
     """Ask the seats and Claude about one ended trade, keep the seats' lessons and compare the two readings. ``earlier`` are the trades
@@ -81,7 +95,7 @@ def hold_court(trade: dict[str, Any], bars: list[dict[str, float]], make_trader:
     Claude failed (``teacher_waits``), only Claude is asked again."""
     heard = trade.get("court") or {}
     symbol, timeframe = trade["symbol"], trade["timeframe"]
-    kept = council.facts_of(symbol, timeframe, str(trade.get("council_round") or ""), folder)
+    kept = facts_at_open(trade, bars, folder)
     path = path_of(trade, bars)
     common = {k: trade.get(k) for k in ("symbol", "timeframe", "atr", "spread")}
 
@@ -114,7 +128,7 @@ def hold_court(trade: dict[str, Any], bars: list[dict[str, float]], make_trader:
         if asked:
             council.note_calls(asked, now, folder)
     weights = council.load(symbol, timeframe, folder)["weights"]
-    return {"at": heard.get("at", now), "calls": int(heard.get("calls") or 0) + calls + asked, "path": path, "seats": readings,
+    return {"at": heard.get("at", now), "calls": int(heard.get("calls") or 0) + calls + asked, "path": path, "facts": bool(kept), "seats": readings,
             "teacher": teacher, "teacher_tries": int(heard.get("teacher_tries") or 0) + 1,
             "compare": trade_teacher.compare(teacher, readings, weights)}
 
@@ -206,4 +220,4 @@ def rules_view(symbol: str, timeframe: str, trades: list[dict[str, Any]], folder
             for rule in state[name].get(seat) or []]
 
 
-__all__ = ["hold_court", "teacher_waits", "prune", "rules_view", "rule_stats", "losing", "path_of", "parse", "MIN_USES"]
+__all__ = ["facts_at_open", "hold_court", "teacher_waits", "prune", "rules_view", "rule_stats", "losing", "path_of", "parse", "MIN_USES"]
