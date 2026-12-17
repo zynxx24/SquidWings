@@ -39,7 +39,7 @@
           return h("li", null, h("div", { class: "head" }, h("b", null, s.label), h("span", { class: v.side }, T.SIDE[v.side] || "Tidak menjawab")),
             h("p", null, v.why || v.error || "-"), h("p", { class: "hint" }, `Bobot ${T.fixed(s.weight)}`));
         })),
-        h("p", { class: "hint" }, `${c.calls_today} dari ${c.max_calls_day} panggilan model terpakai hari ini.`)];
+        h("p", { class: "hint" }, c.max_calls_day ? `${c.calls_today} dari ${c.max_calls_day} panggilan model terpakai hari ini.` : `${c.calls_today} panggilan model hari ini, tanpa batas.`)];
     });
   };
 

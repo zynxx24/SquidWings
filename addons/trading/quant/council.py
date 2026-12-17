@@ -114,7 +114,7 @@ GRACE_S = 10.0            # after a bar closes, so the EA has sent its last M5 b
 LATE_S = 600.0            # a bar that closed longer ago than this is passed (the loop started in the middle of a bar)
 QUIET_S = 600.0           # no new quote for this long: the market is closed or the EA is not sending
 RETRY_S = 60.0
-CALLS_MIN, CALLS_MAX = 12, 2000
+CALLS_MIN, CALLS_MAX = 12, 2000         # a daily limit; 0 is no limit
 DEFAULTS: dict[str, Any] = {"enabled": False, "symbol": "", "timeframe": "H1", "max_calls_day": 360, "claude": True}
 SYMBOL_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
 SIDES = {"buy": 1, "sell": -1, "none": 0}
@@ -303,9 +303,9 @@ def save_config(body: dict[str, Any], folder: Path | None = None) -> dict[str, A
         try:
             calls = int(body["max_calls_day"])
         except (TypeError, ValueError) as exc:
-            raise CouncilError(f"Panggilan per hari harus angka {CALLS_MIN} sampai {CALLS_MAX}.") from exc
-        if not CALLS_MIN <= calls <= CALLS_MAX:
-            raise CouncilError(f"Panggilan per hari harus angka {CALLS_MIN} sampai {CALLS_MAX}.")
+            raise CouncilError(f"Panggilan per hari harus angka {CALLS_MIN} sampai {CALLS_MAX}, atau 0 untuk tanpa batas.") from exc
+        if calls != 0 and not CALLS_MIN <= calls <= CALLS_MAX:
+            raise CouncilError(f"Panggilan per hari harus angka {CALLS_MIN} sampai {CALLS_MAX}, atau 0 untuk tanpa batas.")
         current["max_calls_day"] = calls
     if "enabled" in body:
         current["enabled"] = bool(body["enabled"])
@@ -482,11 +482,14 @@ def calls_today(now: float | None = None, folder: Path | None = None) -> int:
 
 
 def _budget_problem(now: float, limit: int, folder: Path | None) -> str:
+    """Why a round may not be asked today, or nothing. A limit of 0 is no limit."""
+    if limit == 0:
+        return ""
     used = calls_today(now, folder)
     if used + len(SEATS) <= limit:
         return ""
     return (f"Anggaran panggilan hari ini habis: {used} dari {limit} terpakai, satu ronde {len(SEATS)} panggilan. "
-            "Naikkan batasnya di data/council/config.json (max_calls_day) atau tunggu hari berikutnya (UTC).")
+            "Naikkan batasnya di data/council/config.json (max_calls_day, 0 = tanpa batas) atau tunggu hari berikutnya (UTC).")
 
 
 # ── the facts each seat reads ────────────────────────────────────────────────

@@ -84,7 +84,7 @@ Semua kursi memakai model LLM yang sama (pilih di **Dewan 12 analis**, "Model ya
 | Sejarah mirip | hasil setelah situasi paling mirip |
 | Manajer risiko, Pembantah | matematika rencana dan rilis besar; bukti yang melawan rencana terbaik |
 
-Claude (lewat `claude -p` di mesin ini, tanpa tool) menjadi guru dan tidak ikut suara: di tiap bar ia memberi kunci untuk setiap kursi, dan kursi yang berbeda dilatih ulang dengan aturan. Bobot kursi belajar dari kunci itu dan dari hasil pasar. Batas panggilan per hari ada di `data/council/config.json` (`max_calls_day`).
+Claude (lewat `claude -p` di mesin ini, tanpa tool) menjadi guru dan tidak ikut suara: di tiap bar ia memberi kunci untuk setiap kursi, dan kursi yang berbeda dilatih ulang dengan aturan. Bobot kursi belajar dari kunci itu dan dari hasil pasar. Batas panggilan per hari ada di `data/council/config.json` (`max_calls_day`, 0 = tanpa batas). Enam timeframe butuh kira-kira 1.000 panggilan sehari.
 
 ## Latihan model
 

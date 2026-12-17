@@ -3,6 +3,7 @@
 ## 2026-12-16: AI trading satu tombol
 
 - **Halaman trading sekarang hanya grafik, tombol Start/Stop, dan status.** Setelah Start, model Rust dan dewan 12 analis memutuskan setiap bar tutup. Trade uji dibuka di harga asli tanpa order, digambar di grafik, dan diikuti sampai SL, TP, atau habis waktu.
+- **Batas panggilan dewan bisa dimatikan:** `max_calls_day` 0 berarti tanpa batas.
 - **Sidang selalu punya fakta:** trade yang dibuka tanpa ronde dewan (kuota habis atau dewan gagal) sekarang juga menyimpan fakta pasar saat dibuka. Sebelumnya sidangnya berjalan tanpa data, jadi Claude dan dewan sama-sama menjawab "kebetulan" dan terhitung sama. Trade yang terlanjur dibuka dibaca ulang dari bar sebelum saat itu, dan sidang tanpa fakta tidak dihitung di angka kemiripan.
 - **Enam timeframe sekaligus:** M15, M30, M45, H1, D1, dan W1, masing-masing dengan model, trade uji, dan syaratnya sendiri. D1 dan W1 belajar dari data harian emas sejak 2000. Di bawah satu jam dewan hanya ditanya saat model Rust melihat peluang, supaya kuota model cukup.
 - **Order sungguhan menunggu bukti:** 0,01 lot di akun demo, dan hanya selama 10 trade uji terakhir di timeframe itu rugi paling banyak 3.

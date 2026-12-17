@@ -368,6 +368,10 @@ def test_the_settings_say_what_is_wrong(tmp_path):
     with pytest.raises(council.CouncilError, match="Timeframe"):
         council.save_config({"timeframe": "M1"}, tmp_path)
     assert council.save_config({"symbol": "XAUUSD", "enabled": True, "max_calls_day": 120}, tmp_path)["max_calls_day"] == 120
+    council.note_calls(5000, 1e9, tmp_path)
+    assert council._budget_problem(1e9, 120, tmp_path)
+    assert council.save_config({"max_calls_day": 0}, tmp_path)["max_calls_day"] == 0 and council.load_config(tmp_path)["max_calls_day"] == 0
+    assert council._budget_problem(1e9, 0, tmp_path) == "", "0 is no limit"
     assert council.load_config(tmp_path)["enabled"] is True
 
 
