@@ -13,11 +13,11 @@
     "build:debug": "node build_dbg.mjs"
   },
   "dependencies": {
-    "@fontsource/fraunces": "^5.3.0",
-    "@fontsource/plus-jakarta-sans": "^5.3.0",
+    "@fontsource/fraunces": "^6.0.2",
+    "@fontsource/plus-jakarta-sans": "^6.0.1",
     "esbuild": "^0.28.2",
-    "puppeteer-core": "^25.19.0",
-    "three": "^0.187.0"
+    "puppeteer-core": "^26.3.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "forma-3d": "^0.4.6"
